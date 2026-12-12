@@ -1,0 +1,53 @@
+policy_version: "2026.12"
+monthly_hard_spend_cap_usd: 0.00
+
+providers:
+  modal_starter:
+    enabled: true
+    priority: 1
+    monthly_free_credit_usd: 30.00
+    soft_cap_usd: 28.00
+    default_gpu: "L4"
+    fallback_gpu: "A10G"
+    scaledown_window_sec: 15
+    allow_region_pinning: false
+    allow_shared_endpoints: false
+    allow_sandboxes: false
+    volume_v2_cache_mount: "/models_cache"
+    max_concurrent_jobs: 2
+
+  kaggle_cli_batch:
+    enabled: true
+    priority: 2
+    accelerator: "NvidiaTeslaT4"
+    min_remaining_weekly_hours: 1.0
+    max_session_seconds: 7200
+    preferred_workloads: ["lokr_training", "batch_remix", "modal_overflow"]
+    allow_ssh_or_tunnels: false
+
+  hf_zerogpu:
+    enabled: true
+    priority: 3
+    daily_free_minutes: 5.0
+    preferred_workloads: ["drop_preview_16bar"]
+
+  manual_colab_burst:
+    enabled: true
+    priority: 4
+    headless_automation: false
+    auto_unassign_on_finish: true
+
+critic_gates:
+  max_retries: 2
+  dsp_hard_gates:
+    min_sub_mono_corr_120hz: 0.85
+    max_bpm_drift: 0.05
+    max_true_peak_dbtp: -1.00
+    min_crest_factor_db: 6.0
+  clap2_gates:
+    model_id: "clap2-l"
+    min_favorite_anchor_cosine: 0.78
+    min_text_prompt_cosine: 0.42
+  gemini_audio_critic:
+    allow_on_private_unreleased_audio: false
+    allowed_scope: ["arrangement_flow", "vocal_bleed", "harmonic_clash"]

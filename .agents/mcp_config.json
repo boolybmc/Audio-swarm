@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "github": {
+      "serverUrl": "https://api.githubcopilot.com/mcp/",
+      "timeoutSeconds": 600
+    },
+    "audio-hub-gateway": {
+      "serverUrl": "https://${MCP_HUB_DOMAIN}/mcp",
+      "timeoutSeconds": 600,
+      "disabled": true,
+      "headers": {
+        "CF-Access-Client-Id": "${CF_ACCESS_CLIENT_ID}",
+        "CF-Access-Client-Secret": "${CF_ACCESS_CLIENT_SECRET}"
+      }
+    }
+  }
+}
