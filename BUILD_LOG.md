@@ -37,3 +37,20 @@
   - `uv run pytest tests/contracts -q`: `61 passed in 0.08s` (exit 0)
   - `uv run pytest tests/unit tests/contracts -q`: `61 passed in 0.09s` (exit 0)
 - **Next Task:** Wave 2 (Issues #2–#4)
+
+### Wave 1 CI Fix & Cleanup (`2026-12-13T21:44:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High)
+- **Branch:** `feat/wave-1-contracts`
+- **Root Cause of Failed Wave 1 Check (`Copilot Setup Steps` run `#49054384568` & `main` run `#49054396551`):**
+  - `ubuntu-latest` resolved to `ubuntu-26.04`, where `apt-get install ... gpac` failed with `E: Package 'gpac' has no installation candidate` (exit code 100).
+- **Files Modified / Deleted:**
+  - Modified `.github/workflows/copilot-setup-steps.yml`: pinned `runs-on: ubuntu-24.04` (matches Codespace/Ubuntu 24.04 LTS where `gpac`/`MP4Box`, `ffmpeg`, `rubberband-cli`, and `libsndfile1` are available).
+  - Deleted stray empty file `Wave1.txt`.
+  - Updated `BUILD_LOG.md`.
+- **Verification Outputs:**
+  - `uv sync --group dev --group hub`: `Resolved 151 packages in 1ms`, `Checked 97 packages in 12ms` (exit 0)
+  - `uv sync --frozen --group dev --group hub`: `Checked 97 packages in 8ms` (exit 0)
+  - `uv run ruff check . && uv run ruff format --check .`: `All checks passed!`, `17 files already formatted` (exit 0)
+  - `uv run mypy packages/`: `Success: no issues found in 12 source files` (exit 0)
+  - `uv run pytest tests/unit tests/contracts -q`: `61 passed in 0.08s` (exit 0)
+- **Next Task:** Commit/push Wave 1 CI fix & `Wave1.txt` removal to `feat/wave-1-contracts` (and merge to `main` since PR #1 was already merged), then start **Wave 2 (Issues #2–#4)** (`mcp_gdrive_byos`, `mcp_dsp_analyzer`, Neon `hive_mind`).
