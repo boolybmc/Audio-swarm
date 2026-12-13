@@ -1,0 +1,214 @@
+[
+  {
+    "recipe_id": "11111111-1111-4111-8111-111111111101",
+    "genre": "uk_garage",
+    "source_url": "internal://templates/uk_garage_2step_v1",
+    "bpm_range": [130.0, 134.0],
+    "swing_pct_range": [58.0, 62.0],
+    "target_lufs": -8.5,
+    "drum_pattern_notes": "Nominal 132 BPM with 60% 16th-note swing. Classic 2-step syncopation: punchy short kick on beat 1 and the 'and' of beat 3 (skipping beat 3 downbeat); crisp rim/snare on beats 2 and 4; shuffled ghost snares on swung 16ths; skipped open hat accents and ghosted shakers driving bounce.",
+    "bass_synth_patch": {
+      "architecture": "fm_organ_sub_layer",
+      "sub_oscillator": "pure_sine_mono_below_120hz",
+      "mid_layer": "2op_fm_korg_m1_organ_and_triangle_pluck",
+      "filter_cutoff_hz": 420,
+      "filter_envelope_decay_ms": 180,
+      "glide_ms": 35,
+      "sidechain_duck_db": 4.5
+    },
+    "mixing_chain": [
+      {
+        "stage": "sub_cleanup",
+        "processor": "scipy_lr4_hpf",
+        "cutoff_hz": 28.0
+      },
+      {
+        "stage": "mono_sub_compatibility",
+        "processor": "midside_low_mono",
+        "crossover_hz": 130.0
+      },
+      {
+        "stage": "drum_bus_glue",
+        "processor": "parallel_vca_compressor",
+        "ratio": 4.0,
+        "mix_pct": 30.0
+      },
+      {
+        "stage": "master_limiter",
+        "processor": "brickwall_true_peak_limiter",
+        "ceiling_dbtp": -1.0,
+        "target_lufs": -8.5
+      }
+    ],
+    "arrangement_bars": {
+      "intro": 16,
+      "verse": 16,
+      "build": 8,
+      "drop_1": 32,
+      "break": 16,
+      "build_2": 8,
+      "drop_2": 32,
+      "outro": 16
+    },
+    "embedding": null
+  },
+  {
+    "recipe_id": "22222222-2222-4222-8222-222222222202",
+    "genre": "speed_garage",
+    "source_url": "internal://templates/speed_garage_4x4_v1",
+    "bpm_range": [134.0, 138.0],
+    "swing_pct_range": [56.0, 60.0],
+    "target_lufs": -8.0,
+    "drum_pattern_notes": "Nominal 136 BPM with 58% 16th-note swing. Driving 4x4 club kick paired with swung 909 open hi-hats on offbeats, snappy claps on beats 2 and 4, reverse crash risers, and chopped swung percussion fills leading into every 8-bar phrasing boundary.",
+    "bass_synth_patch": {
+      "architecture": "warped_reese_and_sub_split",
+      "sub_oscillator": "pure_sine_mono_below_120hz",
+      "mid_layer": "detuned_saw_reese_with_lfo_bandpass_warp",
+      "filter_cutoff_hz": 680,
+      "filter_resonance": 0.42,
+      "glide_ms": 55,
+      "sidechain_duck_db": 6.0
+    },
+    "mixing_chain": [
+      {
+        "stage": "sub_cleanup",
+        "processor": "scipy_lr4_hpf",
+        "cutoff_hz": 28.0
+      },
+      {
+        "stage": "mono_sub_compatibility",
+        "processor": "midside_low_mono",
+        "crossover_hz": 130.0
+      },
+      {
+        "stage": "bass_saturation",
+        "processor": "multiband_tube_drive",
+        "band_hz": [130.0, 1800.0],
+        "drive_db": 3.5
+      },
+      {
+        "stage": "master_limiter",
+        "processor": "brickwall_true_peak_limiter",
+        "ceiling_dbtp": -1.0,
+        "target_lufs": -8.0
+      }
+    ],
+    "arrangement_bars": {
+      "intro": 16,
+      "verse": 16,
+      "build": 8,
+      "drop_1": 32,
+      "break": 16,
+      "build_2": 8,
+      "drop_2": 32,
+      "outro": 16
+    },
+    "embedding": null
+  },
+  {
+    "recipe_id": "33333333-3333-4333-8333-333333333303",
+    "genre": "bassline",
+    "source_url": "internal://templates/uk_bassline_4x4_v1",
+    "bpm_range": [136.0, 140.0],
+    "swing_pct_range": [53.0, 57.0],
+    "target_lufs": -7.5,
+    "drum_pattern_notes": "Nominal 138 BPM with 55% 16th-note swing. High-impact 4x4 kick with tight sub transient, crisp layered clap/snare on beats 2 and 4, aggressive offbeat 909 hats, and rapid 16th-note snare rolls into high-energy drops.",
+    "bass_synth_patch": {
+      "architecture": "fm_wub_donk_over_mono_sub",
+      "sub_oscillator": "phase_locked_sine_mono_below_120hz",
+      "mid_layer": "3op_fm_metallic_wobble_and_pitched_donk_stabs",
+      "filter_cutoff_hz": 1250,
+      "lfo_rate_sync": "1/8_triplet_and_1/4_switch",
+      "ott_depth_pct": 35,
+      "sidechain_duck_db": 7.0
+    },
+    "mixing_chain": [
+      {
+        "stage": "sub_cleanup",
+        "processor": "scipy_lr4_hpf",
+        "cutoff_hz": 28.0
+      },
+      {
+        "stage": "mono_sub_compatibility",
+        "processor": "midside_low_mono",
+        "crossover_hz": 130.0
+      },
+      {
+        "stage": "mid_bass_control",
+        "processor": "dynamic_eq_harshness_tamer",
+        "band_hz": [2400.0, 4800.0],
+        "max_reduction_db": 3.0
+      },
+      {
+        "stage": "master_limiter",
+        "processor": "brickwall_true_peak_limiter",
+        "ceiling_dbtp": -1.0,
+        "target_lufs": -7.5
+      }
+    ],
+    "arrangement_bars": {
+      "intro": 16,
+      "verse": 16,
+      "build": 8,
+      "drop_1": 32,
+      "break": 16,
+      "build_2": 8,
+      "drop_2": 32,
+      "outro": 16
+    },
+    "embedding": null
+  },
+  {
+    "recipe_id": "44444444-4444-4444-8444-444444444404",
+    "genre": "tech_house",
+    "source_url": "internal://templates/tech_house_club_v1",
+    "bpm_range": [126.0, 130.0],
+    "swing_pct_range": [50.0, 52.0],
+    "target_lufs": -8.5,
+    "drum_pattern_notes": "Nominal 128 BPM with 51% 16th-note swing. Tight 4x4 analog kick, locked 909 open hats on offbeats, rolling 16th-note closed hats and shakers, crisp claps on beats 2 and 4, and minimal tribal tom/conga groove loops.",
+    "bass_synth_patch": {
+      "architecture": "analog_rolling_sub_bass",
+      "sub_oscillator": "saturated_sine_triangle_mono_below_120hz",
+      "mid_layer": "moog_style_saw_lowpass_pluck",
+      "filter_cutoff_hz": 310,
+      "filter_envelope_decay_ms": 140,
+      "glide_ms": 12,
+      "sidechain_duck_db": 6.5
+    },
+    "mixing_chain": [
+      {
+        "stage": "sub_cleanup",
+        "processor": "scipy_lr4_hpf",
+        "cutoff_hz": 28.0
+      },
+      {
+        "stage": "mono_sub_compatibility",
+        "processor": "midside_low_mono",
+        "crossover_hz": 130.0
+      },
+      {
+        "stage": "percussion_shaping",
+        "processor": "transient_shaper",
+        "attack_db": 1.5,
+        "sustain_db": -1.0
+      },
+      {
+        "stage": "master_limiter",
+        "processor": "brickwall_true_peak_limiter",
+        "ceiling_dbtp": -1.0,
+        "target_lufs": -8.5
+      }
+    ],
+    "arrangement_bars": {
+      "intro": 32,
+      "verse": 16,
+      "build": 8,
+      "drop_1": 32,
+      "break": 16,
+      "build_2": 8,
+      "drop_2": 32,
+      "outro": 32
+    },
+    "embedding": null
+  }
+]

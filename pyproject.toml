@@ -1,0 +1,98 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "audio-swarm"
+version = "0.1.0"
+description = "$0/month cloud multi-agent neural audio re-synthesis, production Hive Mind, and DJ-prep platform."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+hub = [
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+    "pydantic>=2.9",
+    "psycopg[binary,pool]>=3.2",
+    "pgvector>=0.3",
+    "mutagen>=1.47",
+    "pedalboard>=0.9",
+    "pyloudnorm>=0.1.1",
+    "scipy>=1.14",
+    "numpy>=1.26",
+    "librosa>=0.10",
+    "langgraph>=0.2",
+    "langgraph-checkpoint-postgres>=2.0",
+    "google-genai>=1.0",
+    "google-auth>=2.35",
+    "google-auth-oauthlib>=1.2",
+    "boto3>=1.35",
+    "pyyaml>=6.0",
+    "httpx>=0.27",
+]
+gpu = [
+    "torch>=2.4",
+    "torchaudio>=2.4",
+    "audio-separator>=0.24",
+    "torchcrepe>=0.0.23",
+    "beat-this>=0.1",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["packages"]
+
+[tool.uv]
+package = true
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["."]
+
+[tool.ruff.lint.isort]
+known-first-party = ["packages"]
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "F",
+    "I",
+    "UP",
+    "B",
+    "SIM",
+    "RUF",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+no_implicit_optional = true
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]

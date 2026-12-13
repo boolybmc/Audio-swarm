@@ -1,0 +1,43 @@
+"""Frozen Pydantic v2 contract schemas re-exported for workspace-wide consumption."""
+
+from packages.contracts.models import (
+    ComputeTier,
+    CriticVerdict,
+    DJMetadataPlan,
+    DSPAnalysisReport,
+    ExportFormat,
+    FrozenContractModel,
+    GenreRecipe,
+    HotCue,
+    JobStatus,
+    JobTicket,
+    SegmentLabel,
+    SegmentMarker,
+    SynthesisEngine,
+    SynthesisMode,
+    SynthesisRequest,
+    SynthesisStage,
+    TargetGenre,
+    TrackManifest,
+)
+
+__all__ = [
+    "ComputeTier",
+    "CriticVerdict",
+    "DJMetadataPlan",
+    "DSPAnalysisReport",
+    "ExportFormat",
+    "FrozenContractModel",
+    "GenreRecipe",
+    "HotCue",
+    "JobStatus",
+    "JobTicket",
+    "SegmentLabel",
+    "SegmentMarker",
+    "SynthesisEngine",
+    "SynthesisMode",
+    "SynthesisRequest",
+    "SynthesisStage",
+    "TargetGenre",
+    "TrackManifest",
+]
