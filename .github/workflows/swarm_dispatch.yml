@@ -1,0 +1,81 @@
+name: Audio Swarm Dispatch
+
+# Strictly event-driven ($0/month guardrail — NEVER add a `schedule:` cron trigger).
+on:
+  repository_dispatch:
+    types:
+      - new_track_ingest
+  workflow_dispatch:
+    inputs:
+      original_filename:
+        description: "Filename in Google Drive /Input"
+        required: true
+        type: string
+      target_genre:
+        description: "Target club genre"
+        required: true
+        default: "uk_garage"
+        type: choice
+        options:
+          - uk_garage
+          - speed_garage
+          - bassline
+          - tech_house
+      rights_attestation_confirmed:
+        description: "Confirm track is owned/licensed/private DJ prep only"
+        required: true
+        default: false
+        type: boolean
+      is_private_unreleased:
+        description: "Keep private/unreleased (skips external Gemini audio critic)"
+        required: false
+        default: true
+        type: boolean
+      tutorial_youtube_url:
+        description: "Optional YouTube tutorial reference URL"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  run-swarm-orchestrator:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system audio tools (ffmpeg, rubberband-cli, gpac/MP4Box)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg rubberband-cli gpac libsndfile1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12 and sync hub/dev dependencies
+        run: |
+          uv python install 3.12
+          uv sync --frozen --group dev --group hub
+
+      - name: Run Audio-swarm $0 orchestrator CLI and update SUMMARY.md
+        env:
+          INPUT_FILENAME: ${{ github.event.client_payload.original_filename || inputs.original_filename }}
+          TARGET_GENRE: ${{ github.event.client_payload.target_genre || inputs.target_genre || 'uk_garage' }}
+          RIGHTS_CONFIRMED: ${{ github.event.client_payload.rights_attestation_confirmed || inputs.rights_attestation_confirmed || 'false' }}
+          PRIVATE_UNRELEASED: ${{ github.event.client_payload.is_private_unreleased || inputs.is_private_unreleased || 'true' }}
+          TUTORIAL_YOUTUBE_URL: ${{ github.event.client_payload.tutorial_youtube_url || inputs.tutorial_youtube_url || '' }}
+        run: |
+          uv run python -m packages.orchestrator.runner \
+            --filename "$INPUT_FILENAME" \
+            --genre "$TARGET_GENRE" \
+            --rights-confirmed "$RIGHTS_CONFIRMED" \
+            --private-unreleased "$PRIVATE_UNRELEASED" \
+            --summary-path SUMMARY.md
+
+      - name: Publish SUMMARY.md to GitHub Step Summary
+        run: cat SUMMARY.md >> "$GITHUB_STEP_SUMMARY"

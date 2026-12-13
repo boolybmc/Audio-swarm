@@ -8,7 +8,7 @@
 - [x] **Wave 2 (Issues #2–#4):** `mcp_gdrive_byos`, `mcp_dsp_analyzer`, Neon `hive_mind`
 - [x] **Wave 3 (Issues #5–#7):** `mcp_dj_metadata_bridge`, `club_midside_master`, `mcp_tutorial_vision`
 - [x] **Wave 4 (Issues #8–#10):** `mcp_neural_synth`, LangGraph `swarm_graph` + 3-Gate Critic, Modal/Kaggle/Colab GPU workers
-- [ ] **Wave 5 (Issues #11–#12):** `$0` Compute Router, Apps Script watcher, `swarm_dispatch.yml`, OCI Hub + finalize `docs/index.html` live bindings
+- [x] **Wave 5 (Issues #11–#12):** `$0` Compute Router, Apps Script watcher, `swarm_dispatch.yml`, OCI Hub + finalize `docs/index.html` live bindings
 
 ---
 
@@ -105,3 +105,23 @@
   - `uv run mypy packages/`: `Success: no issues found in 38 source files` (exit 0)
   - `uv run pytest tests/unit tests/contracts -q`: `115 passed in 12.60s` (exit 0)
 - **Next Task:** Commit/push `feat/wave-4-synth-swarm-workers` and merge PR into `main`, then start **Wave 5 (Issues #11–#12)** (`$0` Compute Router, Apps Script watcher, `swarm_dispatch.yml`, OCI Hub + finalize `docs/index.html` live bindings).
+
+### Wave 5 (Issues #11–#12) — $0 Compute Router, Apps Script Watcher, Dispatch Workflow, OCI Hub & Mobile Panel (`2026-12-13T22:43:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High)
+- **Branch:** `feat/wave-5-router-hub-dispatch` (ready for commit/PR to `main`)
+- **Files Created / Modified:**
+  - `packages/orchestrator/`: `router.py`, `runner.py`, `hub_gateway.py`, `__init__.py`
+  - `scripts/apps_script/`: `drive_watcher.gs`, `README.md`
+  - `.github/workflows/swarm_dispatch.yml` (strictly `repository_dispatch` + `workflow_dispatch`, zero `schedule:` cron, `ubuntu-24.04`)
+  - `deploy/oci/`: `Dockerfile`, `docker-compose.yml`, `cloudflared-config.example.yml`, `README.md`
+  - `docs/index.html` (aligned `new_track_ingest` payload + `Recent Swarm Runs` reader; zero Web Audio/Canvas/WebGL/secrets)
+  - `SUMMARY.md` (initial platform status header)
+  - `tests/unit/`: `test_compute_router.py`, `test_hub_and_dispatch.py`
+  - `BUILD_LOG.md` (checked off Wave 5 and appended entry); deleted `wave5.txt`
+  - `packages/contracts/` untouched (frozen)
+- **Verification Outputs:**
+  - `uv run ruff check .`: `All checks passed!` (exit 0)
+  - `uv run ruff format --check .`: `59 files already formatted` (exit 0)
+  - `uv run mypy packages/`: `Success: no issues found in 41 source files` (exit 0)
+  - `uv run pytest tests/unit tests/contracts -q`: `122 passed in 9.32s` (exit 0)
+- **Next Task:** Commit/push `feat/wave-5-router-hub-dispatch` and merge PR into `main` to complete the $0/month Audio-swarm platform build.

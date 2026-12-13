@@ -1,0 +1,11 @@
+# Example Cloudflare Tunnel configuration for OCI Always-Free Hub.
+# Store real tunnel credentials outside Git; never commit secrets.
+tunnel: <YOUR_CLOUDFLARE_TUNNEL_UUID>
+credentials-file: /etc/cloudflared/<YOUR_CLOUDFLARE_TUNNEL_UUID>.json
+
+ingress:
+  - hostname: audio-hub.example.com
+    service: http://oci-hub:8080
+    originRequest:
+      noTLSVerify: false
+  - service: http_status:404
