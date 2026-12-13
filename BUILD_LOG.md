@@ -4,7 +4,7 @@
 
 ## Wave Progress Tracker
 - [x] **PR 0:** Guardrails (`AGENTS.md`), MCP configs, `compute_policy.yaml`, `BUILD_LOG.md`, starter `docs/index.html`
-- [ ] **Wave 1 (Issue #1):** Monorepo `uv` workspace & frozen Pydantic v2 contracts (`packages/contracts/`)
+- [x] **Wave 1 (Issue #1):** Monorepo `uv` workspace & frozen Pydantic v2 contracts (`packages/contracts/`)
 - [ ] **Wave 2 (Issues #2–#4):** `mcp_gdrive_byos`, `mcp_dsp_analyzer`, Neon `hive_mind`
 - [ ] **Wave 3 (Issues #5–#7):** `mcp_dj_metadata_bridge`, `club_midside_master`, `mcp_tutorial_vision`
 - [ ] **Wave 4 (Issues #8–#10):** `mcp_neural_synth`, LangGraph `swarm_graph` + 3-Gate Critic, Modal/Kaggle/Colab GPU workers
@@ -18,3 +18,22 @@
 - **Branch:** `main`
 - **Completed:** Installed `ffmpeg`, `rubberband-cli`, `gpac`, `uv`, and `agy`; created `AGENTS.md`, `.github/copilot-instructions.md`, `.agents/mcp_config.json`, `.mcp.json`, `config/compute_policy.yaml`, `.github/workflows/copilot-setup-steps.yml`, `BUILD_LOG.md`, and zero-backend `docs/index.html`.
 - **Next Task:** Run **Wave 1 (Issue #1)** on branch `feat/wave-1-contracts` to initialize `pyproject.toml` and freeze `packages/contracts/`.
+
+### Wave 1 (Issue #1) — Monorepo Skeleton & Frozen Pydantic v2 Contracts (`2026-12-12T17:26:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High)
+- **Branch:** `feat/wave-1-contracts` (not merged to `main`)
+- **Files Created / Modified:**
+  - `pyproject.toml`, `uv.lock`, `.python-version`, `.gitignore`
+  - `packages/__init__.py` and placeholder `__init__.py` modules for `mcp_gdrive_byos`, `mcp_dsp_analyzer`, `mcp_dj_metadata_bridge`, `club_midside_master`, `mcp_tutorial_vision`, `hive_mind`, `mcp_neural_synth`, `agents`, `orchestrator`
+  - `packages/contracts/models.py`, `packages/contracts/__init__.py`, `packages/contracts/py.typed`
+  - `.devcontainer/devcontainer.json`, `config/genre_recipes.json`
+  - `tests/contracts/test_schemas.py`, `tests/unit/.gitkeep`
+  - `BUILD_LOG.md`
+- **Verification Outputs:**
+  - `uv sync --frozen --group dev --group hub`: exit 0 (`Resolved 151 packages`, `Installed 97 packages` on CPython 3.12.3; zero banned packages in `uv.lock`)
+  - `uv run ruff check .`: `All checks passed!` (exit 0)
+  - `uv run ruff format --check .`: `17 files already formatted` (exit 0)
+  - `uv run mypy packages/`: `Success: no issues found in 12 source files` (exit 0)
+  - `uv run pytest tests/contracts -q`: `61 passed in 0.08s` (exit 0)
+  - `uv run pytest tests/unit tests/contracts -q`: `61 passed in 0.09s` (exit 0)
+- **Next Task:** Wave 2 (Issues #2–#4)
