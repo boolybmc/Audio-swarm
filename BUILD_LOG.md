@@ -7,7 +7,7 @@
 - [x] **Wave 1 (Issue #1):** Monorepo `uv` workspace & frozen Pydantic v2 contracts (`packages/contracts/`)
 - [x] **Wave 2 (Issues #2–#4):** `mcp_gdrive_byos`, `mcp_dsp_analyzer`, Neon `hive_mind`
 - [x] **Wave 3 (Issues #5–#7):** `mcp_dj_metadata_bridge`, `club_midside_master`, `mcp_tutorial_vision`
-- [ ] **Wave 4 (Issues #8–#10):** `mcp_neural_synth`, LangGraph `swarm_graph` + 3-Gate Critic, Modal/Kaggle/Colab GPU workers
+- [x] **Wave 4 (Issues #8–#10):** `mcp_neural_synth`, LangGraph `swarm_graph` + 3-Gate Critic, Modal/Kaggle/Colab GPU workers
 - [ ] **Wave 5 (Issues #11–#12):** `$0` Compute Router, Apps Script watcher, `swarm_dispatch.yml`, OCI Hub + finalize `docs/index.html` live bindings
 
 ---
@@ -88,3 +88,20 @@
   - `uv run mypy packages/`: `Success: no issues found in 28 source files` (exit 0)
   - `uv run pytest tests/unit tests/contracts -q`: `104 passed in 6.89s` (exit 0)
 - **Next Task:** Commit/push `feat/wave-3-dj-mastering-vision` and merge PR into `main`, then start **Wave 4 (Issues #8–#10)** (`mcp_neural_synth`, LangGraph `swarm_graph` + 3-Gate Critic, Modal/Kaggle/Colab GPU workers).
+
+### Wave 4 (Issues #8–#10) — Neural Synth, LangGraph 5-Agent Swarm & 3-Gate Critic, and $0 GPU Workers (`2026-12-13T22:33:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High)
+- **Branch:** `feat/wave-4-synth-swarm-workers` (ready for commit/PR to `main`)
+- **Files Created / Modified:**
+  - `packages/mcp_neural_synth/`: `engines.py`, `prompt_builder.py`, `server.py`, `__init__.py`
+  - `packages/agents/`: `critic.py`, `swarm_graph.py`, `__init__.py`
+  - `packages/workers/`: `modal_worker.py`, `kaggle_batch.py`, `hf_zerogpu.py`, `colab_manual.py`, `__init__.py`
+  - `tests/unit/`: `test_neural_synth.py`, `test_swarm_and_critic.py`, `test_gpu_workers.py`
+  - `BUILD_LOG.md` (checked off Wave 4 and appended entry); deleted `wave4.txt`
+  - `packages/contracts/` untouched (frozen); zero `torch`/`modal` runtime requirements in CPU/hub environment
+- **Verification Outputs:**
+  - `uv run ruff check .`: `All checks passed!` (exit 0)
+  - `uv run ruff format --check .`: `52 files already formatted` (exit 0)
+  - `uv run mypy packages/`: `Success: no issues found in 38 source files` (exit 0)
+  - `uv run pytest tests/unit tests/contracts -q`: `115 passed in 12.60s` (exit 0)
+- **Next Task:** Commit/push `feat/wave-4-synth-swarm-workers` and merge PR into `main`, then start **Wave 5 (Issues #11–#12)** (`$0` Compute Router, Apps Script watcher, `swarm_dispatch.yml`, OCI Hub + finalize `docs/index.html` live bindings).
