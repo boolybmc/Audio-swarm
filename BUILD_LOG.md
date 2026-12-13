@@ -5,7 +5,7 @@
 ## Wave Progress Tracker
 - [x] **PR 0:** Guardrails (`AGENTS.md`), MCP configs, `compute_policy.yaml`, `BUILD_LOG.md`, starter `docs/index.html`
 - [x] **Wave 1 (Issue #1):** Monorepo `uv` workspace & frozen Pydantic v2 contracts (`packages/contracts/`)
-- [ ] **Wave 2 (Issues #2–#4):** `mcp_gdrive_byos`, `mcp_dsp_analyzer`, Neon `hive_mind`
+- [x] **Wave 2 (Issues #2–#4):** `mcp_gdrive_byos`, `mcp_dsp_analyzer`, Neon `hive_mind`
 - [ ] **Wave 3 (Issues #5–#7):** `mcp_dj_metadata_bridge`, `club_midside_master`, `mcp_tutorial_vision`
 - [ ] **Wave 4 (Issues #8–#10):** `mcp_neural_synth`, LangGraph `swarm_graph` + 3-Gate Critic, Modal/Kaggle/Colab GPU workers
 - [ ] **Wave 5 (Issues #11–#12):** `$0` Compute Router, Apps Script watcher, `swarm_dispatch.yml`, OCI Hub + finalize `docs/index.html` live bindings
@@ -54,3 +54,20 @@
   - `uv run mypy packages/`: `Success: no issues found in 12 source files` (exit 0)
   - `uv run pytest tests/unit tests/contracts -q`: `61 passed in 0.08s` (exit 0)
 - **Next Task:** Commit/push Wave 1 CI fix & `Wave1.txt` removal to `feat/wave-1-contracts` (and merge to `main` since PR #1 was already merged), then start **Wave 2 (Issues #2–#4)** (`mcp_gdrive_byos`, `mcp_dsp_analyzer`, Neon `hive_mind`).
+
+### Wave 2 (Issues #2–#4) — Drive BYOS, DSP Analyzer, and Neon Hive Mind (`2026-12-13T22:06:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High)
+- **Branch:** `feat/wave-2-core-modules` (ready for commit/PR to `main`)
+- **Files Created / Modified:**
+  - `packages/mcp_gdrive_byos/`: `drive_client.py`, `b2_staging.py`, `scratch.py`, `server.py`, `__init__.py`
+  - `packages/mcp_dsp_analyzer/`: `dsp_metrics.py`, `gpu_adapter.py`, `analyzer.py`, `__init__.py`
+  - `packages/hive_mind/`: `schema.sql`, `store.py`, `__init__.py`
+  - `tests/unit/`: `test_gdrive_byos.py`, `test_dsp_analyzer.py`, `test_hive_mind.py`
+  - `BUILD_LOG.md` (checked off Wave 2 and appended entry); deleted `wave2.txt`
+  - `packages/contracts/` untouched (frozen)
+- **Verification Outputs:**
+  - `uv run ruff check .`: `All checks passed!` (exit 0)
+  - `uv run ruff format --check .`: `28 files already formatted` (exit 0)
+  - `uv run mypy packages/`: `Success: no issues found in 20 source files` (exit 0)
+  - `uv run pytest tests/unit tests/contracts -q`: `78 passed in 5.34s` (exit 0)
+- **Next Task:** Commit/push `feat/wave-2-core-modules` and merge PR into `main`, then start **Wave 3 (Issues #5–#7)** (`mcp_dj_metadata_bridge`, `club_midside_master`, `mcp_tutorial_vision`).
