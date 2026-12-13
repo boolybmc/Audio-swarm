@@ -1,0 +1,30 @@
+services:
+  oci-hub:
+    build:
+      context: ../..
+      dockerfile: deploy/oci/Dockerfile
+    container_name: audio-swarm-oci-hub
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      CF_ACCESS_CLIENT_ID: ${CF_ACCESS_CLIENT_ID}
+      CF_ACCESS_CLIENT_SECRET: ${CF_ACCESS_CLIENT_SECRET}
+      NEON_DATABASE_URL: ${NEON_DATABASE_URL}
+      B2_ENDPOINT_URL: ${B2_ENDPOINT_URL}
+      B2_BUCKET_NAME: ${B2_BUCKET_NAME}
+      B2_KEY_ID: ${B2_KEY_ID}
+      B2_APPLICATION_KEY: ${B2_APPLICATION_KEY}
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: audio-swarm-cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - oci-hub
