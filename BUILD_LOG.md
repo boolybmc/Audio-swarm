@@ -6,7 +6,7 @@
 - [x] **PR 0:** Guardrails (`AGENTS.md`), MCP configs, `compute_policy.yaml`, `BUILD_LOG.md`, starter `docs/index.html`
 - [x] **Wave 1 (Issue #1):** Monorepo `uv` workspace & frozen Pydantic v2 contracts (`packages/contracts/`)
 - [x] **Wave 2 (Issues #2–#4):** `mcp_gdrive_byos`, `mcp_dsp_analyzer`, Neon `hive_mind`
-- [ ] **Wave 3 (Issues #5–#7):** `mcp_dj_metadata_bridge`, `club_midside_master`, `mcp_tutorial_vision`
+- [x] **Wave 3 (Issues #5–#7):** `mcp_dj_metadata_bridge`, `club_midside_master`, `mcp_tutorial_vision`
 - [ ] **Wave 4 (Issues #8–#10):** `mcp_neural_synth`, LangGraph `swarm_graph` + 3-Gate Critic, Modal/Kaggle/Colab GPU workers
 - [ ] **Wave 5 (Issues #11–#12):** `$0` Compute Router, Apps Script watcher, `swarm_dispatch.yml`, OCI Hub + finalize `docs/index.html` live bindings
 
@@ -71,3 +71,20 @@
   - `uv run mypy packages/`: `Success: no issues found in 20 source files` (exit 0)
   - `uv run pytest tests/unit tests/contracts -q`: `78 passed in 5.34s` (exit 0)
 - **Next Task:** Commit/push `feat/wave-2-core-modules` and merge PR into `main`, then start **Wave 3 (Issues #5–#7)** (`mcp_dj_metadata_bridge`, `club_midside_master`, `mcp_tutorial_vision`).
+
+### Wave 3 (Issues #5–#7) — DJ Metadata Bridge, Club Mid/Side Master, and Tutorial Vision (`2026-12-13T22:25:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High)
+- **Branch:** `feat/wave-3-dj-mastering-vision` (ready for commit/PR to `main`)
+- **Files Created / Modified:**
+  - `packages/mcp_dj_metadata_bridge/`: `serato_tags.py`, `sanitizer.py`, `server.py`, `__init__.py`
+  - `packages/club_midside_master/`: `mastering.py`, `grid_lock.py`, `pipeline.py`, `__init__.py`
+  - `packages/mcp_tutorial_vision/`: `extractor.py`, `server.py`, `__init__.py`
+  - `tests/unit/`: `test_dj_metadata_bridge.py`, `test_club_midside_master.py`, `test_tutorial_vision.py`
+  - `BUILD_LOG.md` (checked off Wave 3 and appended entry); deleted `wave3.txt`
+  - `packages/contracts/` untouched (frozen); zero `pedalboard` HPF/Limiter and zero `yt-dlp` usage
+- **Verification Outputs:**
+  - `uv run ruff check .`: `All checks passed!` (exit 0)
+  - `uv run ruff format --check .`: `39 files already formatted` (exit 0)
+  - `uv run mypy packages/`: `Success: no issues found in 28 source files` (exit 0)
+  - `uv run pytest tests/unit tests/contracts -q`: `104 passed in 6.89s` (exit 0)
+- **Next Task:** Commit/push `feat/wave-3-dj-mastering-vision` and merge PR into `main`, then start **Wave 4 (Issues #8–#10)** (`mcp_neural_synth`, LangGraph `swarm_graph` + 3-Gate Critic, Modal/Kaggle/Colab GPU workers).
