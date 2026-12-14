@@ -1,20 +1,18 @@
 # SUMMARY.md — Audio-swarm Latest Job Status
 
-- **Updated (UTC):** `2026-12-14T03:23:36Z`
-- **Job ID:** `5f4c0cd1-be59-4243-ad7a-f7676e7b692b`
-- **Track ID:** `49745d42-4f48-488b-8a6c-fd5eda8b218e`
-- **Status:** `queued`
+- **Updated (UTC):** `2026-12-14T03:43:27Z`
+- **Job ID:** `1d44b4c7-5dde-4cb2-bc8f-5c1b1dea36f3`
+- **Track ID:** `4b9b3d35-0513-46ce-8f23-f01990564241`
+- **Status:** `failed`
 - **Compute Tier:** `modal_l4`
 - **Retries:** `0`
 - **Estimated Spend:** `$0.00` ($0/month guardrail)
-- **Execution Mode:** `offline_dry_run`
+- **Execution Mode:** `live`
+- **Live Readiness:** `drive=missing (GDRIVE_CLIENT_ID, GDRIVE_CLIENT_SECRET), b2=missing (B2_BUCKET_NAME), neon=set, gemini=set, modal=set`
 - **Routing Reason:** Selected Modal Starter L4 (spend $0.00/$28.00, active 0/2).
 
-## Track Manifest
-- **Filename:** `test_track.mp3`
-- **Target Genre:** `uk_garage`
-- **Rights Attestation Confirmed:** `True`
-- **Private / Unreleased:** `False`
+## Failure Diagnostics
+- **Error:** `LiveConfigurationError: Live mode required (--require-live) but required cloud credentials are missing: GDRIVE_CLIENT_ID, GDRIVE_CLIENT_SECRET, B2_BUCKET_NAME. Ensure GitHub Actions Repository Secrets are set.`
 
 ## Output Artifacts
 - _None yet_
