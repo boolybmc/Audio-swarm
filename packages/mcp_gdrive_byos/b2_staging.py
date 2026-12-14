@@ -3,13 +3,28 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import boto3  # type: ignore[import-untyped]
+
+_B2_ENDPOINT_REGION_RE = re.compile(r"s3\.([a-z0-9-]+)\.backblazeb2\.com", re.IGNORECASE)
+
+
+def _infer_b2_region(endpoint_url: str) -> str | None:
+    match = _B2_ENDPOINT_REGION_RE.search(endpoint_url)
+    return match.group(1) if match else None
+
+
+def _normalize_b2_endpoint(endpoint_url: str) -> str:
+    cleaned = endpoint_url.strip()
+    if cleaned and not cleaned.startswith(("http://", "https://")):
+        return f"https://{cleaned}"
+    return cleaned
 
 
 @dataclass(frozen=True)
@@ -19,26 +34,43 @@ class B2Config:
     endpoint_url: str
     bucket_name: str
     access_key_id: str
-    secret_access_key: str
+    secret_access_key: str = field(repr=False)
     region_name: str = "us-west-004"
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> B2Config:
         source = env if env is not None else os.environ
-        missing = [
-            key
-            for key in ("B2_ENDPOINT_URL", "B2_BUCKET_NAME", "B2_KEY_ID", "B2_APPLICATION_KEY")
-            if not source.get(key)
-        ]
+        endpoint_raw = (source.get("B2_ENDPOINT_URL") or "").strip()
+        bucket_name = (source.get("B2_BUCKET_NAME") or "").strip()
+        access_key_id = (source.get("B2_KEY_ID") or source.get("B2_ACCESS_KEY_ID") or "").strip()
+        secret_access_key = (
+            source.get("B2_APP_KEY") or source.get("B2_APPLICATION_KEY") or ""
+        ).strip()
+
+        missing: list[str] = []
+        if not endpoint_raw:
+            missing.append("B2_ENDPOINT_URL")
+        if not bucket_name:
+            missing.append("B2_BUCKET_NAME")
+        if not access_key_id:
+            missing.append("B2_KEY_ID")
+        if not secret_access_key:
+            missing.append("B2_APP_KEY")
         if missing:
             raise ValueError(f"Missing required B2 environment variables: {', '.join(missing)}")
 
+        endpoint_url = _normalize_b2_endpoint(endpoint_raw)
+        region_name = (
+            (source.get("B2_REGION") or "").strip()
+            or _infer_b2_region(endpoint_url)
+            or "us-west-004"
+        )
         return cls(
-            endpoint_url=source["B2_ENDPOINT_URL"],
-            bucket_name=source["B2_BUCKET_NAME"],
-            access_key_id=source["B2_KEY_ID"],
-            secret_access_key=source["B2_APPLICATION_KEY"],
-            region_name=source.get("B2_REGION", "us-west-004"),
+            endpoint_url=endpoint_url,
+            bucket_name=bucket_name,
+            access_key_id=access_key_id,
+            secret_access_key=secret_access_key,
+            region_name=region_name,
         )
 
 

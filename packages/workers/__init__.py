@@ -23,10 +23,12 @@ from packages.workers.kaggle_batch import (
     write_kaggle_bundle,
 )
 from packages.workers.modal_worker import (
+    ModalCredentials,
     ModalPolicyViolationError,
     ModalStarterPolicy,
     ModalWorkerConfig,
     build_modal_function_kwargs,
+    load_modal_credentials_from_env,
     load_modal_policy,
     validate_modal_config,
 )
@@ -40,6 +42,7 @@ __all__ = [
     "KaggleBatchSpec",
     "KagglePolicyViolationError",
     "ManualColabPolicy",
+    "ModalCredentials",
     "ModalPolicyViolationError",
     "ModalStarterPolicy",
     "ModalWorkerConfig",
@@ -50,6 +53,7 @@ __all__ = [
     "load_colab_policy",
     "load_hf_zerogpu_policy",
     "load_kaggle_policy",
+    "load_modal_credentials_from_env",
     "load_modal_policy",
     "validate_kaggle_spec",
     "validate_modal_config",

@@ -10,6 +10,7 @@ from packages.mcp_gdrive_byos.drive_client import (
     RightsAttestationError,
     enforce_rights_attestation,
     load_oauth_credentials,
+    load_oauth_credentials_from_env,
     run_interactive_oauth_flow,
 )
 from packages.mcp_gdrive_byos.scratch import ScratchWorkspace, scratch_workspace
@@ -28,6 +29,7 @@ __all__ = [
     "ScratchWorkspace",
     "enforce_rights_attestation",
     "load_oauth_credentials",
+    "load_oauth_credentials_from_env",
     "run_interactive_oauth_flow",
     "scratch_workspace",
 ]

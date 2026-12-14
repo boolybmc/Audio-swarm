@@ -117,6 +117,17 @@ def build_extraction_prompt(target_genre: TargetGenre) -> str:
     )
 
 
+def resolve_gemini_api_key(env: Mapping[str, str] | None = None) -> str:
+    """Resolve the Gemini API key from `GEMINI_API_KEY` (fallback `GOOGLE_API_KEY`)."""
+    source = env if env is not None else os.environ
+    api_key = (source.get("GEMINI_API_KEY") or source.get("GOOGLE_API_KEY") or "").strip()
+    if not api_key:
+        raise RecipeExtractionError(
+            "GEMINI_API_KEY is required when no injected Gemini client is provided"
+        )
+    return api_key
+
+
 class GoogleGenAIVideoClient:
     """Production `google-genai` client sending YouTube URLs directly to Gemini."""
 
@@ -124,11 +135,7 @@ class GoogleGenAIVideoClient:
         if client is not None:
             self._client = client
         else:
-            resolved_key = api_key or os.environ.get("GEMINI_API_KEY")
-            if not resolved_key:
-                raise RecipeExtractionError(
-                    "GEMINI_API_KEY is required when no injected Gemini client is provided"
-                )
+            resolved_key = (api_key or "").strip() or resolve_gemini_api_key()
             self._client = genai.Client(api_key=resolved_key)
 
     def generate_recipe_json(

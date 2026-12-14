@@ -125,3 +125,22 @@
   - `uv run mypy packages/`: `Success: no issues found in 41 source files` (exit 0)
   - `uv run pytest tests/unit tests/contracts -q`: `122 passed in 9.32s` (exit 0)
 - **Next Task:** Commit/push `feat/wave-5-router-hub-dispatch` and merge PR into `main` to complete the $0/month Audio-swarm platform build.
+
+### Live Cloud Secrets & SUMMARY.md Auto-Commit Wiring (`2026-12-14T03:04:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High)
+- **Branch:** `fix/wire-live-secrets-and-summary` (ready for confirmation before commit/merge)
+- **Files Modified / Deleted:**
+  - `.github/workflows/swarm_dispatch.yml` — mapped all 11 `${{ secrets.* }}` into orchestrator `env:`, fixed `PRIVATE_UNRELEASED` and `RIGHTS_CONFIRMED` boolean expressions via `format('{0}', ...)` so explicit `false` is preserved, forwarded `--tutorial-youtube-url "$TUTORIAL_YOUTUBE_URL"`, and added final `[skip ci]` commit/push step for `SUMMARY.md` (zero `schedule:` triggers, `runs-on: ubuntu-24.04`).
+  - `packages/mcp_gdrive_byos/`: `b2_staging.py` (`B2_APP_KEY` + fallback `B2_APPLICATION_KEY`, `B2_KEY_ID` + fallback `B2_ACCESS_KEY_ID`, region auto-inference, `repr=False` secret), `drive_client.py` (`load_oauth_credentials_from_env` for `GDRIVE_*`, OAuth refresh fix when `token=None`), `__init__.py`.
+  - `packages/hive_mind/`: `store.py` (`resolve_neon_dsn`, `HiveMindStore.from_env`, `AsyncHiveMindStore.from_env`, safe fresh-DB `pgvector` registration on `apply_schema`), `__init__.py`.
+  - `packages/mcp_tutorial_vision/`: `extractor.py` (`resolve_gemini_api_key`), `__init__.py`.
+  - `packages/workers/`: `modal_worker.py` (`ModalCredentials` with `repr=False` secret, `load_modal_credentials_from_env`), `__init__.py`.
+  - `packages/orchestrator/`: `runner.py` (`--tutorial-youtube-url`, `has_live_cloud_env`, `run_cli_orchestration`, live Drive `/Input` -> rights check -> B2 staging -> Neon state/leases -> DSP/swarm/mastering/Serato tagging -> Drive `/Output` upload -> `SUMMARY.md` with clean offline fallback & zero secret leakage), `__init__.py`.
+  - `tests/unit/test_hub_and_dispatch.py` — added offline unit tests verifying workflow YAML/secrets/`PRIVATE_UNRELEASED`/`--tutorial-youtube-url`/`[skip ci]`, all 11 secret env-var loaders, and end-to-end live-wired + offline fallback `runner.py` execution.
+  - Deleted `wire_live.txt`; `packages/contracts/` untouched (frozen).
+- **Verification Outputs:**
+  - `uv run ruff check .`: `All checks passed!` (exit 0)
+  - `uv run ruff format --check .`: `60 files already formatted` (exit 0)
+  - `uv run mypy packages/`: `Success: no issues found in 41 source files` (exit 0)
+  - `uv run pytest tests/unit tests/contracts -q`: `124 passed, 4 warnings in 10.51s` (exit 0)
+- **Next Task:** Confirm and commit/push `fix/wire-live-secrets-and-summary` and merge PR into `main`, then trigger a live test run via `workflow_dispatch` or `docs/index.html`.
