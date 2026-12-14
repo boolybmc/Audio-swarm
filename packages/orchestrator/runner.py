@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
+import re
+import shutil
 import subprocess
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -15,9 +19,14 @@ import numpy as np
 import soundfile as sf  # type: ignore[import-untyped]
 
 from packages.agents import CalibratedThreeGateCritic, SwarmDependencies, run_swarm_pipeline
-from packages.club_midside_master import MasteringConfig, run_club_mastering_chain
+from packages.club_midside_master import (
+    MasteringConfig,
+    master_for_club,
+    run_club_mastering_chain,
+)
 from packages.contracts import (
     CriticVerdict,
+    DJMetadataPlan,
     DSPAnalysisReport,
     GenreRecipe,
     JobTicket,
@@ -25,7 +34,8 @@ from packages.contracts import (
     TrackManifest,
 )
 from packages.hive_mind import HiveMindStore, load_seed_recipes
-from packages.mcp_dsp_analyzer import load_stereo_audio, to_mono
+from packages.mcp_dj_metadata_bridge import DJMetadataBridgeMCPServer, write_dj_metadata_tags
+from packages.mcp_dsp_analyzer import analyze_track, load_stereo_audio, to_mono
 from packages.mcp_gdrive_byos import (
     B2Config,
     B2StagingClient,
@@ -33,7 +43,6 @@ from packages.mcp_gdrive_byos import (
     GoogleDriveBYOSClient,
     ScratchWorkspace,
     enforce_rights_attestation,
-    load_oauth_credentials_from_env,
 )
 from packages.mcp_neural_synth import (
     ConditioningPayload,
@@ -53,6 +62,58 @@ from packages.orchestrator.router import (
     apply_route_to_ticket,
 )
 from packages.workers import build_manual_colab_bundle, load_modal_credentials_from_env
+
+_SECRET_ENV_KEYS: tuple[str, ...] = (
+    "NEON_DATABASE_URL",
+    "DATABASE_URL",
+    "B2_KEY_ID",
+    "B2_ACCESS_KEY_ID",
+    "B2_APP_KEY",
+    "B2_APPLICATION_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "GDRIVE_CLIENT_ID",
+    "GDRIVE_CLIENT_SECRET",
+    "GDRIVE_REFRESH_TOKEN",
+    "MODAL_TOKEN_ID",
+    "MODAL_TOKEN_SECRET",
+    "CF_ACCESS_CLIENT_SECRET",
+)
+_DRIVE_FILE_URL_RE = re.compile(r"/file/d/([A-Za-z0-9_-]+)")
+_URL_CRED_RE = re.compile(r"(://[^:\s/@]+:)([^@\s/]+)(@)")
+_BEARER_TOKEN_RE = re.compile(r"(Bearer\s+)([A-Za-z0-9._~+/=-]+)", re.IGNORECASE)
+_SENSITIVE_PARAM_RE = re.compile(
+    r"((?:refresh_token|client_secret|api_key|key|token|password|secret)=)([^&\s'\"]+)",
+    re.IGNORECASE,
+)
+
+
+class LiveConfigurationError(RuntimeError):
+    """Raised when `--require-live` is set but required live cloud credentials are missing."""
+
+
+@dataclass(frozen=True)
+class LiveReadinessReport:
+    """Boolean readiness status for each cloud dependency group (never holds secret values)."""
+
+    drive_ready: bool
+    b2_ready: bool
+    neon_ready: bool
+    gemini_ready: bool
+    modal_ready: bool
+    missing_drive_vars: tuple[str, ...] = ()
+    missing_b2_vars: tuple[str, ...] = ()
+    missing_neon_vars: tuple[str, ...] = ()
+    missing_gemini_vars: tuple[str, ...] = ()
+    missing_modal_vars: tuple[str, ...] = ()
+
+    @property
+    def core_live_ready(self) -> bool:
+        return self.drive_ready and self.b2_ready and self.neon_ready
+
+    @property
+    def missing_core_vars(self) -> tuple[str, ...]:
+        return self.missing_drive_vars + self.missing_b2_vars + self.missing_neon_vars
 
 
 @dataclass(frozen=True)
@@ -159,72 +220,212 @@ class SpectralAnchorCLAP2Scorer:
         return round(max(0.0, min(1.0, anchor_sim)), 4), round(text_sim, 4)
 
 
+def inspect_live_readiness(env: Mapping[str, str] | None = None) -> LiveReadinessReport:
+    """Inspect presence of all 11 cloud env vars without ever exposing secret values."""
+    source = env if env is not None else os.environ
+
+    missing_drive = tuple(
+        key
+        for key in ("GDRIVE_CLIENT_ID", "GDRIVE_CLIENT_SECRET", "GDRIVE_REFRESH_TOKEN")
+        if not (source.get(key) or "").strip()
+    )
+
+    missing_b2_list: list[str] = []
+    if not (source.get("B2_ENDPOINT_URL") or "").strip():
+        missing_b2_list.append("B2_ENDPOINT_URL")
+    if not (source.get("B2_BUCKET_NAME") or "").strip():
+        missing_b2_list.append("B2_BUCKET_NAME")
+    if not (source.get("B2_KEY_ID") or source.get("B2_ACCESS_KEY_ID") or "").strip():
+        missing_b2_list.append("B2_KEY_ID")
+    if not (source.get("B2_APP_KEY") or source.get("B2_APPLICATION_KEY") or "").strip():
+        missing_b2_list.append("B2_APP_KEY")
+    missing_b2 = tuple(missing_b2_list)
+
+    missing_neon = (
+        ()
+        if (source.get("NEON_DATABASE_URL") or source.get("DATABASE_URL") or "").strip()
+        else ("NEON_DATABASE_URL",)
+    )
+    missing_gemini = (
+        ()
+        if (source.get("GEMINI_API_KEY") or source.get("GOOGLE_API_KEY") or "").strip()
+        else ("GEMINI_API_KEY",)
+    )
+    missing_modal = tuple(
+        key
+        for key in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET")
+        if not (source.get(key) or "").strip()
+    )
+
+    return LiveReadinessReport(
+        drive_ready=len(missing_drive) == 0,
+        b2_ready=len(missing_b2) == 0,
+        neon_ready=len(missing_neon) == 0,
+        gemini_ready=len(missing_gemini) == 0,
+        modal_ready=len(missing_modal) == 0,
+        missing_drive_vars=missing_drive,
+        missing_b2_vars=missing_b2,
+        missing_neon_vars=missing_neon,
+        missing_gemini_vars=missing_gemini,
+        missing_modal_vars=missing_modal,
+    )
+
+
+def format_live_readiness(
+    report: LiveReadinessReport,
+    *,
+    injected_drive: bool = False,
+    injected_b2: bool = False,
+    injected_neon: bool = False,
+) -> str:
+    """Format a secret-free diagnostic line showing `set`/`missing` per env var group."""
+
+    def _fmt(name: str, ready: bool, missing: tuple[str, ...]) -> str:
+        if ready:
+            return f"{name}=set"
+        if missing:
+            return f"{name}=missing ({', '.join(missing)})"
+        return f"{name}=missing"
+
+    parts = [
+        _fmt("drive", report.drive_ready or injected_drive, report.missing_drive_vars),
+        _fmt("b2", report.b2_ready or injected_b2, report.missing_b2_vars),
+        _fmt("neon", report.neon_ready or injected_neon, report.missing_neon_vars),
+        _fmt("gemini", report.gemini_ready, report.missing_gemini_vars),
+        _fmt("modal", report.modal_ready, report.missing_modal_vars),
+    ]
+    return ", ".join(parts)
+
+
 def has_live_cloud_env(env: Mapping[str, str] | None = None) -> bool:
     """Return True when all required Google Drive, Backblaze B2, and Neon env vars are set."""
+    return inspect_live_readiness(env).core_live_ready
+
+
+def sanitize_error_message(
+    exc: BaseException,
+    env: Mapping[str, str] | None = None,
+) -> str:
+    """Format an exception message while redacting any secret values or credential tokens."""
     source = env if env is not None else os.environ
-    has_drive = all(
-        bool((source.get(key) or "").strip())
-        for key in ("GDRIVE_CLIENT_ID", "GDRIVE_CLIENT_SECRET", "GDRIVE_REFRESH_TOKEN")
-    )
-    has_b2 = (
-        bool((source.get("B2_ENDPOINT_URL") or "").strip())
-        and bool((source.get("B2_BUCKET_NAME") or "").strip())
-        and bool((source.get("B2_KEY_ID") or source.get("B2_ACCESS_KEY_ID") or "").strip())
-        and bool((source.get("B2_APP_KEY") or source.get("B2_APPLICATION_KEY") or "").strip())
-    )
-    has_neon = bool((source.get("NEON_DATABASE_URL") or source.get("DATABASE_URL") or "").strip())
-    return has_drive and has_b2 and has_neon
+    raw = f"{type(exc).__name__}: {exc}"
+    cleaned = " ".join(raw.split())
+
+    for key in _SECRET_ENV_KEYS:
+        secret_val = (source.get(key) or "").strip()
+        if len(secret_val) >= 4 and secret_val in cleaned:
+            cleaned = cleaned.replace(secret_val, f"<redacted:{key}>")
+
+    cleaned = _URL_CRED_RE.sub(r"\1***\3", cleaned)
+    cleaned = _BEARER_TOKEN_RE.sub(r"\1<redacted>", cleaned)
+    cleaned = _SENSITIVE_PARAM_RE.sub(r"\1<redacted>", cleaned)
+
+    if len(cleaned) > 600:
+        cleaned = cleaned[:597] + "..."
+    return cleaned
 
 
-def _has_modal_env(env: Mapping[str, str] | None = None) -> bool:
-    source = env if env is not None else os.environ
-    return bool((source.get("MODAL_TOKEN_ID") or "").strip()) and bool(
-        (source.get("MODAL_TOKEN_SECRET") or "").strip()
-    )
-
-
-def _has_gemini_env(env: Mapping[str, str] | None = None) -> bool:
-    source = env if env is not None else os.environ
-    return bool((source.get("GEMINI_API_KEY") or source.get("GOOGLE_API_KEY") or "").strip())
-
-
-def _ensure_stereo_wav(source_path: Path, converted_wav_path: Path) -> tuple[Path, int, float]:
-    """Ensure an audio file is readable by soundfile, transcoding via ffmpeg if needed."""
-    try:
-        info = sf.info(str(source_path))
-        if info.frames > 0 and info.samplerate > 0:
-            return source_path, int(info.samplerate), max(0.1, float(info.duration))
-    except Exception:
-        pass
-
+def _decode_to_48k_stereo_wav(
+    source_path: Path,
+    converted_wav_path: Path,
+) -> tuple[Path, int, float]:
+    """Decode `.mp3`, `.wav`, or `.aiff` inputs cleanly to 48 kHz stereo 24-bit PCM WAV."""
     converted_wav_path.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
+    ffmpeg_bin = shutil.which("ffmpeg")
+
+    if ffmpeg_bin is not None:
+        proc = subprocess.run(
+            [
+                ffmpeg_bin,
+                "-y",
+                "-v",
+                "error",
+                "-i",
+                str(source_path),
+                "-ac",
+                "2",
+                "-ar",
+                "48000",
+                "-c:a",
+                "pcm_s24le",
+                str(converted_wav_path),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            stderr = (proc.stderr or "").strip() or f"exit code {proc.returncode}"
+            raise RuntimeError(
+                f"ffmpeg failed to decode '{source_path.name}' to 48kHz stereo WAV: {stderr}"
+            )
+        info = sf.info(str(converted_wav_path))
+        return converted_wav_path, int(info.samplerate), max(0.1, float(info.duration))
+
+    # Defensive fallback if ffmpeg is unavailable in a minimal test environment
+    if source_path.suffix.lower() == ".mp3":
+        raise RuntimeError(
+            f"ffmpeg is required to decode MP3 file '{source_path.name}' to 48kHz stereo WAV"
+        )
+    stereo, sample_rate = load_stereo_audio(source_path)
+    sf.write(str(converted_wav_path), stereo, sample_rate, subtype="PCM_24", format="WAV")
+    info = sf.info(str(converted_wav_path))
+    return converted_wav_path, int(info.samplerate), max(0.1, float(info.duration))
+
+
+def _encode_tagged_mp3(
+    source_audio_path: Path,
+    mp3_output_path: Path,
+    plan: DJMetadataPlan,
+    report: DSPAnalysisReport,
+) -> Path | None:
+    """Encode a 320 kbps stereo MP3 preview from the master and write Serato/ID3 tags."""
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin is None:
+        return None
+
+    mp3_output_path.parent.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.run(
         [
-            "ffmpeg",
+            ffmpeg_bin,
             "-y",
             "-v",
             "error",
             "-i",
-            str(source_path),
+            str(source_audio_path),
             "-ac",
             "2",
             "-ar",
             "48000",
             "-c:a",
-            "pcm_s24le",
-            str(converted_wav_path),
+            "libmp3lame",
+            "-b:a",
+            "320k",
+            str(mp3_output_path),
         ],
-        check=True,
+        capture_output=True,
+        text=True,
+        check=False,
     )
-    info = sf.info(str(converted_wav_path))
-    return converted_wav_path, int(info.samplerate), max(0.1, float(info.duration))
+    if proc.returncode != 0 or not mp3_output_path.is_file():
+        return None
+
+    write_dj_metadata_tags(
+        mp3_output_path,
+        plan,
+        downbeat_sec=report.downbeat_sec,
+        autogain_db=0.0,
+        bpm_lock=True,
+        key_musical=report.key_musical,
+    )
+    return mp3_output_path
 
 
 def _find_input_track_entry(
     entries: Sequence[Mapping[str, object]],
     filename: str,
 ) -> Mapping[str, object]:
-    """Locate a track in Drive `/Input` by exact filename (with case-insensitive fallback)."""
+    """Locate a track in Drive `Audio-swarm/Input` by exact name, case-insensitive name, or URL."""
     target = filename.strip()
     for entry in entries:
         if str(entry.get("name", "")) == target:
@@ -233,7 +434,59 @@ def _find_input_track_entry(
     for entry in entries:
         if str(entry.get("name", "")).lower() == target_lower:
             return entry
-    raise FileNotFoundError(f"Track '{filename}' not found in Google Drive /Input")
+
+    # Support Drive share URL if accidentally passed instead of plain filename
+    url_match = _DRIVE_FILE_URL_RE.search(target)
+    if url_match is not None:
+        wanted_id = url_match.group(1)
+        for entry in entries:
+            if str(entry.get("file_id", "")) == wanted_id:
+                return entry
+
+    available = [str(e.get("name", "")) for e in entries[:10]]
+    preview = ", ".join(available) if available else "none"
+    raise FileNotFoundError(
+        f"Track '{filename}' not found in Google Drive Audio-swarm/Input "
+        f"(found {len(entries)} file(s): {preview})"
+    )
+
+
+def _select_live_genre_recipe(
+    genre: TargetGenre,
+    analysis: DSPAnalysisReport,
+    *,
+    hive_mind_store: HiveMindStore | None = None,
+    priority_recipes: Sequence[GenreRecipe] = (),
+) -> GenreRecipe:
+    """Select the best matching `GenreRecipe` from tutorial extractions, Neon, or seeds."""
+    for recipe in priority_recipes:
+        if recipe.genre == genre:
+            return recipe
+
+    if hive_mind_store is not None:
+        query_embedding = [
+            analysis.bpm / 140.0,
+            analysis.swing_ratio_pct / 75.0,
+            abs(analysis.integrated_lufs) / 20.0,
+        ]
+        try:
+            matches = hive_mind_store.search_similar_recipes(
+                query_embedding,
+                genre=genre,
+                limit=1,
+            )
+            if matches:
+                return matches[0][0]
+        except Exception:
+            pass
+
+    seed_recipes = load_seed_recipes()
+    for recipe in seed_recipes:
+        if recipe.genre == genre:
+            return recipe
+    if seed_recipes:
+        return seed_recipes[0]
+    raise RuntimeError(f"No GenreRecipe available for target genre '{genre}'")
 
 
 def build_default_swarm_dependencies(
@@ -261,6 +514,9 @@ def render_summary_markdown(
     route_decision: RouteDecision | None = None,
     tutorial_youtube_url: str | None = None,
     execution_mode: str | None = None,
+    live_readiness: str | None = None,
+    neural_synthesis_note: str | None = None,
+    error_message: str | None = None,
     timestamp_utc: str | None = None,
 ) -> str:
     """Render deterministic mobile-friendly Markdown for `SUMMARY.md` (zero secrets)."""
@@ -280,8 +536,23 @@ def render_summary_markdown(
     if execution_mode:
         lines.append(f"- **Execution Mode:** `{execution_mode}`")
 
+    if live_readiness:
+        lines.append(f"- **Live Readiness:** `{live_readiness}`")
+
     if route_decision is not None:
         lines.append(f"- **Routing Reason:** {route_decision.reason}")
+
+    if neural_synthesis_note:
+        lines.append(f"- **Neural Synthesis:** {neural_synthesis_note}")
+
+    if error_message:
+        lines.extend(
+            [
+                "",
+                "## Failure Diagnostics",
+                f"- **Error:** `{error_message}`",
+            ]
+        )
 
     if manifest is not None:
         lines.extend(
@@ -360,6 +631,8 @@ def run_orchestrated_job(
     colab_output_dir: Path | None = None,
     tutorial_youtube_url: str | None = None,
     execution_mode: str | None = None,
+    live_readiness: str | None = None,
+    neural_synthesis_note: str | None = None,
     lease_owner: str = "github-actions-orchestrator",
     job_id: UUID | None = None,
 ) -> OrchestratorRunResult:
@@ -439,7 +712,9 @@ def run_orchestrated_job(
                         updated_artifacts["drive_output_filename"] = str(
                             published.get("name", remote_name)
                         )
-                        # Normalize ephemeral scratch paths to clean artifact filenames
+                        if published.get("web_view_link"):
+                            updated_artifacts["drive_output_link"] = str(published["web_view_link"])
+                        updated_artifacts["drive_output_status"] = "uploaded"
                         if "master_wav" in updated_artifacts:
                             updated_artifacts["master_wav"] = Path(
                                 updated_artifacts["master_wav"]
@@ -463,6 +738,8 @@ def run_orchestrated_job(
         route_decision=decision,
         tutorial_youtube_url=tutorial_youtube_url,
         execution_mode=execution_mode,
+        live_readiness=live_readiness,
+        neural_synthesis_note=neural_synthesis_note,
     )
     written_path = (
         write_summary_markdown(summary_path, summary_md) if summary_path is not None else None
@@ -478,6 +755,36 @@ def run_orchestrated_job(
     )
 
 
+def _write_failure_summary(
+    *,
+    summary_path: Path,
+    ticket: JobTicket,
+    route_decision: RouteDecision,
+    execution_mode: str,
+    live_readiness: str,
+    error_message: str,
+    manifest: TrackManifest | None = None,
+    dsp_report: DSPAnalysisReport | None = None,
+    verdict: CriticVerdict | None = None,
+    tutorial_youtube_url: str | None = None,
+    neural_synthesis_note: str | None = None,
+) -> Path:
+    failed_ticket = ticket.model_copy(update={"status": "failed"})
+    summary_md = render_summary_markdown(
+        failed_ticket,
+        manifest=manifest,
+        verdict=verdict,
+        dsp_report=dsp_report,
+        route_decision=route_decision,
+        tutorial_youtube_url=tutorial_youtube_url,
+        execution_mode=execution_mode,
+        live_readiness=live_readiness,
+        neural_synthesis_note=neural_synthesis_note,
+        error_message=error_message,
+    )
+    return write_summary_markdown(summary_path, summary_md)
+
+
 def run_cli_orchestration(
     *,
     filename: str,
@@ -487,6 +794,7 @@ def run_cli_orchestration(
     workload: WorkloadType = "drop_preview_16bar",
     summary_path: Path = Path("SUMMARY.md"),
     tutorial_youtube_url: str = "",
+    require_live: bool = False,
     env: Mapping[str, str] | None = None,
     drive_client: GoogleDriveBYOSClient | None = None,
     b2_client: B2StagingClient | None = None,
@@ -494,21 +802,73 @@ def run_cli_orchestration(
     tutorial_extractor: TutorialVisionExtractor | None = None,
     swarm_deps: SwarmDependencies | None = None,
     scratch_base_dir: Path | None = None,
+    lease_owner: str = "github-actions-orchestrator",
 ) -> OrchestratorRunResult:
     """Execute live cloud pipeline when live env/clients exist, else offline deterministic mode."""
     source_env = env if env is not None else os.environ
+    readiness = inspect_live_readiness(source_env)
+    readiness_line = format_live_readiness(
+        readiness,
+        injected_drive=drive_client is not None,
+        injected_b2=b2_client is not None,
+        injected_neon=hive_mind_store is not None,
+    )
+
+    router = ZeroDollarComputeRouter()
+    decision = router.route(workload)
+    track_id = uuid4()
+    job_id = uuid4()
+    ticket = apply_route_to_ticket(
+        JobTicket(
+            job_id=job_id,
+            track_id=track_id,
+            status=decision.ticket_status,
+            compute_tier=decision.compute_tier,
+            estimated_cost_usd=0.0,
+        ),
+        decision,
+    )
+
     canonical_tutorial_url: str | None = None
     cleaned_tutorial = tutorial_youtube_url.strip()
     if cleaned_tutorial:
-        canonical_tutorial_url = validate_youtube_url(cleaned_tutorial)
+        try:
+            canonical_tutorial_url = validate_youtube_url(cleaned_tutorial)
+        except Exception as exc:
+            err_msg = sanitize_error_message(exc, source_env)
+            _write_failure_summary(
+                summary_path=summary_path,
+                ticket=ticket,
+                route_decision=decision,
+                execution_mode="live" if require_live else "offline_dry_run",
+                live_readiness=readiness_line,
+                error_message=err_msg,
+            )
+            raise
 
     injected_live = (
         drive_client is not None and b2_client is not None and hive_mind_store is not None
     )
-    live_mode = injected_live or has_live_cloud_env(source_env)
+    live_mode = injected_live or readiness.core_live_ready
 
     if not live_mode:
-        track_id = uuid4()
+        if require_live:
+            missing_names = ", ".join(readiness.missing_core_vars)
+            err = LiveConfigurationError(
+                f"Live mode required (--require-live) but required cloud credentials are "
+                f"missing: {missing_names}. Ensure GitHub Actions Repository Secrets are set."
+            )
+            _write_failure_summary(
+                summary_path=summary_path,
+                ticket=ticket,
+                route_decision=decision,
+                execution_mode="live",
+                live_readiness=readiness_line,
+                error_message=sanitize_error_message(err, source_env),
+                tutorial_youtube_url=canonical_tutorial_url,
+            )
+            raise err
+
         manifest = TrackManifest(
             track_id=track_id,
             source_drive_file_id=f"dispatch:{filename}",
@@ -526,46 +886,84 @@ def run_cli_orchestration(
             summary_path=summary_path,
             tutorial_youtube_url=canonical_tutorial_url,
             execution_mode="offline_dry_run",
+            live_readiness=readiness_line,
+            job_id=job_id,
         )
 
     # Live cloud execution mode
     owns_drive = drive_client is None
     owns_store = hive_mind_store is None
-
-    resolved_drive = (
-        drive_client
-        if drive_client is not None
-        else GoogleDriveBYOSClient(load_oauth_credentials_from_env(source_env))
-    )
-    resolved_b2 = (
-        b2_client if b2_client is not None else B2StagingClient(B2Config.from_env(source_env))
-    )
-    resolved_store = (
-        hive_mind_store if hive_mind_store is not None else HiveMindStore.from_env(source_env)
-    )
-    gdrive_server = GDriveBYOSMCPServer(
-        resolved_drive,
-        resolved_b2,
-        scratch_base_dir=scratch_base_dir,
-    )
-
-    # Validate Modal token pair if configured without logging secrets
-    modal_available = _has_modal_env(source_env)
-    if modal_available:
-        load_modal_credentials_from_env(source_env)
+    resolved_drive: GoogleDriveBYOSClient | None = drive_client
+    resolved_b2: B2StagingClient | None = b2_client
+    resolved_store: HiveMindStore | None = hive_mind_store
+    lease_acquired = False
+    manifest_for_summary: TrackManifest | None = None
+    dsp_report_for_summary: DSPAnalysisReport | None = None
+    verdict_for_summary: CriticVerdict | None = None
+    neural_synth_note: str | None = None
 
     try:
+        # 1. Enforce rights attestation gate before any Drive download or B2 upload
+        enforce_rights_attestation(
+            {
+                "track_id": str(track_id),
+                "source_drive_file_id": "pending-lookup",
+                "source_sha256": "0" * 64,
+                "original_filename": filename,
+                "staging_b2_key": f"staging/{track_id}/{filename}",
+                "duration_sec": 1.0,
+                "rights_attestation_confirmed": rights_confirmed,
+                "is_private_unreleased": private_unreleased,
+                "target_genre": genre,
+            }
+        )
+
+        # 2. Initialize cloud clients (auto-resolves Audio-swarm -> Input/Output when IDs omitted)
+        if resolved_drive is None:
+            resolved_drive = GoogleDriveBYOSClient.from_env(source_env)
+        if resolved_b2 is None:
+            resolved_b2 = B2StagingClient(B2Config.from_env(source_env))
+        if resolved_store is None:
+            resolved_store = HiveMindStore.from_env(source_env)
+
+        gdrive_server = GDriveBYOSMCPServer(
+            resolved_drive,
+            resolved_b2,
+            scratch_base_dir=scratch_base_dir,
+        )
+
+        # Validate Modal token pair if configured without logging secrets
+        if readiness.modal_ready:
+            load_modal_credentials_from_env(source_env)
+            neural_synth_note = (
+                "deferred (remote Modal GPU app not deployed yet; executed live DSP analysis, "
+                "club Mid/Side mastering, and Serato DJ tagging)"
+            )
+        else:
+            neural_synth_note = (
+                "deferred (Modal GPU credentials not set; executed live DSP analysis, "
+                "club Mid/Side mastering, and Serato DJ tagging)"
+            )
+
+        # 3. Connect to Neon Postgres, apply schema.sql idempotently, seed genre_recipes.json
         resolved_store.apply_schema()
         resolved_store.seed_genre_recipes()
 
+        # Persist initial `queued` JobTicket and acquire atomic TTL lease
+        ticket = resolved_store.upsert_job_ticket(ticket)
+        leased = resolved_store.acquire_lease(ticket.job_id, lease_owner, ttl_seconds=600)
+        if leased is not None:
+            ticket = leased
+            lease_acquired = True
+
+        # Optional Tutorial Vision recipe extraction
         priority_recipes: list[GenreRecipe] = []
         if canonical_tutorial_url is not None and (
-            tutorial_extractor is not None or _has_gemini_env(source_env)
+            tutorial_extractor is not None or readiness.gemini_ready
         ):
             if tutorial_extractor is not None:
                 extractor = tutorial_extractor
             else:
-                # Ensure GEMINI_API_KEY resolves cleanly before invoking extractor
                 resolve_gemini_api_key(source_env)
                 extractor = TutorialVisionExtractor(hive_mind_store=resolved_store)
             extracted_recipe = extractor.extract_recipe(
@@ -575,31 +973,15 @@ def run_cli_orchestration(
             )
             priority_recipes.append(extracted_recipe)
 
-        # Enforce rights attestation gate before downloading from Google Drive /Input
-        enforce_rights_attestation(
-            {
-                "track_id": str(uuid4()),
-                "source_drive_file_id": "pending-lookup",
-                "source_sha256": "0" * 64,
-                "original_filename": filename,
-                "staging_b2_key": f"staging/pending/{filename}",
-                "duration_sec": 1.0,
-                "rights_attestation_confirmed": rights_confirmed,
-                "is_private_unreleased": private_unreleased,
-                "target_genre": genre,
-            }
-        )
-
+        # 4. Find track inside Google Drive Audio-swarm/Input
         entries = gdrive_server.list_input_tracks()
         matched = _find_input_track_entry(entries, filename)
         drive_file_id = str(matched["file_id"])
         matched_name = str(matched["name"])
-
-        track_id = uuid4()
-        job_id = uuid4()
         staging_b2_key = f"staging/{track_id}/{matched_name}"
 
         with ScratchWorkspace(job_id, base_dir=scratch_base_dir) as ws:
+            # 5. Download from Drive /Input and stage raw source to Backblaze B2
             local_raw = ws.path("input", matched_name)
             downloaded_path, sha256_hex = resolved_drive.download_track(
                 drive_file_id,
@@ -614,7 +996,9 @@ def run_cli_orchestration(
                     "source_sha256": sha256_hex,
                 },
             )
-            wav_path, sample_rate, duration_sec = _ensure_stereo_wav(
+
+            # 6. Decode .mp3/.wav/.aiff cleanly to 48 kHz stereo PCM WAV via ffmpeg
+            wav_path, sample_rate, duration_sec = _decode_to_48k_stereo_wav(
                 downloaded_path,
                 ws.path("input", f"{Path(matched_name).stem}_48k.wav"),
             )
@@ -631,32 +1015,202 @@ def run_cli_orchestration(
                 is_private_unreleased=private_unreleased,
                 target_genre=genre,
             )
+            manifest_for_summary = manifest
 
-            resolved_deps = (
-                swarm_deps
-                if swarm_deps is not None
-                else build_default_swarm_dependencies(
+            # If a caller explicitly injected custom SwarmDependencies, delegate to LangGraph swarm
+            if swarm_deps is not None:
+                if lease_acquired:
+                    resolved_store.release_lease(ticket.job_id, lease_owner)
+                    lease_acquired = False
+                return run_orchestrated_job(
+                    manifest=manifest,
+                    source_audio_path=wav_path,
+                    workload=workload,
+                    swarm_deps=swarm_deps,
                     hive_mind_store=resolved_store,
-                    priority_recipes=priority_recipes,
+                    gdrive_server=gdrive_server,
+                    summary_path=summary_path,
+                    tutorial_youtube_url=canonical_tutorial_url,
+                    execution_mode="live",
+                    live_readiness=readiness_line,
+                    job_id=job_id,
+                )
+
+            # 7. Real DSP Analysis (status: queued -> analyzing)
+            ticket = resolved_store.upsert_job_ticket(
+                ticket.model_copy(update={"status": "analyzing"})
+            )
+            source_dsp_report = analyze_track(wav_path)
+            dsp_report_for_summary = source_dsp_report
+            selected_recipe = _select_live_genre_recipe(
+                genre,
+                source_dsp_report,
+                hive_mind_store=resolved_store,
+                priority_recipes=priority_recipes,
+            )
+
+            # 8. Real Club Mid/Side Mastering (status: analyzing -> mastering)
+            ticket = resolved_store.upsert_job_ticket(
+                ticket.model_copy(update={"status": "mastering"})
+            )
+            stem_name = Path(matched_name).stem
+            aiff_remote_name = f"{stem_name}_{genre}_master.aiff"
+            raw_master_aiff = ws.path("output", f"{stem_name}_{genre}_raw_master.aiff")
+            master_result = master_for_club(
+                wav_path,
+                raw_master_aiff,
+                target_lufs=selected_recipe.target_lufs,
+            )
+            dsp_report_for_summary = master_result.dsp_report
+
+            # Evaluate mastered deliverable with 3-Gate Critic and log reward to Neon
+            critic = CalibratedThreeGateCritic(clap2_scorer=SpectralAnchorCLAP2Scorer())
+            genre_label = genre.replace("_", " ")
+            verdict = critic.evaluate(
+                master_result.output_path,
+                master_result.dsp_report,
+                manifest,
+                target_bpm=source_dsp_report.bpm,
+                text_prompt=(
+                    f"{genre_label} club master target {selected_recipe.target_lufs} LUFS"
+                ),
+                anchor_audio_path=wav_path,
+            )
+            verdict_for_summary = verdict
+            resolved_store.log_critic_reward(
+                ticket.job_id,
+                verdict,
+                recipe_id=selected_recipe.recipe_id,
+            )
+
+            # 9. Serato/DJ Tagging & Container Sanitization (status: mastering -> tagging)
+            ticket = resolved_store.upsert_job_ticket(
+                ticket.model_copy(update={"status": "tagging"})
+            )
+            dj_server = DJMetadataBridgeMCPServer()
+            version_hash = f"v{manifest.output_version}-{manifest.source_sha256[:12]}"
+            metadata_plan = dj_server.build_metadata_plan_from_analysis(
+                master_result.dsp_report,
+                version_hash=version_hash,
+                export_formats=["aiff", "mp3"],
+            )
+            tagged_aiff_path = ws.path("output", aiff_remote_name)
+            dj_server.sanitize_and_tag_audio(
+                master_result.output_path,
+                metadata_plan,
+                report=master_result.dsp_report,
+                output_path=tagged_aiff_path,
+            )
+
+            # 10. Upload mastered & Serato-tagged deliverables to Google Drive Audio-swarm/Output
+            published_aiff = gdrive_server.publish_output_to_drive(
+                manifest,
+                tagged_aiff_path,
+                remote_name=aiff_remote_name,
+            )
+            aiff_file_id = str(published_aiff["file_id"])
+            aiff_link = str(
+                published_aiff.get("web_view_link")
+                or f"https://drive.google.com/file/d/{aiff_file_id}/view"
+            )
+
+            output_artifacts: dict[str, str] = {
+                "drive_output_filename": str(published_aiff.get("name", aiff_remote_name)),
+                "drive_output_file_id": aiff_file_id,
+                "drive_output_link": aiff_link,
+                "drive_output_status": "uploaded",
+                "staging_b2_key": staging_b2_key,
+                "version_hash": version_hash,
+                "dsp_bpm": f"{master_result.dsp_report.bpm:.2f}",
+                "dsp_key_camelot": master_result.dsp_report.key_camelot,
+                "dsp_integrated_lufs": f"{master_result.dsp_report.integrated_lufs:.2f} LUFS",
+                "dsp_true_peak_dbtp": f"{master_result.dsp_report.true_peak_dbtp:.2f} dBTP",
+                "dsp_crest_factor_db": f"{master_result.dsp_report.crest_factor_db:.2f} dB",
+                "dsp_sub_mono_correlation_120hz": (
+                    f"{master_result.dsp_report.sub_mono_correlation_120hz:.4f}"
+                ),
+            }
+
+            mp3_remote_name = f"{stem_name}_{genre}_master.mp3"
+            tagged_mp3_path = _encode_tagged_mp3(
+                tagged_aiff_path,
+                ws.path("output", mp3_remote_name),
+                metadata_plan,
+                master_result.dsp_report,
+            )
+            if tagged_mp3_path is not None:
+                published_mp3 = gdrive_server.publish_output_to_drive(
+                    manifest,
+                    tagged_mp3_path,
+                    remote_name=mp3_remote_name,
+                )
+                mp3_file_id = str(published_mp3["file_id"])
+                mp3_link = str(
+                    published_mp3.get("web_view_link")
+                    or f"https://drive.google.com/file/d/{mp3_file_id}/view"
+                )
+                output_artifacts["drive_output_mp3_filename"] = str(
+                    published_mp3.get("name", mp3_remote_name)
+                )
+                output_artifacts["drive_output_mp3_file_id"] = mp3_file_id
+                output_artifacts["drive_output_mp3_link"] = mp3_link
+
+            # 11. Finalize JobTicket (status: tagging -> completed)
+            ticket = resolved_store.upsert_job_ticket(
+                ticket.model_copy(
+                    update={
+                        "status": "completed",
+                        "output_artifacts": output_artifacts,
+                    }
                 )
             )
 
-            return run_orchestrated_job(
-                manifest=manifest,
-                source_audio_path=wav_path,
-                workload=workload,
-                swarm_deps=resolved_deps,
-                hive_mind_store=resolved_store,
-                gdrive_server=gdrive_server,
-                summary_path=summary_path,
-                tutorial_youtube_url=canonical_tutorial_url,
-                execution_mode="live_cloud",
-                job_id=job_id,
-            )
+        summary_md = render_summary_markdown(
+            ticket,
+            manifest=manifest,
+            verdict=verdict_for_summary,
+            dsp_report=dsp_report_for_summary,
+            route_decision=decision,
+            tutorial_youtube_url=canonical_tutorial_url,
+            execution_mode="live",
+            live_readiness=readiness_line,
+            neural_synthesis_note=neural_synth_note,
+        )
+        written_path = write_summary_markdown(summary_path, summary_md)
+        return OrchestratorRunResult(
+            ticket=ticket,
+            route_decision=decision,
+            summary_markdown=summary_md,
+            summary_path=written_path,
+            verdict=verdict_for_summary,
+        )
+    except Exception as exc:
+        err_msg = sanitize_error_message(exc, source_env)
+        failed_ticket = ticket.model_copy(update={"status": "failed"})
+        if resolved_store is not None and lease_acquired:
+            with contextlib.suppress(Exception):
+                failed_ticket = resolved_store.upsert_job_ticket(failed_ticket)
+        _write_failure_summary(
+            summary_path=summary_path,
+            ticket=failed_ticket,
+            route_decision=decision,
+            execution_mode="live",
+            live_readiness=readiness_line,
+            error_message=err_msg,
+            manifest=manifest_for_summary,
+            dsp_report=dsp_report_for_summary,
+            verdict=verdict_for_summary,
+            tutorial_youtube_url=canonical_tutorial_url,
+            neural_synthesis_note=neural_synth_note,
+        )
+        raise
     finally:
-        if owns_drive:
+        if resolved_store is not None and lease_acquired:
+            with contextlib.suppress(Exception):
+                resolved_store.release_lease(ticket.job_id, lease_owner)
+        if owns_drive and resolved_drive is not None:
             resolved_drive.close()
-        if owns_store:
+        if owns_store and resolved_store is not None:
             resolved_store.close()
 
 
@@ -678,6 +1232,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--tutorial-youtube-url", default="")
     parser.add_argument("--workload", default="drop_preview_16bar")
     parser.add_argument("--summary-path", default="SUMMARY.md")
+    parser.add_argument(
+        "--require-live",
+        action="store_true",
+        help="Fail loudly instead of falling back to offline_dry_run when creds are absent",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     rights_ok = _parse_bool(args.rights_confirmed)
@@ -685,15 +1244,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     genre: TargetGenre = args.genre
     workload: WorkloadType = args.workload
 
-    result = run_cli_orchestration(
-        filename=args.filename,
-        genre=genre,
-        rights_confirmed=rights_ok,
-        private_unreleased=is_private,
-        workload=workload,
-        summary_path=Path(args.summary_path),
-        tutorial_youtube_url=args.tutorial_youtube_url,
-    )
+    try:
+        result = run_cli_orchestration(
+            filename=args.filename,
+            genre=genre,
+            rights_confirmed=rights_ok,
+            private_unreleased=is_private,
+            workload=workload,
+            summary_path=Path(args.summary_path),
+            tutorial_youtube_url=args.tutorial_youtube_url,
+            require_live=bool(args.require_live),
+        )
+    except Exception as exc:
+        print(
+            f"Audio-swarm orchestration failed: {sanitize_error_message(exc)}",
+            file=sys.stderr,
+        )
+        return 1
+
     print(
         f"Orchestrated job {result.ticket.job_id}: tier={result.route_decision.compute_tier} "
         f"status={result.ticket.status}"

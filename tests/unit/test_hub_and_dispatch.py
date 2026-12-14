@@ -29,11 +29,14 @@ from packages.mcp_gdrive_byos import (
 from packages.mcp_tutorial_vision import TutorialVisionExtractor, resolve_gemini_api_key
 from packages.orchestrator import (
     ComputeQuotaState,
+    LiveConfigurationError,
     ZeroDollarComputeRouter,
     create_hub_app,
     has_live_cloud_env,
+    inspect_live_readiness,
     render_summary_markdown,
     run_cli_orchestration,
+    sanitize_error_message,
 )
 from packages.orchestrator.runner import main as runner_main
 from packages.workers import load_modal_credentials_from_env
@@ -185,12 +188,17 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
     assert "format('{0}', inputs.is_private_unreleased)" in private_expr
     assert "github.event.client_payload.is_private_unreleased ||" not in private_expr
 
-    # Ensure --tutorial-youtube-url flag is forwarded to runner.py
+    # Ensure --tutorial-youtube-url and --require-live flags are forwarded to runner.py
     run_cmd = runner_step["run"]
     assert '--tutorial-youtube-url "$TUTORIAL_YOUTUBE_URL"' in run_cmd
+    assert "--require-live" in run_cmd
 
-    # Ensure final step commits & pushes SUMMARY.md with [skip ci]
+    # Ensure step summary & SUMMARY.md commit always run (even on live failure) with [skip ci]
+    summary_step = next(s for s in steps if "GitHub Step Summary" in s.get("name", ""))
+    assert summary_step.get("if") == "always()"
+
     commit_step = steps[-1]
+    assert commit_step.get("if") == "always()"
     commit_run = commit_step["run"]
     assert "SUMMARY.md" in commit_run
     assert "[skip ci]" in commit_run
@@ -412,6 +420,7 @@ class _InMemoryNeonPool:
 
     def __init__(self) -> None:
         self.tickets: dict[UUID, dict[str, Any]] = {}
+        self.status_history: list[str] = []
         self.recipes: dict[UUID, dict[str, Any]] = {}
         self.rewards: list[dict[str, Any]] = []
         self.schema_applied = False
@@ -453,6 +462,7 @@ class _InMemoryNeonPool:
                         "output_artifacts": output_artifacts.obj,
                     }
                     pool.tickets[job_id] = rec
+                    pool.status_history.append(str(status))
                     self._rows = [dict(rec)]
                 elif "SET LEASE_OWNER = %S" in norm:
                     owner, expires_at, job_id, _now, _same = params
@@ -534,35 +544,98 @@ def test_runner_live_cloud_pipeline_end_to_end_and_offline_fallback(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    import shutil
+    import subprocess
+
     wav_bytes = _make_synthetic_club_wav_bytes(bpm=132.0, duration_sec=6.0)
-    uploaded_to_drive: list[bytes] = []
+    # Encode synthetic club audio to .mp3 using ffmpeg so MP3 -> 48kHz PCM WAV decode is tested
+    input_wav_file = tmp_path / "source_132.wav"
+    input_wav_file.write_bytes(wav_bytes)
+    input_mp3_file = tmp_path / "test_track.mp3"
+    if shutil.which("ffmpeg") is not None:
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-v",
+                "error",
+                "-i",
+                str(input_wav_file),
+                "-b:a",
+                "192k",
+                str(input_mp3_file),
+            ],
+            check=True,
+        )
+        source_payload = input_mp3_file.read_bytes()
+        source_filename = "test_track.mp3"
+        source_mime = "audio/mpeg"
+    else:
+        source_payload = wav_bytes
+        source_filename = "test_track.wav"
+        source_mime = "audio/wav"
+
+    uploaded_to_drive: list[tuple[str, bytes]] = []
+    upload_counter = 0
 
     def drive_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal upload_counter
         if request.method == "GET" and request.url.path.endswith("/files"):
-            return httpx.Response(
-                200,
-                json={
-                    "files": [
-                        {
-                            "id": "drive-in-101",
-                            "name": "ukg_dubplate.wav",
-                            "mimeType": "audio/wav",
-                            "size": str(len(wav_bytes)),
-                        }
-                    ]
-                },
-            )
+            q = request.url.params.get("q", "")
+            if "Audio-swarm" in q or "Audio-Swarm" in q:
+                return httpx.Response(
+                    200,
+                    json={"files": [{"id": "root-folder-1", "name": "Audio-Swarm"}]},
+                )
+            if "'root-folder-1' in parents" in q and "folder" in q:
+                return httpx.Response(
+                    200,
+                    json={
+                        "files": [
+                            {"id": "in-folder-1", "name": "Input"},
+                            {"id": "out-folder-1", "name": "Output"},
+                        ]
+                    },
+                )
+            if "'in-folder-1' in parents" in q:
+                return httpx.Response(
+                    200,
+                    json={
+                        "files": [
+                            {
+                                "id": "drive-in-101",
+                                "name": source_filename,
+                                "mimeType": source_mime,
+                                "size": str(len(source_payload)),
+                            }
+                        ]
+                    },
+                )
+            return httpx.Response(200, json={"files": []})
+
         if request.method == "GET" and request.url.path.endswith("/files/drive-in-101"):
-            return httpx.Response(200, content=wav_bytes)
+            return httpx.Response(200, content=source_payload)
+
         if request.method == "POST" and "/upload/drive/v3/files" in str(request.url):
-            uploaded_to_drive.append(request.content)
+            upload_counter += 1
+            file_id = f"drive-out-{900 + upload_counter}"
+            # Extract uploaded name from multipart JSON header
+            raw_body = request.content.decode("latin-1")
+            if ".mp3" in raw_body:
+                remote_name = "test_track_uk_garage_master.mp3"
+                mime = "audio/mpeg"
+            else:
+                remote_name = "test_track_uk_garage_master.aiff"
+                mime = "audio/aiff"
+            uploaded_to_drive.append((remote_name, request.content))
             return httpx.Response(
                 200,
                 json={
-                    "id": "drive-out-999",
-                    "name": "ukg_dubplate_uk_garage_dj_ready.wav",
-                    "mimeType": "audio/wav",
+                    "id": file_id,
+                    "name": remote_name,
+                    "mimeType": mime,
                     "size": str(len(request.content)),
+                    "webViewLink": f"https://drive.google.com/file/d/{file_id}/view",
                 },
             )
         return httpx.Response(404)
@@ -580,10 +653,9 @@ def test_runner_live_cloud_pipeline_end_to_end_and_offline_fallback(
 
     creds.refresh.side_effect = _do_refresh
 
+    # No input_folder_id / output_folder_id provided — must auto-resolve Audio-Swarm -> Input/Output
     drive_client = GoogleDriveBYOSClient(
         creds,
-        input_folder_id="in-folder",
-        output_folder_id="out-folder",
         http_client=httpx.Client(transport=httpx.MockTransport(drive_handler)),
     )
     fake_s3 = _FakeS3()
@@ -626,25 +698,27 @@ def test_runner_live_cloud_pipeline_end_to_end_and_offline_fallback(
     )
 
     # 1. Rights attestation gate must reject unconfirmed tracks before any download
+    blocked_summary = tmp_path / "blocked.md"
     with pytest.raises(RightsAttestationError):
         run_cli_orchestration(
-            filename="ukg_dubplate.wav",
+            filename=source_filename,
             genre="uk_garage",
             rights_confirmed=False,
             private_unreleased=True,
-            summary_path=tmp_path / "blocked.md",
+            summary_path=blocked_summary,
             drive_client=drive_client,
             b2_client=b2_client,
             hive_mind_store=store,
             scratch_base_dir=tmp_path / "scratch_blocked",
         )
     assert len(fake_s3.objects) == 0
+    assert "Status:** `failed`" in blocked_summary.read_text(encoding="utf-8")
 
-    # 2. Full live-wired orchestration run with tutorial URL
+    # 2. Full live-wired orchestration run with MP3 decode, auto-resolved folders, and tutorial URL
     summary_path = tmp_path / "SUMMARY.md"
     scratch_root = tmp_path / "scratch_live"
     result = run_cli_orchestration(
-        filename="ukg_dubplate.wav",
+        filename=source_filename,
         genre="uk_garage",
         rights_confirmed=True,
         private_unreleased=False,
@@ -662,30 +736,48 @@ def test_runner_live_cloud_pipeline_end_to_end_and_offline_fallback(
     assert len(neon_pool.recipes) == 5  # 4 seed recipes + 1 tutorial recipe
     assert len(neon_pool.rewards) >= 1
     assert len(fake_s3.objects) == 1
-    assert len(uploaded_to_drive) == 1
+    assert len(uploaded_to_drive) >= 1
     assert result.ticket.status == "completed"
-    assert result.ticket.output_artifacts["drive_output_file_id"] == "drive-out-999"
-    assert (
-        result.ticket.output_artifacts["drive_output_filename"]
-        == "ukg_dubplate_uk_garage_dj_ready.wav"
+    # Verify Neon JobTicket lifecycle: queued -> analyzing -> mastering -> tagging -> completed
+    assert neon_pool.status_history == [
+        "queued",
+        "analyzing",
+        "mastering",
+        "tagging",
+        "completed",
+    ]
+    assert result.ticket.output_artifacts["drive_output_filename"] == (
+        "test_track_uk_garage_master.aiff"
     )
-    assert result.ticket.output_artifacts["staging_b2_key"].endswith("/ukg_dubplate.wav")
+    assert result.ticket.output_artifacts["drive_output_file_id"] == "drive-out-901"
+    assert result.ticket.output_artifacts["drive_output_link"] == (
+        "https://drive.google.com/file/d/drive-out-901/view"
+    )
+    assert result.ticket.output_artifacts["drive_output_status"] == "uploaded"
+    assert result.ticket.output_artifacts["staging_b2_key"].endswith(f"/{source_filename}")
+    assert "dsp_bpm" in result.ticket.output_artifacts
+    assert "dsp_integrated_lufs" in result.ticket.output_artifacts
     # Lease must be released in Neon and scratch workspace wiped
     assert neon_pool.tickets[result.ticket.job_id]["lease_owner"] is None
     assert list(scratch_root.iterdir()) == []
 
     summary_text = summary_path.read_text(encoding="utf-8")
+    assert "Execution Mode:** `live`" in summary_text
+    assert "Status:** `completed`" in summary_text
+    assert "Live Readiness:** `" in summary_text
+    assert "Neural Synthesis:** deferred" in summary_text
     assert "## DSP Physics" in summary_text
     assert "## Calibrated 3-Gate Critic" in summary_text
-    assert "drive-out-999" in summary_text
-    assert "ukg_dubplate_uk_garage_dj_ready.wav" in summary_text
+    assert "## Output Artifacts" in summary_text
+    assert "test_track_uk_garage_master.aiff" in summary_text
+    assert "https://drive.google.com/file/d/drive-out-901/view" in summary_text
     assert "https://www.youtube.com/watch?v=dQw4w9WgXcQ" in summary_text
     assert "Private / Unreleased:** `False`" in summary_text
     # Ensure zero secrets leaked into SUMMARY.md
     for secret_val in ("1//secret-refresh-token", "key-id-secret", "app-key-secret"):
         assert secret_val not in summary_text
 
-    # 3. Offline CLI fallback works cleanly when live env vars are absent
+    # 3. Offline CLI fallback still works cleanly when --require-live is NOT passed
     for key in (
         "GDRIVE_CLIENT_ID",
         "GDRIVE_CLIENT_SECRET",
@@ -721,5 +813,93 @@ def test_runner_live_cloud_pipeline_end_to_end_and_offline_fallback(
     assert "Orchestrated job" in captured
     offline_text = offline_summary.read_text(encoding="utf-8")
     assert "`offline_dry_run`" in offline_text
+    assert "Live Readiness:** `" in offline_text
     assert "Private / Unreleased:** `False`" in offline_text
     assert "https://www.youtube.com/watch?v=dQw4w9WgXcQ" in offline_text
+
+
+def test_require_live_refuses_silent_offline_fallback_and_sanitizes_errors(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for key in (
+        "GDRIVE_CLIENT_ID",
+        "GDRIVE_CLIENT_SECRET",
+        "GDRIVE_REFRESH_TOKEN",
+        "B2_ENDPOINT_URL",
+        "B2_BUCKET_NAME",
+        "B2_KEY_ID",
+        "B2_ACCESS_KEY_ID",
+        "B2_APP_KEY",
+        "B2_APPLICATION_KEY",
+        "NEON_DATABASE_URL",
+        "DATABASE_URL",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "MODAL_TOKEN_ID",
+        "MODAL_TOKEN_SECRET",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    # Set only one secret to verify partial readiness reporting & zero value leakage
+    monkeypatch.setenv("B2_APP_KEY", "SUPER_SECRET_B2_KEY_VALUE")
+    readiness = inspect_live_readiness()
+    assert readiness.core_live_ready is False
+    assert readiness.drive_ready is False
+    assert "GDRIVE_REFRESH_TOKEN" in readiness.missing_drive_vars
+
+    summary_path = tmp_path / "SUMMARY_require_live_fail.md"
+    with pytest.raises(LiveConfigurationError, match="require-live"):
+        run_cli_orchestration(
+            filename="test_track.mp3",
+            genre="uk_garage",
+            rights_confirmed=True,
+            private_unreleased=False,
+            summary_path=summary_path,
+            require_live=True,
+        )
+
+    summary_text = summary_path.read_text(encoding="utf-8")
+    assert "Execution Mode:** `live`" in summary_text
+    assert "Status:** `failed`" in summary_text
+    assert "offline_dry_run" not in summary_text
+    assert "Live Readiness:** `" in summary_text
+    assert "drive=missing" in summary_text
+    assert "neon=missing" in summary_text
+    assert "## Failure Diagnostics" in summary_text
+    assert "SUPER_SECRET_B2_KEY_VALUE" not in summary_text
+
+    # CLI entrypoint with --require-live exits non-zero and writes SUMMARY.md
+    cli_summary = tmp_path / "SUMMARY_cli_fail.md"
+    exit_code = runner_main(
+        [
+            "--filename",
+            "test_track.mp3",
+            "--genre",
+            "uk_garage",
+            "--rights-confirmed",
+            "true",
+            "--private-unreleased",
+            "false",
+            "--require-live",
+            "--summary-path",
+            str(cli_summary),
+        ]
+    )
+    assert exit_code == 1
+    err_out = capsys.readouterr().err
+    assert "Audio-swarm orchestration failed" in err_out
+    assert "SUPER_SECRET_B2_KEY_VALUE" not in err_out
+    assert "Status:** `failed`" in cli_summary.read_text(encoding="utf-8")
+
+    # Verify sanitize_error_message redacts embedded secret values, Bearer tokens, and DB passwords
+    leaky_exc = RuntimeError(
+        "Auth failed for Bearer ya29.secret_tok with postgresql://u:pw123@ep.neon.tech/db "
+        "and key SUPER_SECRET_B2_KEY_VALUE"
+    )
+    sanitized = sanitize_error_message(leaky_exc)
+    assert "ya29.secret_tok" not in sanitized
+    assert "pw123" not in sanitized
+    assert "SUPER_SECRET_B2_KEY_VALUE" not in sanitized
+    assert "<redacted:B2_APP_KEY>" in sanitized

@@ -325,3 +325,92 @@ async def test_scratch_workspace_async_cleanup_on_exception(tmp_path: Path) -> N
 
     assert created_dir is not None
     assert not created_dir.exists()
+
+
+def test_auto_resolves_audio_swarm_parent_and_input_output_folders_without_folder_ids(
+    tmp_path: Path,
+) -> None:
+    seen_queries: list[str] = []
+    uploaded_payloads: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path.endswith("/files"):
+            q = request.url.params.get("q", "")
+            seen_queries.append(q)
+            if "Audio-swarm" in q or "Audio-Swarm" in q:
+                # Simulate Drive returning mixed-case 'Audio-Swarm' folder
+                return httpx.Response(
+                    200,
+                    json={"files": [{"id": "root-audio-swarm-id", "name": "Audio-Swarm"}]},
+                )
+            if "'root-audio-swarm-id' in parents" in q and "folder" in q:
+                return httpx.Response(
+                    200,
+                    json={
+                        "files": [
+                            {"id": "child-input-id", "name": "Input"},
+                            {"id": "child-output-id", "name": "Output"},
+                        ]
+                    },
+                )
+            if "'child-input-id' in parents" in q:
+                return httpx.Response(
+                    200,
+                    json={
+                        "files": [
+                            {
+                                "id": "track-mp3-1",
+                                "name": "test_track.mp3",
+                                "mimeType": "audio/mpeg",
+                                "size": "2048",
+                            }
+                        ]
+                    },
+                )
+            return httpx.Response(200, json={"files": []})
+
+        if request.method == "POST" and "/upload/drive/v3/files" in str(request.url):
+            uploaded_payloads.append(request.content)
+            return httpx.Response(
+                200,
+                json={
+                    "id": "uploaded-out-42",
+                    "name": "test_track_uk_garage_master.aiff",
+                    "mimeType": "audio/aiff",
+                    "size": "16",
+                    "webViewLink": "https://drive.google.com/file/d/uploaded-out-42/view",
+                },
+            )
+        return httpx.Response(404)
+
+    # Construct client with NO folder-ID env vars or constructor args
+    client = GoogleDriveBYOSClient.from_env(
+        {
+            "GDRIVE_CLIENT_ID": "cid.apps.googleusercontent.com",
+            "GDRIVE_CLIENT_SECRET": "csecret",
+            "GDRIVE_REFRESH_TOKEN": "1//refresh",
+        },
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    # Stub OAuth credentials as valid for offline MockTransport execution
+    client._credentials = _make_oauth_credentials(valid=True)
+
+    tracks = client.list_input_tracks()
+    assert len(tracks) == 1
+    assert tracks[0].file_id == "track-mp3-1"
+    assert tracks[0].name == "test_track.mp3"
+
+    master_aiff = tmp_path / "test_track_uk_garage_master.aiff"
+    master_aiff.write_bytes(b"FORM-MOCK-AIFF!!")
+    uploaded = client.upload_output(master_aiff)
+
+    assert uploaded.file_id == "uploaded-out-42"
+    assert uploaded.name == "test_track_uk_garage_master.aiff"
+    assert uploaded.web_view_link == "https://drive.google.com/file/d/uploaded-out-42/view"
+    assert len(uploaded_payloads) == 1
+    assert b"child-output-id" in uploaded_payloads[0]
+
+    # Root folder query should have been cached (queried once across both Input and Output)
+    root_queries = [q for q in seen_queries if "Audio-swarm" in q or "Audio-Swarm" in q]
+    assert len(root_queries) == 1
+    assert any("'root-audio-swarm-id' in parents" in q for q in seen_queries)
