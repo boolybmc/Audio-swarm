@@ -9,6 +9,7 @@ from packages.hive_mind.store import (
     format_pgvector,
     load_schema_sql,
     load_seed_recipes,
+    resolve_neon_dsn,
 )
 
 __all__ = [
@@ -20,4 +21,5 @@ __all__ = [
     "format_pgvector",
     "load_schema_sql",
     "load_seed_recipes",
+    "resolve_neon_dsn",
 ]

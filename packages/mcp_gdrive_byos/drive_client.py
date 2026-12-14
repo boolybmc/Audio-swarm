@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import mimetypes
+import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +27,7 @@ from packages.contracts import TrackManifest
 DRIVE_API_BASE = "https://www.googleapis.com/drive/v3"
 DRIVE_UPLOAD_BASE = "https://www.googleapis.com/upload/drive/v3"
 DEFAULT_DRIVE_SCOPES: tuple[str, ...] = ("https://www.googleapis.com/auth/drive.file",)
+DEFAULT_OAUTH_TOKEN_URI = "https://oauth2.googleapis.com/token"
 FOLDER_MIME_TYPE = "application/vnd.google-apps.folder"
 
 
@@ -105,6 +107,42 @@ def load_oauth_credentials(
     return creds
 
 
+def load_oauth_credentials_from_env(
+    env: Mapping[str, str] | None = None,
+    *,
+    scopes: Sequence[str] = DEFAULT_DRIVE_SCOPES,
+) -> Credentials:
+    """Load OAuth2 user credentials from `GDRIVE_*` env vars (never Service Accounts)."""
+    source = env if env is not None else os.environ
+    client_id = (source.get("GDRIVE_CLIENT_ID") or "").strip()
+    client_secret = (source.get("GDRIVE_CLIENT_SECRET") or "").strip()
+    refresh_token = (source.get("GDRIVE_REFRESH_TOKEN") or "").strip()
+    token_uri = (source.get("GDRIVE_TOKEN_URI") or DEFAULT_OAUTH_TOKEN_URI).strip()
+
+    missing: list[str] = []
+    if not client_id:
+        missing.append("GDRIVE_CLIENT_ID")
+    if not client_secret:
+        missing.append("GDRIVE_CLIENT_SECRET")
+    if not refresh_token:
+        missing.append("GDRIVE_REFRESH_TOKEN")
+    if missing:
+        raise DriveAuthError(
+            f"Missing required Google Drive OAuth2 environment variables: {', '.join(missing)}"
+        )
+
+    creds: Credentials = Credentials(  # type: ignore[no-untyped-call]
+        token=None,
+        refresh_token=refresh_token,
+        token_uri=token_uri,
+        client_id=client_id,
+        client_secret=client_secret,
+        scopes=list(scopes),
+    )
+    _reject_service_account_credentials(creds)
+    return creds
+
+
 def run_interactive_oauth_flow(
     client_secrets_path: Path,
     *,
@@ -166,7 +204,9 @@ class GoogleDriveBYOSClient:
     def _auth_headers(self) -> dict[str, str]:
         _reject_service_account_credentials(self._credentials)
         if not self._credentials.valid:
-            if self._credentials.expired and self._credentials.refresh_token:
+            if (
+                self._credentials.expired or not self._credentials.token
+            ) and self._credentials.refresh_token:
                 self._credentials.refresh(Request())  # type: ignore[no-untyped-call]
             else:
                 raise DriveAuthError(

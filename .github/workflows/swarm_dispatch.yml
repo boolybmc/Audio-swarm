@@ -66,16 +66,40 @@ jobs:
         env:
           INPUT_FILENAME: ${{ github.event.client_payload.original_filename || inputs.original_filename }}
           TARGET_GENRE: ${{ github.event.client_payload.target_genre || inputs.target_genre || 'uk_garage' }}
-          RIGHTS_CONFIRMED: ${{ github.event.client_payload.rights_attestation_confirmed || inputs.rights_attestation_confirmed || 'false' }}
-          PRIVATE_UNRELEASED: ${{ github.event.client_payload.is_private_unreleased || inputs.is_private_unreleased || 'true' }}
+          RIGHTS_CONFIRMED: ${{ format('{0}', github.event.client_payload.rights_attestation_confirmed) || format('{0}', inputs.rights_attestation_confirmed) || 'false' }}
+          PRIVATE_UNRELEASED: ${{ format('{0}', github.event.client_payload.is_private_unreleased) || format('{0}', inputs.is_private_unreleased) || 'true' }}
           TUTORIAL_YOUTUBE_URL: ${{ github.event.client_payload.tutorial_youtube_url || inputs.tutorial_youtube_url || '' }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          B2_BUCKET_NAME: ${{ secrets.B2_BUCKET_NAME }}
+          B2_ENDPOINT_URL: ${{ secrets.B2_ENDPOINT_URL }}
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
         run: |
           uv run python -m packages.orchestrator.runner \
             --filename "$INPUT_FILENAME" \
             --genre "$TARGET_GENRE" \
             --rights-confirmed "$RIGHTS_CONFIRMED" \
             --private-unreleased "$PRIVATE_UNRELEASED" \
+            --tutorial-youtube-url "$TUTORIAL_YOUTUBE_URL" \
             --summary-path SUMMARY.md
 
       - name: Publish SUMMARY.md to GitHub Step Summary
         run: cat SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit and push updated SUMMARY.md to main
+        run: |
+          if [ -n "$(git status --porcelain SUMMARY.md)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add SUMMARY.md
+            git commit -m "chore(summary): update SUMMARY.md from swarm run [skip ci]"
+            git push origin HEAD:main
+          else
+            echo "SUMMARY.md unchanged; skipping commit."
+          fi

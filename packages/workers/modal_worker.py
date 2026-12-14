@@ -5,7 +5,9 @@ Safe to import in CPU/hub environments without `modal` or `torch` installed.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +18,29 @@ DEFAULT_COMPUTE_POLICY_PATH = Path(__file__).resolve().parents[2] / "config" / "
 
 class ModalPolicyViolationError(ValueError):
     """Raised when a Modal worker config violates $0/month free-tier guardrails."""
+
+
+@dataclass(frozen=True)
+class ModalCredentials:
+    """Modal Starter API token credentials loaded from environment variables."""
+
+    token_id: str
+    token_secret: str = field(repr=False)
+
+
+def load_modal_credentials_from_env(env: Mapping[str, str] | None = None) -> ModalCredentials:
+    """Load Modal credentials from `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`."""
+    source = env if env is not None else os.environ
+    token_id = (source.get("MODAL_TOKEN_ID") or "").strip()
+    token_secret = (source.get("MODAL_TOKEN_SECRET") or "").strip()
+    missing: list[str] = []
+    if not token_id:
+        missing.append("MODAL_TOKEN_ID")
+    if not token_secret:
+        missing.append("MODAL_TOKEN_SECRET")
+    if missing:
+        raise ValueError(f"Missing required Modal environment variables: {', '.join(missing)}")
+    return ModalCredentials(token_id=token_id, token_secret=token_secret)
 
 
 @dataclass(frozen=True)

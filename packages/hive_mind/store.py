@@ -8,6 +8,7 @@ and CriticVerdict reward logging.
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -284,12 +285,31 @@ def _row_to_critic_verdict(row: Sequence[Any] | Mapping[str, Any]) -> CriticVerd
     )
 
 
+def resolve_neon_dsn(env: Mapping[str, str] | None = None) -> str:
+    """Resolve the Neon Postgres connection string from `NEON_DATABASE_URL` or `DATABASE_URL`."""
+    source = env if env is not None else os.environ
+    dsn = (source.get("NEON_DATABASE_URL") or source.get("DATABASE_URL") or "").strip()
+    if not dsn:
+        raise ValueError(
+            "Missing required Neon Postgres environment variable: NEON_DATABASE_URL "
+            "(or DATABASE_URL)"
+        )
+    return dsn
+
+
 def _configure_sync_connection(conn: psycopg.Connection[Any]) -> None:
-    register_vector(conn)
+    try:
+        register_vector(conn)
+    except ValueError:
+        # Extension may not exist yet on a fresh Neon database prior to apply_schema().
+        return
 
 
 async def _configure_async_connection(conn: psycopg.AsyncConnection[Any]) -> None:
-    await register_vector_async(conn)
+    try:
+        await register_vector_async(conn)
+    except ValueError:
+        return
 
 
 class HiveMindStore:
@@ -317,6 +337,17 @@ class HiveMindStore:
             )
         )
 
+    @classmethod
+    def from_env(
+        cls,
+        env: Mapping[str, str] | None = None,
+        *,
+        min_size: int = 1,
+        max_size: int = 4,
+    ) -> HiveMindStore:
+        """Create a `HiveMindStore` using `NEON_DATABASE_URL` (fallback `DATABASE_URL`)."""
+        return cls(dsn=resolve_neon_dsn(env), min_size=min_size, max_size=max_size)
+
     def close(self) -> None:
         if self._owns_pool:
             self._pool.close()
@@ -327,6 +358,8 @@ class HiveMindStore:
         with self._pool.connection() as conn, conn.cursor() as cur:
             cur.execute(sql)
             conn.commit()
+            if isinstance(conn, psycopg.Connection):
+                register_vector(conn)
 
     def upsert_job_ticket(self, ticket: JobTicket) -> JobTicket:
         """Insert or update a `JobTicket` row."""
@@ -559,6 +592,17 @@ class AsyncHiveMindStore:
             )
         )
 
+    @classmethod
+    def from_env(
+        cls,
+        env: Mapping[str, str] | None = None,
+        *,
+        min_size: int = 1,
+        max_size: int = 4,
+    ) -> AsyncHiveMindStore:
+        """Create an `AsyncHiveMindStore` using `NEON_DATABASE_URL` (fallback `DATABASE_URL`)."""
+        return cls(dsn=resolve_neon_dsn(env), min_size=min_size, max_size=max_size)
+
     async def open(self) -> None:
         if self._owns_pool:
             await self._pool.open()
@@ -572,6 +616,8 @@ class AsyncHiveMindStore:
         async with self._pool.connection() as conn, conn.cursor() as cur:
             await cur.execute(sql)
             await conn.commit()
+            if isinstance(conn, psycopg.AsyncConnection):
+                await register_vector_async(conn)
 
     async def upsert_job_ticket(self, ticket: JobTicket) -> JobTicket:
         params = (

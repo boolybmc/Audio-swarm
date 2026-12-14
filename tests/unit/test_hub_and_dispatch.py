@@ -2,19 +2,41 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from uuid import uuid4
+from typing import Any
+from unittest.mock import MagicMock
+from uuid import UUID, uuid4
 
+import httpx
+import numpy as np
+import pytest
+import soundfile as sf  # type: ignore[import-untyped]
 import yaml  # type: ignore[import-untyped]
 from fastapi.testclient import TestClient
+from google.oauth2.credentials import Credentials
 
 from packages.contracts import CriticVerdict, DSPAnalysisReport, JobTicket, TrackManifest
+from packages.hive_mind import HiveMindStore, resolve_neon_dsn
+from packages.mcp_gdrive_byos import (
+    B2Config,
+    B2StagingClient,
+    GoogleDriveBYOSClient,
+    RightsAttestationError,
+    load_oauth_credentials_from_env,
+)
+from packages.mcp_tutorial_vision import TutorialVisionExtractor, resolve_gemini_api_key
 from packages.orchestrator import (
     ComputeQuotaState,
     ZeroDollarComputeRouter,
     create_hub_app,
+    has_live_cloud_env,
     render_summary_markdown,
+    run_cli_orchestration,
 )
+from packages.orchestrator.runner import main as runner_main
+from packages.workers import load_modal_credentials_from_env
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -128,9 +150,111 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
     assert "new_track_ingest" in triggers["repository_dispatch"]["types"]
     assert "workflow_dispatch" in triggers
     assert "schedule" not in triggers
+    assert "schedule:" not in raw_text.lower().split("\n", maxsplit=3)[-1] or (
+        "schedule" not in triggers
+    )
 
+    assert parsed["permissions"]["contents"] == "write"
     job = parsed["jobs"]["run-swarm-orchestrator"]
     assert job["runs-on"] == "ubuntu-24.04"
+
+    steps = job["steps"]
+    runner_step = next(s for s in steps if "orchestrator CLI" in s.get("name", ""))
+    step_env: dict[str, str] = runner_step["env"]
+
+    expected_secrets = (
+        "NEON_DATABASE_URL",
+        "B2_BUCKET_NAME",
+        "B2_ENDPOINT_URL",
+        "B2_KEY_ID",
+        "B2_APP_KEY",
+        "GEMINI_API_KEY",
+        "GDRIVE_CLIENT_ID",
+        "GDRIVE_CLIENT_SECRET",
+        "GDRIVE_REFRESH_TOKEN",
+        "MODAL_TOKEN_ID",
+        "MODAL_TOKEN_SECRET",
+    )
+    for secret_name in expected_secrets:
+        assert secret_name in step_env, f"Missing secret mapping for {secret_name}"
+        assert step_env[secret_name] == f"${{{{ secrets.{secret_name} }}}}"
+
+    # Ensure explicit false for is_private_unreleased is preserved (not clobbered by `|| 'true'`)
+    private_expr = step_env["PRIVATE_UNRELEASED"]
+    assert "format('{0}', github.event.client_payload.is_private_unreleased)" in private_expr
+    assert "format('{0}', inputs.is_private_unreleased)" in private_expr
+    assert "github.event.client_payload.is_private_unreleased ||" not in private_expr
+
+    # Ensure --tutorial-youtube-url flag is forwarded to runner.py
+    run_cmd = runner_step["run"]
+    assert '--tutorial-youtube-url "$TUTORIAL_YOUTUBE_URL"' in run_cmd
+
+    # Ensure final step commits & pushes SUMMARY.md with [skip ci]
+    commit_step = steps[-1]
+    commit_run = commit_step["run"]
+    assert "SUMMARY.md" in commit_run
+    assert "[skip ci]" in commit_run
+    assert "git commit" in commit_run
+    assert "git push" in commit_run
+
+
+def test_env_var_loaders_accept_all_eleven_github_secrets() -> None:
+    env = {
+        "NEON_DATABASE_URL": "postgresql://user:super-secret-db@ep-demo.neon.tech/neondb?sslmode=require",
+        "B2_BUCKET_NAME": "audio-swarm-live",
+        "B2_ENDPOINT_URL": "https://s3.us-west-004.backblazeb2.com",
+        "B2_KEY_ID": "004keyid123",
+        "B2_APP_KEY": "K004supersecretappkey",
+        "GEMINI_API_KEY": "gemini-test-secret-key",
+        "GDRIVE_CLIENT_ID": "12345.apps.googleusercontent.com",
+        "GDRIVE_CLIENT_SECRET": "GOCSPX-super-secret",
+        "GDRIVE_REFRESH_TOKEN": "1//refresh-token-secret",
+        "MODAL_TOKEN_ID": "ak-modal-id-123",
+        "MODAL_TOKEN_SECRET": "as-modal-secret-456",
+    }
+
+    assert has_live_cloud_env(env) is True
+    assert has_live_cloud_env({}) is False
+
+    b2_cfg = B2Config.from_env(env)
+    assert b2_cfg.bucket_name == "audio-swarm-live"
+    assert b2_cfg.endpoint_url == "https://s3.us-west-004.backblazeb2.com"
+    assert b2_cfg.access_key_id == "004keyid123"
+    assert b2_cfg.secret_access_key == "K004supersecretappkey"
+    assert b2_cfg.region_name == "us-west-004"
+    # Secret must not appear in repr()
+    assert "K004supersecretappkey" not in repr(b2_cfg)
+
+    # Backwards-compatible fallback names also work
+    b2_legacy = B2Config.from_env(
+        {
+            "B2_BUCKET_NAME": "legacy-bucket",
+            "B2_ENDPOINT_URL": "s3.eu-central-003.backblazeb2.com",
+            "B2_ACCESS_KEY_ID": "legacy-id",
+            "B2_APPLICATION_KEY": "legacy-secret",
+        }
+    )
+    assert b2_legacy.endpoint_url == "https://s3.eu-central-003.backblazeb2.com"
+    assert b2_legacy.region_name == "eu-central-003"
+    assert b2_legacy.access_key_id == "legacy-id"
+    assert b2_legacy.secret_access_key == "legacy-secret"
+
+    creds = load_oauth_credentials_from_env(env)
+    assert isinstance(creds, Credentials)
+    assert creds.client_id == "12345.apps.googleusercontent.com"
+    assert creds.client_secret == "GOCSPX-super-secret"
+    assert creds.refresh_token == "1//refresh-token-secret"
+
+    assert resolve_neon_dsn(env) == env["NEON_DATABASE_URL"]
+    assert resolve_neon_dsn({"DATABASE_URL": "postgresql://fallback/db"}) == (
+        "postgresql://fallback/db"
+    )
+    assert resolve_gemini_api_key(env) == "gemini-test-secret-key"
+
+    modal_creds = load_modal_credentials_from_env(env)
+    assert modal_creds.token_id == "ak-modal-id-123"
+    assert modal_creds.token_secret == "as-modal-secret-456"
+    assert "as-modal-secret-456" not in repr(modal_creds)
 
 
 def test_mobile_control_panel_html_obeys_zero_load_and_no_secret_guardrails() -> None:
@@ -220,3 +344,382 @@ def test_render_summary_markdown_includes_all_telemetry() -> None:
     assert "`ukg_test.wav`" in md
     assert "`0.8400`" in md
     assert "`out/ukg_test.wav`" in md
+
+
+def _make_synthetic_club_wav_bytes(bpm: float = 132.0, duration_sec: float = 6.0) -> bytes:
+    """Create a deterministic stereo 132 BPM club kick + mono sub + chord WAV in memory."""
+    import io
+
+    sr = 48000
+    n = int(sr * duration_sec)
+    t = np.arange(n, dtype=np.float64) / sr
+
+    # Pure mono sub-bass at 55 Hz + punchy 132 BPM kick transients + stereo upper synth
+    sub = 0.25 * np.sin(2.0 * np.pi * 55.0 * t)
+    beat_period = 60.0 / bpm
+    kick = np.zeros(n, dtype=np.float64)
+    beat_t = 0.0
+    while beat_t < duration_sec:
+        start = int(beat_t * sr)
+        length = min(int(0.08 * sr), n - start)
+        if length > 0:
+            env = np.exp(-np.linspace(0.0, 12.0, length))
+            local_t = np.arange(length, dtype=np.float64) / sr
+            kick[start : start + length] += 0.55 * env * np.sin(2.0 * np.pi * 90.0 * local_t)
+        beat_t += beat_period
+
+    mid_l = 0.12 * np.sin(2.0 * np.pi * 440.0 * t)
+    mid_r = 0.12 * np.sin(2.0 * np.pi * 523.25 * t)
+    stereo = np.column_stack([sub + kick + mid_l, sub + kick + mid_r]).astype(np.float32)
+
+    buf = io.BytesIO()
+    sf.write(buf, stereo, sr, subtype="PCM_24", format="WAV")
+    return buf.getvalue()
+
+
+class _FakeS3:
+    def __init__(self) -> None:
+        self.objects: dict[tuple[str, str], bytes] = {}
+
+    def upload_file(
+        self,
+        filename: str,
+        bucket: str,
+        key: str,
+        ExtraArgs: dict[str, Any] | None = None,
+    ) -> None:
+        _ = ExtraArgs
+        self.objects[(bucket, key)] = Path(filename).read_bytes()
+
+    def download_file(self, bucket: str, key: str, filename: str) -> None:
+        Path(filename).write_bytes(self.objects[(bucket, key)])
+
+    def list_objects_v2(self, Bucket: str, Prefix: str = "") -> dict[str, Any]:
+        return {
+            "Contents": [
+                {"Key": key}
+                for (bucket, key) in sorted(self.objects)
+                if bucket == Bucket and key.startswith(Prefix)
+            ]
+        }
+
+    def delete_object(self, Bucket: str, Key: str) -> None:
+        self.objects.pop((Bucket, Key), None)
+
+
+class _InMemoryNeonPool:
+    """Minimal mock pool supporting HiveMindStore calls in runner live-mode tests."""
+
+    def __init__(self) -> None:
+        self.tickets: dict[UUID, dict[str, Any]] = {}
+        self.recipes: dict[UUID, dict[str, Any]] = {}
+        self.rewards: list[dict[str, Any]] = []
+        self.schema_applied = False
+
+    @contextmanager
+    def connection(self) -> Iterator[Any]:
+        pool = self
+
+        class _Cursor:
+            def __init__(self) -> None:
+                self._rows: list[Any] = []
+
+            def execute(self, sql: str, params: Any = None) -> None:
+                norm = " ".join(sql.split()).upper()
+                if "CREATE TABLE" in norm:
+                    pool.schema_applied = True
+                    self._rows = []
+                elif norm.startswith("INSERT INTO JOB_TICKETS"):
+                    (
+                        job_id,
+                        track_id,
+                        status,
+                        compute_tier,
+                        lease_owner,
+                        lease_expires_at,
+                        retry_count,
+                        estimated_cost_usd,
+                        output_artifacts,
+                    ) = params
+                    rec = {
+                        "job_id": job_id,
+                        "track_id": track_id,
+                        "status": status,
+                        "compute_tier": compute_tier,
+                        "lease_owner": lease_owner,
+                        "lease_expires_at": lease_expires_at,
+                        "retry_count": retry_count,
+                        "estimated_cost_usd": estimated_cost_usd,
+                        "output_artifacts": output_artifacts.obj,
+                    }
+                    pool.tickets[job_id] = rec
+                    self._rows = [dict(rec)]
+                elif "SET LEASE_OWNER = %S" in norm:
+                    owner, expires_at, job_id, _now, _same = params
+                    rec = pool.tickets[job_id]
+                    rec["lease_owner"] = owner
+                    rec["lease_expires_at"] = expires_at
+                    self._rows = [dict(rec)]
+                elif "SET LEASE_OWNER = NULL" in norm:
+                    job_id, _owner = params
+                    rec = pool.tickets[job_id]
+                    rec["lease_owner"] = None
+                    rec["lease_expires_at"] = None
+                    self._rows = [(job_id,)]
+                elif norm.startswith("INSERT INTO GENRE_RECIPES"):
+                    (
+                        recipe_id,
+                        genre,
+                        source_url,
+                        bpm_min,
+                        bpm_max,
+                        swing_min,
+                        swing_max,
+                        target_lufs,
+                        notes,
+                        bass,
+                        mix,
+                        arr,
+                        emb,
+                    ) = params
+                    rec = {
+                        "recipe_id": recipe_id,
+                        "genre": genre,
+                        "source_url": source_url,
+                        "bpm_min": bpm_min,
+                        "bpm_max": bpm_max,
+                        "swing_pct_min": swing_min,
+                        "swing_pct_max": swing_max,
+                        "target_lufs": target_lufs,
+                        "drum_pattern_notes": notes,
+                        "bass_synth_patch": bass.obj,
+                        "mixing_chain": mix.obj,
+                        "arrangement_bars": arr.obj,
+                        "embedding": emb,
+                    }
+                    pool.recipes[recipe_id] = rec
+                    self._rows = [dict(rec)]
+                elif "FROM GENRE_RECIPES" in norm:
+                    self._rows = []
+                elif norm.startswith("INSERT INTO CRITIC_REWARDS"):
+                    pool.rewards.append({"reward_id": params[0], "job_id": params[1]})
+                    self._rows = [{"reward_id": params[0]}]
+                else:
+                    self._rows = []
+
+            def fetchone(self) -> Any:
+                return self._rows[0] if self._rows else None
+
+            def fetchall(self) -> list[Any]:
+                return list(self._rows)
+
+            def __enter__(self) -> _Cursor:
+                return self
+
+            def __exit__(self, *_args: object) -> None:
+                return None
+
+        class _Conn:
+            def cursor(self) -> _Cursor:
+                return _Cursor()
+
+            def commit(self) -> None:
+                return None
+
+        yield _Conn()
+
+
+def test_runner_live_cloud_pipeline_end_to_end_and_offline_fallback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    wav_bytes = _make_synthetic_club_wav_bytes(bpm=132.0, duration_sec=6.0)
+    uploaded_to_drive: list[bytes] = []
+
+    def drive_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path.endswith("/files"):
+            return httpx.Response(
+                200,
+                json={
+                    "files": [
+                        {
+                            "id": "drive-in-101",
+                            "name": "ukg_dubplate.wav",
+                            "mimeType": "audio/wav",
+                            "size": str(len(wav_bytes)),
+                        }
+                    ]
+                },
+            )
+        if request.method == "GET" and request.url.path.endswith("/files/drive-in-101"):
+            return httpx.Response(200, content=wav_bytes)
+        if request.method == "POST" and "/upload/drive/v3/files" in str(request.url):
+            uploaded_to_drive.append(request.content)
+            return httpx.Response(
+                200,
+                json={
+                    "id": "drive-out-999",
+                    "name": "ukg_dubplate_uk_garage_dj_ready.wav",
+                    "mimeType": "audio/wav",
+                    "size": str(len(request.content)),
+                },
+            )
+        return httpx.Response(404)
+
+    # Simulate fresh OAuth creds from env (token=None, expired=False, refresh_token set)
+    creds = MagicMock(spec=Credentials)
+    creds.valid = False
+    creds.expired = False
+    creds.token = None
+    creds.refresh_token = "1//secret-refresh-token"
+
+    def _do_refresh(_req: Any) -> None:
+        creds.valid = True
+        creds.token = "live-access-token"
+
+    creds.refresh.side_effect = _do_refresh
+
+    drive_client = GoogleDriveBYOSClient(
+        creds,
+        input_folder_id="in-folder",
+        output_folder_id="out-folder",
+        http_client=httpx.Client(transport=httpx.MockTransport(drive_handler)),
+    )
+    fake_s3 = _FakeS3()
+    b2_cfg = B2Config.from_env(
+        {
+            "B2_BUCKET_NAME": "audio-swarm-test",
+            "B2_ENDPOINT_URL": "https://s3.us-west-004.backblazeb2.com",
+            "B2_KEY_ID": "key-id-secret",
+            "B2_APP_KEY": "app-key-secret",
+        }
+    )
+    b2_client = B2StagingClient(b2_cfg, s3_client=fake_s3)
+    neon_pool = _InMemoryNeonPool()
+    store = HiveMindStore(pool=neon_pool)
+
+    class _FakeGeminiClient:
+        def generate_recipe_json(
+            self,
+            *,
+            youtube_url: str,
+            target_genre: str,
+            prompt: str,
+            model: str,
+        ) -> dict[str, Any]:
+            _ = (youtube_url, prompt, model)
+            return {
+                "genre": target_genre,
+                "bpm_range": [130.0, 134.0],
+                "swing_pct_range": [58.0, 62.0],
+                "target_lufs": -8.5,
+                "drum_pattern_notes": "2-step UKG tutorial swing",
+                "bass_synth_patch": {"architecture": "fm_organ_sub"},
+                "mixing_chain": [{"stage": "hpf", "hz": 28.0}],
+                "arrangement_bars": {"intro": 8, "drop_1": 16},
+            }
+
+    extractor = TutorialVisionExtractor(
+        gemini_client=_FakeGeminiClient(),  # type: ignore[arg-type]
+        hive_mind_store=store,
+    )
+
+    # 1. Rights attestation gate must reject unconfirmed tracks before any download
+    with pytest.raises(RightsAttestationError):
+        run_cli_orchestration(
+            filename="ukg_dubplate.wav",
+            genre="uk_garage",
+            rights_confirmed=False,
+            private_unreleased=True,
+            summary_path=tmp_path / "blocked.md",
+            drive_client=drive_client,
+            b2_client=b2_client,
+            hive_mind_store=store,
+            scratch_base_dir=tmp_path / "scratch_blocked",
+        )
+    assert len(fake_s3.objects) == 0
+
+    # 2. Full live-wired orchestration run with tutorial URL
+    summary_path = tmp_path / "SUMMARY.md"
+    scratch_root = tmp_path / "scratch_live"
+    result = run_cli_orchestration(
+        filename="ukg_dubplate.wav",
+        genre="uk_garage",
+        rights_confirmed=True,
+        private_unreleased=False,
+        summary_path=summary_path,
+        tutorial_youtube_url="https://youtu.be/dQw4w9WgXcQ",
+        drive_client=drive_client,
+        b2_client=b2_client,
+        hive_mind_store=store,
+        tutorial_extractor=extractor,
+        scratch_base_dir=scratch_root,
+    )
+
+    assert creds.refresh.call_count == 1
+    assert neon_pool.schema_applied is True
+    assert len(neon_pool.recipes) == 5  # 4 seed recipes + 1 tutorial recipe
+    assert len(neon_pool.rewards) >= 1
+    assert len(fake_s3.objects) == 1
+    assert len(uploaded_to_drive) == 1
+    assert result.ticket.status == "completed"
+    assert result.ticket.output_artifacts["drive_output_file_id"] == "drive-out-999"
+    assert (
+        result.ticket.output_artifacts["drive_output_filename"]
+        == "ukg_dubplate_uk_garage_dj_ready.wav"
+    )
+    assert result.ticket.output_artifacts["staging_b2_key"].endswith("/ukg_dubplate.wav")
+    # Lease must be released in Neon and scratch workspace wiped
+    assert neon_pool.tickets[result.ticket.job_id]["lease_owner"] is None
+    assert list(scratch_root.iterdir()) == []
+
+    summary_text = summary_path.read_text(encoding="utf-8")
+    assert "## DSP Physics" in summary_text
+    assert "## Calibrated 3-Gate Critic" in summary_text
+    assert "drive-out-999" in summary_text
+    assert "ukg_dubplate_uk_garage_dj_ready.wav" in summary_text
+    assert "https://www.youtube.com/watch?v=dQw4w9WgXcQ" in summary_text
+    assert "Private / Unreleased:** `False`" in summary_text
+    # Ensure zero secrets leaked into SUMMARY.md
+    for secret_val in ("1//secret-refresh-token", "key-id-secret", "app-key-secret"):
+        assert secret_val not in summary_text
+
+    # 3. Offline CLI fallback works cleanly when live env vars are absent
+    for key in (
+        "GDRIVE_CLIENT_ID",
+        "GDRIVE_CLIENT_SECRET",
+        "GDRIVE_REFRESH_TOKEN",
+        "B2_ENDPOINT_URL",
+        "B2_BUCKET_NAME",
+        "B2_KEY_ID",
+        "B2_APP_KEY",
+        "NEON_DATABASE_URL",
+        "DATABASE_URL",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    offline_summary = tmp_path / "SUMMARY_offline.md"
+    exit_code = runner_main(
+        [
+            "--filename",
+            "offline_demo.wav",
+            "--genre",
+            "tech_house",
+            "--rights-confirmed",
+            "true",
+            "--private-unreleased",
+            "false",
+            "--tutorial-youtube-url",
+            "https://youtu.be/dQw4w9WgXcQ",
+            "--summary-path",
+            str(offline_summary),
+        ]
+    )
+    assert exit_code == 0
+    captured = capsys.readouterr().out
+    assert "Orchestrated job" in captured
+    offline_text = offline_summary.read_text(encoding="utf-8")
+    assert "`offline_dry_run`" in offline_text
+    assert "Private / Unreleased:** `False`" in offline_text
+    assert "https://www.youtube.com/watch?v=dQw4w9WgXcQ" in offline_text
