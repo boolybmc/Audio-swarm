@@ -1,8 +1,8 @@
 # SUMMARY.md — Audio-swarm Latest Job Status
 
-- **Updated (UTC):** `2026-12-14T03:09:17Z`
-- **Job ID:** `1632bdc1-bf86-44d5-b6cd-fd9c087a019a`
-- **Track ID:** `934f7a75-6bbd-49f3-9ac0-925fc0430860`
+- **Updated (UTC):** `2026-12-14T03:20:28Z`
+- **Job ID:** `af6f625a-d89e-4028-9679-56e388d78652`
+- **Track ID:** `69d0a84f-ed14-4e2e-8240-3b92cab3edd8`
 - **Status:** `queued`
 - **Compute Tier:** `modal_l4`
 - **Retries:** `0`
@@ -11,7 +11,7 @@
 - **Routing Reason:** Selected Modal Starter L4 (spend $0.00/$28.00, active 0/2).
 
 ## Track Manifest
-- **Filename:** `https://drive.google.com/file/d/1kJKvZau-2_unuP3eXt4SNakCJenlNC4_/view?usp=sharing`
+- **Filename:** `test_track.mp3`
 - **Target Genre:** `uk_garage`
 - **Rights Attestation Confirmed:** `True`
 - **Private / Unreleased:** `False`
