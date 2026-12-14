@@ -144,3 +144,19 @@
   - `uv run mypy packages/`: `Success: no issues found in 41 source files` (exit 0)
   - `uv run pytest tests/unit tests/contracts -q`: `124 passed, 4 warnings in 10.51s` (exit 0)
 - **Next Task:** Confirm and commit/push `fix/wire-live-secrets-and-summary` and merge PR into `main`, then trigger a live test run via `workflow_dispatch` or `docs/index.html`.
+
+### Enable Live Drive Pipeline & Eliminate Silent Offline Fallback (`2026-12-14T03:38:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High)
+- **Branch:** `fix/enable-live-drive-pipeline` (paused for confirmation before committing/merging)
+- **Files Modified / Deleted:**
+  - `packages/mcp_gdrive_byos/`: `drive_client.py` (case-insensitive `Audio-swarm`/`Audio-Swarm` -> `Input`/`Output` folder auto-resolution without folder-ID secrets, `GoogleDriveBYOSClient.from_env`, inherited OAuth refresh scopes, `web_view_link`), `__init__.py`.
+  - `packages/orchestrator/`: `runner.py` (`--require-live`, `LiveConfigurationError`, `inspect_live_readiness` + `format_live_readiness`, `sanitize_error_message`, `ffmpeg` 48 kHz stereo 24-bit PCM WAV decode for `.mp3`/`.wav`/`.aiff`, end-to-end live Drive -> B2 -> Neon `queued`->`analyzing`->`mastering`->`tagging`->`completed`/`failed` lifecycle, real DSP analysis + club Mid/Side mastering + Serato AIFF/MP3 tagging + Drive `/Output` upload + neural synthesis deferral logging + sanitized failure `SUMMARY.md`), `__init__.py`.
+  - `.github/workflows/swarm_dispatch.yml` — passed `--require-live`, added `if: always()` on Step Summary and `[skip ci]` `SUMMARY.md` commit/push steps (zero `schedule:` cron, `ubuntu-24.04`).
+  - `tests/unit/test_gdrive_byos.py` & `tests/unit/test_hub_and_dispatch.py` — added tests for `Audio-Swarm` -> `Input`/`Output` folder auto-resolution, live `.mp3` end-to-end orchestration (`Execution Mode: live`, `Status: completed`, Neon status transitions, populated `Output Artifacts`), `--require-live` failure & secret redaction, and `if: always()` workflow assertions.
+  - Deleted `fix_live_mode.txt`; `packages/contracts/` untouched (frozen).
+- **Verification Outputs:**
+  - `uv run ruff check .`: `All checks passed!` (exit 0)
+  - `uv run ruff format --check .`: `60 files already formatted` (exit 0)
+  - `uv run mypy packages/`: `Success: no issues found in 41 source files` (exit 0)
+  - `uv run pytest tests/unit tests/contracts -q`: `126 passed, 2 warnings in 39.60s` (exit 0)
+- **Next Task:** Confirm and commit/push `fix/enable-live-drive-pipeline` and merge PR into `main`, then re-run `workflow_dispatch` on `test_track.mp3` and inspect `SUMMARY.md` (`Live Readiness`, `Execution Mode: live`, and `Output Artifacts`).

@@ -14,13 +14,18 @@ from packages.orchestrator.router import (
 )
 from packages.orchestrator.runner import (
     ClubPrepSynthBackend,
+    LiveConfigurationError,
+    LiveReadinessReport,
     OrchestratorRunResult,
     SpectralAnchorCLAP2Scorer,
     build_default_swarm_dependencies,
+    format_live_readiness,
     has_live_cloud_env,
+    inspect_live_readiness,
     render_summary_markdown,
     run_cli_orchestration,
     run_orchestrated_job,
+    sanitize_error_message,
     write_summary_markdown,
 )
 
@@ -30,6 +35,8 @@ __all__ = [
     "ClubPrepSynthBackend",
     "ComputeQuotaState",
     "ComputeRouterPolicy",
+    "LiveConfigurationError",
+    "LiveReadinessReport",
     "OrchestratorRunResult",
     "RouteDecision",
     "SpectralAnchorCLAP2Scorer",
@@ -39,10 +46,13 @@ __all__ = [
     "apply_route_to_ticket",
     "build_default_swarm_dependencies",
     "create_hub_app",
+    "format_live_readiness",
     "has_live_cloud_env",
+    "inspect_live_readiness",
     "load_compute_router_policy",
     "render_summary_markdown",
     "run_cli_orchestration",
     "run_orchestrated_job",
+    "sanitize_error_message",
     "write_summary_markdown",
 ]

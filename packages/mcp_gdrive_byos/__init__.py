@@ -3,6 +3,7 @@
 from packages.mcp_gdrive_byos.b2_staging import B2Config, B2StagingClient
 from packages.mcp_gdrive_byos.drive_client import (
     DEFAULT_DRIVE_SCOPES,
+    DEFAULT_ROOT_FOLDER_NAME,
     DriveAuthError,
     DriveFileEntry,
     DriveLockFileForbiddenError,
@@ -18,6 +19,7 @@ from packages.mcp_gdrive_byos.server import GDriveBYOSMCPServer
 
 __all__ = [
     "DEFAULT_DRIVE_SCOPES",
+    "DEFAULT_ROOT_FOLDER_NAME",
     "B2Config",
     "B2StagingClient",
     "DriveAuthError",

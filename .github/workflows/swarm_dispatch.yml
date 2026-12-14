@@ -87,12 +87,18 @@ jobs:
             --rights-confirmed "$RIGHTS_CONFIRMED" \
             --private-unreleased "$PRIVATE_UNRELEASED" \
             --tutorial-youtube-url "$TUTORIAL_YOUTUBE_URL" \
+            --require-live \
             --summary-path SUMMARY.md
 
       - name: Publish SUMMARY.md to GitHub Step Summary
-        run: cat SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+        if: always()
+        run: |
+          if [ -f SUMMARY.md ]; then
+            cat SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Commit and push updated SUMMARY.md to main
+        if: always()
         run: |
           if [ -n "$(git status --porcelain SUMMARY.md)" ]; then
             git config user.name "github-actions[bot]"
