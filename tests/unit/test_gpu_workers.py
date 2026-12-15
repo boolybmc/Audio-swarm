@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import ast
 import importlib
 import io
 import json
+import re
+import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -287,3 +293,283 @@ def test_manual_colab_bundle_sets_pending_status_and_blocks_headless(tmp_path: P
             tmp_path / "colab",
             auto_unassign_on_finish=False,
         )
+
+
+def test_b2_staging_import_does_not_eagerly_import_drive_client_or_httpx() -> None:
+    """Importing `b2_staging` must NOT eagerly import `drive_client`, `httpx`, or Google auth."""
+    repo_root = Path(__file__).resolve().parents[2]
+    probe_code = """
+import sys
+
+# Block httpx and google auth packages completely to simulate a minimal container
+sys.modules["httpx"] = None
+sys.modules["google"] = None
+sys.modules["google.auth"] = None
+sys.modules["google_auth_oauthlib"] = None
+
+from packages.mcp_gdrive_byos.b2_staging import B2Config, B2StagingClient
+from packages.mcp_gdrive_byos import B2Config as LazyB2Config, ScratchWorkspace
+
+assert B2Config is LazyB2Config
+assert B2StagingClient is not None
+assert ScratchWorkspace is not None
+assert "packages.mcp_gdrive_byos.drive_client" not in sys.modules
+assert "packages.mcp_gdrive_byos.server" not in sys.modules
+print("OK_LAZY_B2_IMPORT")
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", probe_code],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"Subprocess failed:\nSTDOUT: {proc.stdout}\nSTDERR: {proc.stderr}"
+    assert "OK_LAZY_B2_IMPORT" in proc.stdout
+
+    # Backwards-compatible lazy exports and unknown-attribute error on package root
+    import packages.mcp_gdrive_byos as gdrive_pkg
+
+    assert "GoogleDriveBYOSClient" in dir(gdrive_pkg)
+    assert gdrive_pkg.B2Config.__name__ == "B2Config"
+    assert gdrive_pkg.GoogleDriveBYOSClient.__name__ == "GoogleDriveBYOSClient"
+    with pytest.raises(AttributeError, match="no attribute"):
+        _ = gdrive_pkg.nonexistent_symbol_xyz  # type: ignore[attr-defined]
+
+
+def _collect_top_level_imports_excluding_type_checking(file_path: Path) -> set[str]:
+    """Parse runtime imports from a Python file, skipping `if TYPE_CHECKING:` blocks."""
+    tree = ast.parse(file_path.read_text(encoding="utf-8"), filename=str(file_path))
+    imports: set[str] = set()
+
+    def _is_type_checking_guard(node: ast.If) -> bool:
+        test = node.test
+        return (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (
+            isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
+        )
+
+    def _visit(statements: list[ast.stmt]) -> None:
+        for stmt in statements:
+            if isinstance(stmt, ast.If) and _is_type_checking_guard(stmt):
+                _visit(stmt.orelse)
+                continue
+            if isinstance(stmt, ast.Import):
+                for alias in stmt.names:
+                    imports.add(alias.name)
+            elif isinstance(stmt, ast.ImportFrom):
+                if stmt.module:
+                    imports.add(stmt.module)
+            else:
+                for child in ast.iter_child_nodes(stmt):
+                    if isinstance(child, ast.stmt):
+                        _visit([child])
+
+    _visit(tree.body)
+    return imports
+
+
+def _resolve_local_module_file(repo_root: Path, module_name: str) -> Path | None:
+    rel = Path(*module_name.split("."))
+    pkg_init = repo_root / rel / "__init__.py"
+    if pkg_init.is_file():
+        return pkg_init
+    mod_file = (repo_root / rel).with_suffix(".py")
+    if mod_file.is_file():
+        return mod_file
+    return None
+
+
+def test_modal_worker_image_installs_httpx_and_all_transitive_third_party_imports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Audit modal_worker.py image layers, caching order, local mounts, and transitive imports."""
+    repo_root = Path(__file__).resolve().parents[2]
+    recorded_ops: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+
+    class _RecordingImage:
+        def apt_install(self, *args: Any, **kwargs: Any) -> _RecordingImage:
+            recorded_ops.append(("apt_install", args, kwargs))
+            return self
+
+        def pip_install(self, *args: Any, **kwargs: Any) -> _RecordingImage:
+            recorded_ops.append(("pip_install", args, kwargs))
+            return self
+
+        def add_local_python_source(self, *args: Any, **kwargs: Any) -> _RecordingImage:
+            recorded_ops.append(("add_local_python_source", args, kwargs))
+            return self
+
+        def add_local_file(self, *args: Any, **kwargs: Any) -> _RecordingImage:
+            recorded_ops.append(("add_local_file", args, kwargs))
+            return self
+
+    class _FakeImageClass:
+        @staticmethod
+        def debian_slim(**kwargs: Any) -> _RecordingImage:
+            recorded_ops.append(("debian_slim", (), kwargs))
+            return _RecordingImage()
+
+    class _FakeVolumeClass:
+        @staticmethod
+        def from_name(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            return {"args": args, "kwargs": kwargs}
+
+    class _FakeModalSDK:
+        Image = _FakeImageClass
+        Volume = _FakeVolumeClass
+
+        @staticmethod
+        def App(name: str) -> dict[str, str]:
+            return {"name": name}
+
+    monkeypatch.setattr(modal_worker_module, "modal", _FakeModalSDK)
+    _app, _vol, _img = modal_worker_module._build_modal_runtime_objects()
+
+    pip_layers = [args for op, args, _ in recorded_ops if op == "pip_install"]
+    assert len(pip_layers) >= 2, "Expected base PyTorch pip layer plus chained lightweight layer"
+
+    # Base PyTorch pip layer must remain exact to preserve Modal's cached heavy image layer
+    assert pip_layers[0] == (
+        "boto3>=1.35",
+        "numpy>=1.26",
+        "scipy>=1.14",
+        "soundfile>=0.12",
+        "pydantic>=2.9",
+        "pyyaml>=6.0",
+        "torch>=2.4",
+        "torchaudio>=2.4",
+        "huggingface_hub>=0.26",
+    )
+    # Lightweight chained layer after PyTorch must include httpx
+    extra_specs = [spec for layer in pip_layers[1:] for spec in layer]
+    assert any(spec.lower().startswith("httpx") for spec in extra_specs)
+
+    # Local python source mount for `packages` must come after all pip_install layers
+    op_names = [op for op, _, _ in recorded_ops]
+    last_pip_idx = max(i for i, name in enumerate(op_names) if name == "pip_install")
+    mount_indices = [
+        i
+        for i, (op, args, _) in enumerate(recorded_ops)
+        if op == "add_local_python_source" and "packages" in args
+    ]
+    assert mount_indices, "Modal image must mount local python source 'packages'"
+    assert mount_indices[0] > last_pip_idx
+
+    # Normalize installed distribution names -> importable top-level package names
+    dist_to_import = {"pyyaml": "yaml"}
+    installed_imports: set[str] = {"modal"}  # pre-installed in Modal container runtime
+    for layer in pip_layers:
+        for spec in layer:
+            dist_name = re.split(r"[<>=!~;\[\s]", str(spec).strip(), maxsplit=1)[0].lower()
+            installed_imports.add(dist_to_import.get(dist_name, dist_name.replace("-", "_")))
+
+    # Walk modal_worker.py and every transitive local import (including parent __init__.py files)
+    visited_modules: set[str] = set()
+    queue: list[str] = ["packages.workers.modal_worker"]
+    third_party_imports: set[str] = set()
+
+    while queue:
+        mod_name = queue.pop(0)
+        if mod_name in visited_modules:
+            continue
+        visited_modules.add(mod_name)
+
+        # Importing a submodule executes all ancestor __init__.py files first
+        parts = mod_name.split(".")
+        for depth in range(1, len(parts)):
+            parent_mod = ".".join(parts[:depth])
+            if parent_mod not in visited_modules:
+                queue.append(parent_mod)
+
+        mod_file = _resolve_local_module_file(repo_root, mod_name)
+        if mod_file is None:
+            continue
+
+        for imported in _collect_top_level_imports_excluding_type_checking(mod_file):
+            top = imported.split(".", maxsplit=1)[0]
+            if top == "packages":
+                if imported not in visited_modules:
+                    queue.append(imported)
+            elif top not in sys.stdlib_module_names and top != "__future__":
+                third_party_imports.add(top)
+
+    missing = sorted(third_party_imports - installed_imports)
+    assert not missing, (
+        f"Modal container image is missing third-party imports required by modal_worker.py "
+        f"or its transitive local imports: {missing}"
+    )
+    assert "httpx" in installed_imports
+    assert "packages.mcp_gdrive_byos.drive_client" not in visited_modules
+
+
+def test_modal_remote_invocation_enforces_bounded_timeout_and_cancels_stuck_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Modal remote calls must fail promptly on timeout without hanging ThreadPoolExecutor."""
+    import modal
+
+    from packages.orchestrator.runner import _invoke_modal_synthesize_remix
+
+    cancel_called = threading.Event()
+    unblock_worker = threading.Event()
+
+    class _HungFunctionCall:
+        def get(self, timeout: float | None = None) -> dict[str, Any]:
+            _ = timeout
+            unblock_worker.wait(timeout=5.0)
+            raise TimeoutError("Modal container startup hung")
+
+        def cancel(self, terminate_containers: bool = False) -> None:
+            if terminate_containers:
+                cancel_called.set()
+
+    class _HungModalFn:
+        def spawn(self, **_kwargs: Any) -> _HungFunctionCall:
+            return _HungFunctionCall()
+
+    monkeypatch.setattr(modal.Function, "from_name", staticmethod(lambda _a, _f: _HungModalFn()))
+
+    start = time.monotonic()
+    try:
+        with pytest.raises(TimeoutError, match="timed out"):
+            _invoke_modal_synthesize_remix(
+                synthesis_request={"engine": "ace_step_15_xl_sft"},
+                b2_source_key="staging/job/src.wav",
+                b2_output_key="synth/job/out.wav",
+                b2_config={},
+                conditioning={},
+                timeout_sec=0.05,
+            )
+        elapsed = time.monotonic() - start
+        assert elapsed < 1.0, f"Modal timeout hung for {elapsed:.2f}s"
+        assert cancel_called.wait(timeout=1.0), "Expected stuck Modal FunctionCall to be cancelled"
+    finally:
+        unblock_worker.set()
+
+    # Also verify a hung `.remote()`-only object times out promptly without blocking
+    unblock_remote = threading.Event()
+
+    class _HungRemoteOnlyFn:
+        def remote(self, **_kwargs: Any) -> dict[str, Any]:
+            unblock_remote.wait(timeout=5.0)
+            return {}
+
+    monkeypatch.setattr(
+        modal.Function, "from_name", staticmethod(lambda _a, _f: _HungRemoteOnlyFn())
+    )
+
+    start_remote = time.monotonic()
+    try:
+        with pytest.raises(TimeoutError, match="timed out"):
+            _invoke_modal_synthesize_remix(
+                synthesis_request={"engine": "ace_step_15_xl_sft"},
+                b2_source_key="staging/job/src.wav",
+                b2_output_key="synth/job/out.wav",
+                b2_config={},
+                conditioning={},
+                timeout_sec=0.05,
+            )
+        elapsed_remote = time.monotonic() - start_remote
+        assert elapsed_remote < 1.0, f"Modal .remote() timeout hung for {elapsed_remote:.2f}s"
+    finally:
+        unblock_remote.set()

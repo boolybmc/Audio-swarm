@@ -1228,3 +1228,50 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
     )
     assert result_cap.ticket.status == "completed"
     assert "Neural Synthesis:** skipped (" in summary_cap.read_text(encoding="utf-8")
+
+    # --- Case E: Modal startup hang times out promptly, records sanitized note, and completes ---
+    import threading
+
+    drive_e, b2_e, _fake_s3_e, store_e, _pool_e = _build_live_harness()
+    unblock_hung_modal = threading.Event()
+    cancelled_modal = threading.Event()
+
+    class _HungModalCall:
+        def get(self, timeout: float | None = None) -> dict[str, Any]:
+            _ = timeout
+            unblock_hung_modal.wait(timeout=5.0)
+            raise TimeoutError("stuck with secret as-modal-secret-456")
+
+        def cancel(self, terminate_containers: bool = False) -> None:
+            if terminate_containers:
+                cancelled_modal.set()
+
+    class _HungModalFn:
+        def spawn(self, **_kwargs: Any) -> _HungModalCall:
+            return _HungModalCall()
+
+    monkeypatch.setattr(modal.Function, "from_name", staticmethod(lambda _a, _f: _HungModalFn()))
+
+    summary_timeout = tmp_path / "SUMMARY_timeout.md"
+    try:
+        result_timeout = run_cli_orchestration(
+            filename=source_filename,
+            genre="uk_garage",
+            rights_confirmed=True,
+            private_unreleased=True,
+            summary_path=summary_timeout,
+            env=live_env,
+            drive_client=drive_e,
+            b2_client=b2_e,
+            hive_mind_store=store_e,
+            modal_timeout_sec=0.05,
+            scratch_base_dir=tmp_path / "scratch_timeout",
+        )
+    finally:
+        unblock_hung_modal.set()
+
+    assert result_timeout.ticket.status == "completed"
+    assert cancelled_modal.wait(timeout=1.0)
+    timeout_text = summary_timeout.read_text(encoding="utf-8")
+    assert "Neural Synthesis:** fallback (Modal timed out:" in timeout_text
+    assert "as-modal-secret-456" not in timeout_text

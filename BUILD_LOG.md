@@ -180,3 +180,19 @@
   - `uv run mypy packages/`: `Success: no issues found in 41 source files` (exit 0)
   - `uv run pytest tests/unit tests/contracts -q`: `129 passed, 8 warnings in 35.93s` (exit 0)
 - **Next Task:** Confirm and commit/push `feat/deploy-live-modal-synth`, merge into `main`, then manually trigger `.github/workflows/deploy_modal.yml` (`workflow_dispatch`) to deploy `audio-swarm-synth` to Modal Starter and run `swarm_dispatch.yml` to verify live `Neural Synthesis: completed (modal_l4)` and `Gemini Structure Score` in `SUMMARY.md`.
+
+### Fix Modal L4 Container `httpx` Import Crash-Loop & Timeout Hang (`2026-12-15T05:28:45Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High)
+- **Branch:** `fix/modal-worker-httpx-and-imports` (paused for confirmation before committing, merging, and redeploying Modal)
+- **Files Modified / Deleted:**
+  - `packages/mcp_gdrive_byos/__init__.py` — converted eager top-level imports to PEP 562 lazy `__getattr__` exports (with `TYPE_CHECKING` imports for strict `mypy` and backwards-compatible `from packages.mcp_gdrive_byos import ...`) so importing `packages.mcp_gdrive_byos.b2_staging` never eagerly imports `drive_client.py`, `httpx`, or Google OAuth libs.
+  - `packages/workers/modal_worker.py` & `packages/workers/__init__.py` — preserved the exact cached PyTorch base `pip_install` layer (`MODAL_BASE_PIP_PACKAGES`), chained a lightweight `.pip_install("httpx>=0.27")` layer (`MODAL_EXTRA_PIP_PACKAGES`) after it and before `.add_local_python_source("packages")`, added `startup_timeout=180` (`MODAL_STARTUP_TIMEOUT_SEC`), and audited all transitive imports across `modal_worker.py`, `packages/workers`, `packages/contracts`, and `packages/mcp_gdrive_byos/b2_staging.py`.
+  - `packages/orchestrator/runner.py` — replaced blocking `with ThreadPoolExecutor` in `_invoke_modal_synthesize_remix` with a daemon-thread bounded timeout (`MODAL_REMOTE_CALL_TIMEOUT_SEC = 180.0`) using Modal `.spawn()` + `.get(timeout=...)` + best-effort `.cancel(terminate_containers=True)` on timeout, writing sanitized timeout/unreachable fallback notes to `SUMMARY.md` promptly without hanging GitHub Actions.
+  - `tests/unit/test_gpu_workers.py` & `tests/unit/test_hub_and_dispatch.py` — added offline tests verifying lazy `b2_staging` imports with `httpx`/`google` blocked, Modal image layer caching order + AST transitive third-party dependency coverage, and prompt Modal timeout cancellation + sanitized `SUMMARY.md` fallback.
+  - Deleted `fix_modal_httpx.txt`; `packages/contracts/` untouched (frozen).
+- **Verification Outputs:**
+  - `uv run --no-sync ruff check .`: `All checks passed!` (exit 0)
+  - `uv run --no-sync ruff format --check .`: `60 files already formatted` (exit 0)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 41 source files` (exit 0)
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `132 passed, 10 warnings in 16.08s` (exit 0)
+- **Next Task:** Confirm and commit/push `fix/modal-worker-httpx-and-imports`, merge into `main`, redeploy `audio-swarm-synth` via `.github/workflows/deploy_modal.yml`, and re-run `swarm_dispatch.yml` to verify live Modal L4 synthesis.

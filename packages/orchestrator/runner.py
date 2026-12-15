@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import concurrent.futures
 import contextlib
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -104,6 +104,7 @@ _SENSITIVE_PARAM_RE = re.compile(
     r"((?:refresh_token|client_secret|api_key|key|token|password|secret)=)([^&\s'\"]+)",
     re.IGNORECASE,
 )
+MODAL_REMOTE_CALL_TIMEOUT_SEC: float = min(180.0, float(MODAL_DEFAULT_TIMEOUT_SEC))
 
 
 class LiveConfigurationError(RuntimeError):
@@ -803,6 +804,19 @@ def _write_failure_summary(
     return write_summary_markdown(summary_path, summary_md)
 
 
+def _cancel_modal_call_best_effort(call: Any) -> None:
+    """Best-effort non-blocking cancellation of a Modal FunctionCall to stop crash-loops."""
+    cancel_fn = getattr(call, "cancel", None)
+    if not callable(cancel_fn):
+        return
+
+    def _do_cancel() -> None:
+        with contextlib.suppress(Exception):
+            cancel_fn(terminate_containers=True)
+
+    threading.Thread(target=_do_cancel, name="modal-call-cancel", daemon=True).start()
+
+
 def _invoke_modal_synthesize_remix(
     *,
     synthesis_request: dict[str, Any],
@@ -811,11 +825,17 @@ def _invoke_modal_synthesize_remix(
     b2_config: dict[str, str],
     conditioning: dict[str, Any],
     env: Mapping[str, str] | None = None,
-    timeout_sec: int = MODAL_DEFAULT_TIMEOUT_SEC,
+    timeout_sec: float = MODAL_REMOTE_CALL_TIMEOUT_SEC,
 ) -> Mapping[str, Any]:
-    """Invoke deployed Modal `audio-swarm-synth` -> `synthesize_remix` with timeout protection."""
+    """Invoke deployed Modal `audio-swarm-synth` -> `synthesize_remix` with hard bounded timeout.
+
+    Runs inside a daemon thread (never `with ThreadPoolExecutor`, which blocks on `__exit__`
+    and `atexit`) and cancels any spawned Modal `FunctionCall` on timeout so GitHub Actions
+    never hangs on Modal container startup failures.
+    """
     import modal
 
+    bounded_timeout = max(0.01, float(timeout_sec))
     prior_env: dict[str, str | None] = {}
     if env is not None:
         for key in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET"):
@@ -824,21 +844,55 @@ def _invoke_modal_synthesize_remix(
                 prior_env[key] = os.environ.get(key)
                 os.environ[key] = val
 
-    def _call_remote() -> Mapping[str, Any]:
-        remote_fn = modal.Function.from_name(MODAL_APP_NAME, MODAL_SYNTH_FUNCTION_NAME)
-        res: Mapping[str, Any] = remote_fn.remote(
-            synthesis_request=synthesis_request,
-            b2_source_key=b2_source_key,
-            b2_output_key=b2_output_key,
-            b2_config=b2_config,
-            conditioning=conditioning,
-        )
-        return res
+    done_event = threading.Event()
+    result_holder: list[Mapping[str, Any]] = []
+    error_holder: list[BaseException] = []
+    spawned_call: list[Any] = []
 
+    def _call_remote() -> None:
+        try:
+            remote_fn = modal.Function.from_name(MODAL_APP_NAME, MODAL_SYNTH_FUNCTION_NAME)
+            call_kwargs = {
+                "synthesis_request": synthesis_request,
+                "b2_source_key": b2_source_key,
+                "b2_output_key": b2_output_key,
+                "b2_config": b2_config,
+                "conditioning": conditioning,
+            }
+            spawn_fn = getattr(remote_fn, "spawn", None)
+            if callable(spawn_fn):
+                call = spawn_fn(**call_kwargs)
+                spawned_call.append(call)
+                res: Mapping[str, Any] = call.get(timeout=bounded_timeout)
+            else:
+                res = remote_fn.remote(**call_kwargs)
+            result_holder.append(res)
+        except BaseException as exc:
+            if spawned_call and isinstance(exc, TimeoutError):
+                _cancel_modal_call_best_effort(spawned_call[0])
+            error_holder.append(exc)
+        finally:
+            done_event.set()
+
+    worker = threading.Thread(target=_call_remote, name="modal-synth-invoke", daemon=True)
     try:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(_call_remote)
-            return future.result(timeout=float(timeout_sec))
+        worker.start()
+        finished = done_event.wait(timeout=bounded_timeout)
+        if not finished:
+            if spawned_call:
+                _cancel_modal_call_best_effort(spawned_call[0])
+            raise TimeoutError(
+                f"Modal remote call '{MODAL_APP_NAME}.{MODAL_SYNTH_FUNCTION_NAME}' "
+                f"timed out after {bounded_timeout:g}s"
+            )
+        if error_holder:
+            raise error_holder[0]
+        if not result_holder:
+            raise RuntimeError(
+                f"Modal remote call '{MODAL_APP_NAME}.{MODAL_SYNTH_FUNCTION_NAME}' "
+                "returned no result"
+            )
+        return result_holder[0]
     finally:
         for key, old_val in prior_env.items():
             if old_val is None:
@@ -865,6 +919,7 @@ def run_cli_orchestration(
     gemini_critic: GeminiAudioCritic | None = None,
     modal_synth_invoker: Callable[..., Mapping[str, Any]] | None = None,
     modal_monthly_spend_usd: float = 0.0,
+    modal_timeout_sec: float = MODAL_REMOTE_CALL_TIMEOUT_SEC,
     swarm_deps: SwarmDependencies | None = None,
     scratch_base_dir: Path | None = None,
     lease_owner: str = "github-actions-orchestrator",
@@ -1175,7 +1230,7 @@ def run_cli_orchestration(
                                 b2_config=b2_worker_cfg,
                                 conditioning=conditioning.to_dict(),
                                 env=source_env,
-                                timeout_sec=MODAL_DEFAULT_TIMEOUT_SEC,
+                                timeout_sec=modal_timeout_sec,
                             )
 
                         returned_b2_key = str(
@@ -1209,8 +1264,13 @@ def run_cli_orchestration(
                         }
                     except Exception as modal_exc:
                         sanitized_modal_err = sanitize_error_message(modal_exc, source_env)
+                        failure_label = (
+                            "Modal timed out"
+                            if isinstance(modal_exc, TimeoutError)
+                            else "Modal unreachable"
+                        )
                         neural_synth_note = (
-                            f"fallback (Modal unreachable: {sanitized_modal_err}; continued with "
+                            f"fallback ({failure_label}: {sanitized_modal_err}; continued with "
                             "live DSP mastering and Serato DJ tagging)"
                         )
 
