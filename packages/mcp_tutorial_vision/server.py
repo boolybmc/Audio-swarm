@@ -8,7 +8,6 @@ from uuid import UUID
 from packages.contracts import GenreRecipe, TargetGenre
 from packages.hive_mind import HiveMindStore
 from packages.mcp_tutorial_vision.extractor import (
-    DEFAULT_GEMINI_VISION_MODEL,
     GeminiVideoClient,
     TutorialVisionExtractor,
     validate_youtube_url,
@@ -24,7 +23,7 @@ class TutorialVisionMCPServer:
         extractor: TutorialVisionExtractor | None = None,
         gemini_client: GeminiVideoClient | None = None,
         hive_mind_store: HiveMindStore | None = None,
-        model: str = DEFAULT_GEMINI_VISION_MODEL,
+        model: str | None = None,
     ) -> None:
         self._extractor = (
             extractor

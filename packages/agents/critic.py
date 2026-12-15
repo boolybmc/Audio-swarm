@@ -8,7 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
@@ -20,8 +20,14 @@ from google.genai import types
 from packages.contracts import CriticVerdict, DSPAnalysisReport, TargetGenre, TrackManifest
 
 DEFAULT_COMPUTE_POLICY_PATH = Path(__file__).resolve().parents[2] / "config" / "compute_policy.yaml"
-DEFAULT_GEMINI_AUDIO_CRITIC_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_AUDIO_CRITIC_MODEL = "gemini-3.5-flash-lite"
 _MAX_GEMINI_INLINE_BYTES = 18 * 1024 * 1024
+
+
+def resolve_gemini_audio_critic_model(env: Mapping[str, str] | None = None) -> str:
+    """Resolve Gate 3 Gemini model from `GEMINI_MODEL` (default `gemini-3.5-flash-lite`)."""
+    source = env if env is not None else os.environ
+    return (source.get("GEMINI_MODEL") or "").strip() or DEFAULT_GEMINI_AUDIO_CRITIC_MODEL
 
 
 @dataclass(frozen=True)
@@ -137,9 +143,13 @@ class GoogleGenAIAudioCritic:
         *,
         api_key: str | None = None,
         client: Any = None,
-        model: str = DEFAULT_GEMINI_AUDIO_CRITIC_MODEL,
+        model: str | None = None,
     ) -> None:
-        self._model = model
+        self._model = (
+            model.strip()
+            if isinstance(model, str) and model.strip()
+            else resolve_gemini_audio_critic_model()
+        )
         if client is not None:
             self._client = client
         else:
@@ -151,6 +161,10 @@ class GoogleGenAIAudioCritic:
             if not resolved_key:
                 raise ValueError("GEMINI_API_KEY is required for live GoogleGenAIAudioCritic")
             self._client = genai.Client(api_key=resolved_key)
+
+    @property
+    def model(self) -> str:
+        return self._model
 
     def score_structure(
         self,

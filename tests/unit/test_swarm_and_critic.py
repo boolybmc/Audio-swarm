@@ -8,11 +8,15 @@ from unittest.mock import MagicMock
 from uuid import uuid4
 
 import numpy as np
+import pytest
 import soundfile as sf  # type: ignore[import-untyped]
 
 from packages.agents import (
+    DEFAULT_GEMINI_AUDIO_CRITIC_MODEL,
     CalibratedThreeGateCritic,
+    GoogleGenAIAudioCritic,
     SwarmDependencies,
+    resolve_gemini_audio_critic_model,
     run_swarm_pipeline,
 )
 from packages.contracts import (
@@ -318,3 +322,26 @@ def test_langgraph_swarm_retry_loop_capped_at_max_retries_2(tmp_path: Path) -> N
     assert attempts[0].retry_adjustments == []
     assert len(attempts[1].retry_adjustments) > 0
     assert len(attempts[2].retry_adjustments) > 0
+
+
+def test_no_hardcoded_gemini_2_models_and_default_is_gemini_35_flash_lite(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    packages_dir = repo_root / "packages"
+    for py_file in packages_dir.rglob("*.py"):
+        source = py_file.read_text(encoding="utf-8")
+        assert "gemini-2.5-flash" not in source, f"Found deprecated model in {py_file}"
+        assert "gemini-2." not in source, f"Found deprecated gemini-2.* model in {py_file}"
+
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    assert DEFAULT_GEMINI_AUDIO_CRITIC_MODEL == "gemini-3.5-flash-lite"
+    assert resolve_gemini_audio_critic_model({}) == "gemini-3.5-flash-lite"
+
+    fake_client = MagicMock()
+    critic = GoogleGenAIAudioCritic(client=fake_client)
+    assert critic.model == "gemini-3.5-flash-lite"
+
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash-override")
+    assert resolve_gemini_audio_critic_model() == "gemini-3.5-flash-override"
+    assert GoogleGenAIAudioCritic(client=fake_client).model == "gemini-3.5-flash-override"

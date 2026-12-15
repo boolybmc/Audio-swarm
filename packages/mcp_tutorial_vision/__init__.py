@@ -9,6 +9,7 @@ from packages.mcp_tutorial_vision.extractor import (
     TutorialVisionExtractor,
     build_extraction_prompt,
     resolve_gemini_api_key,
+    resolve_gemini_vision_model,
     validate_youtube_url,
 )
 from packages.mcp_tutorial_vision.server import TutorialVisionMCPServer
@@ -23,5 +24,6 @@ __all__ = [
     "TutorialVisionMCPServer",
     "build_extraction_prompt",
     "resolve_gemini_api_key",
+    "resolve_gemini_vision_model",
     "validate_youtube_url",
 ]

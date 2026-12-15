@@ -1070,11 +1070,13 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
     monkeypatch.setattr(modal.Function, "from_name", staticmethod(_fake_from_name))
 
     gemini_call_count = 0
+    gemini_models_seen: list[str] = []
 
     class _FakeGenAIModels:
-        def generate_content(self, **_kwargs: Any) -> Any:
+        def generate_content(self, **kwargs: Any) -> Any:
             nonlocal gemini_call_count
             gemini_call_count += 1
+            gemini_models_seen.append(str(kwargs.get("model", "")))
             return type(
                 "_Resp",
                 (),
@@ -1086,6 +1088,7 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
                 },
             )()
 
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
     fake_genai_client = type("_FakeGenAIClient", (), {"models": _FakeGenAIModels()})()
     live_gemini_critic = GoogleGenAIAudioCritic(client=fake_genai_client)
 
@@ -1106,6 +1109,7 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
 
     assert modal_calls == [("audio-swarm-synth", "synthesize_remix")]
     assert gemini_call_count == 1
+    assert gemini_models_seen == ["gemini-3.5-flash-lite"]
     assert result_public.ticket.status == "completed"
     assert pool_a.status_history == [
         "queued",
@@ -1275,3 +1279,74 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
     timeout_text = summary_timeout.read_text(encoding="utf-8")
     assert "Neural Synthesis:** fallback (Modal timed out:" in timeout_text
     assert "as-modal-secret-456" not in timeout_text
+
+    # --- Case F: Gemini ClientError fails soft, completes job, uploads to Drive /Output ---
+    from google.genai.errors import ClientError
+
+    drive_f, b2_f, fake_s3_f, store_f, _pool_f = _build_live_harness()
+
+    class _FakeModalRemoteFnF:
+        def remote(self, **kwargs: Any) -> dict[str, Any]:
+            meta = execute_modal_synthesis(
+                kwargs["synthesis_request"],
+                b2_source_key=kwargs["b2_source_key"],
+                b2_output_key=kwargs["b2_output_key"],
+                b2_config=kwargs["b2_config"],
+                conditioning=kwargs["conditioning"],
+                s3_client=fake_s3_f,
+            )
+            meta["gpu_type"] = "L4"
+            meta["compute_tier"] = "modal_l4"
+            return meta
+
+    monkeypatch.setattr(
+        modal.Function,
+        "from_name",
+        staticmethod(lambda _a, _f: _FakeModalRemoteFnF()),
+    )
+
+    class _ClientErrorGenAIModels:
+        def generate_content(self, **_kwargs: Any) -> Any:
+            raise ClientError(
+                404,
+                {
+                    "error": {
+                        "code": 404,
+                        "message": (
+                            "Model not found for key gemini-live-secret-key; "
+                            "use models/gemini-3.5-flash-lite"
+                        ),
+                        "status": "NOT_FOUND",
+                    }
+                },
+            )
+
+    failing_gemini_critic = GoogleGenAIAudioCritic(
+        client=type("_FakeFailGenAIClient", (), {"models": _ClientErrorGenAIModels()})()
+    )
+
+    summary_gemini_fallback = tmp_path / "SUMMARY_gemini_fallback.md"
+    result_gemini_fallback = run_cli_orchestration(
+        filename=source_filename,
+        genre="uk_garage",
+        rights_confirmed=True,
+        private_unreleased=False,
+        summary_path=summary_gemini_fallback,
+        env=live_env,
+        drive_client=drive_f,
+        b2_client=b2_f,
+        hive_mind_store=store_f,
+        gemini_critic=failing_gemini_critic,
+        scratch_base_dir=tmp_path / "scratch_gemini_fallback",
+    )
+
+    assert result_gemini_fallback.ticket.status == "completed"
+    assert result_gemini_fallback.ticket.output_artifacts["drive_output_status"] == "uploaded"
+    assert result_gemini_fallback.ticket.output_artifacts["drive_output_file_id"] == "drive-out-m1"
+    assert result_gemini_fallback.verdict is not None
+    assert result_gemini_fallback.verdict.gemini_structure_score is None
+    assert result_gemini_fallback.verdict.dsp_hard_pass is True
+    gemini_fb_text = summary_gemini_fallback.read_text(encoding="utf-8")
+    assert "Gemini Structure Score:** None (fallback: ClientError:" in gemini_fb_text
+    assert "gemini-live-secret-key" not in gemini_fb_text
+    assert "<redacted:GEMINI_API_KEY>" in gemini_fb_text

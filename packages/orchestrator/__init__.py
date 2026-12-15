@@ -13,6 +13,8 @@ from packages.orchestrator.router import (
     load_compute_router_policy,
 )
 from packages.orchestrator.runner import (
+    DEFAULT_MODAL_REMOTE_TIMEOUT_SEC,
+    MODAL_REMOTE_CALL_TIMEOUT_SEC,
     ClubPrepSynthBackend,
     LiveConfigurationError,
     LiveReadinessReport,
@@ -23,6 +25,7 @@ from packages.orchestrator.runner import (
     has_live_cloud_env,
     inspect_live_readiness,
     render_summary_markdown,
+    resolve_modal_remote_timeout_sec,
     run_cli_orchestration,
     run_orchestrated_job,
     sanitize_error_message,
@@ -31,6 +34,8 @@ from packages.orchestrator.runner import (
 
 __all__ = [
     "DEFAULT_COMPUTE_POLICY_PATH",
+    "DEFAULT_MODAL_REMOTE_TIMEOUT_SEC",
+    "MODAL_REMOTE_CALL_TIMEOUT_SEC",
     "BudgetPolicyViolationError",
     "ClubPrepSynthBackend",
     "ComputeQuotaState",
@@ -51,6 +56,7 @@ __all__ = [
     "inspect_live_readiness",
     "load_compute_router_policy",
     "render_summary_markdown",
+    "resolve_modal_remote_timeout_sec",
     "run_cli_orchestration",
     "run_orchestrated_job",
     "sanitize_error_message",
