@@ -1,0 +1,94 @@
+{
+  "schema_version": "1.0",
+  "updated_utc": "2026-12-15T06:35:46Z",
+  "max_entries": 15,
+  "runs": [
+    {
+      "schema_version": "1.0",
+      "started_utc": "2026-12-15T06:35:01Z",
+      "updated_utc": "2026-12-15T06:35:46Z",
+      "job_id": "bb186ee2-4805-481b-afcb-f33bb1da5bdb",
+      "track_id": "d53bdbce-c00f-4239-8070-7f3c28dc9cca",
+      "status": "completed",
+      "execution_mode": "live",
+      "compute_tier": "modal_l4",
+      "retries": 0,
+      "estimated_cost_usd": 0.0,
+      "engine_requested": "dsp_master_only",
+      "engine_used": "dsp_master_only",
+      "target_genre": "uk_garage",
+      "original_filename": "test_track.mp3",
+      "rights_attestation_confirmed": true,
+      "is_private_unreleased": false,
+      "tutorial_youtube_url": null,
+      "flow_music_source_url": null,
+      "routing_reason": "Selected Modal Starter L4 (spend $0.00/$28.00, active 0/2).",
+      "live_readiness": {
+        "drive": true,
+        "b2": true,
+        "neon": true,
+        "gemini": true,
+        "modal": true,
+        "summary": "drive=set, b2=set, neon=set, gemini=set, modal=set"
+      },
+      "neural_synthesis": {
+        "status": "skipped",
+        "engine": "dsp_master_only",
+        "model_mode": "dsp_master_only",
+        "gpu_type": null,
+        "note": "skipped (engine=dsp_master_only; 0 GPU seconds \u2014 executed live DSP analysis, club Mid/Side mastering, and Serato DJ tagging)"
+      },
+      "dsp_physics": {
+        "bpm": 130.81,
+        "key_camelot": "3A",
+        "key_musical": "Bb minor",
+        "swing_ratio_pct": 49.99,
+        "sub_mono_correlation_120hz": 0.9999,
+        "integrated_lufs": -9.16,
+        "true_peak_dbtp": -1.01,
+        "crest_factor_db": 9.86
+      },
+      "critic_gates": {
+        "accepted": true,
+        "dsp_hard_pass": true,
+        "dsp_failures": [],
+        "clap2_anchor_sim": 1.0,
+        "clap2_text_sim": 0.9,
+        "gemini_structure_score": 0.85,
+        "gemini_fallback_note": null,
+        "composite_score": 0.9575,
+        "feedback": "Gemini audio critic: Solid UK garage rhythm and vocal sample integration, though the arrangement could benefit from slightly tighter transitions between the beat drops and vocal loops."
+      },
+      "output_artifacts": {
+        "drive_output_status": "uploaded",
+        "drive_output_filename": "test_track_uk_garage_master.aiff",
+        "drive_output_file_id": "1PTXst4q2c1FP3qD6aFxB2PTdacP-rNdd",
+        "drive_output_link": "https://drive.google.com/file/d/1PTXst4q2c1FP3qD6aFxB2PTdacP-rNdd/view?usp=drivesdk",
+        "drive_output_mp3_filename": "test_track_uk_garage_master.mp3",
+        "drive_output_mp3_file_id": "1AyiFRovuWIyuTHW8u4pHwfVAMXyGcpg-",
+        "drive_output_mp3_link": "https://drive.google.com/file/d/1AyiFRovuWIyuTHW8u4pHwfVAMXyGcpg-/view?usp=drivesdk",
+        "staging_b2_key": "staging/d53bdbce-c00f-4239-8070-7f3c28dc9cca/test_track.mp3",
+        "version_hash": "v1-c822af7993ef",
+        "all": {
+          "dsp_bpm": "130.81",
+          "engine_used": "dsp_master_only",
+          "version_hash": "v1-c822af7993ef",
+          "staging_b2_key": "staging/d53bdbce-c00f-4239-8070-7f3c28dc9cca/test_track.mp3",
+          "dsp_key_camelot": "3A",
+          "drive_output_link": "https://drive.google.com/file/d/1PTXst4q2c1FP3qD6aFxB2PTdacP-rNdd/view?usp=drivesdk",
+          "dsp_true_peak_dbtp": "-1.01 dBTP",
+          "drive_output_status": "uploaded",
+          "dsp_crest_factor_db": "9.86 dB",
+          "dsp_integrated_lufs": "-9.16 LUFS",
+          "drive_output_file_id": "1PTXst4q2c1FP3qD6aFxB2PTdacP-rNdd",
+          "drive_output_filename": "test_track_uk_garage_master.aiff",
+          "drive_output_mp3_link": "https://drive.google.com/file/d/1AyiFRovuWIyuTHW8u4pHwfVAMXyGcpg-/view?usp=drivesdk",
+          "drive_output_mp3_file_id": "1AyiFRovuWIyuTHW8u4pHwfVAMXyGcpg-",
+          "drive_output_mp3_filename": "test_track_uk_garage_master.mp3",
+          "dsp_sub_mono_correlation_120hz": "0.9999"
+        }
+      },
+      "error": null
+    }
+  ]
+}
