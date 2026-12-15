@@ -1,19 +1,43 @@
-"""Modal Starter ($30/mo free credit, $28 soft cap) serverless GPU worker config & guardrails.
+"""Modal Starter ($30/mo free credit, $28 soft cap) serverless GPU worker & deployable app.
 
-Safe to import in CPU/hub environments without `modal` or `torch` installed.
+Safe to import in CPU/hub environments without `modal` or `torch` installed, and without
+live Modal credentials configured.
 """
 
 from __future__ import annotations
 
+import importlib
 import os
+import shutil
+import subprocess
+import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+import soundfile as sf  # type: ignore[import-untyped]
 import yaml  # type: ignore[import-untyped]
+from scipy import signal  # type: ignore[import-untyped]
+
+from packages.contracts import SynthesisRequest
+from packages.mcp_gdrive_byos.b2_staging import B2Config, B2StagingClient
 
 DEFAULT_COMPUTE_POLICY_PATH = Path(__file__).resolve().parents[2] / "config" / "compute_policy.yaml"
+MODAL_APP_NAME = "audio-swarm-synth"
+MODAL_SYNTH_FUNCTION_NAME = "synthesize_remix"
+MODAL_MODELS_VOLUME_NAME = "audio-swarm-models-cache"
+MODAL_MODELS_CACHE_MOUNT = "/models_cache"
+MODAL_DEFAULT_TIMEOUT_SEC = 600
+
+modal: Any = None
+try:
+    import modal as _modal_sdk
+
+    modal = _modal_sdk
+except ImportError:  # pragma: no cover - optional in minimal CPU environments
+    modal = None
 
 
 class ModalPolicyViolationError(ValueError):
@@ -56,7 +80,7 @@ class ModalStarterPolicy:
     allow_region_pinning: bool = False
     allow_shared_endpoints: bool = False
     allow_sandboxes: bool = False
-    volume_v2_cache_mount: str = "/models_cache"
+    volume_v2_cache_mount: str = MODAL_MODELS_CACHE_MOUNT
     max_concurrent_jobs: int = 2
 
 
@@ -64,10 +88,11 @@ class ModalStarterPolicy:
 class ModalWorkerConfig:
     """Deployment specification for the Audio-swarm Modal serverless GPU worker."""
 
-    app_name: str = "audio-swarm-gpu"
+    app_name: str = MODAL_APP_NAME
     gpu: str = "L4"
     scaledown_window_sec: int = 15
-    volume_v2_cache_mount: str = "/models_cache"
+    volume_name: str = MODAL_MODELS_VOLUME_NAME
+    volume_v2_cache_mount: str = MODAL_MODELS_CACHE_MOUNT
     max_concurrent_jobs: int = 2
     monthly_spend_usd: float = 0.0
     region: str | None = None
@@ -78,6 +103,8 @@ class ModalWorkerConfig:
 def load_modal_policy(policy_path: Path | None = None) -> ModalStarterPolicy:
     """Load `providers.modal_starter` from `config/compute_policy.yaml`."""
     resolved = policy_path if policy_path is not None else DEFAULT_COMPUTE_POLICY_PATH
+    if policy_path is None and not resolved.is_file():
+        return ModalStarterPolicy()
     raw: dict[str, Any] = yaml.safe_load(resolved.read_text(encoding="utf-8")) or {}
     cfg = raw.get("providers", {}).get("modal_starter", {})
     return ModalStarterPolicy(
@@ -90,7 +117,7 @@ def load_modal_policy(policy_path: Path | None = None) -> ModalStarterPolicy:
         allow_region_pinning=bool(cfg.get("allow_region_pinning", False)),
         allow_shared_endpoints=bool(cfg.get("allow_shared_endpoints", False)),
         allow_sandboxes=bool(cfg.get("allow_sandboxes", False)),
-        volume_v2_cache_mount=str(cfg.get("volume_v2_cache_mount", "/models_cache")),
+        volume_v2_cache_mount=str(cfg.get("volume_v2_cache_mount", MODAL_MODELS_CACHE_MOUNT)),
         max_concurrent_jobs=int(cfg.get("max_concurrent_jobs", 2)),
     )
 
@@ -150,7 +177,7 @@ def build_modal_function_kwargs(
     use_fallback_gpu: bool = False,
     policy_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Return validated kwargs for `@app.function(...)` without importing `modal`."""
+    """Return validated kwargs for `@app.function(...)` without requiring live Modal creds."""
     policy = load_modal_policy(policy_path)
     cfg = config if config is not None else ModalWorkerConfig(gpu=policy.default_gpu)
     if use_fallback_gpu:
@@ -158,6 +185,7 @@ def build_modal_function_kwargs(
             app_name=cfg.app_name,
             gpu=policy.fallback_gpu,
             scaledown_window_sec=cfg.scaledown_window_sec,
+            volume_name=cfg.volume_name,
             volume_v2_cache_mount=cfg.volume_v2_cache_mount,
             max_concurrent_jobs=cfg.max_concurrent_jobs,
             monthly_spend_usd=cfg.monthly_spend_usd,
@@ -170,5 +198,421 @@ def build_modal_function_kwargs(
         "gpu": validated.gpu,
         "scaledown_window": validated.scaledown_window_sec,
         "max_containers": validated.max_concurrent_jobs,
-        "volumes": {validated.volume_v2_cache_mount: "audio-swarm-models-v2"},
+        "volumes": {validated.volume_v2_cache_mount: validated.volume_name},
     }
+
+
+def build_modal_deploy_spec(policy_path: Path | None = None) -> dict[str, Any]:
+    """Return validated Modal deploy specification enforcing L4 -> A10G & $0 guardrails."""
+    policy = load_modal_policy(policy_path)
+    primary = validate_modal_config(
+        ModalWorkerConfig(
+            app_name=MODAL_APP_NAME,
+            gpu=policy.default_gpu,
+            scaledown_window_sec=policy.scaledown_window_sec,
+            volume_name=MODAL_MODELS_VOLUME_NAME,
+            volume_v2_cache_mount=policy.volume_v2_cache_mount,
+            max_concurrent_jobs=policy.max_concurrent_jobs,
+        ),
+        policy_path=policy_path,
+    )
+    fallback = validate_modal_config(
+        ModalWorkerConfig(
+            app_name=MODAL_APP_NAME,
+            gpu=policy.fallback_gpu,
+            scaledown_window_sec=policy.scaledown_window_sec,
+            volume_name=MODAL_MODELS_VOLUME_NAME,
+            volume_v2_cache_mount=policy.volume_v2_cache_mount,
+            max_concurrent_jobs=policy.max_concurrent_jobs,
+        ),
+        policy_path=policy_path,
+    )
+    return {
+        "app_name": primary.app_name,
+        "function_name": MODAL_SYNTH_FUNCTION_NAME,
+        "default_gpu": primary.gpu,
+        "fallback_gpu": fallback.gpu,
+        "gpu_preference": [primary.gpu, fallback.gpu],
+        "scaledown_window": primary.scaledown_window_sec,
+        "max_containers": primary.max_concurrent_jobs,
+        "volume_name": primary.volume_name,
+        "volume_mount": primary.volume_v2_cache_mount,
+        "volume_version": 2,
+        "timeout": MODAL_DEFAULT_TIMEOUT_SEC,
+        "region": None,
+        "shared_endpoint": False,
+        "use_sandbox": False,
+    }
+
+
+def _resolve_b2_config_for_worker(b2_config: Mapping[str, str] | None) -> B2Config:
+    """Resolve `B2Config` from explicit call-time dict or container environment variables."""
+    if not b2_config:
+        return B2Config.from_env()
+
+    normalized_env: dict[str, str] = {}
+    endpoint = (b2_config.get("endpoint_url") or b2_config.get("B2_ENDPOINT_URL") or "").strip()
+    bucket = (b2_config.get("bucket_name") or b2_config.get("B2_BUCKET_NAME") or "").strip()
+    key_id = (
+        b2_config.get("access_key_id")
+        or b2_config.get("B2_KEY_ID")
+        or b2_config.get("B2_ACCESS_KEY_ID")
+        or ""
+    ).strip()
+    app_key = (
+        b2_config.get("secret_access_key")
+        or b2_config.get("B2_APP_KEY")
+        or b2_config.get("B2_APPLICATION_KEY")
+        or ""
+    ).strip()
+    region = (b2_config.get("region_name") or b2_config.get("B2_REGION") or "").strip()
+
+    if endpoint:
+        normalized_env["B2_ENDPOINT_URL"] = endpoint
+    if bucket:
+        normalized_env["B2_BUCKET_NAME"] = bucket
+    if key_id:
+        normalized_env["B2_KEY_ID"] = key_id
+    if app_key:
+        normalized_env["B2_APP_KEY"] = app_key
+    if region:
+        normalized_env["B2_REGION"] = region
+    return B2Config.from_env(normalized_env)
+
+
+def _detect_gpu_runtime() -> tuple[str, str]:
+    """Detect active GPU hardware via optional `torch.cuda` without requiring torch at import."""
+    try:
+        torch_mod: Any = importlib.import_module("torch")
+        if bool(torch_mod.cuda.is_available()):
+            device_name = str(torch_mod.cuda.get_device_name(0)).upper()
+            if "A100" in device_name:
+                return "A100", "modal_a100"
+            if "A10G" in device_name:
+                return "A10G", "modal_a10g"
+            if "L4" in device_name:
+                return "L4", "modal_l4"
+            return device_name, "modal_l4"
+    except Exception:
+        pass
+
+    if os.environ.get("MODAL_TASK_ID") or os.environ.get("MODAL_IMAGE_ID"):
+        return "L4", "modal_l4"
+    return "cpu_fallback", "modal_l4"
+
+
+def _decode_source_to_48k_stereo(source_path: Path, wav_path: Path) -> tuple[np.ndarray, int]:
+    """Decode downloaded source audio (`.mp3`/`.wav`/`.aiff`) into stereo 48 kHz float64."""
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin is not None:
+        proc = subprocess.run(
+            [
+                ffmpeg_bin,
+                "-y",
+                "-v",
+                "error",
+                "-i",
+                str(source_path),
+                "-ac",
+                "2",
+                "-ar",
+                "48000",
+                "-c:a",
+                "pcm_s24le",
+                str(wav_path),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0 and wav_path.is_file():
+            audio, sr = sf.read(str(wav_path), dtype="float64", always_2d=True)
+            return np.asarray(audio, dtype=np.float64), int(sr)
+
+    audio, sr = sf.read(str(source_path), dtype="float64", always_2d=True)
+    stereo = np.asarray(audio, dtype=np.float64)
+    if stereo.shape[1] == 1:
+        stereo = np.repeat(stereo, 2, axis=1)
+    elif stereo.shape[1] > 2:
+        stereo = stereo[:, :2]
+    return stereo, int(sr)
+
+
+def _try_run_ace_step_15_xl_gpu(
+    request: SynthesisRequest,
+    *,
+    source_wav_path: Path,
+    output_wav_path: Path,
+    conditioning: Mapping[str, Any],
+    cache_dir: Path,
+) -> bool:
+    """Attempt ACE-Step 1.5 XL GPU inference when cached weights and `acestep` are ready."""
+    if not request.engine.startswith("ace_step_15"):
+        return False
+
+    try:
+        torch_mod: Any = importlib.import_module("torch")
+        if not bool(torch_mod.cuda.is_available()):
+            return False
+    except Exception:
+        return False
+
+    model_dir = cache_dir / "ace-step-1.5-xl"
+    if not model_dir.is_dir() or not any(model_dir.iterdir()):
+        return False
+
+    try:
+        acestep_mod: Any = importlib.import_module("acestep.pipeline_ace_step")
+        pipeline_cls: Any = getattr(acestep_mod, "ACEStepPipeline", None)
+        if pipeline_cls is None:
+            return False
+
+        pipeline = pipeline_cls(checkpoint_dir=str(model_dir), dtype="bfloat16")
+        prompt = str(conditioning.get("text_prompt") or "UK garage club remix 132 BPM")
+        pipeline(
+            prompt=prompt,
+            audio_duration=float(request.duration_sec),
+            src_audio_path=str(source_wav_path),
+            ref_audio_strength=float(request.cover_strength),
+            save_path=str(output_wav_path),
+        )
+        return output_wav_path.is_file() and output_wav_path.stat().st_size > 0
+    except Exception:
+        return False
+
+
+def _run_club_dsp_remix_conditioning(
+    stereo: np.ndarray,
+    sample_rate: int,
+    *,
+    request: SynthesisRequest,
+    conditioning: Mapping[str, Any],
+) -> np.ndarray:
+    """Tempo/swing/genre club DSP conditioning fallback when neural weights are warming up.
+
+    Strictly avoids `pedalboard.HighpassFilter` and `pedalboard.Limiter` per AGENTS.md.
+    Uses 28 Hz 4th-order Butterworth/LR4 zero-phase HPF, <130 Hz M/S mono sub preservation,
+    and gentle tempo/swing-locked rhythmic club shaping preserving dynamics and headroom.
+    """
+    working = np.asarray(stereo, dtype=np.float64)
+    if working.ndim == 1:
+        working = np.column_stack([working, working])
+
+    max_samples = round(float(request.duration_sec) * sample_rate)
+    if request.stage == "drop_preview_16bar" and max_samples > 0 and working.shape[0] > max_samples:
+        working = working[:max_samples]
+
+    nyquist = 0.5 * float(sample_rate)
+    n_samples = working.shape[0]
+    if n_samples < 64 or nyquist <= 200.0:
+        return working
+
+    # 1. Clean 28 Hz LR4 high-pass filter via cascaded zero-phase Butterworth
+    hpf_norm = min(0.95, 28.0 / nyquist)
+    sos_hpf = signal.butter(2, hpf_norm, btype="highpass", output="sos")
+    cleaned = np.column_stack(
+        [
+            signal.sosfiltfilt(sos_hpf, working[:, 0]),
+            signal.sosfiltfilt(sos_hpf, working[:, 1]),
+        ]
+    )
+
+    # 2. Split at 130 Hz: pure mono sub below 130 Hz, stereo upper body above 130 Hz
+    xover_norm = min(0.95, 130.0 / nyquist)
+    sos_lp = signal.butter(2, xover_norm, btype="lowpass", output="sos")
+    sos_hp = signal.butter(2, xover_norm, btype="highpass", output="sos")
+
+    low_l = signal.sosfiltfilt(sos_lp, cleaned[:, 0])
+    low_r = signal.sosfiltfilt(sos_lp, cleaned[:, 1])
+    low_mono = 0.5 * (low_l + low_r)
+
+    high_l = signal.sosfiltfilt(sos_hp, cleaned[:, 0])
+    high_r = signal.sosfiltfilt(sos_hp, cleaned[:, 1])
+
+    # 3. Tempo/swing-conditioned rhythmic pump & subtle harmonic warmth on upper band
+    bpm = max(90.0, min(180.0, float(conditioning.get("bpm") or 132.0)))
+    swing_pct = max(45.0, min(75.0, float(conditioning.get("swing_ratio_pct") or 58.0)))
+    cover_strength = max(0.15, min(0.95, float(request.cover_strength)))
+
+    t = np.arange(n_samples, dtype=np.float64) / float(sample_rate)
+    beat_hz = bpm / 60.0
+    swing_phase = (swing_pct - 50.0) / 50.0 * np.pi * 0.35
+    groove_depth = 0.04 + 0.06 * cover_strength
+    groove_env = 1.0 - groove_depth * (
+        0.5 * (1.0 - np.cos(2.0 * np.pi * beat_hz * t + swing_phase))
+    )
+
+    mid = 0.5 * (high_l + high_r)
+    side = 0.5 * (high_l - high_r)
+    side_width = 1.0 + 0.12 * cover_strength
+    drive = 1.0 + 0.18 * cover_strength
+    shaped_mid = (np.tanh(mid * drive) / np.tanh(drive)) * groove_env
+    shaped_side = side * side_width * groove_env
+
+    out_l = low_mono + shaped_mid + shaped_side
+    out_r = low_mono + shaped_mid - shaped_side
+    conditioned = np.column_stack([out_l, out_r])
+
+    # 4. Safe -1.5 dBFS headroom normalization for downstream club_midside_master
+    peak = float(np.max(np.abs(conditioned)))
+    target_peak = 10.0 ** (-1.5 / 20.0)
+    if peak > target_peak and peak > 1e-12:
+        conditioned = conditioned * (target_peak / peak)
+
+    return np.asarray(conditioned, dtype=np.float64)
+
+
+def execute_modal_synthesis(
+    synthesis_request: Mapping[str, Any],
+    *,
+    b2_source_key: str,
+    b2_output_key: str,
+    b2_config: Mapping[str, str] | None = None,
+    conditioning: Mapping[str, Any] | None = None,
+    cache_dir: Path | None = None,
+    s3_client: Any = None,
+) -> dict[str, Any]:
+    """Download source from B2, run ACE-Step 1.5 XL (or DSP warmup fallback), upload WAV to B2."""
+    validated_req = SynthesisRequest.model_validate(dict(synthesis_request))
+    resolved_b2_cfg = _resolve_b2_config_for_worker(b2_config)
+    b2_client = B2StagingClient(resolved_b2_cfg, s3_client=s3_client)
+    resolved_cache_dir = cache_dir if cache_dir is not None else Path(MODAL_MODELS_CACHE_MOUNT)
+    cond_dict = dict(conditioning or {})
+
+    gpu_type, compute_tier = _detect_gpu_runtime()
+    tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-modal-"))
+    try:
+        source_name = Path(b2_source_key).name or "source.wav"
+        local_source = tmp_dir / source_name
+        b2_client.download_file(b2_source_key, local_source)
+
+        decoded_wav = tmp_dir / "source_48k.wav"
+        stereo, sample_rate = _decode_source_to_48k_stereo(local_source, decoded_wav)
+        if not decoded_wav.is_file():
+            sf.write(str(decoded_wav), stereo, sample_rate, subtype="PCM_24", format="WAV")
+
+        output_wav = tmp_dir / "synthesized_remix.wav"
+        used_neural = _try_run_ace_step_15_xl_gpu(
+            validated_req,
+            source_wav_path=decoded_wav,
+            output_wav_path=output_wav,
+            conditioning=cond_dict,
+            cache_dir=resolved_cache_dir,
+        )
+
+        if used_neural:
+            model_mode = "ace_step_15_xl_gpu"
+            out_info = sf.info(str(output_wav))
+            out_sr = int(out_info.samplerate)
+            duration_sec = round(float(out_info.duration), 3)
+        else:
+            conditioned = _run_club_dsp_remix_conditioning(
+                stereo,
+                sample_rate,
+                request=validated_req,
+                conditioning=cond_dict,
+            )
+            sf.write(str(output_wav), conditioned, sample_rate, subtype="PCM_24", format="WAV")
+            model_mode = "dsp_club_conditioning_warmup_fallback"
+            out_sr = sample_rate
+            duration_sec = round(float(conditioned.shape[0]) / float(sample_rate), 3)
+
+        uploaded_key = b2_client.upload_file(
+            output_wav,
+            b2_output_key,
+            content_type="audio/wav",
+            metadata={
+                "engine_used": validated_req.engine,
+                "gpu_type": gpu_type,
+                "model_mode": model_mode,
+            },
+        )
+        return {
+            "engine_used": validated_req.engine,
+            "gpu_type": gpu_type,
+            "compute_tier": compute_tier,
+            "duration_sec": duration_sec,
+            "b2_output_key": uploaded_key,
+            "model_mode": model_mode,
+            "sample_rate": out_sr,
+            "cache_mount": str(resolved_cache_dir),
+        }
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+_DEPLOY_SPEC = build_modal_deploy_spec()
+
+
+def _build_modal_runtime_objects() -> tuple[Any, Any, Any]:
+    """Construct deployable Modal App, Volume v2, and Image when `modal` SDK is installed."""
+    if modal is None:  # pragma: no cover - CPU/hub environment without `modal`
+        return None, None, None
+
+    modal_app = modal.App(MODAL_APP_NAME)
+    volume_v2 = modal.Volume.from_name(
+        MODAL_MODELS_VOLUME_NAME,
+        create_if_missing=True,
+        version=2,
+    )
+    image = (
+        modal.Image.debian_slim(python_version="3.12")
+        .apt_install("ffmpeg", "rubberband-cli", "libsndfile1")
+        .pip_install(
+            "boto3>=1.35",
+            "numpy>=1.26",
+            "scipy>=1.14",
+            "soundfile>=0.12",
+            "pydantic>=2.9",
+            "pyyaml>=6.0",
+            "torch>=2.4",
+            "torchaudio>=2.4",
+            "huggingface_hub>=0.26",
+        )
+        .add_local_python_source("packages")
+    )
+    if DEFAULT_COMPUTE_POLICY_PATH.is_file():
+        image = image.add_local_file(
+            DEFAULT_COMPUTE_POLICY_PATH,
+            remote_path="/root/config/compute_policy.yaml",
+        )
+
+    return modal_app, volume_v2, image
+
+
+def _synthesize_remix_entrypoint(
+    synthesis_request: dict[str, Any],
+    b2_source_key: str,
+    b2_output_key: str,
+    b2_config: dict[str, str] | None = None,
+    conditioning: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Global-scope Modal GPU entrypoint for ACE-Step 1.5 XL / club DSP conditioning."""
+    return execute_modal_synthesis(
+        synthesis_request,
+        b2_source_key=b2_source_key,
+        b2_output_key=b2_output_key,
+        b2_config=b2_config,
+        conditioning=conditioning,
+        cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
+    )
+
+
+app: Any
+models_volume: Any
+modal_image: Any
+synthesize_remix: Any
+
+app, models_volume, modal_image = _build_modal_runtime_objects()
+if app is not None and models_volume is not None and modal_image is not None:
+    synthesize_remix = app.function(
+        name=MODAL_SYNTH_FUNCTION_NAME,
+        image=modal_image,
+        gpu=_DEPLOY_SPEC["gpu_preference"],
+        scaledown_window=_DEPLOY_SPEC["scaledown_window"],
+        max_containers=_DEPLOY_SPEC["max_containers"],
+        volumes={_DEPLOY_SPEC["volume_mount"]: models_volume},
+        timeout=_DEPLOY_SPEC["timeout"],
+    )(_synthesize_remix_entrypoint)
+else:  # pragma: no cover - CPU/hub fallback when `modal` SDK is absent
+    synthesize_remix = _synthesize_remix_entrypoint

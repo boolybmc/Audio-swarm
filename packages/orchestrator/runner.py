@@ -3,22 +3,30 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import contextlib
 import os
 import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import numpy as np
 import soundfile as sf  # type: ignore[import-untyped]
 
-from packages.agents import CalibratedThreeGateCritic, SwarmDependencies, run_swarm_pipeline
+from packages.agents import (
+    CalibratedThreeGateCritic,
+    GeminiAudioCritic,
+    GoogleGenAIAudioCritic,
+    SwarmDependencies,
+    run_swarm_pipeline,
+)
 from packages.club_midside_master import (
     MasteringConfig,
     master_for_club,
@@ -48,6 +56,7 @@ from packages.mcp_neural_synth import (
     ConditioningPayload,
     NeuralSynthMCPServer,
     SynthExecutionResult,
+    compile_synthesis_conditioning,
 )
 from packages.mcp_tutorial_vision import (
     TutorialVisionExtractor,
@@ -61,7 +70,16 @@ from packages.orchestrator.router import (
     ZeroDollarComputeRouter,
     apply_route_to_ticket,
 )
-from packages.workers import build_manual_colab_bundle, load_modal_credentials_from_env
+from packages.workers import (
+    MODAL_APP_NAME,
+    MODAL_DEFAULT_TIMEOUT_SEC,
+    MODAL_SYNTH_FUNCTION_NAME,
+    ModalWorkerConfig,
+    build_manual_colab_bundle,
+    load_modal_credentials_from_env,
+    load_modal_policy,
+    validate_modal_config,
+)
 
 _SECRET_ENV_KEYS: tuple[str, ...] = (
     "NEON_DATABASE_URL",
@@ -785,6 +803,50 @@ def _write_failure_summary(
     return write_summary_markdown(summary_path, summary_md)
 
 
+def _invoke_modal_synthesize_remix(
+    *,
+    synthesis_request: dict[str, Any],
+    b2_source_key: str,
+    b2_output_key: str,
+    b2_config: dict[str, str],
+    conditioning: dict[str, Any],
+    env: Mapping[str, str] | None = None,
+    timeout_sec: int = MODAL_DEFAULT_TIMEOUT_SEC,
+) -> Mapping[str, Any]:
+    """Invoke deployed Modal `audio-swarm-synth` -> `synthesize_remix` with timeout protection."""
+    import modal
+
+    prior_env: dict[str, str | None] = {}
+    if env is not None:
+        for key in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET"):
+            val = (env.get(key) or "").strip()
+            if val:
+                prior_env[key] = os.environ.get(key)
+                os.environ[key] = val
+
+    def _call_remote() -> Mapping[str, Any]:
+        remote_fn = modal.Function.from_name(MODAL_APP_NAME, MODAL_SYNTH_FUNCTION_NAME)
+        res: Mapping[str, Any] = remote_fn.remote(
+            synthesis_request=synthesis_request,
+            b2_source_key=b2_source_key,
+            b2_output_key=b2_output_key,
+            b2_config=b2_config,
+            conditioning=conditioning,
+        )
+        return res
+
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(_call_remote)
+            return future.result(timeout=float(timeout_sec))
+    finally:
+        for key, old_val in prior_env.items():
+            if old_val is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = old_val
+
+
 def run_cli_orchestration(
     *,
     filename: str,
@@ -800,6 +862,9 @@ def run_cli_orchestration(
     b2_client: B2StagingClient | None = None,
     hive_mind_store: HiveMindStore | None = None,
     tutorial_extractor: TutorialVisionExtractor | None = None,
+    gemini_critic: GeminiAudioCritic | None = None,
+    modal_synth_invoker: Callable[..., Mapping[str, Any]] | None = None,
+    modal_monthly_spend_usd: float = 0.0,
     swarm_deps: SwarmDependencies | None = None,
     scratch_base_dir: Path | None = None,
     lease_owner: str = "github-actions-orchestrator",
@@ -932,13 +997,9 @@ def run_cli_orchestration(
             scratch_base_dir=scratch_base_dir,
         )
 
-        # Validate Modal token pair if configured without logging secrets
+        # Validate Modal token pair upfront if configured (never logs secrets)
         if readiness.modal_ready:
             load_modal_credentials_from_env(source_env)
-            neural_synth_note = (
-                "deferred (remote Modal GPU app not deployed yet; executed live DSP analysis, "
-                "club Mid/Side mastering, and Serato DJ tagging)"
-            )
         else:
             neural_synth_note = (
                 "deferred (Modal GPU credentials not set; executed live DSP analysis, "
@@ -1049,22 +1110,137 @@ def run_cli_orchestration(
                 priority_recipes=priority_recipes,
             )
 
-            # 8. Real Club Mid/Side Mastering (status: analyzing -> mastering)
+            # 7b. Live Modal Neural Synthesis (status: analyzing -> synthesizing)
+            stem_name = Path(matched_name).stem
+            master_input_wav = wav_path
+            synth_artifacts: dict[str, str] = {}
+            modal_policy = load_modal_policy()
+            should_invoke_modal = (
+                modal_synth_invoker is not None or readiness.modal_ready
+            ) and decision.compute_tier in ("modal_l4", "modal_a10g", "modal_a100")
+
+            if should_invoke_modal:
+                if modal_monthly_spend_usd >= modal_policy.soft_cap_usd:
+                    neural_synth_note = (
+                        f"skipped (Modal spend ${modal_monthly_spend_usd:.2f} reached "
+                        f"${modal_policy.soft_cap_usd:.2f} soft cap; continued with live DSP "
+                        "mastering and Serato DJ tagging)"
+                    )
+                else:
+                    ticket = resolved_store.upsert_job_ticket(
+                        ticket.model_copy(update={"status": "synthesizing"})
+                    )
+                    target_gpu = (
+                        modal_policy.default_gpu
+                        if decision.compute_tier == "modal_l4"
+                        else modal_policy.fallback_gpu
+                    )
+                    validate_modal_config(
+                        ModalWorkerConfig(
+                            gpu=target_gpu,
+                            monthly_spend_usd=modal_monthly_spend_usd,
+                        )
+                    )
+                    synth_stage: Any = (
+                        "drop_preview_16bar" if workload == "drop_preview_16bar" else "full_render"
+                    )
+                    conditioning = compile_synthesis_conditioning(
+                        selected_recipe,
+                        source_dsp_report,
+                        stage=synth_stage,
+                        duration_sec=min(duration_sec, 360.0),
+                    )
+                    b2_synth_output_key = f"synth/{track_id}/{stem_name}_{genre}_synth.wav"
+                    b2_worker_cfg = {
+                        "endpoint_url": resolved_b2.config.endpoint_url,
+                        "bucket_name": resolved_b2.config.bucket_name,
+                        "access_key_id": resolved_b2.config.access_key_id,
+                        "secret_access_key": resolved_b2.config.secret_access_key,
+                        "region_name": resolved_b2.config.region_name,
+                    }
+                    try:
+                        if modal_synth_invoker is not None:
+                            modal_result = modal_synth_invoker(
+                                synthesis_request=conditioning.request.model_dump(mode="json"),
+                                b2_source_key=staging_b2_key,
+                                b2_output_key=b2_synth_output_key,
+                                b2_config=b2_worker_cfg,
+                                conditioning=conditioning.to_dict(),
+                            )
+                        else:
+                            modal_result = _invoke_modal_synthesize_remix(
+                                synthesis_request=conditioning.request.model_dump(mode="json"),
+                                b2_source_key=staging_b2_key,
+                                b2_output_key=b2_synth_output_key,
+                                b2_config=b2_worker_cfg,
+                                conditioning=conditioning.to_dict(),
+                                env=source_env,
+                                timeout_sec=MODAL_DEFAULT_TIMEOUT_SEC,
+                            )
+
+                        returned_b2_key = str(
+                            modal_result.get("b2_output_key") or b2_synth_output_key
+                        )
+                        downloaded_synth_raw = ws.path(
+                            "synth", f"{stem_name}_{genre}_synth_raw.wav"
+                        )
+                        resolved_b2.download_file(returned_b2_key, downloaded_synth_raw)
+                        synth_wav_48k, _, _ = _decode_to_48k_stereo_wav(
+                            downloaded_synth_raw,
+                            ws.path("synth", f"{stem_name}_{genre}_synth_48k.wav"),
+                        )
+                        master_input_wav = synth_wav_48k
+
+                        resolved_tier = str(
+                            modal_result.get("compute_tier") or decision.compute_tier
+                        )
+                        if resolved_tier in ("modal_l4", "modal_a10g", "modal_a100"):
+                            ticket = ticket.model_copy(update={"compute_tier": resolved_tier})
+                        neural_synth_note = f"completed ({resolved_tier})"
+                        synth_artifacts = {
+                            "synth_b2_key": returned_b2_key,
+                            "synth_engine_used": str(
+                                modal_result.get("engine_used", conditioning.request.engine)
+                            ),
+                            "synth_gpu_type": str(modal_result.get("gpu_type", target_gpu)),
+                            "synth_model_mode": str(
+                                modal_result.get("model_mode", "ace_step_15_xl_gpu")
+                            ),
+                        }
+                    except Exception as modal_exc:
+                        sanitized_modal_err = sanitize_error_message(modal_exc, source_env)
+                        neural_synth_note = (
+                            f"fallback (Modal unreachable: {sanitized_modal_err}; continued with "
+                            "live DSP mastering and Serato DJ tagging)"
+                        )
+
+            # 8. Real Club Mid/Side Mastering (status: -> mastering)
             ticket = resolved_store.upsert_job_ticket(
                 ticket.model_copy(update={"status": "mastering"})
             )
-            stem_name = Path(matched_name).stem
             aiff_remote_name = f"{stem_name}_{genre}_master.aiff"
             raw_master_aiff = ws.path("output", f"{stem_name}_{genre}_raw_master.aiff")
             master_result = master_for_club(
-                wav_path,
+                master_input_wav,
                 raw_master_aiff,
                 target_lufs=selected_recipe.target_lufs,
             )
             dsp_report_for_summary = master_result.dsp_report
 
-            # Evaluate mastered deliverable with 3-Gate Critic and log reward to Neon
-            critic = CalibratedThreeGateCritic(clap2_scorer=SpectralAnchorCLAP2Scorer())
+            # Evaluate mastered deliverable with 3-Gate Critic (live Gemini Gate 3 ONLY if public)
+            active_gemini_critic: GeminiAudioCritic | None = None
+            if not private_unreleased:
+                if gemini_critic is not None:
+                    active_gemini_critic = gemini_critic
+                elif readiness.gemini_ready:
+                    active_gemini_critic = GoogleGenAIAudioCritic(
+                        api_key=resolve_gemini_api_key(source_env)
+                    )
+
+            critic = CalibratedThreeGateCritic(
+                clap2_scorer=SpectralAnchorCLAP2Scorer(),
+                gemini_critic=active_gemini_critic,
+            )
             genre_label = genre.replace("_", " ")
             verdict = critic.evaluate(
                 master_result.output_path,
@@ -1129,6 +1305,7 @@ def run_cli_orchestration(
                 "dsp_sub_mono_correlation_120hz": (
                     f"{master_result.dsp_report.sub_mono_correlation_120hz:.4f}"
                 ),
+                **synth_artifacts,
             }
 
             mp3_remote_name = f"{stem_name}_{genre}_master.mp3"

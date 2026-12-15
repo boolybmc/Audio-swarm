@@ -2,15 +2,25 @@
 
 from __future__ import annotations
 
+import importlib
+import io
 import json
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import httpx
+import numpy as np
 import pytest
+import soundfile as sf  # type: ignore[import-untyped]
 
+import packages.workers.modal_worker as modal_worker_module
 from packages.contracts import JobTicket, SynthesisRequest, TrackManifest
 from packages.workers import (
+    MODAL_APP_NAME,
+    MODAL_MODELS_CACHE_MOUNT,
+    MODAL_MODELS_VOLUME_NAME,
+    MODAL_SYNTH_FUNCTION_NAME,
     ColabPolicyViolationError,
     HFZeroGPUClient,
     KaggleBatchSpec,
@@ -20,7 +30,9 @@ from packages.workers import (
     ZeroGPUPolicyViolationError,
     build_kernel_metadata,
     build_manual_colab_bundle,
+    build_modal_deploy_spec,
     build_modal_function_kwargs,
+    execute_modal_synthesis,
     validate_modal_config,
     write_kaggle_bundle,
 )
@@ -50,6 +62,107 @@ def test_modal_worker_enforces_zero_dollar_policy_guardrails() -> None:
 
     with pytest.raises(ModalPolicyViolationError, match="soft cap"):
         validate_modal_config(ModalWorkerConfig(monthly_spend_usd=28.50))
+
+
+def test_modal_deployable_app_imports_cleanly_without_creds_and_executes_offline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("MODAL_TOKEN_ID", raising=False)
+    monkeypatch.delenv("MODAL_TOKEN_SECRET", raising=False)
+
+    reloaded = importlib.reload(modal_worker_module)
+    assert reloaded.MODAL_APP_NAME == "audio-swarm-synth"
+    assert reloaded.MODAL_SYNTH_FUNCTION_NAME == "synthesize_remix"
+    assert reloaded.MODAL_MODELS_VOLUME_NAME == "audio-swarm-models-cache"
+    assert reloaded.MODAL_MODELS_CACHE_MOUNT == "/models_cache"
+
+    spec = build_modal_deploy_spec()
+    assert spec["app_name"] == MODAL_APP_NAME
+    assert spec["function_name"] == MODAL_SYNTH_FUNCTION_NAME
+    assert spec["default_gpu"] == "L4"
+    assert spec["fallback_gpu"] == "A10G"
+    assert spec["gpu_preference"] == ["L4", "A10G"]
+    assert spec["scaledown_window"] == 15
+    assert spec["max_containers"] == 2
+    assert spec["volume_name"] == MODAL_MODELS_VOLUME_NAME
+    assert spec["volume_mount"] == MODAL_MODELS_CACHE_MOUNT
+    assert spec["volume_version"] == 2
+    assert spec["region"] is None
+    assert spec["shared_endpoint"] is False
+    assert spec["use_sandbox"] is False
+
+    # Verify deployable Modal objects construct cleanly without credentials when SDK is installed
+    if reloaded.modal is not None:
+        assert reloaded.app is not None
+        assert reloaded.app.name == "audio-swarm-synth"
+        assert reloaded.models_volume is not None
+        assert reloaded.synthesize_remix is not None
+
+    # Verify guarded import path when `modal` SDK is absent in minimal CPU envs
+    monkeypatch.setattr(reloaded, "modal", None)
+    assert reloaded._build_modal_runtime_objects() == (None, None, None)
+
+    # Restore reloaded module state
+    importlib.reload(modal_worker_module)
+
+    # Verify offline B2 -> DSP warmup conditioning -> B2 synthesis execution
+    sr = 48000
+    t = np.arange(sr * 2, dtype=np.float64) / sr
+    stereo = np.column_stack(
+        [
+            0.3 * np.sin(2.0 * np.pi * 55.0 * t) + 0.15 * np.sin(2.0 * np.pi * 440.0 * t),
+            0.3 * np.sin(2.0 * np.pi * 55.0 * t) + 0.15 * np.sin(2.0 * np.pi * 523.25 * t),
+        ]
+    ).astype(np.float32)
+    buf = io.BytesIO()
+    sf.write(buf, stereo, sr, subtype="PCM_24", format="WAV")
+
+    class _FakeS3:
+        def __init__(self) -> None:
+            self.objects: dict[tuple[str, str], bytes] = {
+                ("audio-swarm-test", "staging/job1/source.wav"): buf.getvalue()
+            }
+
+        def download_file(self, bucket: str, key: str, filename: str) -> None:
+            Path(filename).write_bytes(self.objects[(bucket, key)])
+
+        def upload_file(
+            self,
+            filename: str,
+            bucket: str,
+            key: str,
+            ExtraArgs: dict[str, Any] | None = None,
+        ) -> None:
+            _ = ExtraArgs
+            self.objects[(bucket, key)] = Path(filename).read_bytes()
+
+    fake_s3 = _FakeS3()
+    req = SynthesisRequest(
+        engine="ace_step_15_xl_sft",
+        mode="cover",
+        cover_strength=0.65,
+        duration_sec=2.0,
+        stage="drop_preview_16bar",
+    )
+    meta = execute_modal_synthesis(
+        req.model_dump(mode="json"),
+        b2_source_key="staging/job1/source.wav",
+        b2_output_key="synth/job1/remix.wav",
+        b2_config={
+            "endpoint_url": "https://s3.us-west-004.backblazeb2.com",
+            "bucket_name": "audio-swarm-test",
+            "access_key_id": "test-key",
+            "secret_access_key": "test-secret",
+        },
+        conditioning={"bpm": 132.0, "swing_ratio_pct": 60.0},
+        s3_client=fake_s3,
+    )
+    assert meta["engine_used"] == "ace_step_15_xl_sft"
+    assert meta["b2_output_key"] == "synth/job1/remix.wav"
+    assert meta["model_mode"] == "dsp_club_conditioning_warmup_fallback"
+    assert meta["cache_mount"] == "/models_cache"
+    assert meta["duration_sec"] == pytest.approx(2.0, abs=0.05)
+    assert ("audio-swarm-test", "synth/job1/remix.wav") in fake_s3.objects
 
 
 def test_kaggle_batch_metadata_and_policy_guardrails(tmp_path: Path) -> None:

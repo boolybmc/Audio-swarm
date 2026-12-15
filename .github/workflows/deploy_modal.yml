@@ -1,0 +1,32 @@
+name: Deploy Modal GPU Worker
+
+# Strictly manual deployment ($0/month guardrail — NEVER add `schedule:` or `push:` triggers).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-modal-synth:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12 and sync hub/dev dependencies
+        run: |
+          uv python install 3.12
+          uv sync --frozen --group dev --group hub
+
+      - name: Deploy audio-swarm-synth worker to Modal Starter
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          uv run modal deploy packages/workers/modal_worker.py

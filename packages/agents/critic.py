@@ -2,16 +2,26 @@
 
 from __future__ import annotations
 
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 import yaml  # type: ignore[import-untyped]
+from google import genai
+from google.genai import types
 
 from packages.contracts import CriticVerdict, DSPAnalysisReport, TargetGenre, TrackManifest
 
 DEFAULT_COMPUTE_POLICY_PATH = Path(__file__).resolve().parents[2] / "config" / "compute_policy.yaml"
+DEFAULT_GEMINI_AUDIO_CRITIC_MODEL = "gemini-2.5-flash"
+_MAX_GEMINI_INLINE_BYTES = 18 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -64,6 +74,136 @@ class GeminiAudioCritic(Protocol):
     ) -> tuple[float, str]:
         """Return `(gemini_structure_score, feedback_note)`."""
         ...
+
+
+def _prepare_audio_bytes_for_gemini(candidate_audio_path: Path) -> tuple[bytes, str]:
+    """Encode candidate audio into compact MP3 bytes (or fallback raw audio) under inline limits."""
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin is not None:
+        tmp_dir = Path(tempfile.mkdtemp(prefix="gemini-critic-audio-"))
+        try:
+            preview_mp3 = tmp_dir / "critic_preview.mp3"
+            proc = subprocess.run(
+                [
+                    ffmpeg_bin,
+                    "-y",
+                    "-v",
+                    "error",
+                    "-i",
+                    str(candidate_audio_path),
+                    "-t",
+                    "90",
+                    "-ac",
+                    "2",
+                    "-ar",
+                    "44100",
+                    "-c:a",
+                    "libmp3lame",
+                    "-b:a",
+                    "128k",
+                    str(preview_mp3),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode == 0 and preview_mp3.is_file():
+                data = preview_mp3.read_bytes()
+                if 0 < len(data) <= _MAX_GEMINI_INLINE_BYTES:
+                    return data, "audio/mpeg"
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    raw_bytes = candidate_audio_path.read_bytes()
+    suffix = candidate_audio_path.suffix.lower()
+    mime_map = {
+        ".mp3": "audio/mpeg",
+        ".wav": "audio/wav",
+        ".aiff": "audio/aiff",
+        ".aif": "audio/aiff",
+        ".flac": "audio/flac",
+    }
+    return raw_bytes[:_MAX_GEMINI_INLINE_BYTES], mime_map.get(suffix, "audio/wav")
+
+
+class GoogleGenAIAudioCritic:
+    """Live `google-genai` Gate 3 Audio Critic for arrangement flow, vocal bleed & harmonic clash.
+
+    Strictly invoked ONLY when `manifest.is_private_unreleased` is `False`.
+    """
+
+    def __init__(
+        self,
+        *,
+        api_key: str | None = None,
+        client: Any = None,
+        model: str = DEFAULT_GEMINI_AUDIO_CRITIC_MODEL,
+    ) -> None:
+        self._model = model
+        if client is not None:
+            self._client = client
+        else:
+            resolved_key = (
+                (api_key or "").strip()
+                or (os.environ.get("GEMINI_API_KEY") or "").strip()
+                or (os.environ.get("GOOGLE_API_KEY") or "").strip()
+            )
+            if not resolved_key:
+                raise ValueError("GEMINI_API_KEY is required for live GoogleGenAIAudioCritic")
+            self._client = genai.Client(api_key=resolved_key)
+
+    def score_structure(
+        self,
+        candidate_audio_path: Path,
+        *,
+        allowed_scope: Sequence[str],
+        target_genre: TargetGenre,
+    ) -> tuple[float, str]:
+        """Evaluate candidate club audio via Gemini and return `(score_0_to_1, feedback)`."""
+        if not candidate_audio_path.is_file():
+            raise FileNotFoundError(f"Candidate audio not found: {candidate_audio_path}")
+
+        scope_str = ", ".join(allowed_scope) if allowed_scope else "arrangement_flow"
+        prompt = (
+            f"You are an expert club mastering and DJ arrangement critic for '{target_genre}'. "
+            f"Evaluate ONLY these dimensions: {scope_str}. "
+            "Do NOT comment on loudness or sub-bass physics (handled by deterministic DSP). "
+            "Return strict JSON with keys:\n"
+            '- "structure_score": float in 0.0..1.0 (club readiness for the allowed scope)\n'
+            '- "feedback": concise 1-2 sentence actionable DJ/arrangement note.\n'
+            "Return JSON only without markdown fences."
+        )
+        audio_bytes, mime_type = _prepare_audio_bytes_for_gemini(candidate_audio_path)
+        contents = types.Content(
+            role="user",
+            parts=[
+                types.Part.from_bytes(data=audio_bytes, mime_type=mime_type),
+                types.Part.from_text(text=prompt),
+            ],
+        )
+        response = self._client.models.generate_content(
+            model=self._model,
+            contents=contents,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                temperature=0.1,
+            ),
+        )
+        raw_text = getattr(response, "text", None)
+        if not isinstance(raw_text, str) or not raw_text.strip():
+            raise RuntimeError("Gemini audio critic returned an empty response")
+
+        cleaned = raw_text.strip()
+        if cleaned.startswith("```"):
+            cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.DOTALL)
+        parsed = json.loads(cleaned)
+        if not isinstance(parsed, dict):
+            raise RuntimeError("Gemini audio critic response was not a JSON object")
+
+        raw_score = float(parsed.get("structure_score", 0.75))
+        clamped_score = round(max(0.0, min(1.0, raw_score)), 4)
+        feedback = str(parsed.get("feedback") or "Gemini Gate 3 structure check completed.").strip()
+        return clamped_score, feedback
 
 
 def load_critic_policy(policy_path: Path | None = None) -> CriticPolicy:
