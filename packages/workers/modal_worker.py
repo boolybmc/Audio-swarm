@@ -27,7 +27,18 @@ from scipy import signal  # type: ignore[import-untyped]
 from packages.contracts import SynthesisRequest
 from packages.mcp_gdrive_byos.b2_staging import B2Config, B2StagingClient
 
-DEFAULT_COMPUTE_POLICY_PATH = Path(__file__).resolve().parents[2] / "config" / "compute_policy.yaml"
+
+def _resolve_config_path(filename: str, *, anchor_file: str | Path = __file__) -> Path:
+    """Resolve `config/<filename>` by walking ancestors without fixed `parents[N]` indexing."""
+    resolved = Path(anchor_file).resolve()
+    for base in (resolved.parent, *resolved.parents):
+        candidate = base / "config" / filename
+        if candidate.is_file():
+            return candidate
+    return Path("/root/config") / filename
+
+
+DEFAULT_COMPUTE_POLICY_PATH = _resolve_config_path("compute_policy.yaml")
 MODAL_APP_NAME = "audio-swarm-synth"
 MODAL_SYNTH_FUNCTION_NAME = "synthesize_remix"
 MODAL_MODELS_VOLUME_NAME = "audio-swarm-models-cache"
@@ -889,7 +900,10 @@ def _build_modal_runtime_objects() -> tuple[Any, Any, Any]:
         .pip_install(*MODAL_EXTRA_PIP_PACKAGES)
         .add_local_python_source("packages")
     )
-    if DEFAULT_COMPUTE_POLICY_PATH.is_file():
+    config_dir = DEFAULT_COMPUTE_POLICY_PATH.parent
+    if config_dir.is_dir():
+        image = image.add_local_dir(config_dir, remote_path="/root/config")
+    elif DEFAULT_COMPUTE_POLICY_PATH.is_file():
         image = image.add_local_file(
             DEFAULT_COMPUTE_POLICY_PATH,
             remote_path="/root/config/compute_policy.yaml",
