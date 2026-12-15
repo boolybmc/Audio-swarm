@@ -9,6 +9,7 @@ from packages.agents.critic import (
     GeminiAudioCritic,
     GoogleGenAIAudioCritic,
     load_critic_policy,
+    resolve_gemini_audio_critic_model,
 )
 from packages.agents.swarm_graph import (
     SwarmDependencies,
@@ -29,5 +30,6 @@ __all__ = [
     "SwarmState",
     "build_swarm_graph",
     "load_critic_policy",
+    "resolve_gemini_audio_critic_model",
     "run_swarm_pipeline",
 ]

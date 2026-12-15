@@ -196,3 +196,20 @@
   - `uv run --no-sync mypy packages/`: `Success: no issues found in 41 source files` (exit 0)
   - `uv run --no-sync pytest tests/unit tests/contracts -q`: `132 passed, 10 warnings in 16.08s` (exit 0)
 - **Next Task:** Confirm and commit/push `fix/modal-worker-httpx-and-imports`, merge into `main`, redeploy `audio-swarm-synth` via `.github/workflows/deploy_modal.yml`, and re-run `swarm_dispatch.yml` to verify live Modal L4 synthesis.
+
+### Migrate Gemini to `gemini-3.5-flash-lite`, Fail-Soft Gate 3 Critic & Modal Cold-Start Timeout Fix (`2026-12-15T05:52:15Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High)
+- **Branch:** `fix/gemini-35-and-modal-timeout` (paused for confirmation before committing, merging, and redeploying Modal)
+- **Files Modified / Deleted:**
+  - `packages/agents/critic.py` & `packages/agents/__init__.py` — migrated `DEFAULT_GEMINI_AUDIO_CRITIC_MODEL` from `gemini-2.5-flash` to `gemini-3.5-flash-lite`, added `resolve_gemini_audio_critic_model` (`GEMINI_MODEL` env override), and exposed `GoogleGenAIAudioCritic.model`.
+  - `packages/mcp_tutorial_vision/extractor.py`, `packages/mcp_tutorial_vision/server.py`, & `packages/mcp_tutorial_vision/__init__.py` — migrated `DEFAULT_GEMINI_VISION_MODEL` to `gemini-3.5-flash-lite` and added `resolve_gemini_vision_model` (`GEMINI_MODEL` env override).
+  - `packages/workers/modal_worker.py` — kept cached PyTorch `MODAL_BASE_PIP_PACKAGES` layer untouched, configured `timeout=600` and `startup_timeout=300` (keeping L4/A10G, `scaledown_window=15`, `max_containers=2`, `/models_cache` Volume v2), added timestamped `print(..., flush=True)` progress markers (`start`, `b2_download`, `model_cache`, `synthesis`, `b2_upload`, `volume_commit`), added conditional `volume.commit()` when cache files are written, bounded `ffmpeg` decode timeout (`120s`), and added a fast CUDA PyTorch club remix conditioning path (`torch_cuda_club_remix_warmup_fallback`) with CPU DSP fallback (`dsp_club_conditioning_warmup_fallback`) when weights are not yet pre-populated.
+  - `packages/orchestrator/runner.py` & `packages/orchestrator/__init__.py` — raised default Modal remote call timeout from `180s` to `480s` via `MODAL_REMOTE_TIMEOUT_SEC` (`DEFAULT_MODAL_REMOTE_TIMEOUT_SEC = 480.0`, `resolve_modal_remote_timeout_sec`), wired `GEMINI_MODEL` resolution into live Gemini Gate 3 critic & Tutorial Vision extractor, and made Gate 3 Gemini Audio Critic fail-soft so API/quota/network errors log `Gemini Structure Score: None (fallback: <sanitized error>)` in `SUMMARY.md` while completing mastering, Serato DJ tagging, and Drive `/Output` upload (preserving strict privacy skip when `is_private_unreleased=True`).
+  - `tests/unit/test_gpu_workers.py`, `tests/unit/test_hub_and_dispatch.py`, `tests/unit/test_swarm_and_critic.py`, & `tests/unit/test_tutorial_vision.py` — added offline unit tests asserting zero hardcoded `gemini-2.*` models in `packages/`, default `gemini-3.5-flash-lite` + `GEMINI_MODEL` override, fail-soft `ClientError` handling with secret redaction and Drive `/Output` upload, Modal `timeout=600`/`startup_timeout=300`/`scaledown_window=15`/progress markers/`volume.commit()`, and `runner.py` `480s` default Modal timeout.
+  - Deleted `fix_gemini_and_modal.txt`; `packages/contracts/` untouched (frozen).
+- **Verification Outputs:**
+  - `uv run --no-sync ruff check .`: `All checks passed!` (exit 0)
+  - `uv run --no-sync ruff format --check .`: `60 files already formatted` (exit 0)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 41 source files` (exit 0)
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `135 passed, 11 warnings in 21.72s` (exit 0)
+- **Next Task:** Confirm and commit/push `fix/gemini-35-and-modal-timeout`, merge into `main`, redeploy `audio-swarm-synth` via `.github/workflows/deploy_modal.yml`, and re-run `swarm_dispatch.yml` to verify live Modal L4 synthesis and `gemini-3.5-flash-lite` Gate 3 scoring in `SUMMARY.md`.

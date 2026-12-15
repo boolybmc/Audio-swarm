@@ -20,7 +20,14 @@ from google.genai import types
 from packages.contracts import GenreRecipe, TargetGenre
 from packages.hive_mind import HiveMindStore
 
-DEFAULT_GEMINI_VISION_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_VISION_MODEL = "gemini-3.5-flash-lite"
+
+
+def resolve_gemini_vision_model(env: Mapping[str, str] | None = None) -> str:
+    """Resolve tutorial vision model from `GEMINI_MODEL` (default `gemini-3.5-flash-lite`)."""
+    source = env if env is not None else os.environ
+    return (source.get("GEMINI_MODEL") or "").strip() or DEFAULT_GEMINI_VISION_MODEL
+
 
 _ALLOWED_YOUTUBE_HOSTS: frozenset[str] = frozenset(
     {
@@ -177,11 +184,19 @@ class TutorialVisionExtractor:
         *,
         gemini_client: GeminiVideoClient | None = None,
         hive_mind_store: HiveMindStore | None = None,
-        model: str = DEFAULT_GEMINI_VISION_MODEL,
+        model: str | None = None,
     ) -> None:
         self._gemini_client = gemini_client
         self._store = hive_mind_store
-        self._model = model
+        self._model = (
+            model.strip()
+            if isinstance(model, str) and model.strip()
+            else resolve_gemini_vision_model()
+        )
+
+    @property
+    def model(self) -> str:
+        return self._model
 
     def _get_client(self) -> GeminiVideoClient:
         if self._gemini_client is None:

@@ -81,6 +81,8 @@ def test_modal_deployable_app_imports_cleanly_without_creds_and_executes_offline
     assert reloaded.MODAL_SYNTH_FUNCTION_NAME == "synthesize_remix"
     assert reloaded.MODAL_MODELS_VOLUME_NAME == "audio-swarm-models-cache"
     assert reloaded.MODAL_MODELS_CACHE_MOUNT == "/models_cache"
+    assert reloaded.MODAL_DEFAULT_TIMEOUT_SEC == 600
+    assert reloaded.MODAL_STARTUP_TIMEOUT_SEC == 300
 
     spec = build_modal_deploy_spec()
     assert spec["app_name"] == MODAL_APP_NAME
@@ -93,6 +95,8 @@ def test_modal_deployable_app_imports_cleanly_without_creds_and_executes_offline
     assert spec["volume_name"] == MODAL_MODELS_VOLUME_NAME
     assert spec["volume_mount"] == MODAL_MODELS_CACHE_MOUNT
     assert spec["volume_version"] == 2
+    assert spec["timeout"] == 600
+    assert spec["startup_timeout"] == 300
     assert spec["region"] is None
     assert spec["shared_endpoint"] is False
     assert spec["use_sandbox"] is False
@@ -573,3 +577,102 @@ def test_modal_remote_invocation_enforces_bounded_timeout_and_cancels_stuck_call
         assert elapsed_remote < 1.0, f"Modal .remote() timeout hung for {elapsed_remote:.2f}s"
     finally:
         unblock_remote.set()
+
+
+def test_modal_worker_timeouts_progress_markers_volume_commit_and_runner_default_timeout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Verify Modal worker timeout=600, startup_timeout=300, progress logs, volume commit & 480s."""
+    from packages.orchestrator import (
+        DEFAULT_MODAL_REMOTE_TIMEOUT_SEC,
+        MODAL_REMOTE_CALL_TIMEOUT_SEC,
+        resolve_modal_remote_timeout_sec,
+    )
+
+    spec = build_modal_deploy_spec()
+    assert spec["timeout"] == 600
+    assert spec["startup_timeout"] == 300
+    assert spec["scaledown_window"] == 15
+    assert spec["max_containers"] == 2
+    assert spec["volume_mount"] == "/models_cache"
+    assert spec["volume_version"] == 2
+
+    # Runner defaults to 480s remote Modal timeout and supports MODAL_REMOTE_TIMEOUT_SEC override
+    monkeypatch.delenv("MODAL_REMOTE_TIMEOUT_SEC", raising=False)
+    assert DEFAULT_MODAL_REMOTE_TIMEOUT_SEC == 480.0
+    assert MODAL_REMOTE_CALL_TIMEOUT_SEC == 480.0
+    assert resolve_modal_remote_timeout_sec({}) == 480.0
+    assert resolve_modal_remote_timeout_sec({"MODAL_REMOTE_TIMEOUT_SEC": "360"}) == 360.0
+    assert resolve_modal_remote_timeout_sec({"MODAL_REMOTE_TIMEOUT_SEC": "invalid"}) == 480.0
+
+    # Verify volume.commit() is called when cache changes and skipped when unchanged
+    commit_calls = 0
+
+    class _SpyVolume:
+        def commit(self) -> None:
+            nonlocal commit_calls
+            commit_calls += 1
+
+    spy_vol = _SpyVolume()
+    assert modal_worker_module._commit_volume_if_updated(spy_vol, (0, 0), (0, 0)) is False
+    assert commit_calls == 0
+    assert modal_worker_module._commit_volume_if_updated(spy_vol, (0, 0), (2, 1024)) is True
+    assert commit_calls == 1
+
+    # Verify timestamped progress markers during execute_modal_synthesis
+    sr = 48000
+    t = np.arange(sr, dtype=np.float64) / sr
+    stereo = np.column_stack([0.25 * np.sin(2.0 * np.pi * 60.0 * t)] * 2).astype(np.float32)
+    buf = io.BytesIO()
+    sf.write(buf, stereo, sr, subtype="PCM_24", format="WAV")
+
+    class _FakeS3:
+        def __init__(self) -> None:
+            self.objects: dict[tuple[str, str], bytes] = {
+                ("audio-swarm-test", "staging/job2/src.wav"): buf.getvalue()
+            }
+
+        def download_file(self, bucket: str, key: str, filename: str) -> None:
+            Path(filename).write_bytes(self.objects[(bucket, key)])
+
+        def upload_file(
+            self,
+            filename: str,
+            bucket: str,
+            key: str,
+            ExtraArgs: dict[str, Any] | None = None,
+        ) -> None:
+            _ = ExtraArgs
+            self.objects[(bucket, key)] = Path(filename).read_bytes()
+
+    req = SynthesisRequest(
+        engine="ace_step_15_xl_sft",
+        mode="cover",
+        cover_strength=0.6,
+        duration_sec=1.0,
+        stage="drop_preview_16bar",
+    )
+    meta = execute_modal_synthesis(
+        req.model_dump(mode="json"),
+        b2_source_key="staging/job2/src.wav",
+        b2_output_key="synth/job2/out.wav",
+        b2_config={
+            "endpoint_url": "https://s3.us-west-004.backblazeb2.com",
+            "bucket_name": "audio-swarm-test",
+            "access_key_id": "test-key",
+            "secret_access_key": "test-secret",
+        },
+        conditioning={"bpm": 132.0, "swing_ratio_pct": 58.0},
+        cache_dir=tmp_path / "empty_cache",
+        s3_client=_FakeS3(),
+        volume=spy_vol,
+    )
+    assert meta["volume_committed"] is False
+    out = capsys.readouterr().out
+    assert "[modal_worker:b2_download]" in out
+    assert "[modal_worker:model_cache]" in out
+    assert "[modal_worker:synthesis]" in out
+    assert "[modal_worker:b2_upload]" in out
+    assert "test-secret" not in out

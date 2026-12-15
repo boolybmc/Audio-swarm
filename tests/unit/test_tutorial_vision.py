@@ -15,11 +15,13 @@ from pydantic import ValidationError
 from packages.contracts import GenreRecipe, TargetGenre
 from packages.hive_mind import HiveMindStore
 from packages.mcp_tutorial_vision import (
+    DEFAULT_GEMINI_VISION_MODEL,
     GoogleGenAIVideoClient,
     InvalidYouTubeURLError,
     RecipeExtractionError,
     TutorialVisionExtractor,
     TutorialVisionMCPServer,
+    resolve_gemini_vision_model,
     validate_youtube_url,
 )
 
@@ -133,12 +135,25 @@ def test_extractor_parses_mocked_google_genai_into_frozen_recipe_and_persists() 
     with pytest.raises(ValidationError):
         recipe.target_lufs = -6.0  # type: ignore[misc]
 
-    # Confirm native multimodal URI call & Hive Mind upsert
+    # Confirm native multimodal URI call, default Gemini 3.5 Flash-Lite model, & Hive Mind upsert
     fake_genai_client.models.generate_content.assert_called_once()
     call_kwargs = fake_genai_client.models.generate_content.call_args.kwargs
+    assert call_kwargs["model"] == "gemini-3.5-flash-lite"
     parts = call_kwargs["contents"].parts
     assert parts[0].file_data.file_uri == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
     mock_store.upsert_recipe.assert_called_once_with(recipe)
+
+
+def test_tutorial_vision_default_model_and_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    assert DEFAULT_GEMINI_VISION_MODEL == "gemini-3.5-flash-lite"
+    assert resolve_gemini_vision_model({}) == "gemini-3.5-flash-lite"
+    assert TutorialVisionExtractor().model == "gemini-3.5-flash-lite"
+
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-pro-preview")
+    assert resolve_gemini_vision_model() == "gemini-3.5-pro-preview"
+    assert TutorialVisionExtractor().model == "gemini-3.5-pro-preview"
+    assert TutorialVisionExtractor(model="custom-gemini").model == "custom-gemini"
 
 
 def test_extractor_rejects_invalid_gemini_schema_payload() -> None:

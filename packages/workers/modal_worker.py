@@ -11,8 +11,10 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +32,7 @@ MODAL_SYNTH_FUNCTION_NAME = "synthesize_remix"
 MODAL_MODELS_VOLUME_NAME = "audio-swarm-models-cache"
 MODAL_MODELS_CACHE_MOUNT = "/models_cache"
 MODAL_DEFAULT_TIMEOUT_SEC = 600
-MODAL_STARTUP_TIMEOUT_SEC = 180
+MODAL_STARTUP_TIMEOUT_SEC = 300
 MODAL_BASE_PIP_PACKAGES: tuple[str, ...] = (
     "boto3>=1.35",
     "numpy>=1.26",
@@ -315,6 +317,51 @@ def _detect_gpu_runtime() -> tuple[str, str]:
     return "cpu_fallback", "modal_l4"
 
 
+def _log_progress(stage: str, message: str) -> None:
+    """Emit a timestamped, secret-free progress marker flushed immediately to Modal logs."""
+    ts = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    print(f"[{ts}] [modal_worker:{stage}] {message}", flush=True)
+
+
+def _snapshot_cache_state(cache_dir: Path) -> tuple[int, int]:
+    """Return `(file_count, total_bytes)` under `cache_dir` to detect newly cached weights."""
+    if not cache_dir.is_dir():
+        return (0, 0)
+    count = 0
+    total_bytes = 0
+    try:
+        for entry in cache_dir.rglob("*"):
+            if entry.is_file():
+                count += 1
+                total_bytes += entry.stat().st_size
+    except OSError:
+        return (count, total_bytes)
+    return (count, total_bytes)
+
+
+def _commit_volume_if_updated(
+    volume: Any,
+    before_state: tuple[int, int],
+    after_state: tuple[int, int],
+) -> bool:
+    """Commit Modal Volume v2 only when weights/files were written to `/models_cache`."""
+    if after_state == before_state or after_state[0] == 0:
+        return False
+    commit_fn = getattr(volume, "commit", None)
+    if not callable(commit_fn):
+        return False
+    try:
+        commit_fn()
+        _log_progress(
+            "volume_commit",
+            f"Committed /models_cache updates (files={after_state[0]}, bytes={after_state[1]}).",
+        )
+        return True
+    except Exception as exc:
+        _log_progress("volume_commit", f"Volume commit skipped after error: {type(exc).__name__}")
+        return False
+
+
 def _decode_source_to_48k_stereo(source_path: Path, wav_path: Path) -> tuple[np.ndarray, int]:
     """Decode downloaded source audio (`.mp3`/`.wav`/`.aiff`) into stereo 48 kHz float64."""
     ffmpeg_bin = shutil.which("ffmpeg")
@@ -338,6 +385,7 @@ def _decode_source_to_48k_stereo(source_path: Path, wav_path: Path) -> tuple[np.
             capture_output=True,
             text=True,
             check=False,
+            timeout=120,
         )
         if proc.returncode == 0 and wav_path.is_file():
             audio, sr = sf.read(str(wav_path), dtype="float64", always_2d=True)
@@ -360,27 +408,45 @@ def _try_run_ace_step_15_xl_gpu(
     conditioning: Mapping[str, Any],
     cache_dir: Path,
 ) -> bool:
-    """Attempt ACE-Step 1.5 XL GPU inference when cached weights and `acestep` are ready."""
+    """Attempt ACE-Step 1.5 XL GPU inference when cached weights and `acestep` are ready.
+
+    Never initiates an unbounded multi-GB Hugging Face download during a cold-start request:
+    when `/models_cache/ace-step-1.5-xl` is not pre-populated, returns `False` immediately so
+    the fast GPU-accelerated torch/DSP club remix path completes well within timeout.
+    """
     if not request.engine.startswith("ace_step_15"):
+        _log_progress(
+            "model_cache",
+            f"Engine '{request.engine}' does not use ACE-Step 1.5 XL cache; using fast remix path.",
+        )
         return False
 
     try:
         torch_mod: Any = importlib.import_module("torch")
         if not bool(torch_mod.cuda.is_available()):
+            _log_progress("model_cache", "CUDA unavailable; skipping ACE-Step 1.5 XL GPU path.")
             return False
     except Exception:
+        _log_progress("model_cache", "PyTorch unavailable; skipping ACE-Step 1.5 XL GPU path.")
         return False
 
     model_dir = cache_dir / "ace-step-1.5-xl"
     if not model_dir.is_dir() or not any(model_dir.iterdir()):
+        _log_progress(
+            "model_cache",
+            f"No pre-populated weights at '{model_dir}'; skipping cold HF download to stay within "
+            "cold-start budget.",
+        )
         return False
 
     try:
         acestep_mod: Any = importlib.import_module("acestep.pipeline_ace_step")
         pipeline_cls: Any = getattr(acestep_mod, "ACEStepPipeline", None)
         if pipeline_cls is None:
+            _log_progress("model_cache", "ACEStepPipeline class missing; using GPU remix fallback.")
             return False
 
+        _log_progress("model_cache", f"Loading ACE-Step 1.5 XL weights from '{model_dir}'.")
         pipeline = pipeline_cls(checkpoint_dir=str(model_dir), dtype="bfloat16")
         prompt = str(conditioning.get("text_prompt") or "UK garage club remix 132 BPM")
         pipeline(
@@ -391,8 +457,120 @@ def _try_run_ace_step_15_xl_gpu(
             save_path=str(output_wav_path),
         )
         return output_wav_path.is_file() and output_wav_path.stat().st_size > 0
-    except Exception:
+    except Exception as exc:
+        _log_progress(
+            "model_cache",
+            f"ACE-Step 1.5 XL inference unavailable ({type(exc).__name__}); using fallback path.",
+        )
         return False
+
+
+def _prepare_band_split_for_club_remix(
+    stereo: np.ndarray,
+    sample_rate: int,
+    *,
+    request: SynthesisRequest,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+    """Apply 28 Hz LR4 HPF and 130 Hz mono-sub/stereo-high split (zero pedalboard HPF/Limiter)."""
+    working = np.asarray(stereo, dtype=np.float64)
+    if working.ndim == 1:
+        working = np.column_stack([working, working])
+
+    max_samples = round(float(request.duration_sec) * sample_rate)
+    if request.stage == "drop_preview_16bar" and max_samples > 0 and working.shape[0] > max_samples:
+        working = working[:max_samples]
+
+    nyquist = 0.5 * float(sample_rate)
+    if working.shape[0] < 64 or nyquist <= 200.0:
+        return None
+
+    hpf_norm = min(0.95, 28.0 / nyquist)
+    sos_hpf = signal.butter(2, hpf_norm, btype="highpass", output="sos")
+    cleaned = np.column_stack(
+        [
+            signal.sosfiltfilt(sos_hpf, working[:, 0]),
+            signal.sosfiltfilt(sos_hpf, working[:, 1]),
+        ]
+    )
+
+    xover_norm = min(0.95, 130.0 / nyquist)
+    sos_lp = signal.butter(2, xover_norm, btype="lowpass", output="sos")
+    sos_hp = signal.butter(2, xover_norm, btype="highpass", output="sos")
+
+    low_l = signal.sosfiltfilt(sos_lp, cleaned[:, 0])
+    low_r = signal.sosfiltfilt(sos_lp, cleaned[:, 1])
+    low_mono = 0.5 * (low_l + low_r)
+    high_l = signal.sosfiltfilt(sos_hp, cleaned[:, 0])
+    high_r = signal.sosfiltfilt(sos_hp, cleaned[:, 1])
+    return working, low_mono, high_l, high_r
+
+
+def _try_run_torch_gpu_club_remix_conditioning(
+    stereo: np.ndarray,
+    sample_rate: int,
+    *,
+    request: SynthesisRequest,
+    conditioning: Mapping[str, Any],
+) -> np.ndarray | None:
+    """Run GPU-accelerated PyTorch CUDA club remix shaping when CUDA is available."""
+    try:
+        torch_mod: Any = importlib.import_module("torch")
+        if not bool(torch_mod.cuda.is_available()):
+            return None
+    except Exception:
+        return None
+
+    split = _prepare_band_split_for_club_remix(stereo, sample_rate, request=request)
+    if split is None:
+        return None
+
+    _working, low_mono_np, high_l_np, high_r_np = split
+    n_samples = low_mono_np.shape[0]
+    bpm = max(90.0, min(180.0, float(conditioning.get("bpm") or 132.0)))
+    swing_pct = max(45.0, min(75.0, float(conditioning.get("swing_ratio_pct") or 58.0)))
+    cover_strength = max(0.15, min(0.95, float(request.cover_strength)))
+
+    try:
+        with torch_mod.no_grad():
+            device = torch_mod.device("cuda")
+            low_mono = torch_mod.as_tensor(low_mono_np, dtype=torch_mod.float32, device=device)
+            high_l = torch_mod.as_tensor(high_l_np, dtype=torch_mod.float32, device=device)
+            high_r = torch_mod.as_tensor(high_r_np, dtype=torch_mod.float32, device=device)
+
+            t = torch_mod.arange(n_samples, dtype=torch_mod.float32, device=device) / float(
+                sample_rate
+            )
+            beat_hz = bpm / 60.0
+            swing_phase = (swing_pct - 50.0) / 50.0 * float(np.pi) * 0.35
+            groove_depth = 0.04 + 0.06 * cover_strength
+            groove_env = 1.0 - groove_depth * (
+                0.5 * (1.0 - torch_mod.cos(2.0 * float(np.pi) * beat_hz * t + swing_phase))
+            )
+
+            mid = 0.5 * (high_l + high_r)
+            side = 0.5 * (high_l - high_r)
+            side_width = 1.0 + 0.12 * cover_strength
+            drive = 1.0 + 0.18 * cover_strength
+            drive_norm = float(np.tanh(drive))
+            shaped_mid = (torch_mod.tanh(mid * drive) / drive_norm) * groove_env
+            shaped_side = side * side_width * groove_env
+
+            out_l = low_mono + shaped_mid + shaped_side
+            out_r = low_mono + shaped_mid - shaped_side
+            conditioned = torch_mod.stack([out_l, out_r], dim=1)
+
+            peak = float(torch_mod.max(torch_mod.abs(conditioned)).item())
+            target_peak = 10.0 ** (-1.5 / 20.0)
+            if peak > target_peak and peak > 1e-12:
+                conditioned = conditioned * (target_peak / peak)
+
+            return np.asarray(conditioned.detach().cpu().numpy(), dtype=np.float64)
+    except Exception as exc:
+        _log_progress(
+            "synthesis",
+            f"CUDA tensor conditioning fallback to CPU DSP ({type(exc).__name__}).",
+        )
+        return None
 
 
 def _run_club_dsp_remix_conditioning(
@@ -408,40 +586,13 @@ def _run_club_dsp_remix_conditioning(
     Uses 28 Hz 4th-order Butterworth/LR4 zero-phase HPF, <130 Hz M/S mono sub preservation,
     and gentle tempo/swing-locked rhythmic club shaping preserving dynamics and headroom.
     """
-    working = np.asarray(stereo, dtype=np.float64)
-    if working.ndim == 1:
-        working = np.column_stack([working, working])
+    split = _prepare_band_split_for_club_remix(stereo, sample_rate, request=request)
+    if split is None:
+        working = np.asarray(stereo, dtype=np.float64)
+        return np.column_stack([working, working]) if working.ndim == 1 else working
 
-    max_samples = round(float(request.duration_sec) * sample_rate)
-    if request.stage == "drop_preview_16bar" and max_samples > 0 and working.shape[0] > max_samples:
-        working = working[:max_samples]
-
-    nyquist = 0.5 * float(sample_rate)
-    n_samples = working.shape[0]
-    if n_samples < 64 or nyquist <= 200.0:
-        return working
-
-    # 1. Clean 28 Hz LR4 high-pass filter via cascaded zero-phase Butterworth
-    hpf_norm = min(0.95, 28.0 / nyquist)
-    sos_hpf = signal.butter(2, hpf_norm, btype="highpass", output="sos")
-    cleaned = np.column_stack(
-        [
-            signal.sosfiltfilt(sos_hpf, working[:, 0]),
-            signal.sosfiltfilt(sos_hpf, working[:, 1]),
-        ]
-    )
-
-    # 2. Split at 130 Hz: pure mono sub below 130 Hz, stereo upper body above 130 Hz
-    xover_norm = min(0.95, 130.0 / nyquist)
-    sos_lp = signal.butter(2, xover_norm, btype="lowpass", output="sos")
-    sos_hp = signal.butter(2, xover_norm, btype="highpass", output="sos")
-
-    low_l = signal.sosfiltfilt(sos_lp, cleaned[:, 0])
-    low_r = signal.sosfiltfilt(sos_lp, cleaned[:, 1])
-    low_mono = 0.5 * (low_l + low_r)
-
-    high_l = signal.sosfiltfilt(sos_hp, cleaned[:, 0])
-    high_r = signal.sosfiltfilt(sos_hp, cleaned[:, 1])
+    _working, low_mono, high_l, high_r = split
+    n_samples = low_mono.shape[0]
 
     # 3. Tempo/swing-conditioned rhythmic pump & subtle harmonic warmth on upper band
     bpm = max(90.0, min(180.0, float(conditioning.get("bpm") or 132.0)))
@@ -485,8 +636,10 @@ def execute_modal_synthesis(
     conditioning: Mapping[str, Any] | None = None,
     cache_dir: Path | None = None,
     s3_client: Any = None,
+    volume: Any = None,
 ) -> dict[str, Any]:
-    """Download source from B2, run ACE-Step 1.5 XL (or DSP warmup fallback), upload WAV to B2."""
+    """Download source from B2, run ACE-Step 1.5 XL (or GPU/DSP warmup fallback), upload to B2."""
+    total_start = time.monotonic()
     validated_req = SynthesisRequest.model_validate(dict(synthesis_request))
     resolved_b2_cfg = _resolve_b2_config_for_worker(b2_config)
     b2_client = B2StagingClient(resolved_b2_cfg, s3_client=s3_client)
@@ -494,17 +647,38 @@ def execute_modal_synthesis(
     cond_dict = dict(conditioning or {})
 
     gpu_type, compute_tier = _detect_gpu_runtime()
+    _log_progress(
+        "start",
+        f"engine={validated_req.engine} stage={validated_req.stage} gpu={gpu_type} "
+        f"tier={compute_tier} duration_sec={validated_req.duration_sec}",
+    )
     tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-modal-"))
     try:
         source_name = Path(b2_source_key).name or "source.wav"
         local_source = tmp_dir / source_name
+
+        dl_start = time.monotonic()
+        _log_progress("b2_download", f"Downloading '{b2_source_key}' from B2 staging.")
         b2_client.download_file(b2_source_key, local_source)
+        dl_bytes = local_source.stat().st_size if local_source.is_file() else 0
+        _log_progress(
+            "b2_download",
+            f"Downloaded {dl_bytes} bytes in {time.monotonic() - dl_start:.2f}s.",
+        )
 
         decoded_wav = tmp_dir / "source_48k.wav"
         stereo, sample_rate = _decode_source_to_48k_stereo(local_source, decoded_wav)
         if not decoded_wav.is_file():
             sf.write(str(decoded_wav), stereo, sample_rate, subtype="PCM_24", format="WAV")
 
+        cache_before = _snapshot_cache_state(resolved_cache_dir)
+        _log_progress(
+            "model_cache",
+            f"Checking model cache mount '{resolved_cache_dir}' "
+            f"(files={cache_before[0]}, bytes={cache_before[1]}).",
+        )
+
+        synth_start = time.monotonic()
         output_wav = tmp_dir / "synthesized_remix.wav"
         used_neural = _try_run_ace_step_15_xl_gpu(
             validated_req,
@@ -514,23 +688,44 @@ def execute_modal_synthesis(
             cache_dir=resolved_cache_dir,
         )
 
+        cache_after = _snapshot_cache_state(resolved_cache_dir)
+        volume_committed = _commit_volume_if_updated(volume, cache_before, cache_after)
+
         if used_neural:
             model_mode = "ace_step_15_xl_gpu"
             out_info = sf.info(str(output_wav))
             out_sr = int(out_info.samplerate)
             duration_sec = round(float(out_info.duration), 3)
         else:
-            conditioned = _run_club_dsp_remix_conditioning(
+            gpu_conditioned = _try_run_torch_gpu_club_remix_conditioning(
                 stereo,
                 sample_rate,
                 request=validated_req,
                 conditioning=cond_dict,
             )
+            if gpu_conditioned is not None:
+                conditioned = gpu_conditioned
+                model_mode = "torch_cuda_club_remix_warmup_fallback"
+            else:
+                conditioned = _run_club_dsp_remix_conditioning(
+                    stereo,
+                    sample_rate,
+                    request=validated_req,
+                    conditioning=cond_dict,
+                )
+                model_mode = "dsp_club_conditioning_warmup_fallback"
             sf.write(str(output_wav), conditioned, sample_rate, subtype="PCM_24", format="WAV")
-            model_mode = "dsp_club_conditioning_warmup_fallback"
             out_sr = sample_rate
             duration_sec = round(float(conditioned.shape[0]) / float(sample_rate), 3)
 
+        _log_progress(
+            "synthesis",
+            f"Completed synthesis mode={model_mode} sr={out_sr}Hz "
+            f"duration={duration_sec:.2f}s in {time.monotonic() - synth_start:.2f}s.",
+        )
+
+        ul_start = time.monotonic()
+        _log_progress("b2_upload", f"Uploading synthesized WAV to '{b2_output_key}'.")
         uploaded_key = b2_client.upload_file(
             output_wav,
             b2_output_key,
@@ -541,6 +736,12 @@ def execute_modal_synthesis(
                 "model_mode": model_mode,
             },
         )
+        ul_bytes = output_wav.stat().st_size if output_wav.is_file() else 0
+        _log_progress(
+            "b2_upload",
+            f"Uploaded {ul_bytes} bytes in {time.monotonic() - ul_start:.2f}s "
+            f"(total={time.monotonic() - total_start:.2f}s).",
+        )
         return {
             "engine_used": validated_req.engine,
             "gpu_type": gpu_type,
@@ -550,6 +751,7 @@ def execute_modal_synthesis(
             "model_mode": model_mode,
             "sample_rate": out_sr,
             "cache_mount": str(resolved_cache_dir),
+            "volume_committed": volume_committed,
         }
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -600,6 +802,7 @@ def _synthesize_remix_entrypoint(
         b2_config=b2_config,
         conditioning=conditioning,
         cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
+        volume=models_volume,
     )
 
 

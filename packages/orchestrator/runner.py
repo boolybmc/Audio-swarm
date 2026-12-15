@@ -25,6 +25,7 @@ from packages.agents import (
     GeminiAudioCritic,
     GoogleGenAIAudioCritic,
     SwarmDependencies,
+    resolve_gemini_audio_critic_model,
     run_swarm_pipeline,
 )
 from packages.club_midside_master import (
@@ -59,8 +60,10 @@ from packages.mcp_neural_synth import (
     compile_synthesis_conditioning,
 )
 from packages.mcp_tutorial_vision import (
+    GoogleGenAIVideoClient,
     TutorialVisionExtractor,
     resolve_gemini_api_key,
+    resolve_gemini_vision_model,
     validate_youtube_url,
 )
 from packages.orchestrator.router import (
@@ -72,7 +75,6 @@ from packages.orchestrator.router import (
 )
 from packages.workers import (
     MODAL_APP_NAME,
-    MODAL_DEFAULT_TIMEOUT_SEC,
     MODAL_SYNTH_FUNCTION_NAME,
     ModalWorkerConfig,
     build_manual_colab_bundle,
@@ -104,7 +106,24 @@ _SENSITIVE_PARAM_RE = re.compile(
     r"((?:refresh_token|client_secret|api_key|key|token|password|secret)=)([^&\s'\"]+)",
     re.IGNORECASE,
 )
-MODAL_REMOTE_CALL_TIMEOUT_SEC: float = min(180.0, float(MODAL_DEFAULT_TIMEOUT_SEC))
+DEFAULT_MODAL_REMOTE_TIMEOUT_SEC: float = 480.0
+
+
+def resolve_modal_remote_timeout_sec(env: Mapping[str, str] | None = None) -> float:
+    """Resolve bounded Modal remote call timeout from `MODAL_REMOTE_TIMEOUT_SEC` (default 480s)."""
+    source = env if env is not None else os.environ
+    raw = (source.get("MODAL_REMOTE_TIMEOUT_SEC") or "").strip()
+    if raw:
+        try:
+            parsed = float(raw)
+            if parsed > 0.0:
+                return parsed
+        except ValueError:
+            pass
+    return DEFAULT_MODAL_REMOTE_TIMEOUT_SEC
+
+
+MODAL_REMOTE_CALL_TIMEOUT_SEC: float = resolve_modal_remote_timeout_sec()
 
 
 class LiveConfigurationError(RuntimeError):
@@ -535,6 +554,7 @@ def render_summary_markdown(
     execution_mode: str | None = None,
     live_readiness: str | None = None,
     neural_synthesis_note: str | None = None,
+    gemini_critic_fallback_note: str | None = None,
     error_message: str | None = None,
     timestamp_utc: str | None = None,
 ) -> str:
@@ -604,6 +624,11 @@ def render_summary_markdown(
         )
 
     if verdict is not None:
+        if verdict.gemini_structure_score is None and gemini_critic_fallback_note:
+            safe_gemini_note = gemini_critic_fallback_note.replace("`", "'")
+            gemini_score_line = f"- **Gemini Structure Score:** None (fallback: {safe_gemini_note})"
+        else:
+            gemini_score_line = f"- **Gemini Structure Score:** `{verdict.gemini_structure_score}`"
         lines.extend(
             [
                 "",
@@ -612,7 +637,7 @@ def render_summary_markdown(
                 f"- **DSP Hard Pass:** `{verdict.dsp_hard_pass}`",
                 f"- **CLAP2 Anchor / Text Sim:** `{verdict.clap2_anchor_sim:.4f}` / "
                 f"`{verdict.clap2_text_sim:.4f}`",
-                f"- **Gemini Structure Score:** `{verdict.gemini_structure_score}`",
+                gemini_score_line,
                 f"- **Composite Score:** `{verdict.composite_score:.4f}`",
                 f"- **Feedback:** {verdict.actionable_feedback}",
             ]
@@ -787,6 +812,7 @@ def _write_failure_summary(
     verdict: CriticVerdict | None = None,
     tutorial_youtube_url: str | None = None,
     neural_synthesis_note: str | None = None,
+    gemini_critic_fallback_note: str | None = None,
 ) -> Path:
     failed_ticket = ticket.model_copy(update={"status": "failed"})
     summary_md = render_summary_markdown(
@@ -799,6 +825,7 @@ def _write_failure_summary(
         execution_mode=execution_mode,
         live_readiness=live_readiness,
         neural_synthesis_note=neural_synthesis_note,
+        gemini_critic_fallback_note=gemini_critic_fallback_note,
         error_message=error_message,
     )
     return write_summary_markdown(summary_path, summary_md)
@@ -825,7 +852,7 @@ def _invoke_modal_synthesize_remix(
     b2_config: dict[str, str],
     conditioning: dict[str, Any],
     env: Mapping[str, str] | None = None,
-    timeout_sec: float = MODAL_REMOTE_CALL_TIMEOUT_SEC,
+    timeout_sec: float | None = None,
 ) -> Mapping[str, Any]:
     """Invoke deployed Modal `audio-swarm-synth` -> `synthesize_remix` with hard bounded timeout.
 
@@ -835,7 +862,10 @@ def _invoke_modal_synthesize_remix(
     """
     import modal
 
-    bounded_timeout = max(0.01, float(timeout_sec))
+    resolved_timeout = (
+        float(timeout_sec) if timeout_sec is not None else resolve_modal_remote_timeout_sec(env)
+    )
+    bounded_timeout = max(0.01, resolved_timeout)
     prior_env: dict[str, str | None] = {}
     if env is not None:
         for key in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET"):
@@ -919,7 +949,7 @@ def run_cli_orchestration(
     gemini_critic: GeminiAudioCritic | None = None,
     modal_synth_invoker: Callable[..., Mapping[str, Any]] | None = None,
     modal_monthly_spend_usd: float = 0.0,
-    modal_timeout_sec: float = MODAL_REMOTE_CALL_TIMEOUT_SEC,
+    modal_timeout_sec: float | None = None,
     swarm_deps: SwarmDependencies | None = None,
     scratch_base_dir: Path | None = None,
     lease_owner: str = "github-actions-orchestrator",
@@ -1021,6 +1051,12 @@ def run_cli_orchestration(
     dsp_report_for_summary: DSPAnalysisReport | None = None
     verdict_for_summary: CriticVerdict | None = None
     neural_synth_note: str | None = None
+    gemini_critic_fallback_note: str | None = None
+    resolved_modal_timeout_sec = (
+        float(modal_timeout_sec)
+        if modal_timeout_sec is not None
+        else resolve_modal_remote_timeout_sec(source_env)
+    )
 
     try:
         # 1. Enforce rights attestation gate before any Drive download or B2 upload
@@ -1080,8 +1116,13 @@ def run_cli_orchestration(
             if tutorial_extractor is not None:
                 extractor = tutorial_extractor
             else:
-                resolve_gemini_api_key(source_env)
-                extractor = TutorialVisionExtractor(hive_mind_store=resolved_store)
+                extractor = TutorialVisionExtractor(
+                    gemini_client=GoogleGenAIVideoClient(
+                        api_key=resolve_gemini_api_key(source_env)
+                    ),
+                    hive_mind_store=resolved_store,
+                    model=resolve_gemini_vision_model(source_env),
+                )
             extracted_recipe = extractor.extract_recipe(
                 canonical_tutorial_url,
                 target_genre=genre,
@@ -1230,7 +1271,7 @@ def run_cli_orchestration(
                                 b2_config=b2_worker_cfg,
                                 conditioning=conditioning.to_dict(),
                                 env=source_env,
-                                timeout_sec=modal_timeout_sec,
+                                timeout_sec=resolved_modal_timeout_sec,
                             )
 
                         returned_b2_key = str(
@@ -1287,31 +1328,63 @@ def run_cli_orchestration(
             )
             dsp_report_for_summary = master_result.dsp_report
 
-            # Evaluate mastered deliverable with 3-Gate Critic (live Gemini Gate 3 ONLY if public)
+            # Evaluate mastered deliverable with 3-Gate Critic (live Gemini Gate 3 ONLY if public;
+            # fail-soft on Gemini API/quota/network errors so Drive /Output upload proceeds)
             active_gemini_critic: GeminiAudioCritic | None = None
             if not private_unreleased:
-                if gemini_critic is not None:
-                    active_gemini_critic = gemini_critic
-                elif readiness.gemini_ready:
-                    active_gemini_critic = GoogleGenAIAudioCritic(
-                        api_key=resolve_gemini_api_key(source_env)
+                try:
+                    if gemini_critic is not None:
+                        active_gemini_critic = gemini_critic
+                    elif readiness.gemini_ready:
+                        active_gemini_critic = GoogleGenAIAudioCritic(
+                            api_key=resolve_gemini_api_key(source_env),
+                            model=resolve_gemini_audio_critic_model(source_env),
+                        )
+                except Exception as gemini_init_exc:
+                    gemini_critic_fallback_note = sanitize_error_message(
+                        gemini_init_exc, source_env
                     )
+                    active_gemini_critic = None
 
             critic = CalibratedThreeGateCritic(
                 clap2_scorer=SpectralAnchorCLAP2Scorer(),
                 gemini_critic=active_gemini_critic,
             )
             genre_label = genre.replace("_", " ")
-            verdict = critic.evaluate(
-                master_result.output_path,
-                master_result.dsp_report,
-                manifest,
-                target_bpm=source_dsp_report.bpm,
-                text_prompt=(
-                    f"{genre_label} club master target {selected_recipe.target_lufs} LUFS"
-                ),
-                anchor_audio_path=wav_path,
-            )
+            critic_prompt = f"{genre_label} club master target {selected_recipe.target_lufs} LUFS"
+            try:
+                verdict = critic.evaluate(
+                    master_result.output_path,
+                    master_result.dsp_report,
+                    manifest,
+                    target_bpm=source_dsp_report.bpm,
+                    text_prompt=critic_prompt,
+                    anchor_audio_path=wav_path,
+                )
+            except Exception as gemini_exc:
+                if active_gemini_critic is None:
+                    raise
+                gemini_critic_fallback_note = sanitize_error_message(gemini_exc, source_env)
+                fallback_critic = CalibratedThreeGateCritic(
+                    clap2_scorer=SpectralAnchorCLAP2Scorer(),
+                    gemini_critic=None,
+                )
+                fallback_verdict = fallback_critic.evaluate(
+                    master_result.output_path,
+                    master_result.dsp_report,
+                    manifest,
+                    target_bpm=source_dsp_report.bpm,
+                    text_prompt=critic_prompt,
+                    anchor_audio_path=wav_path,
+                )
+                verdict = fallback_verdict.model_copy(
+                    update={
+                        "actionable_feedback": (
+                            f"{fallback_verdict.actionable_feedback} | "
+                            f"Gemini Gate 3 fallback: {gemini_critic_fallback_note}"
+                        )
+                    }
+                )
             verdict_for_summary = verdict
             resolved_store.log_critic_reward(
                 ticket.job_id,
@@ -1412,6 +1485,7 @@ def run_cli_orchestration(
             execution_mode="live",
             live_readiness=readiness_line,
             neural_synthesis_note=neural_synth_note,
+            gemini_critic_fallback_note=gemini_critic_fallback_note,
         )
         written_path = write_summary_markdown(summary_path, summary_md)
         return OrchestratorRunResult(
@@ -1439,6 +1513,7 @@ def run_cli_orchestration(
             verdict=verdict_for_summary,
             tutorial_youtube_url=canonical_tutorial_url,
             neural_synthesis_note=neural_synth_note,
+            gemini_critic_fallback_note=gemini_critic_fallback_note,
         )
         raise
     finally:
