@@ -92,6 +92,10 @@ class B2StagingClient:
         )
 
     @property
+    def config(self) -> B2Config:
+        return self._config
+
+    @property
     def bucket_name(self) -> str:
         return self._config.bucket_name
 

@@ -160,3 +160,23 @@
   - `uv run mypy packages/`: `Success: no issues found in 41 source files` (exit 0)
   - `uv run pytest tests/unit tests/contracts -q`: `126 passed, 2 warnings in 39.60s` (exit 0)
 - **Next Task:** Confirm and commit/push `fix/enable-live-drive-pipeline` and merge PR into `main`, then re-run `workflow_dispatch` on `test_track.mp3` and inspect `SUMMARY.md` (`Live Readiness`, `Execution Mode: live`, and `Output Artifacts`).
+
+### Live Modal GPU Synth Worker & Gemini Gate 3 Audio Critic (`2026-12-15T04:03:30Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High)
+- **Branch:** `feat/deploy-live-modal-synth` (paused for confirmation before committing, merging, and triggering `deploy_modal.yml`)
+- **Files Created / Modified / Deleted:**
+  - `packages/workers/modal_worker.py` & `packages/workers/__init__.py` — upgraded into deployable Modal app `audio-swarm-synth` with guarded `import modal` / lazy `torch`, Volume v2 cache `audio-swarm-models-cache` mounted at `/models_cache`, `gpu=["L4", "A10G"]`, `scaledown_window=15`, `max_containers=2`, zero region pinning / shared endpoints / sandboxes, and global-scope remote function `synthesize_remix` (plus pure-Python `execute_modal_synthesis` running ACE-Step 1.5 XL GPU inference with clean club DSP remix conditioning warmup fallback and `try/finally` scratch wipe).
+  - `packages/agents/critic.py` & `packages/agents/__init__.py` — added live `GoogleGenAIAudioCritic` (`google-genai` `gemini-2.5-flash` JSON structure scorer for Gate 3 with `try/finally` compact audio preview temp cleanup).
+  - `packages/mcp_gdrive_byos/b2_staging.py` — exposed read-only `B2StagingClient.config` property for call-time Modal worker B2 staging.
+  - `packages/orchestrator/runner.py` — wired live Modal dispatch (`modal.Function.from_name("audio-swarm-synth", "synthesize_remix").remote(...)` enforcing $28 soft cap & timeout, B2 download into `ScratchWorkspace` -> `club_midside_master` -> `mcp_dj_metadata_bridge`, recording `Neural Synthesis: completed (modal_l4)` or sanitized fallback/skip reason in `SUMMARY.md`) and live Gemini Gate 3 critic strictly when `is_private_unreleased=False` and `GEMINI_API_KEY` is set (never called when `is_private_unreleased=True`).
+  - `pyproject.toml` & `uv.lock` — added `modal>=0.73` (`modal==1.7.0`) to `hub` dependency group (`uv sync --frozen --group dev --group hub` verified; zero banned packages).
+  - `.github/workflows/deploy_modal.yml` — added manual-only (`workflow_dispatch:` only, zero `schedule:`/`push:`) `ubuntu-24.04` workflow deploying `packages/workers/modal_worker.py` via `uv run modal deploy` with `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`.
+  - `tests/unit/test_gpu_workers.py` & `tests/unit/test_hub_and_dispatch.py` — added offline tests covering Modal app/Volume v2/guardrails/credential-free import/offline synthesis, `deploy_modal.yml` trigger/runner/secret guardrails, and live `runner.py` with mocked Modal + Gemini (public vs private privacy gate, unreachable fallback secret redaction, and $28 soft-cap skip).
+  - Deleted `deploy_modal.txt`; `packages/contracts/` untouched (frozen).
+- **Verification Outputs:**
+  - `uv sync --frozen --group dev --group hub`: `Checked 120 packages in 96ms` (exit 0)
+  - `uv run ruff check .`: `All checks passed!` (exit 0)
+  - `uv run ruff format --check .`: `60 files already formatted` (exit 0)
+  - `uv run mypy packages/`: `Success: no issues found in 41 source files` (exit 0)
+  - `uv run pytest tests/unit tests/contracts -q`: `129 passed, 8 warnings in 35.93s` (exit 0)
+- **Next Task:** Confirm and commit/push `feat/deploy-live-modal-synth`, merge into `main`, then manually trigger `.github/workflows/deploy_modal.yml` (`workflow_dispatch`) to deploy `audio-swarm-synth` to Modal Starter and run `swarm_dispatch.yml` to verify live `Neural Synthesis: completed (modal_l4)` and `Gemini Structure Score` in `SUMMARY.md`.

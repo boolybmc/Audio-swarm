@@ -17,6 +17,7 @@ import yaml  # type: ignore[import-untyped]
 from fastapi.testclient import TestClient
 from google.oauth2.credentials import Credentials
 
+from packages.agents import GoogleGenAIAudioCritic
 from packages.contracts import CriticVerdict, DSPAnalysisReport, JobTicket, TrackManifest
 from packages.hive_mind import HiveMindStore, resolve_neon_dsn
 from packages.mcp_gdrive_byos import (
@@ -39,7 +40,7 @@ from packages.orchestrator import (
     sanitize_error_message,
 )
 from packages.orchestrator.runner import main as runner_main
-from packages.workers import load_modal_credentials_from_env
+from packages.workers import execute_modal_synthesis, load_modal_credentials_from_env
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -903,3 +904,327 @@ def test_require_live_refuses_silent_offline_fallback_and_sanitizes_errors(
     assert "pw123" not in sanitized
     assert "SUPER_SECRET_B2_KEY_VALUE" not in sanitized
     assert "<redacted:B2_APP_KEY>" in sanitized
+
+
+def test_deploy_modal_workflow_is_manual_only_and_uses_ubuntu_2404() -> None:
+    workflow_path = REPO_ROOT / ".github" / "workflows" / "deploy_modal.yml"
+    assert workflow_path.is_file()
+    raw_text = workflow_path.read_text(encoding="utf-8")
+    parsed = yaml.safe_load(raw_text)
+
+    triggers = parsed.get("on", parsed.get(True, {}))
+    assert list(triggers.keys()) == ["workflow_dispatch"]
+    assert "schedule" not in triggers
+    assert "push" not in triggers
+    assert "pull_request" not in triggers
+
+    job = parsed["jobs"]["deploy-modal-synth"]
+    assert job["runs-on"] == "ubuntu-24.04"
+    steps = job["steps"]
+
+    sync_step = next(s for s in steps if "sync" in s.get("name", "").lower())
+    assert "uv sync --frozen --group dev --group hub" in sync_step["run"]
+
+    deploy_step = next(s for s in steps if "deploy" in s.get("name", "").lower())
+    step_env: dict[str, str] = deploy_step["env"]
+    assert step_env["MODAL_TOKEN_ID"] == "${{ secrets.MODAL_TOKEN_ID }}"
+    assert step_env["MODAL_TOKEN_SECRET"] == "${{ secrets.MODAL_TOKEN_SECRET }}"
+    assert "uv run modal deploy packages/workers/modal_worker.py" in deploy_step["run"]
+
+
+def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import modal
+
+    wav_bytes = _make_synthetic_club_wav_bytes(bpm=132.0, duration_sec=6.0)
+    source_filename = "ukg_modal_test.wav"
+
+    def _build_live_harness() -> tuple[
+        GoogleDriveBYOSClient,
+        B2StagingClient,
+        _FakeS3,
+        HiveMindStore,
+        _InMemoryNeonPool,
+    ]:
+        upload_counter = 0
+
+        def drive_handler(request: httpx.Request) -> httpx.Response:
+            nonlocal upload_counter
+            if request.method == "GET" and request.url.path.endswith("/files"):
+                q = request.url.params.get("q", "")
+                if "Audio-swarm" in q or "Audio-Swarm" in q:
+                    return httpx.Response(
+                        200, json={"files": [{"id": "root-folder-m", "name": "Audio-Swarm"}]}
+                    )
+                if "'root-folder-m' in parents" in q and "folder" in q:
+                    return httpx.Response(
+                        200,
+                        json={
+                            "files": [
+                                {"id": "in-folder-m", "name": "Input"},
+                                {"id": "out-folder-m", "name": "Output"},
+                            ]
+                        },
+                    )
+                if "'in-folder-m' in parents" in q:
+                    return httpx.Response(
+                        200,
+                        json={
+                            "files": [
+                                {
+                                    "id": "drive-in-m1",
+                                    "name": source_filename,
+                                    "mimeType": "audio/wav",
+                                    "size": str(len(wav_bytes)),
+                                }
+                            ]
+                        },
+                    )
+                return httpx.Response(200, json={"files": []})
+
+            if request.method == "GET" and request.url.path.endswith("/files/drive-in-m1"):
+                return httpx.Response(200, content=wav_bytes)
+
+            if request.method == "POST" and "/upload/drive/v3/files" in str(request.url):
+                upload_counter += 1
+                file_id = f"drive-out-m{upload_counter}"
+                raw_body = request.content.decode("latin-1")
+                is_mp3 = ".mp3" in raw_body
+                name = (
+                    "ukg_modal_test_uk_garage_master.mp3"
+                    if is_mp3
+                    else "ukg_modal_test_uk_garage_master.aiff"
+                )
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": file_id,
+                        "name": name,
+                        "mimeType": "audio/mpeg" if is_mp3 else "audio/aiff",
+                        "size": str(len(request.content)),
+                        "webViewLink": f"https://drive.google.com/file/d/{file_id}/view",
+                    },
+                )
+            return httpx.Response(404)
+
+        creds = MagicMock(spec=Credentials)
+        creds.valid = True
+        creds.expired = False
+        creds.token = "live-token"
+        drive_client = GoogleDriveBYOSClient(
+            creds,
+            http_client=httpx.Client(transport=httpx.MockTransport(drive_handler)),
+        )
+        fake_s3 = _FakeS3()
+        b2_cfg = B2Config.from_env(
+            {
+                "B2_BUCKET_NAME": "audio-swarm-test",
+                "B2_ENDPOINT_URL": "https://s3.us-west-004.backblazeb2.com",
+                "B2_KEY_ID": "key-id-secret",
+                "B2_APP_KEY": "app-key-secret",
+            }
+        )
+        b2_client = B2StagingClient(b2_cfg, s3_client=fake_s3)
+        neon_pool = _InMemoryNeonPool()
+        store = HiveMindStore(pool=neon_pool)
+        return drive_client, b2_client, fake_s3, store, neon_pool
+
+    live_env = {
+        "GDRIVE_CLIENT_ID": "12345.apps.googleusercontent.com",
+        "GDRIVE_CLIENT_SECRET": "GOCSPX-secret",
+        "GDRIVE_REFRESH_TOKEN": "1//refresh-secret",
+        "B2_BUCKET_NAME": "audio-swarm-test",
+        "B2_ENDPOINT_URL": "https://s3.us-west-004.backblazeb2.com",
+        "B2_KEY_ID": "key-id-secret",
+        "B2_APP_KEY": "app-key-secret",
+        "NEON_DATABASE_URL": "postgresql://u:pw@ep.neon.tech/db",
+        "GEMINI_API_KEY": "gemini-live-secret-key",
+        "MODAL_TOKEN_ID": "ak-modal-id-123",
+        "MODAL_TOKEN_SECRET": "as-modal-secret-456",
+    }
+
+    # --- Case A: is_private_unreleased=False -> live Modal + live Gemini Gate 3 ---
+    drive_a, b2_a, fake_s3_a, store_a, pool_a = _build_live_harness()
+    modal_calls: list[tuple[str, str]] = []
+
+    class _FakeModalRemoteFn:
+        def remote(self, **kwargs: Any) -> dict[str, Any]:
+            meta = execute_modal_synthesis(
+                kwargs["synthesis_request"],
+                b2_source_key=kwargs["b2_source_key"],
+                b2_output_key=kwargs["b2_output_key"],
+                b2_config=kwargs["b2_config"],
+                conditioning=kwargs["conditioning"],
+                s3_client=fake_s3_a,
+            )
+            meta["gpu_type"] = "L4"
+            meta["compute_tier"] = "modal_l4"
+            return meta
+
+    def _fake_from_name(app_name: str, fn_name: str) -> _FakeModalRemoteFn:
+        modal_calls.append((app_name, fn_name))
+        return _FakeModalRemoteFn()
+
+    monkeypatch.setattr(modal.Function, "from_name", staticmethod(_fake_from_name))
+
+    gemini_call_count = 0
+
+    class _FakeGenAIModels:
+        def generate_content(self, **_kwargs: Any) -> Any:
+            nonlocal gemini_call_count
+            gemini_call_count += 1
+            return type(
+                "_Resp",
+                (),
+                {
+                    "text": (
+                        '{"structure_score": 0.88, '
+                        '"feedback": "Tight 2-step flow with clean drop energy."}'
+                    )
+                },
+            )()
+
+    fake_genai_client = type("_FakeGenAIClient", (), {"models": _FakeGenAIModels()})()
+    live_gemini_critic = GoogleGenAIAudioCritic(client=fake_genai_client)
+
+    summary_public = tmp_path / "SUMMARY_public.md"
+    result_public = run_cli_orchestration(
+        filename=source_filename,
+        genre="uk_garage",
+        rights_confirmed=True,
+        private_unreleased=False,
+        summary_path=summary_public,
+        env=live_env,
+        drive_client=drive_a,
+        b2_client=b2_a,
+        hive_mind_store=store_a,
+        gemini_critic=live_gemini_critic,
+        scratch_base_dir=tmp_path / "scratch_public",
+    )
+
+    assert modal_calls == [("audio-swarm-synth", "synthesize_remix")]
+    assert gemini_call_count == 1
+    assert result_public.ticket.status == "completed"
+    assert pool_a.status_history == [
+        "queued",
+        "analyzing",
+        "synthesizing",
+        "mastering",
+        "tagging",
+        "completed",
+    ]
+    assert result_public.verdict is not None
+    assert result_public.verdict.gemini_structure_score == pytest.approx(0.88)
+    assert "synth_b2_key" in result_public.ticket.output_artifacts
+    assert result_public.ticket.output_artifacts["synth_gpu_type"] == "L4"
+
+    public_text = summary_public.read_text(encoding="utf-8")
+    assert "Neural Synthesis:** completed (modal_l4)" in public_text
+    assert "Gemini Structure Score:** `0.88`" in public_text
+    assert "as-modal-secret-456" not in public_text
+    assert "gemini-live-secret-key" not in public_text
+
+    # --- Case B: is_private_unreleased=True -> Modal runs, Gemini NEVER called ---
+    drive_b, b2_b, fake_s3_b, store_b, _pool_b = _build_live_harness()
+    gemini_private_calls = 0
+
+    class _PrivateFailGenAIModels:
+        def generate_content(self, **_kwargs: Any) -> Any:
+            nonlocal gemini_private_calls
+            gemini_private_calls += 1
+            raise AssertionError("Gemini Gate 3 MUST NEVER be called on private unreleased audio")
+
+    private_gemini_critic = GoogleGenAIAudioCritic(
+        client=type("_FakePrivateGenAIClient", (), {"models": _PrivateFailGenAIModels()})()
+    )
+
+    class _FakeModalRemoteFnB:
+        def remote(self, **kwargs: Any) -> dict[str, Any]:
+            meta = execute_modal_synthesis(
+                kwargs["synthesis_request"],
+                b2_source_key=kwargs["b2_source_key"],
+                b2_output_key=kwargs["b2_output_key"],
+                b2_config=kwargs["b2_config"],
+                conditioning=kwargs["conditioning"],
+                s3_client=fake_s3_b,
+            )
+            meta["gpu_type"] = "L4"
+            meta["compute_tier"] = "modal_l4"
+            return meta
+
+    monkeypatch.setattr(
+        modal.Function,
+        "from_name",
+        staticmethod(lambda _a, _f: _FakeModalRemoteFnB()),
+    )
+
+    summary_private = tmp_path / "SUMMARY_private.md"
+    result_private = run_cli_orchestration(
+        filename=source_filename,
+        genre="uk_garage",
+        rights_confirmed=True,
+        private_unreleased=True,
+        summary_path=summary_private,
+        env=live_env,
+        drive_client=drive_b,
+        b2_client=b2_b,
+        hive_mind_store=store_b,
+        gemini_critic=private_gemini_critic,
+        scratch_base_dir=tmp_path / "scratch_private",
+    )
+
+    assert gemini_private_calls == 0
+    assert result_private.ticket.status == "completed"
+    assert result_private.verdict is not None
+    assert result_private.verdict.gemini_structure_score is None
+    private_text = summary_private.read_text(encoding="utf-8")
+    assert "Neural Synthesis:** completed (modal_l4)" in private_text
+    assert "Gemini Structure Score:** `None`" in private_text
+
+    # --- Case C: Modal unreachable fallback records sanitized error & completes mastering ---
+    drive_c, b2_c, _fake_s3_c, store_c, _pool_c = _build_live_harness()
+
+    def _failing_modal(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("Modal endpoint unreachable for secret as-modal-secret-456")
+
+    monkeypatch.setattr(modal.Function, "from_name", staticmethod(_failing_modal))
+
+    summary_fallback = tmp_path / "SUMMARY_fallback.md"
+    result_fallback = run_cli_orchestration(
+        filename=source_filename,
+        genre="uk_garage",
+        rights_confirmed=True,
+        private_unreleased=True,
+        summary_path=summary_fallback,
+        env=live_env,
+        drive_client=drive_c,
+        b2_client=b2_c,
+        hive_mind_store=store_c,
+        scratch_base_dir=tmp_path / "scratch_fallback",
+    )
+    assert result_fallback.ticket.status == "completed"
+    fallback_text = summary_fallback.read_text(encoding="utf-8")
+    assert "Neural Synthesis:** fallback (Modal unreachable:" in fallback_text
+    assert "as-modal-secret-456" not in fallback_text
+    assert "<redacted:MODAL_TOKEN_SECRET>" in fallback_text
+
+    # --- Case D: Modal $28 soft cap skips remote invocation cleanly ---
+    drive_d, b2_d, _fake_s3_d, store_d, _pool_d = _build_live_harness()
+    summary_cap = tmp_path / "SUMMARY_cap.md"
+    result_cap = run_cli_orchestration(
+        filename=source_filename,
+        genre="uk_garage",
+        rights_confirmed=True,
+        private_unreleased=True,
+        summary_path=summary_cap,
+        env=live_env,
+        drive_client=drive_d,
+        b2_client=b2_d,
+        hive_mind_store=store_d,
+        modal_monthly_spend_usd=28.0,
+        scratch_base_dir=tmp_path / "scratch_cap",
+    )
+    assert result_cap.ticket.status == "completed"
+    assert "Neural Synthesis:** skipped (" in summary_cap.read_text(encoding="utf-8")
