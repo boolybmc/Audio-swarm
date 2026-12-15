@@ -11,8 +11,9 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -33,6 +34,16 @@ MODAL_MODELS_VOLUME_NAME = "audio-swarm-models-cache"
 MODAL_MODELS_CACHE_MOUNT = "/models_cache"
 MODAL_DEFAULT_TIMEOUT_SEC = 600
 MODAL_STARTUP_TIMEOUT_SEC = 300
+MODAL_COLD_WEIGHT_INIT_BUDGET_SEC = 90.0
+MODAL_FFMPEG_TIMEOUT_SEC = 60
+MODAL_SUPPORTED_ENGINES: tuple[str, ...] = (
+    "ace_music_v1_flash",
+    "ace_step_15_xl",
+    "ace_step_15_xl_sft",
+    "ace_step_15_xl_base",
+    "diffrhythm_plus",
+    "stable_audio_sfx",
+)
 MODAL_BASE_PIP_PACKAGES: tuple[str, ...] = (
     "boto3>=1.35",
     "numpy>=1.26",
@@ -366,30 +377,37 @@ def _decode_source_to_48k_stereo(source_path: Path, wav_path: Path) -> tuple[np.
     """Decode downloaded source audio (`.mp3`/`.wav`/`.aiff`) into stereo 48 kHz float64."""
     ffmpeg_bin = shutil.which("ffmpeg")
     if ffmpeg_bin is not None:
-        proc = subprocess.run(
-            [
-                ffmpeg_bin,
-                "-y",
-                "-v",
-                "error",
-                "-i",
-                str(source_path),
-                "-ac",
-                "2",
-                "-ar",
-                "48000",
-                "-c:a",
-                "pcm_s24le",
-                str(wav_path),
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=120,
-        )
-        if proc.returncode == 0 and wav_path.is_file():
-            audio, sr = sf.read(str(wav_path), dtype="float64", always_2d=True)
-            return np.asarray(audio, dtype=np.float64), int(sr)
+        try:
+            proc = subprocess.run(
+                [
+                    ffmpeg_bin,
+                    "-y",
+                    "-v",
+                    "error",
+                    "-i",
+                    str(source_path),
+                    "-ac",
+                    "2",
+                    "-ar",
+                    "48000",
+                    "-c:a",
+                    "pcm_s24le",
+                    str(wav_path),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=MODAL_FFMPEG_TIMEOUT_SEC,
+            )
+            if proc.returncode == 0 and wav_path.is_file():
+                audio, sr = sf.read(str(wav_path), dtype="float64", always_2d=True)
+                return np.asarray(audio, dtype=np.float64), int(sr)
+        except subprocess.TimeoutExpired:
+            _log_progress(
+                "decode",
+                f"ffmpeg decode timed out after {MODAL_FFMPEG_TIMEOUT_SEC}s; "
+                "falling back to direct soundfile read.",
+            )
 
     audio, sr = sf.read(str(source_path), dtype="float64", always_2d=True)
     stereo = np.asarray(audio, dtype=np.float64)
@@ -400,6 +418,27 @@ def _decode_source_to_48k_stereo(source_path: Path, wav_path: Path) -> tuple[np.
     return stereo, int(sr)
 
 
+def _resolve_modal_engine(
+    request: SynthesisRequest,
+    conditioning: Mapping[str, Any],
+    engine: str | None,
+) -> str:
+    """Resolve effective Modal synthesis engine (`ace_music_v1_flash`, `ace_step_15_xl`, etc.)."""
+    explicit = (engine or "").strip()
+    if explicit:
+        return explicit
+    from_cond = str(conditioning.get("requested_engine") or "").strip()
+    if from_cond:
+        return from_cond
+    return request.engine
+
+
+def _resolve_engine_cache_dir(resolved_engine: str, cache_dir: Path) -> Path:
+    if resolved_engine == "ace_music_v1_flash":
+        return cache_dir / "ace-music-v1-flash"
+    return cache_dir / "ace-step-1.5-xl"
+
+
 def _try_run_ace_step_15_xl_gpu(
     request: SynthesisRequest,
     *,
@@ -407,46 +446,51 @@ def _try_run_ace_step_15_xl_gpu(
     output_wav_path: Path,
     conditioning: Mapping[str, Any],
     cache_dir: Path,
-) -> bool:
-    """Attempt ACE-Step 1.5 XL GPU inference when cached weights and `acestep` are ready.
+    resolved_engine: str | None = None,
+) -> tuple[bool, str | None]:
+    """Attempt ACE-Music v1 Flash / ACE-Step 1.5 XL GPU inference when cached weights are ready.
 
     Never initiates an unbounded multi-GB Hugging Face download during a cold-start request:
-    when `/models_cache/ace-step-1.5-xl` is not pre-populated, returns `False` immediately so
-    the fast GPU-accelerated torch/DSP club remix path completes well within timeout.
+    when the target `/models_cache/<engine>` directory is not pre-populated, returns immediately
+    so the fast GPU-accelerated torch/DSP club remix path completes well within timeout.
     """
-    if not request.engine.startswith("ace_step_15"):
+    active_engine = resolved_engine or request.engine
+    if not (active_engine.startswith("ace_step_15") or active_engine == "ace_music_v1_flash"):
         _log_progress(
             "model_cache",
-            f"Engine '{request.engine}' does not use ACE-Step 1.5 XL cache; using fast remix path.",
+            f"Engine '{active_engine}' does not use ACE cache; using fast remix path.",
         )
-        return False
+        return False, "unsupported_neural_engine"
 
     try:
         torch_mod: Any = importlib.import_module("torch")
         if not bool(torch_mod.cuda.is_available()):
-            _log_progress("model_cache", "CUDA unavailable; skipping ACE-Step 1.5 XL GPU path.")
-            return False
+            _log_progress("model_cache", "CUDA unavailable; skipping neural GPU inference path.")
+            return False, "cuda_unavailable"
     except Exception:
-        _log_progress("model_cache", "PyTorch unavailable; skipping ACE-Step 1.5 XL GPU path.")
-        return False
+        _log_progress("model_cache", "PyTorch unavailable; skipping neural GPU inference path.")
+        return False, "torch_unavailable"
 
-    model_dir = cache_dir / "ace-step-1.5-xl"
+    model_dir = _resolve_engine_cache_dir(active_engine, cache_dir)
     if not model_dir.is_dir() or not any(model_dir.iterdir()):
         _log_progress(
             "model_cache",
             f"No pre-populated weights at '{model_dir}'; skipping cold HF download to stay within "
-            "cold-start budget.",
+            f"{MODAL_COLD_WEIGHT_INIT_BUDGET_SEC:g}s cold-start budget.",
         )
-        return False
+        return False, "weights_not_cached"
 
     try:
         acestep_mod: Any = importlib.import_module("acestep.pipeline_ace_step")
         pipeline_cls: Any = getattr(acestep_mod, "ACEStepPipeline", None)
         if pipeline_cls is None:
             _log_progress("model_cache", "ACEStepPipeline class missing; using GPU remix fallback.")
-            return False
+            return False, "acestep_pipeline_missing"
 
-        _log_progress("model_cache", f"Loading ACE-Step 1.5 XL weights from '{model_dir}'.")
+        _log_progress(
+            "model_cache",
+            f"Loading neural weights for engine='{active_engine}' from '{model_dir}'.",
+        )
         pipeline = pipeline_cls(checkpoint_dir=str(model_dir), dtype="bfloat16")
         prompt = str(conditioning.get("text_prompt") or "UK garage club remix 132 BPM")
         pipeline(
@@ -456,13 +500,45 @@ def _try_run_ace_step_15_xl_gpu(
             ref_audio_strength=float(request.cover_strength),
             save_path=str(output_wav_path),
         )
-        return output_wav_path.is_file() and output_wav_path.stat().st_size > 0
+        if output_wav_path.is_file() and output_wav_path.stat().st_size > 0:
+            return True, None
+        return False, "empty_neural_output"
     except Exception as exc:
         _log_progress(
             "model_cache",
-            f"ACE-Step 1.5 XL inference unavailable ({type(exc).__name__}); using fallback path.",
+            f"Neural inference unavailable ({type(exc).__name__}); using fast GPU/DSP fallback.",
         )
-        return False
+        return False, f"neural_error:{type(exc).__name__}"
+
+
+def _run_neural_engine_with_budget(
+    *,
+    budget_sec: float,
+    runner_fn: Callable[[], tuple[bool, str | None]],
+) -> tuple[bool, str | None]:
+    """Bound neural weight loading / inference so cold fetches never stall Modal past budget."""
+    bounded = max(0.01, float(budget_sec))
+    done_event = threading.Event()
+    outcome: list[tuple[bool, str | None]] = []
+
+    def _target() -> None:
+        try:
+            outcome.append(runner_fn())
+        except Exception as exc:
+            outcome.append((False, f"neural_error:{type(exc).__name__}"))
+        finally:
+            done_event.set()
+
+    worker = threading.Thread(target=_target, name="modal-neural-init-guard", daemon=True)
+    worker.start()
+    if not done_event.wait(timeout=bounded):
+        _log_progress(
+            "model_cache",
+            f"Neural weight init/inference exceeded {bounded:g}s budget; switching immediately to "
+            "fast GPU/DSP club remix fallback.",
+        )
+        return False, f"cold_init_budget_exceeded_{bounded:g}s"
+    return outcome[0] if outcome else (False, "neural_no_outcome")
 
 
 def _prepare_band_split_for_club_remix(
@@ -634,23 +710,28 @@ def execute_modal_synthesis(
     b2_output_key: str,
     b2_config: Mapping[str, str] | None = None,
     conditioning: Mapping[str, Any] | None = None,
+    engine: str | None = None,
     cache_dir: Path | None = None,
     s3_client: Any = None,
     volume: Any = None,
+    weight_init_budget_sec: float = MODAL_COLD_WEIGHT_INIT_BUDGET_SEC,
+    neural_runner: Callable[[], tuple[bool, str | None]] | None = None,
 ) -> dict[str, Any]:
-    """Download source from B2, run ACE-Step 1.5 XL (or GPU/DSP warmup fallback), upload to B2."""
+    """Download source from B2, run selected engine (with 90s cold init guard), upload to B2."""
     total_start = time.monotonic()
     validated_req = SynthesisRequest.model_validate(dict(synthesis_request))
     resolved_b2_cfg = _resolve_b2_config_for_worker(b2_config)
     b2_client = B2StagingClient(resolved_b2_cfg, s3_client=s3_client)
     resolved_cache_dir = cache_dir if cache_dir is not None else Path(MODAL_MODELS_CACHE_MOUNT)
     cond_dict = dict(conditioning or {})
+    resolved_engine = _resolve_modal_engine(validated_req, cond_dict, engine)
 
     gpu_type, compute_tier = _detect_gpu_runtime()
     _log_progress(
         "start",
-        f"engine={validated_req.engine} stage={validated_req.stage} gpu={gpu_type} "
-        f"tier={compute_tier} duration_sec={validated_req.duration_sec}",
+        f"engine={resolved_engine} stage={validated_req.stage} gpu={gpu_type} "
+        f"tier={compute_tier} duration_sec={validated_req.duration_sec} "
+        f"init_budget_sec={weight_init_budget_sec:g}",
     )
     tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-modal-"))
     try:
@@ -666,36 +747,55 @@ def execute_modal_synthesis(
             f"Downloaded {dl_bytes} bytes in {time.monotonic() - dl_start:.2f}s.",
         )
 
+        decode_start = time.monotonic()
         decoded_wav = tmp_dir / "source_48k.wav"
         stereo, sample_rate = _decode_source_to_48k_stereo(local_source, decoded_wav)
         if not decoded_wav.is_file():
             sf.write(str(decoded_wav), stereo, sample_rate, subtype="PCM_24", format="WAV")
+        _log_progress(
+            "decode",
+            f"Decoded {stereo.shape[0]} samples @ {sample_rate}Hz in "
+            f"{time.monotonic() - decode_start:.2f}s.",
+        )
 
         cache_before = _snapshot_cache_state(resolved_cache_dir)
         _log_progress(
             "model_cache",
-            f"Checking model cache mount '{resolved_cache_dir}' "
+            f"Checking model cache mount '{resolved_cache_dir}' for engine='{resolved_engine}' "
             f"(files={cache_before[0]}, bytes={cache_before[1]}).",
         )
 
         synth_start = time.monotonic()
         output_wav = tmp_dir / "synthesized_remix.wav"
-        used_neural = _try_run_ace_step_15_xl_gpu(
-            validated_req,
-            source_wav_path=decoded_wav,
-            output_wav_path=output_wav,
-            conditioning=cond_dict,
-            cache_dir=resolved_cache_dir,
+
+        def _default_neural_call() -> tuple[bool, str | None]:
+            return _try_run_ace_step_15_xl_gpu(
+                validated_req,
+                source_wav_path=decoded_wav,
+                output_wav_path=output_wav,
+                conditioning=cond_dict,
+                cache_dir=resolved_cache_dir,
+                resolved_engine=resolved_engine,
+            )
+
+        used_neural, fallback_reason = _run_neural_engine_with_budget(
+            budget_sec=weight_init_budget_sec,
+            runner_fn=neural_runner if neural_runner is not None else _default_neural_call,
         )
 
         cache_after = _snapshot_cache_state(resolved_cache_dir)
         volume_committed = _commit_volume_if_updated(volume, cache_before, cache_after)
 
-        if used_neural:
-            model_mode = "ace_step_15_xl_gpu"
+        if used_neural and output_wav.is_file() and output_wav.stat().st_size > 0:
+            model_mode = (
+                "ace_music_v1_flash_gpu"
+                if resolved_engine == "ace_music_v1_flash"
+                else "ace_step_15_xl_gpu"
+            )
             out_info = sf.info(str(output_wav))
             out_sr = int(out_info.samplerate)
             duration_sec = round(float(out_info.duration), 3)
+            fallback_reason = None
         else:
             gpu_conditioned = _try_run_torch_gpu_club_remix_conditioning(
                 stereo,
@@ -705,7 +805,11 @@ def execute_modal_synthesis(
             )
             if gpu_conditioned is not None:
                 conditioned = gpu_conditioned
-                model_mode = "torch_cuda_club_remix_warmup_fallback"
+                model_mode = (
+                    "torch_cuda_ace_music_v1_flash_fallback"
+                    if resolved_engine == "ace_music_v1_flash"
+                    else "torch_cuda_club_remix_warmup_fallback"
+                )
             else:
                 conditioned = _run_club_dsp_remix_conditioning(
                     stereo,
@@ -713,14 +817,18 @@ def execute_modal_synthesis(
                     request=validated_req,
                     conditioning=cond_dict,
                 )
-                model_mode = "dsp_club_conditioning_warmup_fallback"
+                model_mode = (
+                    "dsp_ace_music_v1_flash_fallback"
+                    if resolved_engine == "ace_music_v1_flash"
+                    else "dsp_club_conditioning_warmup_fallback"
+                )
             sf.write(str(output_wav), conditioned, sample_rate, subtype="PCM_24", format="WAV")
             out_sr = sample_rate
             duration_sec = round(float(conditioned.shape[0]) / float(sample_rate), 3)
 
         _log_progress(
             "synthesis",
-            f"Completed synthesis mode={model_mode} sr={out_sr}Hz "
+            f"Completed synthesis engine={resolved_engine} mode={model_mode} sr={out_sr}Hz "
             f"duration={duration_sec:.2f}s in {time.monotonic() - synth_start:.2f}s.",
         )
 
@@ -731,27 +839,30 @@ def execute_modal_synthesis(
             b2_output_key,
             content_type="audio/wav",
             metadata={
-                "engine_used": validated_req.engine,
+                "engine_used": resolved_engine,
                 "gpu_type": gpu_type,
                 "model_mode": model_mode,
             },
         )
         ul_bytes = output_wav.stat().st_size if output_wav.is_file() else 0
+        total_elapsed = round(time.monotonic() - total_start, 3)
         _log_progress(
             "b2_upload",
             f"Uploaded {ul_bytes} bytes in {time.monotonic() - ul_start:.2f}s "
-            f"(total={time.monotonic() - total_start:.2f}s).",
+            f"(total={total_elapsed:.2f}s).",
         )
         return {
-            "engine_used": validated_req.engine,
+            "engine_used": resolved_engine,
             "gpu_type": gpu_type,
             "compute_tier": compute_tier,
             "duration_sec": duration_sec,
             "b2_output_key": uploaded_key,
             "model_mode": model_mode,
+            "fallback_reason": fallback_reason,
             "sample_rate": out_sr,
             "cache_mount": str(resolved_cache_dir),
             "volume_committed": volume_committed,
+            "elapsed_sec": total_elapsed,
         }
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -793,14 +904,16 @@ def _synthesize_remix_entrypoint(
     b2_output_key: str,
     b2_config: dict[str, str] | None = None,
     conditioning: dict[str, Any] | None = None,
+    engine: str | None = None,
 ) -> dict[str, Any]:
-    """Global-scope Modal GPU entrypoint for ACE-Step 1.5 XL / club DSP conditioning."""
+    """Global-scope Modal GPU entrypoint for ACE-Music v1 Flash / ACE-Step 1.5 XL / club DSP."""
     return execute_modal_synthesis(
         synthesis_request,
         b2_source_key=b2_source_key,
         b2_output_key=b2_output_key,
         b2_config=b2_config,
         conditioning=conditioning,
+        engine=engine,
         cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
         volume=models_volume,
     )

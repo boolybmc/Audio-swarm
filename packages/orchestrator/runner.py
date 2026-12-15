@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import inspect
+import json
 import os
 import re
 import shutil
@@ -14,7 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 import numpy as np
@@ -39,6 +41,7 @@ from packages.contracts import (
     DSPAnalysisReport,
     GenreRecipe,
     JobTicket,
+    SynthesisEngine,
     TargetGenre,
     TrackManifest,
 )
@@ -107,6 +110,25 @@ _SENSITIVE_PARAM_RE = re.compile(
     re.IGNORECASE,
 )
 DEFAULT_MODAL_REMOTE_TIMEOUT_SEC: float = 480.0
+SynthEngineChoice = Literal["ace_music_v1_flash", "ace_step_15_xl", "dsp_master_only"]
+DEFAULT_SYNTH_ENGINE: SynthEngineChoice = "ace_music_v1_flash"
+SYNTH_ENGINE_CHOICES: tuple[SynthEngineChoice, ...] = (
+    "ace_music_v1_flash",
+    "ace_step_15_xl",
+    "dsp_master_only",
+)
+DEFAULT_LATEST_STATUS_PATH = Path("docs/latest_status.json")
+DEFAULT_RUN_HISTORY_PATH = Path("docs/run_history.json")
+MAX_RUN_HISTORY_ENTRIES = 15
+_DSP_MASTER_ONLY_TARGET_LUFS = -8.9
+_DSP_MASTER_ONLY_CEILING_DBTP = -1.0
+
+
+def resolve_contract_synthesis_engine(engine: SynthEngineChoice) -> SynthesisEngine:
+    """Map CLI/UI engine selection to a frozen `packages/contracts` `SynthesisEngine`."""
+    if engine == "ace_music_v1_flash":
+        return "ace_step_15_xl_base"
+    return "ace_step_15_xl_sft"
 
 
 def resolve_modal_remote_timeout_sec(env: Mapping[str, str] | None = None) -> float:
@@ -164,6 +186,8 @@ class OrchestratorRunResult:
     summary_path: Path | None = None
     verdict: CriticVerdict | None = None
     colab_notebook_path: Path | None = None
+    latest_status_path: Path | None = None
+    run_history_path: Path | None = None
 
 
 class ClubPrepSynthBackend:
@@ -340,14 +364,13 @@ def has_live_cloud_env(env: Mapping[str, str] | None = None) -> bool:
     return inspect_live_readiness(env).core_live_ready
 
 
-def sanitize_error_message(
-    exc: BaseException,
+def _redact_secrets_in_text(
+    raw_text: str,
     env: Mapping[str, str] | None = None,
 ) -> str:
-    """Format an exception message while redacting any secret values or credential tokens."""
+    """Redact any configured secret values, credentials, or auth tokens from text."""
     source = env if env is not None else os.environ
-    raw = f"{type(exc).__name__}: {exc}"
-    cleaned = " ".join(raw.split())
+    cleaned = raw_text
 
     for key in _SECRET_ENV_KEYS:
         secret_val = (source.get(key) or "").strip()
@@ -357,7 +380,29 @@ def sanitize_error_message(
     cleaned = _URL_CRED_RE.sub(r"\1***\3", cleaned)
     cleaned = _BEARER_TOKEN_RE.sub(r"\1<redacted>", cleaned)
     cleaned = _SENSITIVE_PARAM_RE.sub(r"\1<redacted>", cleaned)
+    return cleaned
 
+
+def _redact_secrets_recursive(
+    value: Any,
+    env: Mapping[str, str] | None = None,
+) -> Any:
+    if isinstance(value, str):
+        return _redact_secrets_in_text(value, env)
+    if isinstance(value, list):
+        return [_redact_secrets_recursive(item, env) for item in value]
+    if isinstance(value, dict):
+        return {str(k): _redact_secrets_recursive(v, env) for k, v in value.items()}
+    return value
+
+
+def sanitize_error_message(
+    exc: BaseException,
+    env: Mapping[str, str] | None = None,
+) -> str:
+    """Format an exception message while redacting any secret values or credential tokens."""
+    raw = f"{type(exc).__name__}: {exc}"
+    cleaned = _redact_secrets_in_text(" ".join(raw.split()), env)
     if len(cleaned) > 600:
         cleaned = cleaned[:597] + "..."
     return cleaned
@@ -551,6 +596,8 @@ def render_summary_markdown(
     dsp_report: DSPAnalysisReport | None = None,
     route_decision: RouteDecision | None = None,
     tutorial_youtube_url: str | None = None,
+    flow_music_source_url: str | None = None,
+    engine_used: str | None = None,
     execution_mode: str | None = None,
     live_readiness: str | None = None,
     neural_synthesis_note: str | None = None,
@@ -571,6 +618,9 @@ def render_summary_markdown(
         f"- **Retries:** `{ticket.retry_count}`",
         f"- **Estimated Spend:** `${ticket.estimated_cost_usd:.2f}` ($0/month guardrail)",
     ]
+
+    if engine_used:
+        lines.append(f"- **Engine:** `{engine_used}`")
 
     if execution_mode:
         lines.append(f"- **Execution Mode:** `{execution_mode}`")
@@ -606,6 +656,8 @@ def render_summary_markdown(
         )
         if tutorial_youtube_url:
             lines.append(f"- **Tutorial Reference URL:** `{tutorial_youtube_url}`")
+        if flow_music_source_url:
+            lines.append(f"- **Flow Music Source URL:** `{flow_music_source_url}`")
 
     if dsp_report is not None:
         lines.extend(
@@ -661,6 +713,212 @@ def write_summary_markdown(summary_path: Path, content: str) -> Path:
     return summary_path
 
 
+def _resolve_telemetry_paths(
+    summary_path: Path,
+    *,
+    latest_status_path: Path | None = None,
+    run_history_path: Path | None = None,
+) -> tuple[Path, Path]:
+    """Resolve `docs/latest_status.json` & `docs/run_history.json` alongside `SUMMARY.md`."""
+    if summary_path == Path("SUMMARY.md"):
+        default_latest = DEFAULT_LATEST_STATUS_PATH
+        default_history = DEFAULT_RUN_HISTORY_PATH
+    else:
+        default_latest = summary_path.parent / "docs" / "latest_status.json"
+        default_history = summary_path.parent / "docs" / "run_history.json"
+    return (
+        latest_status_path if latest_status_path is not None else default_latest,
+        run_history_path if run_history_path is not None else default_history,
+    )
+
+
+def _infer_neural_synthesis_status(note: str | None) -> str:
+    lowered = (note or "").strip().lower()
+    if lowered.startswith("completed"):
+        return "completed"
+    if lowered.startswith("skipped"):
+        return "skipped"
+    if lowered.startswith("fallback"):
+        return "fallback"
+    if lowered.startswith("deferred"):
+        return "deferred"
+    return "not_run"
+
+
+def build_telemetry_payload(
+    ticket: JobTicket,
+    *,
+    manifest: TrackManifest | None = None,
+    filename: str | None = None,
+    target_genre: TargetGenre | None = None,
+    rights_confirmed: bool | None = None,
+    private_unreleased: bool | None = None,
+    verdict: CriticVerdict | None = None,
+    dsp_report: DSPAnalysisReport | None = None,
+    route_decision: RouteDecision | None = None,
+    readiness: LiveReadinessReport | None = None,
+    live_readiness_summary: str | None = None,
+    injected_drive: bool = False,
+    injected_b2: bool = False,
+    injected_neon: bool = False,
+    engine_requested: str = DEFAULT_SYNTH_ENGINE,
+    engine_used: str | None = None,
+    execution_mode: str | None = None,
+    tutorial_youtube_url: str | None = None,
+    flow_music_source_url: str | None = None,
+    neural_synthesis_status: str | None = None,
+    neural_synthesis_mode: str | None = None,
+    neural_synthesis_gpu: str | None = None,
+    neural_synthesis_note: str | None = None,
+    gemini_critic_fallback_note: str | None = None,
+    error_message: str | None = None,
+    started_utc: str | None = None,
+    timestamp_utc: str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    """Build secret-free structured telemetry JSON for Audio-Swarm Studio UI."""
+    updated_ts = timestamp_utc or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    started_ts = started_utc or updated_ts
+    resolved_engine_used = engine_used or engine_requested
+
+    readiness_obj: dict[str, Any] = {
+        "drive": bool((readiness.drive_ready if readiness else False) or injected_drive),
+        "b2": bool((readiness.b2_ready if readiness else False) or injected_b2),
+        "neon": bool((readiness.neon_ready if readiness else False) or injected_neon),
+        "gemini": bool(readiness.gemini_ready if readiness else False),
+        "modal": bool(readiness.modal_ready if readiness else False),
+        "summary": live_readiness_summary or "",
+    }
+
+    dsp_obj: dict[str, Any] | None = None
+    if dsp_report is not None:
+        dsp_obj = {
+            "bpm": round(float(dsp_report.bpm), 2),
+            "key_camelot": dsp_report.key_camelot,
+            "key_musical": dsp_report.key_musical,
+            "swing_ratio_pct": round(float(dsp_report.swing_ratio_pct), 2),
+            "sub_mono_correlation_120hz": round(float(dsp_report.sub_mono_correlation_120hz), 4),
+            "integrated_lufs": round(float(dsp_report.integrated_lufs), 2),
+            "true_peak_dbtp": round(float(dsp_report.true_peak_dbtp), 2),
+            "crest_factor_db": round(float(dsp_report.crest_factor_db), 2),
+        }
+
+    critic_obj: dict[str, Any] | None = None
+    if verdict is not None:
+        critic_obj = {
+            "accepted": bool(verdict.accepted),
+            "dsp_hard_pass": bool(verdict.dsp_hard_pass),
+            "dsp_failures": list(verdict.dsp_failures),
+            "clap2_anchor_sim": round(float(verdict.clap2_anchor_sim), 4),
+            "clap2_text_sim": round(float(verdict.clap2_text_sim), 4),
+            "gemini_structure_score": (
+                round(float(verdict.gemini_structure_score), 4)
+                if verdict.gemini_structure_score is not None
+                else None
+            ),
+            "gemini_fallback_note": gemini_critic_fallback_note,
+            "composite_score": round(float(verdict.composite_score), 4),
+            "feedback": verdict.actionable_feedback,
+        }
+
+    artifacts = dict(ticket.output_artifacts)
+    output_obj: dict[str, Any] = {
+        "drive_output_status": artifacts.get("drive_output_status"),
+        "drive_output_filename": artifacts.get("drive_output_filename"),
+        "drive_output_file_id": artifacts.get("drive_output_file_id"),
+        "drive_output_link": artifacts.get("drive_output_link"),
+        "drive_output_mp3_filename": artifacts.get("drive_output_mp3_filename"),
+        "drive_output_mp3_file_id": artifacts.get("drive_output_mp3_file_id"),
+        "drive_output_mp3_link": artifacts.get("drive_output_mp3_link"),
+        "staging_b2_key": artifacts.get("staging_b2_key"),
+        "version_hash": artifacts.get("version_hash"),
+        "all": artifacts,
+    }
+
+    payload: dict[str, Any] = {
+        "schema_version": "1.0",
+        "started_utc": started_ts,
+        "updated_utc": updated_ts,
+        "job_id": str(ticket.job_id),
+        "track_id": str(ticket.track_id),
+        "status": ticket.status,
+        "execution_mode": execution_mode or "offline_dry_run",
+        "compute_tier": ticket.compute_tier,
+        "retries": int(ticket.retry_count),
+        "estimated_cost_usd": round(float(ticket.estimated_cost_usd), 4),
+        "engine_requested": engine_requested,
+        "engine_used": resolved_engine_used,
+        "target_genre": manifest.target_genre if manifest is not None else target_genre,
+        "original_filename": manifest.original_filename if manifest is not None else filename,
+        "rights_attestation_confirmed": (
+            manifest.rights_attestation_confirmed if manifest is not None else rights_confirmed
+        ),
+        "is_private_unreleased": (
+            manifest.is_private_unreleased if manifest is not None else private_unreleased
+        ),
+        "tutorial_youtube_url": tutorial_youtube_url,
+        "flow_music_source_url": flow_music_source_url,
+        "routing_reason": route_decision.reason if route_decision is not None else None,
+        "live_readiness": readiness_obj,
+        "neural_synthesis": {
+            "status": neural_synthesis_status
+            or _infer_neural_synthesis_status(neural_synthesis_note),
+            "engine": resolved_engine_used,
+            "model_mode": neural_synthesis_mode or artifacts.get("synth_model_mode"),
+            "gpu_type": neural_synthesis_gpu or artifacts.get("synth_gpu_type"),
+            "note": neural_synthesis_note,
+        },
+        "dsp_physics": dsp_obj,
+        "critic_gates": critic_obj,
+        "output_artifacts": output_obj,
+        "error": error_message,
+    }
+    sanitized: dict[str, Any] = _redact_secrets_recursive(payload, env)
+    return sanitized
+
+
+def write_telemetry_json(
+    payload: Mapping[str, Any],
+    *,
+    latest_status_path: Path,
+    run_history_path: Path,
+    env: Mapping[str, str] | None = None,
+    max_entries: int = MAX_RUN_HISTORY_ENTRIES,
+) -> tuple[Path, Path]:
+    """Persist `docs/latest_status.json` and prepend/trim `docs/run_history.json` (last 15)."""
+    clean_payload = _redact_secrets_recursive(dict(payload), env)
+
+    latest_status_path.parent.mkdir(parents=True, exist_ok=True)
+    latest_status_path.write_text(json.dumps(clean_payload, indent=2) + "\n", encoding="utf-8")
+
+    prior_runs: list[dict[str, Any]] = []
+    if run_history_path.is_file():
+        with contextlib.suppress(Exception):
+            existing = json.loads(run_history_path.read_text(encoding="utf-8"))
+            if isinstance(existing, dict) and isinstance(existing.get("runs"), list):
+                prior_runs = [item for item in existing["runs"] if isinstance(item, dict)]
+            elif isinstance(existing, list):
+                prior_runs = [item for item in existing if isinstance(item, dict)]
+
+    current_job_id = str(clean_payload.get("job_id") or "")
+    deduped = [
+        r for r in prior_runs if not current_job_id or str(r.get("job_id")) != current_job_id
+    ]
+    updated_runs = [clean_payload, *deduped][: max(1, int(max_entries))]
+
+    history_doc: dict[str, Any] = {
+        "schema_version": "1.0",
+        "updated_utc": str(
+            clean_payload.get("updated_utc") or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        ),
+        "max_entries": int(max_entries),
+        "runs": updated_runs,
+    }
+    run_history_path.parent.mkdir(parents=True, exist_ok=True)
+    run_history_path.write_text(json.dumps(history_doc, indent=2) + "\n", encoding="utf-8")
+    return latest_status_path, run_history_path
+
+
 def run_orchestrated_job(
     *,
     manifest: TrackManifest,
@@ -672,15 +930,22 @@ def run_orchestrated_job(
     hive_mind_store: HiveMindStore | None = None,
     gdrive_server: GDriveBYOSMCPServer | None = None,
     summary_path: Path | None = None,
+    latest_status_path: Path | None = None,
+    run_history_path: Path | None = None,
     colab_output_dir: Path | None = None,
     tutorial_youtube_url: str | None = None,
+    flow_music_source_url: str | None = None,
+    engine: SynthEngineChoice = DEFAULT_SYNTH_ENGINE,
     execution_mode: str | None = None,
     live_readiness: str | None = None,
+    readiness_report: LiveReadinessReport | None = None,
     neural_synthesis_note: str | None = None,
     lease_owner: str = "github-actions-orchestrator",
     job_id: UUID | None = None,
+    env: Mapping[str, str] | None = None,
 ) -> OrchestratorRunResult:
     """Route a track job via $0 Compute Router, execute swarm or Manual Colab, and write summary."""
+    started_utc = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     verified_manifest = TrackManifest.model_validate(manifest)
     resolved_router = router if router is not None else ZeroDollarComputeRouter()
     decision = resolved_router.route(workload, quota)
@@ -774,6 +1039,7 @@ def run_orchestrated_job(
         if hive_mind_store is not None and lease_acquired:
             hive_mind_store.release_lease(ticket.job_id, lease_owner)
 
+    updated_utc = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     summary_md = render_summary_markdown(
         ticket,
         manifest=verified_manifest,
@@ -781,13 +1047,48 @@ def run_orchestrated_job(
         dsp_report=dsp_report,
         route_decision=decision,
         tutorial_youtube_url=tutorial_youtube_url,
+        flow_music_source_url=flow_music_source_url,
+        engine_used=engine,
         execution_mode=execution_mode,
         live_readiness=live_readiness,
         neural_synthesis_note=neural_synthesis_note,
+        timestamp_utc=updated_utc,
     )
     written_path = (
         write_summary_markdown(summary_path, summary_md) if summary_path is not None else None
     )
+    written_latest: Path | None = None
+    written_history: Path | None = None
+    if summary_path is not None or latest_status_path is not None or run_history_path is not None:
+        resolved_latest, resolved_history = _resolve_telemetry_paths(
+            summary_path if summary_path is not None else Path("SUMMARY.md"),
+            latest_status_path=latest_status_path,
+            run_history_path=run_history_path,
+        )
+        telemetry = build_telemetry_payload(
+            ticket,
+            manifest=verified_manifest,
+            verdict=verdict,
+            dsp_report=dsp_report,
+            route_decision=decision,
+            readiness=readiness_report,
+            live_readiness_summary=live_readiness,
+            engine_requested=engine,
+            engine_used=engine,
+            execution_mode=execution_mode,
+            tutorial_youtube_url=tutorial_youtube_url,
+            flow_music_source_url=flow_music_source_url,
+            neural_synthesis_note=neural_synthesis_note,
+            started_utc=started_utc,
+            timestamp_utc=updated_utc,
+            env=env,
+        )
+        written_latest, written_history = write_telemetry_json(
+            telemetry,
+            latest_status_path=resolved_latest,
+            run_history_path=resolved_history,
+            env=env,
+        )
 
     return OrchestratorRunResult(
         ticket=ticket,
@@ -796,24 +1097,45 @@ def run_orchestrated_job(
         summary_path=written_path,
         verdict=verdict,
         colab_notebook_path=colab_notebook_path,
+        latest_status_path=written_latest,
+        run_history_path=written_history,
     )
 
 
 def _write_failure_summary(
     *,
     summary_path: Path,
+    latest_status_path: Path,
+    run_history_path: Path,
     ticket: JobTicket,
     route_decision: RouteDecision,
     execution_mode: str,
     live_readiness: str,
+    readiness: LiveReadinessReport | None,
     error_message: str,
     manifest: TrackManifest | None = None,
+    filename: str | None = None,
+    target_genre: TargetGenre | None = None,
+    rights_confirmed: bool | None = None,
+    private_unreleased: bool | None = None,
     dsp_report: DSPAnalysisReport | None = None,
     verdict: CriticVerdict | None = None,
     tutorial_youtube_url: str | None = None,
+    flow_music_source_url: str | None = None,
+    engine_requested: str = DEFAULT_SYNTH_ENGINE,
+    engine_used: str | None = None,
+    neural_synthesis_status: str | None = None,
+    neural_synthesis_mode: str | None = None,
+    neural_synthesis_gpu: str | None = None,
     neural_synthesis_note: str | None = None,
     gemini_critic_fallback_note: str | None = None,
+    started_utc: str | None = None,
+    injected_drive: bool = False,
+    injected_b2: bool = False,
+    injected_neon: bool = False,
+    env: Mapping[str, str] | None = None,
 ) -> Path:
+    updated_utc = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     failed_ticket = ticket.model_copy(update={"status": "failed"})
     summary_md = render_summary_markdown(
         failed_ticket,
@@ -822,13 +1144,53 @@ def _write_failure_summary(
         dsp_report=dsp_report,
         route_decision=route_decision,
         tutorial_youtube_url=tutorial_youtube_url,
+        flow_music_source_url=flow_music_source_url,
+        engine_used=engine_used or engine_requested,
         execution_mode=execution_mode,
         live_readiness=live_readiness,
         neural_synthesis_note=neural_synthesis_note,
         gemini_critic_fallback_note=gemini_critic_fallback_note,
         error_message=error_message,
+        timestamp_utc=updated_utc,
     )
-    return write_summary_markdown(summary_path, summary_md)
+    written = write_summary_markdown(summary_path, summary_md)
+    telemetry = build_telemetry_payload(
+        failed_ticket,
+        manifest=manifest,
+        filename=filename,
+        target_genre=target_genre,
+        rights_confirmed=rights_confirmed,
+        private_unreleased=private_unreleased,
+        verdict=verdict,
+        dsp_report=dsp_report,
+        route_decision=route_decision,
+        readiness=readiness,
+        live_readiness_summary=live_readiness,
+        injected_drive=injected_drive,
+        injected_b2=injected_b2,
+        injected_neon=injected_neon,
+        engine_requested=engine_requested,
+        engine_used=engine_used or engine_requested,
+        execution_mode=execution_mode,
+        tutorial_youtube_url=tutorial_youtube_url,
+        flow_music_source_url=flow_music_source_url,
+        neural_synthesis_status=neural_synthesis_status,
+        neural_synthesis_mode=neural_synthesis_mode,
+        neural_synthesis_gpu=neural_synthesis_gpu,
+        neural_synthesis_note=neural_synthesis_note,
+        gemini_critic_fallback_note=gemini_critic_fallback_note,
+        error_message=error_message,
+        started_utc=started_utc,
+        timestamp_utc=updated_utc,
+        env=env,
+    )
+    write_telemetry_json(
+        telemetry,
+        latest_status_path=latest_status_path,
+        run_history_path=run_history_path,
+        env=env,
+    )
+    return written
 
 
 def _cancel_modal_call_best_effort(call: Any) -> None:
@@ -851,6 +1213,7 @@ def _invoke_modal_synthesize_remix(
     b2_output_key: str,
     b2_config: dict[str, str],
     conditioning: dict[str, Any],
+    engine: str | None = None,
     env: Mapping[str, str] | None = None,
     timeout_sec: float | None = None,
 ) -> Mapping[str, Any]:
@@ -882,13 +1245,15 @@ def _invoke_modal_synthesize_remix(
     def _call_remote() -> None:
         try:
             remote_fn = modal.Function.from_name(MODAL_APP_NAME, MODAL_SYNTH_FUNCTION_NAME)
-            call_kwargs = {
+            call_kwargs: dict[str, Any] = {
                 "synthesis_request": synthesis_request,
                 "b2_source_key": b2_source_key,
                 "b2_output_key": b2_output_key,
                 "b2_config": b2_config,
                 "conditioning": conditioning,
             }
+            if engine:
+                call_kwargs["engine"] = engine
             spawn_fn = getattr(remote_fn, "spawn", None)
             if callable(spawn_fn):
                 call = spawn_fn(**call_kwargs)
@@ -931,6 +1296,35 @@ def _invoke_modal_synthesize_remix(
                 os.environ[key] = old_val
 
 
+def _call_custom_modal_invoker(
+    invoker: Callable[..., Mapping[str, Any]],
+    *,
+    synthesis_request: dict[str, Any],
+    b2_source_key: str,
+    b2_output_key: str,
+    b2_config: dict[str, str],
+    conditioning: dict[str, Any],
+    engine: str,
+) -> Mapping[str, Any]:
+    kwargs: dict[str, Any] = {
+        "synthesis_request": synthesis_request,
+        "b2_source_key": b2_source_key,
+        "b2_output_key": b2_output_key,
+        "b2_config": b2_config,
+        "conditioning": conditioning,
+    }
+    try:
+        sig = inspect.signature(invoker)
+        accepts_engine = "engine" in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        )
+        if accepts_engine:
+            kwargs["engine"] = engine
+    except (TypeError, ValueError):
+        pass
+    return invoker(**kwargs)
+
+
 def run_cli_orchestration(
     *,
     filename: str,
@@ -938,8 +1332,12 @@ def run_cli_orchestration(
     rights_confirmed: bool,
     private_unreleased: bool,
     workload: WorkloadType = "drop_preview_16bar",
+    engine: SynthEngineChoice = DEFAULT_SYNTH_ENGINE,
     summary_path: Path = Path("SUMMARY.md"),
+    latest_status_path: Path | None = None,
+    run_history_path: Path | None = None,
     tutorial_youtube_url: str = "",
+    flow_music_source_url: str = "",
     require_live: bool = False,
     env: Mapping[str, str] | None = None,
     drive_client: GoogleDriveBYOSClient | None = None,
@@ -955,6 +1353,7 @@ def run_cli_orchestration(
     lease_owner: str = "github-actions-orchestrator",
 ) -> OrchestratorRunResult:
     """Execute live cloud pipeline when live env/clients exist, else offline deterministic mode."""
+    started_utc = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     source_env = env if env is not None else os.environ
     readiness = inspect_live_readiness(source_env)
     readiness_line = format_live_readiness(
@@ -963,6 +1362,12 @@ def run_cli_orchestration(
         injected_b2=b2_client is not None,
         injected_neon=hive_mind_store is not None,
     )
+    resolved_latest_path, resolved_history_path = _resolve_telemetry_paths(
+        summary_path,
+        latest_status_path=latest_status_path,
+        run_history_path=run_history_path,
+    )
+    cleaned_flow_url: str | None = flow_music_source_url.strip() or None
 
     router = ZeroDollarComputeRouter()
     decision = router.route(workload)
@@ -988,11 +1393,25 @@ def run_cli_orchestration(
             err_msg = sanitize_error_message(exc, source_env)
             _write_failure_summary(
                 summary_path=summary_path,
+                latest_status_path=resolved_latest_path,
+                run_history_path=resolved_history_path,
                 ticket=ticket,
                 route_decision=decision,
                 execution_mode="live" if require_live else "offline_dry_run",
                 live_readiness=readiness_line,
+                readiness=readiness,
                 error_message=err_msg,
+                filename=filename,
+                target_genre=genre,
+                rights_confirmed=rights_confirmed,
+                private_unreleased=private_unreleased,
+                flow_music_source_url=cleaned_flow_url,
+                engine_requested=engine,
+                started_utc=started_utc,
+                injected_drive=drive_client is not None,
+                injected_b2=b2_client is not None,
+                injected_neon=hive_mind_store is not None,
+                env=source_env,
             )
             raise
 
@@ -1010,12 +1429,23 @@ def run_cli_orchestration(
             )
             _write_failure_summary(
                 summary_path=summary_path,
+                latest_status_path=resolved_latest_path,
+                run_history_path=resolved_history_path,
                 ticket=ticket,
                 route_decision=decision,
                 execution_mode="live",
                 live_readiness=readiness_line,
+                readiness=readiness,
                 error_message=sanitize_error_message(err, source_env),
+                filename=filename,
+                target_genre=genre,
+                rights_confirmed=rights_confirmed,
+                private_unreleased=private_unreleased,
                 tutorial_youtube_url=canonical_tutorial_url,
+                flow_music_source_url=cleaned_flow_url,
+                engine_requested=engine,
+                started_utc=started_utc,
+                env=source_env,
             )
             raise err
 
@@ -1034,10 +1464,16 @@ def run_cli_orchestration(
             manifest=manifest,
             workload=workload,
             summary_path=summary_path,
+            latest_status_path=resolved_latest_path,
+            run_history_path=resolved_history_path,
             tutorial_youtube_url=canonical_tutorial_url,
+            flow_music_source_url=cleaned_flow_url,
+            engine=engine,
             execution_mode="offline_dry_run",
             live_readiness=readiness_line,
+            readiness_report=readiness,
             job_id=job_id,
+            env=source_env,
         )
 
     # Live cloud execution mode
@@ -1051,6 +1487,10 @@ def run_cli_orchestration(
     dsp_report_for_summary: DSPAnalysisReport | None = None
     verdict_for_summary: CriticVerdict | None = None
     neural_synth_note: str | None = None
+    neural_synth_status: str | None = None
+    neural_synth_mode: str | None = None
+    neural_synth_gpu: str | None = None
+    engine_used: str = engine
     gemini_critic_fallback_note: str | None = None
     resolved_modal_timeout_sec = (
         float(modal_timeout_sec)
@@ -1088,10 +1528,18 @@ def run_cli_orchestration(
             scratch_base_dir=scratch_base_dir,
         )
 
-        # Validate Modal token pair upfront if configured (never logs secrets)
-        if readiness.modal_ready:
+        # Validate Modal token pair upfront if Modal engine selected & configured (never logs)
+        if engine == "dsp_master_only":
+            neural_synth_status = "skipped"
+            neural_synth_mode = "dsp_master_only"
+            neural_synth_note = (
+                "skipped (engine=dsp_master_only; 0 GPU seconds — executed live DSP analysis, "
+                "club Mid/Side mastering, and Serato DJ tagging)"
+            )
+        elif readiness.modal_ready:
             load_modal_credentials_from_env(source_env)
         else:
+            neural_synth_status = "deferred"
             neural_synth_note = (
                 "deferred (Modal GPU credentials not set; executed live DSP analysis, "
                 "club Mid/Side mastering, and Serato DJ tagging)"
@@ -1187,10 +1635,16 @@ def run_cli_orchestration(
                     hive_mind_store=resolved_store,
                     gdrive_server=gdrive_server,
                     summary_path=summary_path,
+                    latest_status_path=resolved_latest_path,
+                    run_history_path=resolved_history_path,
                     tutorial_youtube_url=canonical_tutorial_url,
+                    flow_music_source_url=cleaned_flow_url,
+                    engine=engine,
                     execution_mode="live",
                     live_readiness=readiness_line,
+                    readiness_report=readiness,
                     job_id=job_id,
+                    env=source_env,
                 )
 
             # 7. Real DSP Analysis (status: queued -> analyzing)
@@ -1206,17 +1660,20 @@ def run_cli_orchestration(
                 priority_recipes=priority_recipes,
             )
 
-            # 7b. Live Modal Neural Synthesis (status: analyzing -> synthesizing)
+            # 7b. Live Modal Neural Synthesis (skipped cleanly when engine == 'dsp_master_only')
             stem_name = Path(matched_name).stem
             master_input_wav = wav_path
-            synth_artifacts: dict[str, str] = {}
+            synth_artifacts: dict[str, str] = {"engine_used": engine}
             modal_policy = load_modal_policy()
             should_invoke_modal = (
-                modal_synth_invoker is not None or readiness.modal_ready
-            ) and decision.compute_tier in ("modal_l4", "modal_a10g", "modal_a100")
+                engine != "dsp_master_only"
+                and (modal_synth_invoker is not None or readiness.modal_ready)
+                and decision.compute_tier in ("modal_l4", "modal_a10g", "modal_a100")
+            )
 
             if should_invoke_modal:
                 if modal_monthly_spend_usd >= modal_policy.soft_cap_usd:
+                    neural_synth_status = "skipped"
                     neural_synth_note = (
                         f"skipped (Modal spend ${modal_monthly_spend_usd:.2f} reached "
                         f"${modal_policy.soft_cap_usd:.2f} soft cap; continued with live DSP "
@@ -1240,12 +1697,18 @@ def run_cli_orchestration(
                     synth_stage: Any = (
                         "drop_preview_16bar" if workload == "drop_preview_16bar" else "full_render"
                     )
+                    contract_engine = resolve_contract_synthesis_engine(engine)
                     conditioning = compile_synthesis_conditioning(
                         selected_recipe,
                         source_dsp_report,
                         stage=synth_stage,
+                        engine=contract_engine,
                         duration_sec=min(duration_sec, 360.0),
                     )
+                    conditioning_dict = {
+                        **conditioning.to_dict(),
+                        "requested_engine": engine,
+                    }
                     b2_synth_output_key = f"synth/{track_id}/{stem_name}_{genre}_synth.wav"
                     b2_worker_cfg = {
                         "endpoint_url": resolved_b2.config.endpoint_url,
@@ -1256,12 +1719,14 @@ def run_cli_orchestration(
                     }
                     try:
                         if modal_synth_invoker is not None:
-                            modal_result = modal_synth_invoker(
+                            modal_result = _call_custom_modal_invoker(
+                                modal_synth_invoker,
                                 synthesis_request=conditioning.request.model_dump(mode="json"),
                                 b2_source_key=staging_b2_key,
                                 b2_output_key=b2_synth_output_key,
                                 b2_config=b2_worker_cfg,
-                                conditioning=conditioning.to_dict(),
+                                conditioning=conditioning_dict,
+                                engine=engine,
                             )
                         else:
                             modal_result = _invoke_modal_synthesize_remix(
@@ -1269,7 +1734,8 @@ def run_cli_orchestration(
                                 b2_source_key=staging_b2_key,
                                 b2_output_key=b2_synth_output_key,
                                 b2_config=b2_worker_cfg,
-                                conditioning=conditioning.to_dict(),
+                                conditioning=conditioning_dict,
+                                engine=engine,
                                 env=source_env,
                                 timeout_sec=resolved_modal_timeout_sec,
                             )
@@ -1292,16 +1758,19 @@ def run_cli_orchestration(
                         )
                         if resolved_tier in ("modal_l4", "modal_a10g", "modal_a100"):
                             ticket = ticket.model_copy(update={"compute_tier": resolved_tier})
+                        engine_used = str(modal_result.get("engine_used") or engine)
+                        neural_synth_gpu = str(modal_result.get("gpu_type", target_gpu))
+                        neural_synth_mode = str(
+                            modal_result.get("model_mode", "ace_step_15_xl_gpu")
+                        )
+                        neural_synth_status = "completed"
                         neural_synth_note = f"completed ({resolved_tier})"
                         synth_artifacts = {
+                            "engine_used": engine_used,
                             "synth_b2_key": returned_b2_key,
-                            "synth_engine_used": str(
-                                modal_result.get("engine_used", conditioning.request.engine)
-                            ),
-                            "synth_gpu_type": str(modal_result.get("gpu_type", target_gpu)),
-                            "synth_model_mode": str(
-                                modal_result.get("model_mode", "ace_step_15_xl_gpu")
-                            ),
+                            "synth_engine_used": engine_used,
+                            "synth_gpu_type": neural_synth_gpu,
+                            "synth_model_mode": neural_synth_mode,
                         }
                     except Exception as modal_exc:
                         sanitized_modal_err = sanitize_error_message(modal_exc, source_env)
@@ -1310,6 +1779,7 @@ def run_cli_orchestration(
                             if isinstance(modal_exc, TimeoutError)
                             else "Modal unreachable"
                         )
+                        neural_synth_status = "fallback"
                         neural_synth_note = (
                             f"fallback ({failure_label}: {sanitized_modal_err}; continued with "
                             "live DSP mastering and Serato DJ tagging)"
@@ -1321,10 +1791,16 @@ def run_cli_orchestration(
             )
             aiff_remote_name = f"{stem_name}_{genre}_master.aiff"
             raw_master_aiff = ws.path("output", f"{stem_name}_{genre}_raw_master.aiff")
+            master_target_lufs = (
+                _DSP_MASTER_ONLY_TARGET_LUFS
+                if engine == "dsp_master_only"
+                else selected_recipe.target_lufs
+            )
             master_result = master_for_club(
                 master_input_wav,
                 raw_master_aiff,
-                target_lufs=selected_recipe.target_lufs,
+                target_lufs=master_target_lufs,
+                ceiling_dbtp=_DSP_MASTER_ONLY_CEILING_DBTP,
             )
             dsp_report_for_summary = master_result.dsp_report
 
@@ -1475,6 +1951,7 @@ def run_cli_orchestration(
                 )
             )
 
+        updated_utc = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         summary_md = render_summary_markdown(
             ticket,
             manifest=manifest,
@@ -1482,18 +1959,54 @@ def run_cli_orchestration(
             dsp_report=dsp_report_for_summary,
             route_decision=decision,
             tutorial_youtube_url=canonical_tutorial_url,
+            flow_music_source_url=cleaned_flow_url,
+            engine_used=engine_used,
             execution_mode="live",
             live_readiness=readiness_line,
             neural_synthesis_note=neural_synth_note,
             gemini_critic_fallback_note=gemini_critic_fallback_note,
+            timestamp_utc=updated_utc,
         )
         written_path = write_summary_markdown(summary_path, summary_md)
+        telemetry = build_telemetry_payload(
+            ticket,
+            manifest=manifest,
+            verdict=verdict_for_summary,
+            dsp_report=dsp_report_for_summary,
+            route_decision=decision,
+            readiness=readiness,
+            live_readiness_summary=readiness_line,
+            injected_drive=drive_client is not None,
+            injected_b2=b2_client is not None,
+            injected_neon=hive_mind_store is not None,
+            engine_requested=engine,
+            engine_used=engine_used,
+            execution_mode="live",
+            tutorial_youtube_url=canonical_tutorial_url,
+            flow_music_source_url=cleaned_flow_url,
+            neural_synthesis_status=neural_synth_status,
+            neural_synthesis_mode=neural_synth_mode,
+            neural_synthesis_gpu=neural_synth_gpu,
+            neural_synthesis_note=neural_synth_note,
+            gemini_critic_fallback_note=gemini_critic_fallback_note,
+            started_utc=started_utc,
+            timestamp_utc=updated_utc,
+            env=source_env,
+        )
+        written_latest, written_history = write_telemetry_json(
+            telemetry,
+            latest_status_path=resolved_latest_path,
+            run_history_path=resolved_history_path,
+            env=source_env,
+        )
         return OrchestratorRunResult(
             ticket=ticket,
             route_decision=decision,
             summary_markdown=summary_md,
             summary_path=written_path,
             verdict=verdict_for_summary,
+            latest_status_path=written_latest,
+            run_history_path=written_history,
         )
     except Exception as exc:
         err_msg = sanitize_error_message(exc, source_env)
@@ -1503,17 +2016,35 @@ def run_cli_orchestration(
                 failed_ticket = resolved_store.upsert_job_ticket(failed_ticket)
         _write_failure_summary(
             summary_path=summary_path,
+            latest_status_path=resolved_latest_path,
+            run_history_path=resolved_history_path,
             ticket=failed_ticket,
             route_decision=decision,
             execution_mode="live",
             live_readiness=readiness_line,
+            readiness=readiness,
             error_message=err_msg,
             manifest=manifest_for_summary,
+            filename=filename,
+            target_genre=genre,
+            rights_confirmed=rights_confirmed,
+            private_unreleased=private_unreleased,
             dsp_report=dsp_report_for_summary,
             verdict=verdict_for_summary,
             tutorial_youtube_url=canonical_tutorial_url,
+            flow_music_source_url=cleaned_flow_url,
+            engine_requested=engine,
+            engine_used=engine_used,
+            neural_synthesis_status=neural_synth_status,
+            neural_synthesis_mode=neural_synth_mode,
+            neural_synthesis_gpu=neural_synth_gpu,
             neural_synthesis_note=neural_synth_note,
             gemini_critic_fallback_note=gemini_critic_fallback_note,
+            started_utc=started_utc,
+            injected_drive=drive_client is not None,
+            injected_b2=b2_client is not None,
+            injected_neon=hive_mind_store is not None,
+            env=source_env,
         )
         raise
     finally:
@@ -1542,8 +2073,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--rights-confirmed", default="false")
     parser.add_argument("--private-unreleased", default="true")
     parser.add_argument("--tutorial-youtube-url", default="")
+    parser.add_argument(
+        "--engine",
+        default=DEFAULT_SYNTH_ENGINE,
+        choices=list(SYNTH_ENGINE_CHOICES),
+        help="Synthesis engine routing (ace_music_v1_flash, ace_step_15_xl, dsp_master_only)",
+    )
+    parser.add_argument(
+        "--flow-music-url",
+        default="",
+        help="Optional Flow Music source/reference URL metadata",
+    )
     parser.add_argument("--workload", default="drop_preview_16bar")
     parser.add_argument("--summary-path", default="SUMMARY.md")
+    parser.add_argument("--latest-status-path", default="")
+    parser.add_argument("--run-history-path", default="")
     parser.add_argument(
         "--require-live",
         action="store_true",
@@ -1554,7 +2098,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     rights_ok = _parse_bool(args.rights_confirmed)
     is_private = _parse_bool(args.private_unreleased)
     genre: TargetGenre = args.genre
+    engine: SynthEngineChoice = args.engine
     workload: WorkloadType = args.workload
+    latest_path = Path(args.latest_status_path) if args.latest_status_path.strip() else None
+    history_path = Path(args.run_history_path) if args.run_history_path.strip() else None
 
     try:
         result = run_cli_orchestration(
@@ -1563,8 +2110,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             rights_confirmed=rights_ok,
             private_unreleased=is_private,
             workload=workload,
+            engine=engine,
             summary_path=Path(args.summary_path),
+            latest_status_path=latest_path,
+            run_history_path=history_path,
             tutorial_youtube_url=args.tutorial_youtube_url,
+            flow_music_source_url=args.flow_music_url,
             require_live=bool(args.require_live),
         )
     except Exception as exc:
