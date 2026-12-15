@@ -301,13 +301,46 @@ def test_mobile_control_panel_html_obeys_zero_load_and_no_secret_guardrails() ->
     ):
         assert forbidden not in lower, f"Forbidden token '{forbidden}' found in docs/index.html"
 
-    # Required live bindings aligned with swarm_dispatch.yml
+    # Required Audio-Swarm Studio bindings aligned with swarm_dispatch.yml & telemetry JSON
+    assert "apple-mobile-web-app-capable" in html
     assert "new_track_ingest" in html
-    assert "is_private_unreleased" in html
-    assert "tutorial_youtube_url" in html
-    assert "actions/workflows/swarm_dispatch.yml/runs?per_page=5" in html
+    assert "actions/workflows/swarm_dispatch.yml/runs?per_page=10" in html
+    assert "flowmusic.app/ShowSolar70" in html
+    assert "strudel.cc" in html
+    assert "docs/latest_status.json" in html
+    assert "docs/run_history.json" in html
     assert "BUILD_LOG.md" in html
     assert "SUMMARY.md" in html
+
+    # All 5 selectable engines and their mode-specific controls
+    for engine_id in (
+        "ace_music_v1_flash",
+        "magenta_rt3_layer",
+        "symbolic_music_skill",
+        "ace_step_15_xl",
+        "dsp_master_only",
+    ):
+        assert engine_id in html, f"Missing engine '{engine_id}' in docs/index.html"
+
+    for studio_field in (
+        "mrt3_role",
+        "mrt3_mirror",
+        "export_stems_and_midi",
+        "creative_prompt",
+    ):
+        assert studio_field in html, f"Missing Studio control '{studio_field}' in docs/index.html"
+
+    # Confirm every workflow_dispatch input name in swarm_dispatch.yml matches docs/index.html
+    workflow_raw = (REPO_ROOT / ".github" / "workflows" / "swarm_dispatch.yml").read_text(
+        encoding="utf-8"
+    )
+    workflow_parsed = yaml.safe_load(workflow_raw)
+    triggers = workflow_parsed.get("on", workflow_parsed.get(True, {}))
+    workflow_inputs = triggers["workflow_dispatch"]["inputs"]
+    for input_name in workflow_inputs:
+        assert input_name in html, (
+            f"Workflow input '{input_name}' from swarm_dispatch.yml missing in docs/index.html"
+        )
 
 
 def test_render_summary_markdown_includes_all_telemetry() -> None:

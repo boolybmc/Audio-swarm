@@ -2,154 +2,1904 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Club Audio Swarm — Zero-Load Control Panel</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Audio-Swarm Studio" />
+  <meta name="theme-color" content="#0b0e14" />
+  <title>AUDIO-SWARM STUDIO — $0 Cloud Neural Producer Console</title>
   <style>
-    :root { color-scheme: dark; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
-    body { max-width: 680px; margin: 0 auto; padding: 16px; background: #0d1117; color: #e6edf3; }
-    h1 { font-size: 1.25rem; margin: 0 0 6px; }
-    .sub { color: #8b949e; font-size: 0.85rem; margin: 0 0 16px; }
-    .card { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 14px; margin-bottom: 14px; }
-    label { display: block; font-size: 0.85rem; color: #c9d1d9; margin: 10px 0 4px; }
-    input, select, button { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid #30363d; background: #0d1117; color: #e6edf3; font-size: 0.95rem; }
-    .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-    .row button { flex: 1 1 140px; }
-    .check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 0.85rem; }
-    .check input { width: auto; }
-    button { background: #238636; border-color: #2ea043; font-weight: 600; cursor: pointer; margin-top: 12px; }
-    button.secondary { background: #21262d; border-color: #30363d; }
-    pre { white-space: pre-wrap; word-break: break-word; background: #0d1117; border: 1px solid #30363d; border-radius: 8px; padding: 10px; font-size: 0.8rem; max-height: 360px; overflow-y: auto; }
-    #status { font-size: 0.85rem; margin-top: 8px; color: #58a6ff; }
+    :root {
+      color-scheme: dark;
+      --bg: #0b0e14;
+      --bg-elev: #111622;
+      --bg-card: rgba(17, 22, 34, 0.88);
+      --bg-input: #090c12;
+      --border: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(148, 163, 184, 0.30);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --dim: #64748b;
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --cyan: #06b6d4;
+      --cyan-soft: rgba(6, 182, 212, 0.14);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --rose: #f43f5e;
+      --rose-soft: rgba(244, 63, 94, 0.14);
+      --radius: 14px;
+      --radius-sm: 10px;
+      --font-sans: Inter, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font-sans);
+      background:
+        radial-gradient(900px 520px at 8% -10%, rgba(16, 185, 129, 0.10), transparent 60%),
+        radial-gradient(800px 480px at 95% -5%, rgba(6, 182, 212, 0.10), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .shell {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 16px 18px 40px;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      backdrop-filter: blur(12px);
+      position: sticky;
+      top: 10px;
+      z-index: 30;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      font-size: 0.95rem;
+      color: #fff;
+    }
+
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--emerald), var(--cyan));
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #041311;
+      font-weight: 900;
+      font-size: 0.82rem;
+      box-shadow: 0 0 20px rgba(16, 185, 129, 0.30);
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(9, 12, 18, 0.72);
+      font-size: 0.76rem;
+      color: var(--muted);
+      font-family: var(--font-mono);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--dim);
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .dot.ok { background: var(--emerald); box-shadow: 0 0 8px rgba(16, 185, 129, 0.8); }
+    .dot.busy { background: var(--cyan); animation: pulse 1.2s infinite; }
+    .dot.warn { background: var(--amber); }
+    .dot.err { background: var(--rose); }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.25); }
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 8px 13px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--text);
+      font-size: 0.82rem;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+      white-space: nowrap;
+    }
+
+    .btn:hover {
+      border-color: var(--border-strong);
+      background: rgba(255, 255, 255, 0.06);
+      text-decoration: none;
+    }
+
+    .btn:active { transform: translateY(1px); }
+
+    .btn-cyan {
+      border-color: rgba(6, 182, 212, 0.35);
+      background: var(--cyan-soft);
+      color: #a5f3fc;
+    }
+    .btn-cyan:hover { border-color: var(--cyan); background: rgba(6, 182, 212, 0.22); }
+
+    .btn-emerald {
+      border-color: rgba(16, 185, 129, 0.40);
+      background: var(--emerald-soft);
+      color: #a7f3d0;
+    }
+    .btn-emerald:hover { border-color: var(--emerald); background: rgba(16, 185, 129, 0.22); }
+
+    .btn-cta {
+      width: 100%;
+      padding: 13px 18px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      border: 1px solid rgba(16, 185, 129, 0.55);
+      background: linear-gradient(135deg, #10b981, #06b6d4);
+      color: #031512;
+      box-shadow: 0 8px 28px rgba(16, 185, 129, 0.22);
+    }
+    .btn-cta:hover {
+      background: linear-gradient(135deg, #14c98d, #17c5e3);
+      border-color: #34d399;
+    }
+    .btn-cta:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    /* Collapsible Connection Drawer */
+    .drawer {
+      margin-top: 12px;
+      padding: 16px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      display: none;
+    }
+    .drawer.open { display: block; }
+
+    .drawer-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.3fr auto auto;
+      gap: 10px;
+      align-items: end;
+    }
+
+    /* Toast / Banner */
+    .toast {
+      margin-top: 12px;
+      padding: 11px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+      font-size: 0.84rem;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .toast.show { display: flex; }
+    .toast.ok { border-color: rgba(16, 185, 129, 0.45); background: var(--emerald-soft); color: #d1fae5; }
+    .toast.err { border-color: rgba(244, 63, 94, 0.45); background: var(--rose-soft); color: #ffe4e6; }
+    .toast.info { border-color: rgba(6, 182, 212, 0.45); background: var(--cyan-soft); color: #cffafe; }
+
+    /* Main 2-column studio grid */
+    .studio-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(330px, 1fr);
+      gap: 16px;
+      margin-top: 16px;
+      align-items: start;
+    }
+
+    .panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      backdrop-filter: blur(10px);
+    }
+
+    .stack { display: flex; flex-direction: column; gap: 16px; }
+
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .panel-title {
+      margin: 0;
+      font-size: 0.86rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--muted);
+    }
+
+    .micro-badge {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      background: rgba(9, 12, 18, 0.65);
+    }
+    .micro-badge.ok { border-color: rgba(16, 185, 129, 0.4); color: #6ee7b7; background: var(--emerald-soft); }
+    .micro-badge.cyan { border-color: rgba(6, 182, 212, 0.4); color: #67e8f9; background: var(--cyan-soft); }
+    .micro-badge.warn { border-color: rgba(245, 158, 11, 0.4); color: #fcd34d; background: var(--amber-soft); }
+    .micro-badge.err { border-color: rgba(244, 63, 94, 0.4); color: #fda4af; background: var(--rose-soft); }
+
+    /* Mode Tabs */
+    .mode-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .mode-tab {
+      padding: 10px 8px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--muted);
+      font-size: 0.80rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.15s ease;
+    }
+    .mode-tab:hover { border-color: var(--border-strong); color: var(--text); }
+    .mode-tab.active {
+      border-color: var(--emerald);
+      background: linear-gradient(180deg, rgba(16, 185, 129, 0.16), rgba(6, 182, 212, 0.08));
+      color: #fff;
+      box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.25);
+    }
+
+    /* Section labels & inputs */
+    .field-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin: 14px 0 6px;
+    }
+    .field-label:first-child { margin-top: 0; }
+
+    input[type="text"],
+    input[type="url"],
+    input[type="password"],
+    textarea,
+    select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--text);
+      font-size: 0.88rem;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+    input:focus, textarea:focus, select:focus { border-color: var(--cyan); }
+    textarea { min-height: 78px; resize: vertical; line-height: 1.45; }
+
+    /* Genre Preset Chips */
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .chip {
+      padding: 7px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--muted);
+      font-size: 0.79rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .chip:hover { border-color: var(--border-strong); color: var(--text); }
+    .chip.active {
+      border-color: var(--cyan);
+      background: var(--cyan-soft);
+      color: #cffafe;
+    }
+
+    /* 5 Engine Cards */
+    .engine-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .engine-card {
+      padding: 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      text-align: left;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .engine-card:hover { border-color: var(--border-strong); }
+    .engine-card.active {
+      border-color: var(--emerald);
+      background: linear-gradient(155deg, rgba(16, 185, 129, 0.15), rgba(9, 12, 18, 0.95));
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.25);
+    }
+    .engine-card.dimmed { opacity: 0.62; }
+    .engine-card.dimmed:hover, .engine-card.dimmed.active { opacity: 1; }
+
+    .engine-name {
+      font-family: var(--font-mono);
+      font-size: 0.80rem;
+      font-weight: 700;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .engine-sub {
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+    .engine-tag {
+      font-size: 0.67rem;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(6, 182, 212, 0.14);
+      border: 1px solid rgba(6, 182, 212, 0.30);
+      color: #67e8f9;
+      font-family: var(--font-mono);
+    }
+    .engine-tag.cpu {
+      background: rgba(16, 185, 129, 0.14);
+      border-color: rgba(16, 185, 129, 0.30);
+      color: #6ee7b7;
+    }
+
+    /* Engine-specific / Flow Music sub-panel */
+    .sub-box {
+      margin-top: 12px;
+      padding: 13px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(6, 182, 212, 0.28);
+      background: rgba(6, 182, 212, 0.05);
+    }
+    .sub-box.emerald {
+      border-color: rgba(16, 185, 129, 0.28);
+      background: rgba(16, 185, 129, 0.05);
+    }
+    .sub-box-title {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #cffafe;
+      margin: 0 0 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .sub-box.emerald .sub-box-title { color: #a7f3d0; }
+
+    .range-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 6px;
+    }
+    .range-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--cyan);
+    }
+    .range-val {
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      color: var(--cyan);
+      min-width: 42px;
+      text-align: right;
+    }
+
+    .prompt-preview {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 10px;
+      color: #e2e8f0;
+      margin: 8px 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* Toggles */
+    .toggle-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      margin: 14px 0 16px;
+    }
+    .toggle-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      cursor: pointer;
+      font-size: 0.82rem;
+    }
+    .toggle-item input[type="checkbox"] {
+      margin-top: 2px;
+      width: 16px;
+      height: 16px;
+      accent-color: var(--emerald);
+      flex-shrink: 0;
+    }
+    .toggle-hint {
+      display: block;
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    /* 5-Stage Pipeline Stepper */
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      margin: 8px 0 12px;
+    }
+    .step-node {
+      padding: 9px 6px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      text-align: center;
+      font-size: 0.73rem;
+      font-weight: 700;
+      color: var(--dim);
+      position: relative;
+      transition: all 0.2s ease;
+    }
+    .step-num {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      margin-bottom: 3px;
+      opacity: 0.75;
+    }
+    .step-node.done {
+      border-color: rgba(16, 185, 129, 0.45);
+      background: var(--emerald-soft);
+      color: #a7f3d0;
+    }
+    .step-node.active {
+      border-color: var(--cyan);
+      background: var(--cyan-soft);
+      color: #cffafe;
+      animation: stepGlow 1.3s ease-in-out infinite;
+    }
+    .step-node.failed {
+      border-color: rgba(244, 63, 94, 0.55);
+      background: var(--rose-soft);
+      color: #fecdd3;
+    }
+    @keyframes stepGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(6, 182, 212, 0.35); }
+      50% { box-shadow: 0 0 14px 2px rgba(6, 182, 212, 0.28); }
+    }
+
+    .poll-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.76rem;
+      color: var(--muted);
+      font-family: var(--font-mono);
+    }
+
+    /* Metrics Grid */
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 9px;
+    }
+    .metric-tile {
+      padding: 10px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+    }
+    .metric-k {
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--dim);
+    }
+    .metric-v {
+      font-family: var(--font-mono);
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: #fff;
+      margin-top: 3px;
+    }
+    .metric-sub {
+      font-size: 0.70rem;
+      color: var(--muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .synth-strip {
+      margin-top: 10px;
+      padding: 9px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      font-size: 0.77rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    /* 3-Gate Critic */
+    .bar-track {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: #090c12;
+      border: 1px solid var(--border);
+      overflow: hidden;
+      margin: 8px 0 12px;
+    }
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--emerald), var(--cyan));
+      transition: width 0.35s ease;
+    }
+    .gate-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .feedback-note {
+      font-size: 0.80rem;
+      color: #cbd5e1;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px 11px;
+    }
+
+    /* Output Buttons */
+    .output-actions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 9px;
+    }
+    .output-actions .btn {
+      padding: 11px 12px;
+      font-size: 0.82rem;
+    }
+
+    /* Recent Jobs */
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 310px;
+      overflow-y: auto;
+    }
+    .history-item {
+      padding: 10px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 0.78rem;
+    }
+    .history-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .history-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 0.73rem;
+    }
+
+    /* Raw Logs Collapsible */
+    details.raw-logs {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--bg-card);
+      padding: 12px 16px;
+    }
+    details.raw-logs summary {
+      cursor: pointer;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--muted);
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .raw-pre {
+      margin: 10px 0 0;
+      padding: 12px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+
+    /* Strudel Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 8, 13, 0.78);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 60;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      width: 100%;
+      max-width: 680px;
+      max-height: 88vh;
+      overflow-y: auto;
+      background: #111622;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      padding: 18px;
+    }
+    .pattern-card {
+      margin-top: 10px;
+      padding: 11px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+    }
+    .pattern-code {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: #a5f3fc;
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin: 6px 0 0;
+    }
+
+    .hidden { display: none !important; }
+
+    @media (max-width: 960px) {
+      .studio-grid { grid-template-columns: 1fr; }
+      .drawer-grid { grid-template-columns: 1fr; }
+      .mode-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .engine-grid { grid-template-columns: 1fr; }
+      .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .output-actions { grid-template-columns: 1fr; }
+      .topbar { position: static; }
+    }
   </style>
 </head>
 <body>
-  <h1>Club Audio Swarm</h1>
-  <p class="sub">Zero-backend mobile trigger &amp; log reader (zero local sound processing, zero secrets).</p>
+  <div class="shell">
+    <!-- Top Studio Header Bar -->
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand">
+          <span class="brand-mark">AS</span>
+          <span>AUDIO-SWARM STUDIO</span>
+        </div>
+        <div id="liveStatusPill" class="status-pill" title="Cloud readiness & $0/month spend guardrail">
+          <span id="liveStatusDot" class="dot"></span>
+          <span id="liveStatusText">$0/mo Guardrail · Connecting...</span>
+        </div>
+      </div>
 
-  <div class="card">
-    <strong>1. Private Repo Connection (Stored Locally in Browser Only)</strong>
-    <label for="repo">GitHub Repo (owner/repo)</label>
-    <input id="repo" placeholder="username/Audio-swarm" />
-    <label for="pat">Fine-Grained PAT (Contents: Read + Actions: Write)</label>
-    <input id="pat" type="password" placeholder="Fine-grained token" />
-    <button class="secondary" onclick="saveCreds()">Save Connection on This Device</button>
-  </div>
+      <div class="header-actions">
+        <a
+          class="btn btn-cyan"
+          href="https://www.flowmusic.app/ShowSolar70"
+          target="_blank"
+          rel="noopener noreferrer"
+        >Flow Music (ShowSolar70) ↗</a>
+        <button type="button" class="btn" id="openStrudelBtn">Strudel Sketchpad</button>
+        <button type="button" class="btn" id="refreshBtn">Sync Telemetry</button>
+        <button type="button" class="btn" id="settingsToggleBtn">
+          <span id="connDot" class="dot"></span>
+          <span id="settingsBtnLabel">Settings</span>
+        </button>
+      </div>
+    </header>
 
-  <div class="card">
-    <strong>2. Trigger Cloud Remix (repository_dispatch)</strong>
-    <label for="filename">Filename in Google Drive /Input</label>
-    <input id="filename" placeholder="my_track.wav" />
-    <label for="genre">Target Club Genre</label>
-    <select id="genre">
-      <option value="uk_garage">UK Garage (132 BPM / 60% swing)</option>
-      <option value="speed_garage">Speed Garage (136 BPM / 58% swing)</option>
-      <option value="bassline">Bassline (138 BPM / 55% swing)</option>
-      <option value="tech_house">Tech House (128 BPM / 51% swing)</option>
-    </select>
-    <label for="tutorialUrl">Optional YouTube Tutorial Reference URL</label>
-    <input id="tutorialUrl" type="url" placeholder="https://www.youtube.com/watch?v=..." />
-    <label class="check">
-      <input id="privateUnreleased" type="checkbox" checked />
-      <span>Keep <code>is_private_unreleased: true</code> (skips external Gemini sound critic).</span>
-    </label>
-    <label class="check">
-      <input id="attest" type="checkbox" />
-      <span>I confirm <code>rights_attestation_confirmed: true</code> (owned/licensed/private DJ prep only).</span>
-    </label>
-    <button onclick="triggerRemix()">Trigger Cloud Remix</button>
-    <div id="status"></div>
-  </div>
+    <!-- Collapsible Settings Drawer (Local Browser Storage Only) -->
+    <section id="settingsDrawer" class="drawer" aria-label="GitHub Repo Connection Settings">
+      <div class="drawer-grid">
+        <div>
+          <label class="field-label" for="repoInput">GitHub Repo (owner/repo)</label>
+          <input id="repoInput" type="text" placeholder="boolybmc/Audio-swarm" />
+        </div>
+        <div>
+          <label class="field-label" for="patInput">
+            <span>Fine-Grained PAT (Contents: Read + Actions: Write)</span>
+            <span class="micro-badge">Stored in browser localStorage only</span>
+          </label>
+          <input id="patInput" type="password" placeholder="Paste fine-grained token" autocomplete="off" />
+        </div>
+        <button type="button" class="btn btn-emerald" id="saveCredsBtn">Save Connection</button>
+        <button type="button" class="btn" id="clearCredsBtn">Clear</button>
+      </div>
+    </section>
 
-  <div class="card">
-    <strong>3. Live Repo Logs &amp; Swarm Runs</strong>
-    <div class="row">
-      <button class="secondary" onclick="loadFile('BUILD_LOG.md')">Read BUILD_LOG.md</button>
-      <button class="secondary" onclick="loadFile('SUMMARY.md')">Read SUMMARY.md</button>
-      <button class="secondary" onclick="loadRecentRuns()">Recent Swarm Runs</button>
+    <!-- Notification Toast / Banner -->
+    <div id="toastBanner" class="toast" role="status" aria-live="polite">
+      <span id="toastText"></span>
+      <button type="button" class="btn" id="toastCloseBtn" style="padding:4px 8px;font-size:0.74rem;">Dismiss</button>
     </div>
-    <pre id="output">Tap a button above to fetch live status from your private repo.</pre>
+
+    <!-- Main 2-Column Studio Workspace -->
+    <main class="studio-grid">
+      <!-- LEFT: Create / Remix Console -->
+      <section class="panel" aria-label="Create and Remix Console">
+        <div class="panel-head">
+          <h2 class="panel-title">Create / Remix Console</h2>
+          <span id="activeModeBadge" class="micro-badge cyan">Mode: Remix Drive Track</span>
+        </div>
+
+        <!-- 4 Mode Tabs -->
+        <div class="mode-tabs" role="tablist" aria-label="Studio Mode Tabs">
+          <button type="button" class="mode-tab active" data-mode="remix" role="tab">Remix Drive Track</button>
+          <button type="button" class="mode-tab" data-mode="create" role="tab">Create Original</button>
+          <button type="button" class="mode-tab" data-mode="flow" role="tab">From Flow Music</button>
+          <button type="button" class="mode-tab" data-mode="master" role="tab">Club Master Only</button>
+        </div>
+
+        <!-- Clickable Genre Preset Chips -->
+        <div class="field-label">
+          <span>Target Club Genre Preset</span>
+          <span id="genreMeta" class="micro-badge">132 BPM · 60% swing</span>
+        </div>
+        <div class="chip-row" id="genreChips">
+          <button type="button" class="chip active" data-genre="uk_garage">UK Garage (132 BPM)</button>
+          <button type="button" class="chip" data-genre="speed_garage">Speed Garage (135 BPM)</button>
+          <button type="button" class="chip" data-genre="bassline">Bassline (138 BPM)</button>
+          <button type="button" class="chip" data-genre="tech_house">Tech House (128 BPM)</button>
+        </div>
+
+        <!-- Flow Music Prompt Builder (visible in From Flow Music mode) -->
+        <div id="flowBuilderBox" class="sub-box hidden">
+          <div class="sub-box-title">
+            <span>Lyria 3.5 Club Prompt Builder · Flow Music</span>
+            <a href="https://www.flowmusic.app/ShowSolar70" target="_blank" rel="noopener noreferrer" class="btn btn-cyan" style="padding:4px 9px;font-size:0.74rem;">Open flowmusic.app/ShowSolar70 ↗</a>
+          </div>
+          <div id="lyriaPromptOutput" class="prompt-preview"></div>
+          <div class="chip-row">
+            <button type="button" class="btn btn-cyan" id="copyLyriaPromptBtn">Copy Lyria 3.5 Prompt</button>
+            <button type="button" class="btn" id="applyLyriaPromptBtn">Use as Creative Prompt</button>
+          </div>
+        </div>
+
+        <!-- 5 Selectable Engine Cards -->
+        <div class="field-label">
+          <span>Cloud Engine Router ($0/month Guardrail)</span>
+          <span id="selectedEngineBadge" class="micro-badge ok">ace_music_v1_flash</span>
+        </div>
+        <div class="engine-grid" id="engineCards">
+          <button type="button" class="engine-card active" data-engine="ace_music_v1_flash">
+            <div class="engine-name">
+              <span>ace_music_v1_flash</span>
+              <span class="engine-tag">Modal L4</span>
+            </div>
+            <div class="engine-sub">48 kHz Fast · Modal L4 neural remix &amp; generation</div>
+          </button>
+
+          <button type="button" class="engine-card" data-engine="magenta_rt3_layer">
+            <div class="engine-name">
+              <span>magenta_rt3_layer</span>
+              <span class="engine-tag">Modal L4</span>
+            </div>
+            <div class="engine-sub">Phase-Locked Stem Layering · Modal L4 (MRT3 role &amp; mirror)</div>
+          </button>
+
+          <button type="button" class="engine-card" data-engine="symbolic_music_skill">
+            <div class="engine-name">
+              <span>symbolic_music_skill</span>
+              <span class="engine-tag cpu">CPU $0 GPU</span>
+            </div>
+            <div class="engine-sub">Original Score + MIDI/Stems · CPU $0 GPU</div>
+          </button>
+
+          <button type="button" class="engine-card" data-engine="ace_step_15_xl">
+            <div class="engine-name">
+              <span>ace_step_15_xl</span>
+              <span class="engine-tag">Modal L4</span>
+            </div>
+            <div class="engine-sub">Audio-to-Audio Remix · Modal L4 (LoKr/cover)</div>
+          </button>
+
+          <button type="button" class="engine-card" data-engine="dsp_master_only" style="grid-column: 1 / -1;">
+            <div class="engine-name">
+              <span>dsp_master_only</span>
+              <span class="engine-tag cpu">CPU · ~30s</span>
+            </div>
+            <div class="engine-sub">Club Mid/Side Master (-8.9 LUFS, -1.0 dBTP, &lt;120 Hz mono) + Serato DJ Tags · 0 GPU sec</div>
+          </button>
+        </div>
+
+        <!-- Magenta RT3 Controls (revealed when magenta_rt3_layer selected) -->
+        <div id="mrt3Controls" class="sub-box hidden">
+          <div class="sub-box-title">
+            <span>Magenta RT3 Phase-Locked Layering Controls</span>
+            <span class="micro-badge cyan">mrt3_role &amp; mrt3_mirror</span>
+          </div>
+          <div class="field-label" style="margin-top:4px;"><span>Target Layer Role (<code>mrt3_role</code>)</span></div>
+          <div class="chip-row" id="mrt3RoleChips">
+            <button type="button" class="chip active" data-role="drums">drums</button>
+            <button type="button" class="chip" data-role="bass">bass</button>
+            <button type="button" class="chip" data-role="bass_and_drums">bass_and_drums</button>
+            <button type="button" class="chip" data-role="other">other</button>
+          </div>
+          <div class="field-label">
+            <span>Harmonic / Rhythm Mirror Strength (<code>mrt3_mirror</code>)</span>
+          </div>
+          <div class="range-row">
+            <input id="mrt3MirrorSlider" type="range" min="0" max="1" step="0.05" value="0.35" />
+            <span id="mrt3MirrorVal" class="range-val">0.35</span>
+          </div>
+        </div>
+
+        <!-- Symbolic Music Skill Controls (revealed when symbolic_music_skill selected) -->
+        <div id="symbolicControls" class="sub-box emerald hidden">
+          <div class="sub-box-title">
+            <span>Symbolic Music Skill Composition Options</span>
+            <span class="micro-badge ok">CPU $0 GPU</span>
+          </div>
+          <label class="toggle-item" style="margin:0;">
+            <input id="exportStemsMidiCheck" type="checkbox" checked />
+            <span>
+              <strong>Export Stems &amp; MIDI (<code>export_stems_and_midi</code>)</strong>
+              <span class="toggle-hint">Generates multi-track MIDI &amp; separated stems alongside mastered club WAV/AIFF/MP3.</span>
+            </span>
+          </label>
+        </div>
+
+        <!-- Track & Reference Inputs -->
+        <div id="filenameFieldWrap">
+          <label class="field-label" for="filenameInput">
+            <span>Filename in Google Drive <code>/Input</code> (<code>original_filename</code>)</span>
+            <span id="filenameReqBadge" class="micro-badge">Required</span>
+          </label>
+          <input id="filenameInput" type="text" placeholder="test_track.mp3 or flow_export.wav" />
+        </div>
+
+        <div id="flowUrlFieldWrap" class="hidden">
+          <label class="field-label" for="flowUrlInput">
+            <span>Optional Flow Music Source URL (<code>flow_music_source_url</code>)</span>
+            <span class="micro-badge">Metadata</span>
+          </label>
+          <input id="flowUrlInput" type="url" placeholder="https://www.flowmusic.app/ShowSolar70/..." />
+        </div>
+
+        <div id="tutorialUrlFieldWrap">
+          <label class="field-label" for="tutorialUrlInput">
+            <span>Optional YouTube Tutorial Reference URL (<code>tutorial_youtube_url</code>)</span>
+            <span class="micro-badge">Gemini Vision</span>
+          </label>
+          <input id="tutorialUrlInput" type="url" placeholder="https://www.youtube.com/watch?v=..." />
+        </div>
+
+        <label class="field-label" for="creativePromptInput">
+          <span>Creative Prompt (<code>creative_prompt</code>)</span>
+          <span class="micro-badge">Arrangement &amp; Texture</span>
+        </label>
+        <textarea
+          id="creativePromptInput"
+          placeholder="Describe groove, bassline architecture, vocal chop chops, and drop energy..."
+        ></textarea>
+
+        <!-- Governance & Privacy Toggles -->
+        <div class="toggle-list">
+          <label class="toggle-item">
+            <input id="privateToggle" type="checkbox" checked />
+            <span>
+              <strong>Private / Unreleased (<code>is_private_unreleased</code>)</strong>
+              <span class="toggle-hint">When ON, skips external Gemini Gate 3 critic so unreleased tracks never leave your private cloud pipeline.</span>
+            </span>
+          </label>
+          <label class="toggle-item">
+            <input id="rightsToggle" type="checkbox" />
+            <span>
+              <strong>Rights Attestation Confirmed (<code>rights_attestation_confirmed</code>)</strong>
+              <span class="toggle-hint">Required before launch: I confirm this track is owned, licensed, or strictly for private DJ prep.</span>
+            </span>
+          </label>
+        </div>
+
+        <button type="button" class="btn btn-cta" id="launchBtn">Launch Cloud Job</button>
+      </section>
+
+      <!-- RIGHT: Live Mission Control & Output -->
+      <aside class="stack" aria-label="Live Mission Control and Output">
+        <!-- 5-Stage Pipeline Stepper -->
+        <section class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">Live Mission Control</h2>
+            <span id="runStateBadge" class="micro-badge">Idle</span>
+          </div>
+          <div class="stepper" id="pipelineStepper">
+            <div class="step-node" data-step="0"><span class="step-num">01</span>Ingest</div>
+            <div class="step-node" data-step="1"><span class="step-num">02</span>Compute</div>
+            <div class="step-node" data-step="2"><span class="step-num">03</span>Critic</div>
+            <div class="step-node" data-step="3"><span class="step-num">04</span>Master</div>
+            <div class="step-node" data-step="4"><span class="step-num">05</span>Drive</div>
+          </div>
+          <div class="poll-meta">
+            <span id="pollInfo">Waiting for repo telemetry...</span>
+            <a id="activeRunLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden">View Action ↗</a>
+          </div>
+        </section>
+
+        <!-- Studio Metrics Grid -->
+        <section class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">Studio Metrics (latest_status.json)</h2>
+            <span id="metricEngineBadge" class="micro-badge cyan">—</span>
+          </div>
+          <div class="metrics-grid">
+            <div class="metric-tile">
+              <div class="metric-k">BPM</div>
+              <div id="mBpm" class="metric-v">—</div>
+              <div id="mGenre" class="metric-sub">Genre: —</div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-k">Camelot Key</div>
+              <div id="mKey" class="metric-v">—</div>
+              <div id="mMusicalKey" class="metric-sub">—</div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-k">Swing</div>
+              <div id="mSwing" class="metric-v">—</div>
+              <div id="mFile" class="metric-sub">—</div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-k">Integrated LUFS</div>
+              <div id="mLufs" class="metric-v">—</div>
+              <div class="metric-sub">Club target -8.9</div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-k">True Peak dBTP</div>
+              <div id="mPeak" class="metric-v">—</div>
+              <div class="metric-sub">Ceiling &le; -1.00</div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-k">Sub Mono &lt;120Hz</div>
+              <div id="mSub" class="metric-v">—</div>
+              <div class="metric-sub">Gate &ge; 0.85</div>
+            </div>
+          </div>
+          <div class="synth-strip">
+            <span id="mSynthNote">Neural Synthesis: —</span>
+            <span id="mSynthStatusBadge" class="micro-badge">—</span>
+          </div>
+          <div id="mFailureBox" class="feedback-note hidden" style="margin-top:10px;border-color:rgba(244,63,94,0.45);color:#fecdd3;"></div>
+        </section>
+
+        <!-- 3-Gate Critic Card -->
+        <section class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">Calibrated 3-Gate Critic</h2>
+            <span id="criticCompositeText" class="micro-badge ok">Composite: —</span>
+          </div>
+          <div class="bar-track">
+            <div id="criticBarFill" class="bar-fill"></div>
+          </div>
+          <div class="gate-row">
+            <div class="metric-tile">
+              <div class="metric-k">DSP Hard Pass</div>
+              <div id="cDspPass" class="metric-v">—</div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-k">CLAP2</div>
+              <div id="cClap2" class="metric-v">—</div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-k">Gemini 3.5</div>
+              <div id="cGemini" class="metric-v">—</div>
+            </div>
+          </div>
+          <div id="criticFeedback" class="feedback-note">No critic feedback loaded yet.</div>
+        </section>
+
+        <!-- One-Click Output Buttons -->
+        <section class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">Drive Deliverables</h2>
+            <span id="outputStatusBadge" class="micro-badge">—</span>
+          </div>
+          <div class="output-actions">
+            <a id="btnPlayMp3" class="btn btn-emerald hidden" href="#" target="_blank" rel="noopener noreferrer">Play MP3 in Drive ↗</a>
+            <a id="btnDownloadAiff" class="btn btn-cyan hidden" href="#" target="_blank" rel="noopener noreferrer">Download AIFF Master ↗</a>
+            <a id="btnDownloadMidi" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Download MIDI ↗</a>
+            <a id="btnDownloadStems" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Download Stems ↗</a>
+          </div>
+          <div id="outputEmptyNote" class="metric-sub" style="margin-top:6px;">Connect your repo or complete a run to unlock Google Drive links.</div>
+        </section>
+
+        <!-- Recent Jobs List (run_history.json) -->
+        <section class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">Recent Jobs (run_history.json)</h2>
+            <span id="historyCountBadge" class="micro-badge">0 runs</span>
+          </div>
+          <div id="historyList" class="history-list">
+            <div class="metric-sub">No recent runs loaded yet.</div>
+          </div>
+        </section>
+
+        <!-- Collapsible Raw Logs Drawer -->
+        <details class="raw-logs" id="rawLogsDrawer">
+          <summary>
+            <span>Raw Logs (SUMMARY.md / BUILD_LOG.md)</span>
+            <span class="micro-badge">Debug</span>
+          </summary>
+          <div class="chip-row" style="margin-top:10px;">
+            <button type="button" class="btn" id="loadSummaryBtn">Read SUMMARY.md</button>
+            <button type="button" class="btn" id="loadBuildLogBtn">Read BUILD_LOG.md</button>
+            <button type="button" class="btn" id="loadRawRunsBtn">Workflow Runs</button>
+          </div>
+          <pre id="rawLogOutput" class="raw-pre">Select a raw log above to fetch directly from GitHub.</pre>
+        </details>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Strudel Sketchpad Modal -->
+  <div id="strudelModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="strudelModalTitle">
+    <div class="modal-box">
+      <div class="panel-head">
+        <h2 id="strudelModalTitle" class="panel-title" style="color:#fff;">Strudel Sketchpad — Starter Club Patterns</h2>
+        <div class="header-actions">
+          <a href="https://strudel.cc/" target="_blank" rel="noopener noreferrer" class="btn btn-cyan">Open strudel.cc ↗</a>
+          <button type="button" class="btn" id="closeStrudelBtn">Close</button>
+        </div>
+      </div>
+      <div id="strudelPatternsContainer"></div>
+    </div>
   </div>
 
   <script>
-    const $ = (id) => document.getElementById(id);
-    window.addEventListener("DOMContentLoaded", () => {
-      $("repo").value = localStorage.getItem("cas_repo") || "";
-      $("pat").value = localStorage.getItem("cas_pat") || "";
-    });
-    function saveCreds() {
-      localStorage.setItem("cas_repo", $("repo").value.trim());
-      localStorage.setItem("cas_pat", $("pat").value.trim());
-      $("status").textContent = "Saved locally in this browser only.";
-    }
-    function headers() {
-      const pat = $("pat").value.trim();
-      if (!pat) throw new Error("Enter your Fine-Grained PAT first.");
-      return {
-        Authorization: `Bearer ${pat}`,
-        Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28"
+    (function () {
+      const $ = (id) => document.getElementById(id);
+      const DEFAULT_REPO = "boolybmc/Audio-swarm";
+
+      const GENRE_PRESETS = {
+        uk_garage: {
+          label: "UK Garage",
+          bpm: 132,
+          swing: 60,
+          key: "3A (Bb minor)",
+          lyria:
+            "UK Garage 2-step club track at 132 BPM in Bb minor, 60% shuffle swing, punchy skippy snare and crispy swung hi-hats, warm FM organ & mono Reese sub-bass below 120 Hz, chopped soulful vocal stabs, clean club headroom ready for mastering.",
+          strudel:
+            'setcps(132/60/4)\nstack(\n  s("bd ~ ~ ~ ~ ~ bd ~, ~ ~ sd ~ ~ ~ ~ sd:1").swing(4),\n  s("hh*8").gain(".6 .9 .5 .85").swing(4),\n  note("bb1 ~ f2 ~ g1 ~ ab1 ~").s("sawtooth").lpf(420).decay(.22)\n)'
+        },
+        speed_garage: {
+          label: "Speed Garage",
+          bpm: 135,
+          swing: 58,
+          key: "8A (A minor)",
+          lyria:
+            "Speed Garage club weapon at 135 BPM in A minor, 58% swung 4x4 kick with shuffled offbeat hats, heavy warped Reese & modulated sub bassline with sidechain pump, dub siren FX, dramatic 8-bar build into heavy drop.",
+          strudel:
+            'setcps(135/60/4)\nstack(\n  s("bd*4, ~ cp ~ cp, [~ hh]*4").swing(3),\n  note("a1*2 c2 a1 g1*2 e1 g1").s("sawtooth").lpf(sine.range(240,900).slow(4)).distort(.3)\n)'
+        },
+        bassline: {
+          label: "Bassline",
+          bpm: 138,
+          swing: 55,
+          key: "6A (G minor)",
+          lyria:
+            "UK Bassline / Niche 4x4 club banger at 138 BPM in G minor, tight driving kick and crisp claps, aggressive FM wobble bassline with pitch bends and mono sub weight, energetic vocal chops and tight rave stabs.",
+          strudel:
+            'setcps(138/60/4)\nstack(\n  s("bd*4, ~ sd ~ sd, hh*8").gain(.85),\n  note("g1 ~ g1 bb1 c2 ~ f1 g1").s("square").lpf(720).lpq(6).decay(.18)\n)'
+        },
+        tech_house: {
+          label: "Tech House",
+          bpm: 128,
+          swing: 51,
+          key: "5A (C minor)",
+          lyria:
+            "Rolling Tech House club groove at 128 BPM in C minor, tight 909 kick and crisp open hats, hypnotic rolling sub-bass pocket, minimal percussive tops, dry spoken vocal hook, wide stereo mid/high percussion with pure mono low end.",
+          strudel:
+            'setcps(128/60/4)\nstack(\n  s("bd*4, ~ cp ~ cp, [~ oh]*4, rim(5,16)"),\n  note("c2 ~ c2 ~ eb2 ~ g1 ~").s("triangle").lpf(380).decay(.2)\n)'
+        }
       };
-    }
-    async function triggerRemix() {
-      try {
-        const repo = $("repo").value.trim();
-        const filename = $("filename").value.trim();
-        const tutorialUrl = $("tutorialUrl").value.trim();
-        if (!repo || !filename) throw new Error("Enter both repo and filename.");
-        if (!$("attest").checked) throw new Error("Rights attestation must be checked.");
-        $("status").textContent = "Dispatching to GitHub Actions...";
-        const res = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
-          method: "POST",
-          headers: { ...headers(), "Content-Type": "application/json" },
-          body: JSON.stringify({
-            event_type: "new_track_ingest",
-            client_payload: {
-              original_filename: filename,
-              target_genre: $("genre").value,
-              rights_attestation_confirmed: true,
-              is_private_unreleased: $("privateUnreleased").checked,
-              tutorial_youtube_url: tutorialUrl,
-              source: "mobile_static_panel"
-            }
-          })
+
+      const MODE_CONFIG = {
+        remix: {
+          label: "Remix Drive Track",
+          defaultEngine: "ace_music_v1_flash",
+          preferredEngines: ["ace_music_v1_flash", "magenta_rt3_layer", "ace_step_15_xl"],
+          requireFilename: true,
+          showFilename: true,
+          showFlow: false,
+          showTutorial: true
+        },
+        create: {
+          label: "Create Original",
+          defaultEngine: "symbolic_music_skill",
+          preferredEngines: ["symbolic_music_skill", "ace_music_v1_flash"],
+          requireFilename: false,
+          showFilename: false,
+          showFlow: false,
+          showTutorial: true
+        },
+        flow: {
+          label: "From Flow Music",
+          defaultEngine: "dsp_master_only",
+          preferredEngines: ["dsp_master_only", "magenta_rt3_layer", "ace_music_v1_flash"],
+          requireFilename: true,
+          showFilename: true,
+          showFlow: true,
+          showTutorial: false
+        },
+        master: {
+          label: "Club Master Only",
+          defaultEngine: "dsp_master_only",
+          preferredEngines: ["dsp_master_only"],
+          requireFilename: true,
+          showFilename: true,
+          showFlow: true,
+          showTutorial: false
+        }
+      };
+
+      const state = {
+        mode: "remix",
+        genre: "uk_garage",
+        engine: "ace_music_v1_flash",
+        mrt3Role: "drums",
+        mrt3Mirror: 0.35,
+        pollTimer: null,
+        pollingActive: false
+      };
+
+      function showToast(message, kind = "info") {
+        const banner = $("toastBanner");
+        banner.className = `toast show ${kind}`;
+        $("toastText").textContent = message;
+      }
+
+      function hideToast() {
+        $("toastBanner").className = "toast";
+      }
+
+      function getRepo() {
+        return ($("repoInput").value || "").trim() || DEFAULT_REPO;
+      }
+
+      function getPat() {
+        return ($("patInput").value || "").trim();
+      }
+
+      function buildHeaders(rawMode = false) {
+        const pat = getPat();
+        const hdrs = {
+          Accept: rawMode ? "application/vnd.github.raw+json" : "application/vnd.github+json",
+          "X-GitHub-Api-Version": "2022-11-28"
+        };
+        if (pat) {
+          hdrs.Authorization = `Bearer ${pat}`;
+        }
+        return hdrs;
+      }
+
+      function updateConnectionBadge() {
+        const hasCreds = Boolean(getRepo() && getPat());
+        $("connDot").className = hasCreds ? "dot ok" : "dot warn";
+        $("settingsBtnLabel").textContent = hasCreds ? "Connected" : "Settings";
+      }
+
+      function setMode(mode) {
+        state.mode = mode;
+        const cfg = MODE_CONFIG[mode] || MODE_CONFIG.remix;
+        $("activeModeBadge").textContent = `Mode: ${cfg.label}`;
+
+        document.querySelectorAll(".mode-tab").forEach((btn) => {
+          btn.classList.toggle("active", btn.dataset.mode === mode);
         });
-        if (!res.ok) throw new Error(`GitHub API ${res.status}: ${await res.text()}`);
-        $("status").textContent = `Dispatched ${filename} (${$("genre").value}) cleanly. Check Recent Swarm Runs or SUMMARY.md shortly.`;
-      } catch (err) { $("status").textContent = `Error: ${err.message}`; }
-    }
-    async function loadFile(path) {
-      try {
-        const repo = $("repo").value.trim();
-        if (!repo) throw new Error("Enter your repo first.");
-        $("output").textContent = `Loading ${path}...`;
-        const res = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
-          headers: { ...headers(), Accept: "application/vnd.github.raw+json" }
+
+        $("filenameFieldWrap").classList.toggle("hidden", !cfg.showFilename);
+        $("filenameReqBadge").textContent = cfg.requireFilename ? "Required" : "Optional";
+        $("flowBuilderBox").classList.toggle("hidden", mode !== "flow");
+        $("flowUrlFieldWrap").classList.toggle("hidden", !cfg.showFlow);
+        $("tutorialUrlFieldWrap").classList.toggle("hidden", !cfg.showTutorial);
+
+        document.querySelectorAll(".engine-card").forEach((card) => {
+          const eng = card.dataset.engine;
+          card.classList.toggle("dimmed", !cfg.preferredEngines.includes(eng));
         });
-        if (!res.ok) throw new Error(`${path} returned HTTP ${res.status} (file may not exist yet).`);
-        $("output").textContent = await res.text();
-      } catch (err) { $("output").textContent = `Error: ${err.message}`; }
-    }
-    async function loadRecentRuns() {
-      try {
-        const repo = $("repo").value.trim();
-        if (!repo) throw new Error("Enter your repo first.");
-        $("output").textContent = "Fetching recent swarm_dispatch.yml runs...";
-        const res = await fetch(
-          `https://api.github.com/repos/${repo}/actions/workflows/swarm_dispatch.yml/runs?per_page=5`,
-          { headers: headers() }
-        );
-        if (!res.ok) throw new Error(`GitHub Actions API returned HTTP ${res.status}.`);
-        const data = await res.json();
-        const runs = data.workflow_runs || [];
+
+        setEngine(cfg.defaultEngine);
+        refreshLyriaPrompt();
+      }
+
+      function setGenre(genre) {
+        state.genre = genre;
+        const preset = GENRE_PRESETS[genre] || GENRE_PRESETS.uk_garage;
+        $("genreMeta").textContent = `${preset.bpm} BPM · ${preset.swing}% swing`;
+        document.querySelectorAll("#genreChips .chip").forEach((chip) => {
+          chip.classList.toggle("active", chip.dataset.genre === genre);
+        });
+        refreshLyriaPrompt();
+      }
+
+      function setEngine(engine) {
+        state.engine = engine;
+        $("selectedEngineBadge").textContent = engine;
+        document.querySelectorAll(".engine-card").forEach((card) => {
+          card.classList.toggle("active", card.dataset.engine === engine);
+        });
+        $("mrt3Controls").classList.toggle("hidden", engine !== "magenta_rt3_layer");
+        $("symbolicControls").classList.toggle("hidden", engine !== "symbolic_music_skill");
+      }
+
+      function setMrt3Role(role) {
+        state.mrt3Role = role;
+        document.querySelectorAll("#mrt3RoleChips .chip").forEach((chip) => {
+          chip.classList.toggle("active", chip.dataset.role === role);
+        });
+      }
+
+      function refreshLyriaPrompt() {
+        const preset = GENRE_PRESETS[state.genre] || GENRE_PRESETS.uk_garage;
+        $("lyriaPromptOutput").textContent = preset.lyria;
+      }
+
+      async function copyText(text, label) {
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast(`Copied ${label} to clipboard.`, "ok");
+        } catch (_err) {
+          showToast(`Could not access clipboard; select and copy ${label} manually.`, "err");
+        }
+      }
+
+      function renderStrudelModal() {
+        const container = $("strudelPatternsContainer");
+        container.innerHTML = "";
+        Object.entries(GENRE_PRESETS).forEach(([key, preset]) => {
+          const card = document.createElement("div");
+          card.className = "pattern-card";
+          card.innerHTML = `
+            <div class="history-top">
+              <strong>${preset.label} (${preset.bpm} BPM · ${preset.key})</strong>
+              <button type="button" class="btn btn-emerald" data-copy-strudel="${key}" style="padding:4px 10px;font-size:0.74rem;">Copy Pattern</button>
+            </div>
+            <pre class="pattern-code"></pre>
+          `;
+          card.querySelector(".pattern-code").textContent = preset.strudel;
+          card.querySelector("[data-copy-strudel]").addEventListener("click", () => {
+            copyText(preset.strudel, `${preset.label} Strudel pattern`);
+          });
+          container.appendChild(card);
+        });
+      }
+
+      function updateStepper(stageIndex, mode) {
+        // mode: "idle" | "running" | "completed" | "failed"
+        document.querySelectorAll("#pipelineStepper .step-node").forEach((node) => {
+          const idx = Number(node.dataset.step);
+          node.classList.remove("done", "active", "failed");
+          if (mode === "completed") {
+            node.classList.add("done");
+          } else if (mode === "running") {
+            if (idx < stageIndex) node.classList.add("done");
+            else if (idx === stageIndex) node.classList.add("active");
+          } else if (mode === "failed") {
+            if (idx < stageIndex) node.classList.add("done");
+            else if (idx === stageIndex) node.classList.add("failed");
+          }
+        });
+      }
+
+      function resolveArtifactLinks(doc) {
+        const out = doc.output_artifacts || {};
+        const all = out.all || {};
+        const short = doc.artifacts || {};
+        return {
+          status: out.drive_output_status || short.status || null,
+          mp3: out.drive_output_mp3_link || all.drive_output_mp3_link || short.mp3_link || null,
+          aiff: out.drive_output_link || all.drive_output_link || short.aiff_link || null,
+          midi: out.midi_link || all.drive_output_midi_link || short.midi_link || null,
+          stems: out.stems_link || all.drive_output_stems_link || short.stems_link || null
+        };
+      }
+
+      function renderLatestStatus(doc) {
+        if (!doc || typeof doc !== "object") return;
+
+        // Top Live Status Pill
+        const lr = doc.live_readiness || {};
+        const readyServices = ["drive", "b2", "neon", "gemini", "modal"].filter((k) => lr[k]);
+        const spend = typeof doc.estimated_cost_usd === "number" ? doc.estimated_cost_usd.toFixed(2) : "0.00";
+        const isOk = doc.status === "completed";
+        const isFail = doc.status === "failed";
+        $("liveStatusDot").className = isOk ? "dot ok" : isFail ? "dot err" : "dot warn";
+        $("liveStatusText").textContent =
+          `$${spend}/mo · ${readyServices.length}/5 cloud live · ${doc.status || "ready"}`;
+
+        // Metrics Grid
+        const dsp = doc.dsp_physics || {};
+        const engUsed = doc.engine_used || doc.engine_requested || "—";
+        $("metricEngineBadge").textContent = engUsed;
+        $("mBpm").textContent = dsp.bpm != null ? `${Number(dsp.bpm).toFixed(2)}` : "—";
+        $("mGenre").textContent = `Genre: ${doc.target_genre || "—"}`;
+        $("mKey").textContent = dsp.key_camelot || "—";
+        $("mMusicalKey").textContent = dsp.key_musical || "—";
+        $("mSwing").textContent = dsp.swing_ratio_pct != null ? `${Number(dsp.swing_ratio_pct).toFixed(1)}%` : "—";
+        $("mFile").textContent = doc.original_filename || "—";
+        $("mLufs").textContent = dsp.integrated_lufs != null ? `${Number(dsp.integrated_lufs).toFixed(2)}` : "—";
+        $("mPeak").textContent = dsp.true_peak_dbtp != null ? `${Number(dsp.true_peak_dbtp).toFixed(2)}` : "—";
+        $("mSub").textContent =
+          dsp.sub_mono_correlation_120hz != null ? Number(dsp.sub_mono_correlation_120hz).toFixed(4) : "—";
+
+        // Neural Synthesis Strip
+        const ns = doc.neural_synthesis || {};
+        $("mSynthNote").textContent = ns.note ? `Synthesis: ${ns.note}` : `Model mode: ${ns.model_mode || "—"}`;
+        const nsBadge = $("mSynthStatusBadge");
+        nsBadge.textContent = ns.status || "—";
+        nsBadge.className = `micro-badge ${ns.status === "completed" ? "ok" : ns.status === "fallback" ? "warn" : "cyan"}`;
+
+        // Failure Box
+        const failBox = $("mFailureBox");
+        if (doc.error) {
+          failBox.textContent = `Error: ${doc.error}`;
+          failBox.classList.remove("hidden");
+        } else {
+          failBox.classList.add("hidden");
+        }
+
+        // 3-Gate Critic Card
+        const critic = doc.critic_gates || null;
+        if (critic) {
+          const comp = Number(critic.composite_score || 0);
+          const pct = Math.max(0, Math.min(100, Math.round(comp * 100)));
+          $("criticCompositeText").textContent = `Composite: ${comp.toFixed(4)} (${pct}%)`;
+          $("criticCompositeText").className = `micro-badge ${critic.accepted ? "ok" : "warn"}`;
+          $("criticBarFill").style.width = `${pct}%`;
+          $("cDspPass").textContent = critic.dsp_hard_pass ? "PASS" : "FAIL";
+          $("cDspPass").style.color = critic.dsp_hard_pass ? "var(--emerald)" : "var(--rose)";
+          $("cClap2").textContent =
+            `${Number(critic.clap2_anchor_sim || 0).toFixed(2)} / ${Number(critic.clap2_text_sim || 0).toFixed(2)}`;
+          $("cGemini").textContent =
+            critic.gemini_structure_score != null
+              ? Number(critic.gemini_structure_score).toFixed(2)
+              : critic.gemini_fallback_note
+                ? "Fallback"
+                : "Skipped";
+          $("criticFeedback").textContent =
+            critic.feedback || critic.gemini_fallback_note || "All active critic gates evaluated.";
+        } else {
+          $("criticCompositeText").textContent = "Composite: —";
+          $("criticBarFill").style.width = "0%";
+          $("cDspPass").textContent = "—";
+          $("cClap2").textContent = "—";
+          $("cGemini").textContent = "—";
+          $("criticFeedback").textContent = "Critic evaluation pending or skipped.";
+        }
+
+        // Output Buttons
+        const links = resolveArtifactLinks(doc);
+        const setLinkBtn = (id, url) => {
+          const el = $(id);
+          if (url) {
+            el.href = url;
+            el.classList.remove("hidden");
+          } else {
+            el.href = "#";
+            el.classList.add("hidden");
+          }
+        };
+        setLinkBtn("btnPlayMp3", links.mp3);
+        setLinkBtn("btnDownloadAiff", links.aiff);
+        setLinkBtn("btnDownloadMidi", links.midi);
+        setLinkBtn("btnDownloadStems", links.stems);
+
+        const anyLink = Boolean(links.mp3 || links.aiff || links.midi || links.stems);
+        $("outputEmptyNote").classList.toggle("hidden", anyLink);
+        $("outputStatusBadge").textContent = links.status || (anyLink ? "ready" : "none");
+        $("outputStatusBadge").className = `micro-badge ${anyLink ? "ok" : ""}`;
+
+        // Update stepper if not actively polling an in-progress action
+        if (!state.pollingActive) {
+          if (doc.status === "completed") {
+            updateStepper(4, "completed");
+            $("runStateBadge").textContent = "Completed";
+            $("runStateBadge").className = "micro-badge ok";
+          } else if (doc.status === "failed") {
+            updateStepper(2, "failed");
+            $("runStateBadge").textContent = "Failed";
+            $("runStateBadge").className = "micro-badge err";
+          }
+          $("pollInfo").textContent = `Updated ${doc.updated_utc || "—"}`;
+        }
+      }
+
+      function renderRunHistory(historyDoc) {
+        const list = $("historyList");
+        const runs = Array.isArray(historyDoc)
+          ? historyDoc
+          : Array.isArray(historyDoc && historyDoc.runs)
+            ? historyDoc.runs
+            : [];
+        $("historyCountBadge").textContent = `${runs.length} run${runs.length === 1 ? "" : "s"}`;
+
         if (runs.length === 0) {
-          $("output").textContent = "No swarm_dispatch.yml runs recorded yet.";
+          list.innerHTML = '<div class="metric-sub">No recent runs recorded in docs/run_history.json.</div>';
           return;
         }
-        $("output").textContent = runs
-          .map((r) => `#${r.run_number} | ${r.status}/${r.conclusion || "pending"} | ${r.event} | ${r.created_at}\n${r.html_url}`)
-          .join("\n\n");
-      } catch (err) { $("output").textContent = `Error: ${err.message}`; }
-    }
+
+        list.innerHTML = "";
+        runs.forEach((run) => {
+          const links = resolveArtifactLinks(run);
+          const bpm = run.dsp_physics && run.dsp_physics.bpm != null ? `${Number(run.dsp_physics.bpm).toFixed(1)} BPM` : "—";
+          const statusCls = run.status === "completed" ? "ok" : run.status === "failed" ? "err" : "warn";
+          const item = document.createElement("div");
+          item.className = "history-item";
+
+          const top = document.createElement("div");
+          top.className = "history-top";
+
+          const left = document.createElement("div");
+          left.innerHTML = `<strong>${run.original_filename || "untitled"}</strong> · <span style="color:var(--muted)">${run.target_genre || "—"} · ${bpm}</span>`;
+
+          const badges = document.createElement("div");
+          badges.style.display = "flex";
+          badges.style.gap = "5px";
+          badges.innerHTML = `
+            <span class="micro-badge cyan">${run.engine_used || run.engine_requested || "—"}</span>
+            <span class="micro-badge ${statusCls}">${run.status || "—"}</span>
+          `;
+          top.appendChild(left);
+          top.appendChild(badges);
+          item.appendChild(top);
+
+          const meta = document.createElement("div");
+          meta.className = "history-links";
+          const tsSpan = document.createElement("span");
+          tsSpan.style.color = "var(--dim)";
+          tsSpan.textContent = run.updated_utc || "";
+          meta.appendChild(tsSpan);
+
+          if (links.mp3) {
+            const a = document.createElement("a");
+            a.href = links.mp3;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.textContent = "MP3 ↗";
+            meta.appendChild(a);
+          }
+          if (links.aiff) {
+            const a = document.createElement("a");
+            a.href = links.aiff;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.textContent = "AIFF ↗";
+            meta.appendChild(a);
+          }
+          if (links.midi) {
+            const a = document.createElement("a");
+            a.href = links.midi;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.textContent = "MIDI ↗";
+            meta.appendChild(a);
+          }
+          if (links.stems) {
+            const a = document.createElement("a");
+            a.href = links.stems;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.textContent = "Stems ↗";
+            meta.appendChild(a);
+          }
+          item.appendChild(meta);
+          list.appendChild(item);
+        });
+      }
+
+      async function fetchRepoFileRaw(repoPath) {
+        const repo = getRepo();
+        const pat = getPat();
+        if (pat) {
+          const res = await fetch(
+            `https://api.github.com/repos/${repo}/contents/${repoPath}?ref=main`,
+            { headers: buildHeaders(true), cache: "no-store" }
+          );
+          if (!res.ok) throw new Error(`${repoPath} HTTP ${res.status}`);
+          return await res.text();
+        }
+        // Fallback for public GitHub Pages relative read when PAT is not entered yet
+        const relPath = repoPath.replace(/^docs\//, "./");
+        const relRes = await fetch(relPath, { cache: "no-store" });
+        if (!relRes.ok) throw new Error(`${repoPath} HTTP ${relRes.status} (enter PAT in Settings for private repos)`);
+        return await relRes.text();
+      }
+
+      async function loadTelemetryFiles() {
+        try {
+          const latestText = await fetchRepoFileRaw("docs/latest_status.json");
+          renderLatestStatus(JSON.parse(latestText));
+        } catch (err) {
+          $("liveStatusText").textContent = "$0/mo Guardrail · Connect PAT in Settings";
+          $("pollInfo").textContent = err.message;
+        }
+        try {
+          const histText = await fetchRepoFileRaw("docs/run_history.json");
+          renderRunHistory(JSON.parse(histText));
+        } catch (_err) {
+          // Optional if first run has not committed history yet
+        }
+      }
+
+      function stopPolling() {
+        if (state.pollTimer) {
+          clearInterval(state.pollTimer);
+          state.pollTimer = null;
+        }
+        state.pollingActive = false;
+      }
+
+      async function pollWorkflowRunsOnce() {
+        const repo = getRepo();
+        const pat = getPat();
+        if (!pat) return;
+
+        try {
+          const res = await fetch(
+            `https://api.github.com/repos/${repo}/actions/workflows/swarm_dispatch.yml/runs?per_page=10`,
+            { headers: buildHeaders(false), cache: "no-store" }
+          );
+          if (!res.ok) throw new Error(`Actions API HTTP ${res.status}`);
+          const data = await res.json();
+          const runs = data.workflow_runs || [];
+          if (runs.length === 0) return;
+
+          const latest = runs[0];
+          const runLink = $("activeRunLink");
+          runLink.href = latest.html_url || "#";
+          runLink.classList.remove("hidden");
+
+          if (latest.status === "queued" || latest.status === "in_progress") {
+            const elapsedSec = Math.max(
+              0,
+              Math.round((Date.now() - new Date(latest.created_at).getTime()) / 1000)
+            );
+            const activeIdx =
+              latest.status === "queued" ? 0 : elapsedSec < 25 ? 1 : elapsedSec < 45 ? 2 : 3;
+            updateStepper(activeIdx, "running");
+            $("runStateBadge").textContent = `${latest.status} (#${latest.run_number})`;
+            $("runStateBadge").className = "micro-badge cyan";
+            $("liveStatusDot").className = "dot busy";
+            $("pollInfo").textContent = `Polling every 10s · Run #${latest.run_number} (${elapsedSec}s)`;
+          } else {
+            stopPolling();
+            const ok = latest.conclusion === "success";
+            updateStepper(ok ? 4 : 2, ok ? "completed" : "failed");
+            $("runStateBadge").textContent = `${latest.conclusion || latest.status} (#${latest.run_number})`;
+            $("runStateBadge").className = `micro-badge ${ok ? "ok" : "err"}`;
+            $("pollInfo").textContent = `Run #${latest.run_number} finished (${latest.conclusion || latest.status})`;
+            await loadTelemetryFiles();
+          }
+        } catch (err) {
+          $("pollInfo").textContent = `Poll error: ${err.message}`;
+        }
+      }
+
+      function startPolling() {
+        stopPolling();
+        state.pollingActive = true;
+        updateStepper(0, "running");
+        $("runStateBadge").textContent = "Queued";
+        $("runStateBadge").className = "micro-badge cyan";
+        pollWorkflowRunsOnce();
+        state.pollTimer = setInterval(pollWorkflowRunsOnce, 10000);
+      }
+
+      async function launchCloudJob() {
+        hideToast();
+        const repo = getRepo();
+        const pat = getPat();
+        if (!repo || !pat) {
+          $("settingsDrawer").classList.add("open");
+          showToast("Open Settings and save your GitHub Repo & Fine-Grained PAT first.", "err");
+          return;
+        }
+        if (!$("rightsToggle").checked) {
+          showToast("Rights attestation must be confirmed before launching a cloud job.", "err");
+          return;
+        }
+
+        const cfg = MODE_CONFIG[state.mode] || MODE_CONFIG.remix;
+        let filename = ($("filenameInput").value || "").trim();
+        if (cfg.requireFilename && !filename) {
+          showToast("Enter the filename inside Google Drive /Input before launching.", "err");
+          return;
+        }
+        if (!filename) {
+          filename = `original_${state.genre}.wav`;
+        }
+
+        const payload = {
+          original_filename: filename,
+          target_genre: state.genre,
+          rights_attestation_confirmed: true,
+          is_private_unreleased: Boolean($("privateToggle").checked),
+          tutorial_youtube_url: ($("tutorialUrlInput").value || "").trim(),
+          engine: state.engine,
+          flow_music_source_url: ($("flowUrlInput").value || "").trim(),
+          creative_prompt: ($("creativePromptInput").value || "").trim(),
+          studio_mode: state.mode,
+          source: "audio_swarm_studio"
+        };
+
+        if (state.engine === "magenta_rt3_layer") {
+          payload.mrt3_role = state.mrt3Role;
+          payload.mrt3_mirror = Number(state.mrt3Mirror);
+        }
+        if (state.engine === "symbolic_music_skill") {
+          payload.export_stems_and_midi = Boolean($("exportStemsMidiCheck").checked);
+        }
+
+        const btn = $("launchBtn");
+        btn.disabled = true;
+        btn.textContent = "Dispatching to GitHub Actions...";
+
+        try {
+          const res = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
+            method: "POST",
+            headers: { ...buildHeaders(false), "Content-Type": "application/json" },
+            body: JSON.stringify({
+              event_type: "new_track_ingest",
+              client_payload: payload
+            })
+          });
+          if (!res.ok) {
+            const errBody = await res.text();
+            throw new Error(`GitHub API ${res.status}: ${errBody || res.statusText}`);
+          }
+          showToast(
+            `Dispatched ${filename} (${state.genre} · ${state.engine}). Auto-polling pipeline every 10s.`,
+            "ok"
+          );
+          setTimeout(startPolling, 2500);
+        } catch (err) {
+          showToast(`Dispatch failed: ${err.message}`, "err");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "Launch Cloud Job";
+        }
+      }
+
+      async function loadRawLog(path) {
+        $("rawLogOutput").textContent = `Loading ${path}...`;
+        try {
+          $("rawLogOutput").textContent = await fetchRepoFileRaw(path);
+        } catch (err) {
+          $("rawLogOutput").textContent = `Error: ${err.message}`;
+        }
+      }
+
+      async function loadRawRuns() {
+        $("rawLogOutput").textContent = "Loading recent swarm_dispatch.yml runs...";
+        try {
+          const repo = getRepo();
+          const res = await fetch(
+            `https://api.github.com/repos/${repo}/actions/workflows/swarm_dispatch.yml/runs?per_page=10`,
+            { headers: buildHeaders(false), cache: "no-store" }
+          );
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          const runs = data.workflow_runs || [];
+          $("rawLogOutput").textContent = runs.length
+            ? runs
+                .map(
+                  (r) =>
+                    `#${r.run_number} | ${r.status}/${r.conclusion || "pending"} | ${r.event} | ${r.created_at}\n${r.html_url}`
+                )
+                .join("\n\n")
+            : "No swarm_dispatch.yml runs found.";
+        } catch (err) {
+          $("rawLogOutput").textContent = `Error: ${err.message}`;
+        }
+      }
+
+      window.addEventListener("DOMContentLoaded", () => {
+        $("repoInput").value = localStorage.getItem("cas_repo") || DEFAULT_REPO;
+        $("patInput").value = localStorage.getItem("cas_pat") || "";
+        updateConnectionBadge();
+        renderStrudelModal();
+        setMode("remix");
+        setGenre("uk_garage");
+
+        $("settingsToggleBtn").addEventListener("click", () => {
+          $("settingsDrawer").classList.toggle("open");
+        });
+        $("saveCredsBtn").addEventListener("click", () => {
+          localStorage.setItem("cas_repo", getRepo());
+          localStorage.setItem("cas_pat", getPat());
+          updateConnectionBadge();
+          $("settingsDrawer").classList.remove("open");
+          showToast("Connection saved in browser localStorage only.", "ok");
+          loadTelemetryFiles();
+          pollWorkflowRunsOnce();
+        });
+        $("clearCredsBtn").addEventListener("click", () => {
+          localStorage.removeItem("cas_pat");
+          $("patInput").value = "";
+          updateConnectionBadge();
+          showToast("Cleared saved PAT from this browser.", "info");
+        });
+        $("toastCloseBtn").addEventListener("click", hideToast);
+        $("refreshBtn").addEventListener("click", () => {
+          loadTelemetryFiles();
+          pollWorkflowRunsOnce();
+          showToast("Synced latest Studio telemetry.", "info");
+        });
+
+        document.querySelectorAll(".mode-tab").forEach((btn) => {
+          btn.addEventListener("click", () => setMode(btn.dataset.mode));
+        });
+        document.querySelectorAll("#genreChips .chip").forEach((chip) => {
+          chip.addEventListener("click", () => setGenre(chip.dataset.genre));
+        });
+        document.querySelectorAll(".engine-card").forEach((card) => {
+          card.addEventListener("click", () => setEngine(card.dataset.engine));
+        });
+        document.querySelectorAll("#mrt3RoleChips .chip").forEach((chip) => {
+          chip.addEventListener("click", () => setMrt3Role(chip.dataset.role));
+        });
+        $("mrt3MirrorSlider").addEventListener("input", (e) => {
+          state.mrt3Mirror = Number(e.target.value);
+          $("mrt3MirrorVal").textContent = state.mrt3Mirror.toFixed(2);
+        });
+
+        $("copyLyriaPromptBtn").addEventListener("click", () => {
+          copyText($("lyriaPromptOutput").textContent, "Lyria 3.5 Club Prompt");
+        });
+        $("applyLyriaPromptBtn").addEventListener("click", () => {
+          $("creativePromptInput").value = $("lyriaPromptOutput").textContent;
+          showToast("Applied Lyria 3.5 prompt to Creative Prompt.", "ok");
+        });
+
+        $("openStrudelBtn").addEventListener("click", () => {
+          $("strudelModal").classList.add("open");
+        });
+        $("closeStrudelBtn").addEventListener("click", () => {
+          $("strudelModal").classList.remove("open");
+        });
+        $("strudelModal").addEventListener("click", (e) => {
+          if (e.target === $("strudelModal")) $("strudelModal").classList.remove("open");
+        });
+
+        $("launchBtn").addEventListener("click", launchCloudJob);
+        $("loadSummaryBtn").addEventListener("click", () => loadRawLog("SUMMARY.md"));
+        $("loadBuildLogBtn").addEventListener("click", () => loadRawLog("BUILD_LOG.md"));
+        $("loadRawRunsBtn").addEventListener("click", loadRawRuns);
+
+        loadTelemetryFiles();
+        if (getPat()) {
+          pollWorkflowRunsOnce();
+        }
+      });
+    })();
   </script>
 </body>
 </html>

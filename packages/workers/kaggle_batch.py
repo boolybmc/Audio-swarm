@@ -10,7 +10,18 @@ from typing import Any
 
 import yaml  # type: ignore[import-untyped]
 
-DEFAULT_COMPUTE_POLICY_PATH = Path(__file__).resolve().parents[2] / "config" / "compute_policy.yaml"
+
+def _resolve_config_path(filename: str, *, anchor_file: str | Path = __file__) -> Path:
+    """Resolve `config/<filename>` by walking ancestors without fixed `parents[N]` indexing."""
+    resolved = Path(anchor_file).resolve()
+    for base in (resolved.parent, *resolved.parents):
+        candidate = base / "config" / filename
+        if candidate.is_file():
+            return candidate
+    return Path("/root/config") / filename
+
+
+DEFAULT_COMPUTE_POLICY_PATH = _resolve_config_path("compute_policy.yaml")
 
 
 class KagglePolicyViolationError(ValueError):
@@ -47,6 +58,8 @@ class KaggleBatchSpec:
 def load_kaggle_policy(policy_path: Path | None = None) -> KaggleBatchPolicy:
     """Load `providers.kaggle_cli_batch` from `config/compute_policy.yaml`."""
     resolved = policy_path if policy_path is not None else DEFAULT_COMPUTE_POLICY_PATH
+    if policy_path is None and not resolved.is_file():
+        return KaggleBatchPolicy()
     raw: dict[str, Any] = yaml.safe_load(resolved.read_text(encoding="utf-8")) or {}
     cfg = raw.get("providers", {}).get("kaggle_cli_batch", {})
     workloads = tuple(

@@ -407,6 +407,10 @@ def test_modal_worker_image_installs_httpx_and_all_transitive_third_party_import
             recorded_ops.append(("add_local_file", args, kwargs))
             return self
 
+        def add_local_dir(self, *args: Any, **kwargs: Any) -> _RecordingImage:
+            recorded_ops.append(("add_local_dir", args, kwargs))
+            return self
+
     class _FakeImageClass:
         @staticmethod
         def debian_slim(**kwargs: Any) -> _RecordingImage:
@@ -458,6 +462,14 @@ def test_modal_worker_image_installs_httpx_and_all_transitive_third_party_import
     ]
     assert mount_indices, "Modal image must mount local python source 'packages'"
     assert mount_indices[0] > last_pip_idx
+    config_mount_indices = [
+        i
+        for i, (op, _args, kwargs) in enumerate(recorded_ops)
+        if op in ("add_local_dir", "add_local_file")
+        and str(kwargs.get("remote_path", "")).startswith("/root/config")
+    ]
+    assert config_mount_indices, "Modal image must mount config/ at /root/config"
+    assert config_mount_indices[0] > last_pip_idx
 
     # Normalize installed distribution names -> importable top-level package names
     dist_to_import = {"pyyaml": "yaml"}
@@ -771,3 +783,62 @@ def test_modal_worker_selectable_engines_and_bounded_cold_init_budget(
     assert meta_bounded["fallback_reason"] == "cold_init_budget_exceeded_0.05s"
     logs = capsys.readouterr().out
     assert "exceeded 0.05s budget" in logs
+
+
+def test_modal_worker_safe_config_path_resolution_from_shallow_container_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify Modal workers never crash with IndexError when mounted at `/root/modal_worker.py`."""
+    import packages.workers.colab_manual as colab_mod
+    import packages.workers.hf_zerogpu as hf_mod
+    import packages.workers.kaggle_batch as kaggle_mod
+
+    # 1. Shallow container paths (len(parents) <= 2) must never raise IndexError
+    shallow_root = modal_worker_module._resolve_config_path(
+        "compute_policy.yaml",
+        anchor_file="/root/modal_worker.py",
+    )
+    assert shallow_root == Path("/root/config/compute_policy.yaml")
+
+    shallow_top = modal_worker_module._resolve_config_path(
+        "compute_policy.yaml",
+        anchor_file="/modal_worker.py",
+    )
+    assert shallow_top == Path("/root/config/compute_policy.yaml")
+
+    # 2. Finds config/compute_policy.yaml next to anchor when present (e.g., /root/config/)
+    fake_root = tmp_path / "container_root"
+    (fake_root / "config").mkdir(parents=True)
+    cfg_file = fake_root / "config" / "compute_policy.yaml"
+    cfg_file.write_text("providers:\n  modal_starter:\n    default_gpu: L4\n", encoding="utf-8")
+    found = modal_worker_module._resolve_config_path(
+        "compute_policy.yaml",
+        anchor_file=fake_root / "modal_worker.py",
+    )
+    assert found == cfg_file
+
+    # 3. Missing config file inside container gracefully falls back to safe $0/month defaults
+    missing_path = tmp_path / "nonexistent" / "compute_policy.yaml"
+    monkeypatch.setattr(modal_worker_module, "DEFAULT_COMPUTE_POLICY_PATH", missing_path)
+    monkeypatch.setattr(hf_mod, "DEFAULT_COMPUTE_POLICY_PATH", missing_path)
+    monkeypatch.setattr(colab_mod, "DEFAULT_COMPUTE_POLICY_PATH", missing_path)
+    monkeypatch.setattr(kaggle_mod, "DEFAULT_COMPUTE_POLICY_PATH", missing_path)
+
+    modal_pol = modal_worker_module.load_modal_policy()
+    assert modal_pol.default_gpu == "L4"
+    assert modal_pol.scaledown_window_sec == 15
+    assert modal_pol.max_concurrent_jobs == 2
+    assert modal_pol.soft_cap_usd == 28.0
+    assert hf_mod.load_hf_zerogpu_policy().daily_free_minutes == 5.0
+    assert colab_mod.load_colab_policy().headless_automation is False
+    assert kaggle_mod.load_kaggle_policy().max_session_seconds == 7200
+
+    # 4. Static scan: zero unsafe `parents[2]` (or fixed `parents[N]`) indexing in packages/workers/
+    workers_dir = Path(__file__).resolve().parents[2] / "packages" / "workers"
+    for py_file in workers_dir.glob("*.py"):
+        source = py_file.read_text(encoding="utf-8")
+        assert "parents[2]" not in source, f"Found unsafe parents[2] in {py_file}"
+        assert not re.search(r"parents\[\d+\]", source), (
+            f"Found unsafe fixed parents[N] indexing in {py_file}"
+        )
