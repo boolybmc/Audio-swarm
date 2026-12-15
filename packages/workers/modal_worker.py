@@ -30,6 +30,19 @@ MODAL_SYNTH_FUNCTION_NAME = "synthesize_remix"
 MODAL_MODELS_VOLUME_NAME = "audio-swarm-models-cache"
 MODAL_MODELS_CACHE_MOUNT = "/models_cache"
 MODAL_DEFAULT_TIMEOUT_SEC = 600
+MODAL_STARTUP_TIMEOUT_SEC = 180
+MODAL_BASE_PIP_PACKAGES: tuple[str, ...] = (
+    "boto3>=1.35",
+    "numpy>=1.26",
+    "scipy>=1.14",
+    "soundfile>=0.12",
+    "pydantic>=2.9",
+    "pyyaml>=6.0",
+    "torch>=2.4",
+    "torchaudio>=2.4",
+    "huggingface_hub>=0.26",
+)
+MODAL_EXTRA_PIP_PACKAGES: tuple[str, ...] = ("httpx>=0.27",)
 
 modal: Any = None
 try:
@@ -239,6 +252,7 @@ def build_modal_deploy_spec(policy_path: Path | None = None) -> dict[str, Any]:
         "volume_mount": primary.volume_v2_cache_mount,
         "volume_version": 2,
         "timeout": MODAL_DEFAULT_TIMEOUT_SEC,
+        "startup_timeout": MODAL_STARTUP_TIMEOUT_SEC,
         "region": None,
         "shared_endpoint": False,
         "use_sandbox": False,
@@ -558,17 +572,8 @@ def _build_modal_runtime_objects() -> tuple[Any, Any, Any]:
     image = (
         modal.Image.debian_slim(python_version="3.12")
         .apt_install("ffmpeg", "rubberband-cli", "libsndfile1")
-        .pip_install(
-            "boto3>=1.35",
-            "numpy>=1.26",
-            "scipy>=1.14",
-            "soundfile>=0.12",
-            "pydantic>=2.9",
-            "pyyaml>=6.0",
-            "torch>=2.4",
-            "torchaudio>=2.4",
-            "huggingface_hub>=0.26",
-        )
+        .pip_install(*MODAL_BASE_PIP_PACKAGES)
+        .pip_install(*MODAL_EXTRA_PIP_PACKAGES)
         .add_local_python_source("packages")
     )
     if DEFAULT_COMPUTE_POLICY_PATH.is_file():
@@ -613,6 +618,7 @@ if app is not None and models_volume is not None and modal_image is not None:
         max_containers=_DEPLOY_SPEC["max_containers"],
         volumes={_DEPLOY_SPEC["volume_mount"]: models_volume},
         timeout=_DEPLOY_SPEC["timeout"],
+        startup_timeout=_DEPLOY_SPEC["startup_timeout"],
     )(_synthesize_remix_entrypoint)
 else:  # pragma: no cover - CPU/hub fallback when `modal` SDK is absent
     synthesize_remix = _synthesize_remix_entrypoint

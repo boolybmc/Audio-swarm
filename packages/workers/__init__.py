@@ -24,9 +24,12 @@ from packages.workers.kaggle_batch import (
 )
 from packages.workers.modal_worker import (
     MODAL_APP_NAME,
+    MODAL_BASE_PIP_PACKAGES,
     MODAL_DEFAULT_TIMEOUT_SEC,
+    MODAL_EXTRA_PIP_PACKAGES,
     MODAL_MODELS_CACHE_MOUNT,
     MODAL_MODELS_VOLUME_NAME,
+    MODAL_STARTUP_TIMEOUT_SEC,
     MODAL_SYNTH_FUNCTION_NAME,
     ModalCredentials,
     ModalPolicyViolationError,
@@ -45,9 +48,12 @@ from packages.workers.modal_worker import (
 
 __all__ = [
     "MODAL_APP_NAME",
+    "MODAL_BASE_PIP_PACKAGES",
     "MODAL_DEFAULT_TIMEOUT_SEC",
+    "MODAL_EXTRA_PIP_PACKAGES",
     "MODAL_MODELS_CACHE_MOUNT",
     "MODAL_MODELS_VOLUME_NAME",
+    "MODAL_STARTUP_TIMEOUT_SEC",
     "MODAL_SYNTH_FUNCTION_NAME",
     "ColabManualBundle",
     "ColabPolicyViolationError",
