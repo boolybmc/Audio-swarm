@@ -213,3 +213,20 @@
   - `uv run --no-sync mypy packages/`: `Success: no issues found in 41 source files` (exit 0)
   - `uv run --no-sync pytest tests/unit tests/contracts -q`: `135 passed, 11 warnings in 21.72s` (exit 0)
 - **Next Task:** Confirm and commit/push `fix/gemini-35-and-modal-timeout`, merge into `main`, redeploy `audio-swarm-synth` via `.github/workflows/deploy_modal.yml`, and re-run `swarm_dispatch.yml` to verify live Modal L4 synthesis and `gemini-3.5-flash-lite` Gate 3 scoring in `SUMMARY.md`.
+
+### Pass 1 Backend — Neon Resilience, Selectable Engines, Bounded Modal Init & Studio JSON Telemetry (`2026-12-15T06:27:29Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High)
+- **Branch:** `feat/pass1-neon-resilience-engines-telemetry` (paused for confirmation before committing and merging)
+- **Files Modified / Deleted:**
+  - `packages/hive_mind/store.py` & `packages/hive_mind/__init__.py` — eliminated persistent idle `ConnectionPool(min_size=1)` sockets across Neon's 5-minute auto-suspend boundary by switching `HiveMindStore` & `AsyncHiveMindStore` to short-lived per-operation connections with `build_neon_conninfo` (`connect_timeout=15`, `keepalives=1`, `keepalives_idle=30`, `keepalives_interval=10`, `keepalives_count=3`), closed-connection detection, and 1 clean automatic reconnect retry on `OperationalError` / `InterfaceError` / SSL drops (`is_transient_connection_error`).
+  - `packages/mcp_gdrive_byos/b2_staging.py` — configured explicit bounded botocore `Config(connect_timeout=15, read_timeout=60, retries={"max_attempts": 2, "mode": "standard"})` on live B2 S3 clients.
+  - `packages/workers/modal_worker.py` & `packages/workers/__init__.py` — preserved cached PyTorch `MODAL_BASE_PIP_PACKAGES` layer untouched, added selectable `engine` support (`ace_music_v1_flash`, `ace_step_15_xl`), bounded `ffmpeg` decode timeout (`60s`), enforced a bounded `90s` (`MODAL_COLD_WEIGHT_INIT_BUDGET_SEC`) cold-weight init guard so weight fetches can never hang Modal past timeout, flushed timestamped progress markers at every stage, called `volume.commit()` when cache files are updated, and returned explicit `engine_used` / `model_mode` / `fallback_reason` / `elapsed_sec` telemetry.
+  - `packages/orchestrator/runner.py`, `packages/orchestrator/__init__.py`, & `.github/workflows/swarm_dispatch.yml` — added `--engine` (`ace_music_v1_flash`, `ace_step_15_xl`, `dsp_master_only`) and `--flow-music-url` CLI args + matching workflow inputs (`engine`, `flow_music_source_url`; zero `schedule:` triggers), bypassed Modal completely (`0` GPU seconds) with `-8.9 LUFS` / `-1.0 dBTP` / `<120 Hz` mono mastering when `engine == "dsp_master_only"`, emitted secret-free structured JSON telemetry (`docs/latest_status.json` + 15-run rolling `docs/run_history.json`) whenever `SUMMARY.md` is written, and updated `swarm_dispatch.yml`'s `if: always()` `[skip ci]` commit step to commit all three files together.
+  - `tests/unit/test_hive_mind.py`, `tests/unit/test_gpu_workers.py`, & `tests/unit/test_hub_and_dispatch.py` — added offline tests covering Neon SSL-drop reconnect recovery (sync + async), selectable Modal engines + bounded cold-weight init timeout fallback, `dsp_master_only` Modal bypass + `-1.0 dBTP` mastering, secret-free `latest_status.json` + 15-run `run_history.json` cap, and `swarm_dispatch.yml` inputs & commit wiring.
+  - Deleted `pass1_backend.txt`; `packages/contracts/` untouched (frozen).
+- **Verification Outputs:**
+  - `uv run --no-sync ruff check .`: `All checks passed!` (exit 0)
+  - `uv run --no-sync ruff format --check .`: `60 files already formatted` (exit 0)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 41 source files` (exit 0)
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `138 passed, 13 warnings in 19.71s` (exit 0)
+- **Next Task:** Confirm and commit/push `feat/pass1-neon-resilience-engines-telemetry`, merge into `main`, redeploy `audio-swarm-synth` via `.github/workflows/deploy_modal.yml`, and run a live `dsp_master_only` + `ace_music_v1_flash` verification dispatch to populate `docs/latest_status.json` and `docs/run_history.json`.

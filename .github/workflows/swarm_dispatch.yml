@@ -36,6 +36,20 @@ on:
         required: false
         default: ""
         type: string
+      engine:
+        description: "Synthesis engine (ace_music_v1_flash, ace_step_15_xl, or dsp_master_only)"
+        required: false
+        default: "ace_music_v1_flash"
+        type: choice
+        options:
+          - ace_music_v1_flash
+          - ace_step_15_xl
+          - dsp_master_only
+      flow_music_source_url:
+        description: "Optional Flow Music source/reference URL metadata"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -69,6 +83,8 @@ jobs:
           RIGHTS_CONFIRMED: ${{ format('{0}', github.event.client_payload.rights_attestation_confirmed) || format('{0}', inputs.rights_attestation_confirmed) || 'false' }}
           PRIVATE_UNRELEASED: ${{ format('{0}', github.event.client_payload.is_private_unreleased) || format('{0}', inputs.is_private_unreleased) || 'true' }}
           TUTORIAL_YOUTUBE_URL: ${{ github.event.client_payload.tutorial_youtube_url || inputs.tutorial_youtube_url || '' }}
+          SYNTH_ENGINE: ${{ github.event.client_payload.engine || inputs.engine || 'ace_music_v1_flash' }}
+          FLOW_MUSIC_URL: ${{ github.event.client_payload.flow_music_source_url || inputs.flow_music_source_url || '' }}
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           B2_BUCKET_NAME: ${{ secrets.B2_BUCKET_NAME }}
           B2_ENDPOINT_URL: ${{ secrets.B2_ENDPOINT_URL }}
@@ -87,6 +103,8 @@ jobs:
             --rights-confirmed "$RIGHTS_CONFIRMED" \
             --private-unreleased "$PRIVATE_UNRELEASED" \
             --tutorial-youtube-url "$TUTORIAL_YOUTUBE_URL" \
+            --engine "$SYNTH_ENGINE" \
+            --flow-music-url "$FLOW_MUSIC_URL" \
             --require-live \
             --summary-path SUMMARY.md
 
@@ -97,15 +115,15 @@ jobs:
             cat SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Commit and push updated SUMMARY.md to main
+      - name: Commit and push updated SUMMARY.md and JSON telemetry to main
         if: always()
         run: |
-          if [ -n "$(git status --porcelain SUMMARY.md)" ]; then
+          if [ -n "$(git status --porcelain SUMMARY.md docs/latest_status.json docs/run_history.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add SUMMARY.md
-            git commit -m "chore(summary): update SUMMARY.md from swarm run [skip ci]"
+            git add SUMMARY.md docs/latest_status.json docs/run_history.json
+            git commit -m "chore(summary): update SUMMARY.md and studio telemetry from swarm run [skip ci]"
             git push origin HEAD:main
           else
-            echo "SUMMARY.md unchanged; skipping commit."
+            echo "SUMMARY.md and telemetry JSON unchanged; skipping commit."
           fi

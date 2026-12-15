@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -189,12 +190,25 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
     assert "format('{0}', inputs.is_private_unreleased)" in private_expr
     assert "github.event.client_payload.is_private_unreleased ||" not in private_expr
 
-    # Ensure --tutorial-youtube-url and --require-live flags are forwarded to runner.py
+    # Ensure --tutorial-youtube-url, --engine, --flow-music-url, and --require-live are forwarded
+    inputs_cfg = triggers["workflow_dispatch"]["inputs"]
+    assert inputs_cfg["engine"]["default"] == "ace_music_v1_flash"
+    assert inputs_cfg["engine"]["options"] == [
+        "ace_music_v1_flash",
+        "ace_step_15_xl",
+        "dsp_master_only",
+    ]
+    assert "flow_music_source_url" in inputs_cfg
+    assert "SYNTH_ENGINE" in step_env
+    assert "FLOW_MUSIC_URL" in step_env
+
     run_cmd = runner_step["run"]
     assert '--tutorial-youtube-url "$TUTORIAL_YOUTUBE_URL"' in run_cmd
+    assert '--engine "$SYNTH_ENGINE"' in run_cmd
+    assert '--flow-music-url "$FLOW_MUSIC_URL"' in run_cmd
     assert "--require-live" in run_cmd
 
-    # Ensure step summary & SUMMARY.md commit always run (even on live failure) with [skip ci]
+    # Ensure step summary & SUMMARY.md + JSON telemetry commit always run with [skip ci]
     summary_step = next(s for s in steps if "GitHub Step Summary" in s.get("name", ""))
     assert summary_step.get("if") == "always()"
 
@@ -202,6 +216,8 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
     assert commit_step.get("if") == "always()"
     commit_run = commit_step["run"]
     assert "SUMMARY.md" in commit_run
+    assert "docs/latest_status.json" in commit_run
+    assert "docs/run_history.json" in commit_run
     assert "[skip ci]" in commit_run
     assert "git commit" in commit_run
     assert "git push" in commit_run
@@ -1350,3 +1366,108 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
     assert "Gemini Structure Score:** None (fallback: ClientError:" in gemini_fb_text
     assert "gemini-live-secret-key" not in gemini_fb_text
     assert "<redacted:GEMINI_API_KEY>" in gemini_fb_text
+
+    # --- Case G: engine='dsp_master_only' skips Modal, masters <= -1.0 dBTP, emits JSON ---
+    from packages.orchestrator import MAX_RUN_HISTORY_ENTRIES, write_telemetry_json
+
+    drive_g, b2_g, _fake_s3_g, store_g, pool_g = _build_live_harness()
+    modal_invoked_on_dsp_only = False
+
+    def _forbid_modal(*_args: Any, **_kwargs: Any) -> Any:
+        nonlocal modal_invoked_on_dsp_only
+        modal_invoked_on_dsp_only = True
+        raise AssertionError("Modal MUST NOT be invoked when engine='dsp_master_only'")
+
+    monkeypatch.setattr(modal.Function, "from_name", staticmethod(_forbid_modal))
+
+    summary_dsp = tmp_path / "SUMMARY_dsp_only.md"
+    latest_json_path = tmp_path / "docs" / "latest_status.json"
+    history_json_path = tmp_path / "docs" / "run_history.json"
+    flow_url = "https://flowmusic.ai/renders/ukg-club-cut-01"
+
+    result_dsp = run_cli_orchestration(
+        filename=source_filename,
+        genre="uk_garage",
+        rights_confirmed=True,
+        private_unreleased=True,
+        engine="dsp_master_only",
+        flow_music_source_url=flow_url,
+        summary_path=summary_dsp,
+        latest_status_path=latest_json_path,
+        run_history_path=history_json_path,
+        env=live_env,
+        drive_client=drive_g,
+        b2_client=b2_g,
+        hive_mind_store=store_g,
+        scratch_base_dir=tmp_path / "scratch_dsp_only",
+    )
+
+    assert modal_invoked_on_dsp_only is False
+    assert result_dsp.ticket.status == "completed"
+    assert "synthesizing" not in pool_g.status_history
+    assert pool_g.status_history == ["queued", "analyzing", "mastering", "tagging", "completed"]
+    assert result_dsp.ticket.output_artifacts["drive_output_status"] == "uploaded"
+    assert result_dsp.ticket.output_artifacts["engine_used"] == "dsp_master_only"
+
+    dsp_summary_text = summary_dsp.read_text(encoding="utf-8")
+    assert "Engine:** `dsp_master_only`" in dsp_summary_text
+    assert f"Flow Music Source URL:** `{flow_url}`" in dsp_summary_text
+    assert "Neural Synthesis:** skipped (engine=dsp_master_only" in dsp_summary_text
+
+    # Verify latest_status.json and run_history.json structure, -1.0 dBTP master, and zero secrets
+    assert latest_json_path.is_file()
+    assert history_json_path.is_file()
+    latest_raw = latest_json_path.read_text(encoding="utf-8")
+    history_raw = history_json_path.read_text(encoding="utf-8")
+    for secret_val in (
+        "GOCSPX-secret",
+        "1//refresh-secret",
+        "app-key-secret",
+        "gemini-live-secret-key",
+        "as-modal-secret-456",
+        "postgresql://u:pw@ep.neon.tech/db",
+    ):
+        assert secret_val not in latest_raw
+        assert secret_val not in history_raw
+
+    latest_doc = json.loads(latest_raw)
+    assert latest_doc["status"] == "completed"
+    assert latest_doc["engine_requested"] == "dsp_master_only"
+    assert latest_doc["engine_used"] == "dsp_master_only"
+    assert latest_doc["target_genre"] == "uk_garage"
+    assert latest_doc["flow_music_source_url"] == flow_url
+    assert latest_doc["live_readiness"]["drive"] is True
+    assert latest_doc["live_readiness"]["b2"] is True
+    assert latest_doc["live_readiness"]["neon"] is True
+    assert latest_doc["neural_synthesis"]["status"] == "skipped"
+    assert latest_doc["neural_synthesis"]["model_mode"] == "dsp_master_only"
+    assert latest_doc["dsp_physics"]["true_peak_dbtp"] <= -1.0
+    assert latest_doc["dsp_physics"]["sub_mono_correlation_120hz"] >= 0.85
+    assert latest_doc["critic_gates"]["dsp_hard_pass"] is True
+    assert latest_doc["output_artifacts"]["drive_output_status"] == "uploaded"
+    assert latest_doc["output_artifacts"]["drive_output_link"] is not None
+    assert latest_doc["error"] is None
+
+    history_doc = json.loads(history_raw)
+    assert history_doc["max_entries"] == MAX_RUN_HISTORY_ENTRIES == 15
+    assert len(history_doc["runs"]) == 7  # Cases A..G accumulated newest-first
+    assert history_doc["runs"][0]["job_id"] == latest_doc["job_id"]
+
+    # Verify run_history.json retains at most the 15 most recent runs & scrubs secrets
+    for idx in range(18):
+        write_telemetry_json(
+            {
+                **latest_doc,
+                "job_id": f"00000000-0000-4000-8000-{idx:012d}",
+                "error": f"synthetic err leaking {live_env['GEMINI_API_KEY']}",
+            },
+            latest_status_path=latest_json_path,
+            run_history_path=history_json_path,
+            env=live_env,
+        )
+    trimmed_raw = history_json_path.read_text(encoding="utf-8")
+    assert "gemini-live-secret-key" not in trimmed_raw
+    assert "<redacted:GEMINI_API_KEY>" in trimmed_raw
+    trimmed_doc = json.loads(trimmed_raw)
+    assert len(trimmed_doc["runs"]) == 15
+    assert trimmed_doc["runs"][0]["job_id"] == "00000000-0000-4000-8000-000000000017"

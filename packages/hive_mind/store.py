@@ -7,20 +7,38 @@ and CriticVerdict reward logging.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 from uuid import UUID, uuid4
 
 import psycopg
 from pgvector.psycopg import register_vector, register_vector_async
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.types.json import Jsonb
-from psycopg_pool import AsyncConnectionPool, ConnectionPool
 
 from packages.contracts import CriticVerdict, GenreRecipe, JobTicket, TargetGenre
+
+_T = TypeVar("_T")
+
+DEFAULT_NEON_CONNECT_TIMEOUT_SEC = 15
+DEFAULT_NEON_KEEPALIVE_IDLE_SEC = 30
+DEFAULT_NEON_KEEPALIVE_INTERVAL_SEC = 10
+DEFAULT_NEON_KEEPALIVE_COUNT = 3
+_TRANSIENT_CONNECTION_MARKERS: tuple[str, ...] = (
+    "ssl connection has been closed",
+    "consuming input failed",
+    "connection is closed",
+    "server closed the connection",
+    "terminating connection",
+    "connection reset",
+    "broken pipe",
+    "eof detected",
+)
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 DEFAULT_GENRE_RECIPES_PATH = Path(__file__).resolve().parents[2] / "config" / "genre_recipes.json"
@@ -297,6 +315,40 @@ def resolve_neon_dsn(env: Mapping[str, str] | None = None) -> str:
     return dsn
 
 
+def build_neon_conninfo(
+    dsn: str,
+    *,
+    connect_timeout: int = DEFAULT_NEON_CONNECT_TIMEOUT_SEC,
+    keepalives: int = 1,
+    keepalives_idle: int = DEFAULT_NEON_KEEPALIVE_IDLE_SEC,
+    keepalives_interval: int = DEFAULT_NEON_KEEPALIVE_INTERVAL_SEC,
+    keepalives_count: int = DEFAULT_NEON_KEEPALIVE_COUNT,
+) -> str:
+    """Build a Neon-hardened psycopg conninfo string with TCP keepalives and connect timeout."""
+    cleaned = dsn.strip()
+    if not cleaned:
+        raise ValueError("Neon DSN must be non-empty")
+    params: dict[str, Any] = conninfo_to_dict(cleaned)
+    params.setdefault("connect_timeout", str(connect_timeout))
+    params.setdefault("keepalives", str(keepalives))
+    params.setdefault("keepalives_idle", str(keepalives_idle))
+    params.setdefault("keepalives_interval", str(keepalives_interval))
+    params.setdefault("keepalives_count", str(keepalives_count))
+    return make_conninfo(**params)
+
+
+def is_transient_connection_error(exc: BaseException) -> bool:
+    """Return True when `exc` indicates a dropped/idle Neon Postgres or SSL socket error."""
+    if isinstance(exc, (psycopg.OperationalError, psycopg.InterfaceError)):
+        return True
+    msg = str(exc).lower()
+    return any(marker in msg for marker in _TRANSIENT_CONNECTION_MARKERS)
+
+
+def _is_connection_closed(conn: Any) -> bool:
+    return bool(getattr(conn, "closed", False) or getattr(conn, "broken", False))
+
+
 def _configure_sync_connection(conn: psycopg.Connection[Any]) -> None:
     try:
         register_vector(conn)
@@ -313,28 +365,36 @@ async def _configure_async_connection(conn: psycopg.AsyncConnection[Any]) -> Non
 
 
 class HiveMindStore:
-    """Synchronous Neon Serverless Postgres + pgvector repository."""
+    """Synchronous Neon Serverless Postgres + pgvector repository.
+
+    Uses short-lived per-operation connections when configured via `dsn` (so no idle SSL socket
+    is held open across Neon's 5-minute auto-suspend boundary) and performs automatic closed
+    connection detection + 1 clean reconnect retry on transient `OperationalError` /
+    `InterfaceError` / SSL drops.
+    """
 
     def __init__(
         self,
         *,
         dsn: str | None = None,
         pool: Any = None,
-        min_size: int = 1,
+        min_size: int = 0,
         max_size: int = 4,
+        connect_timeout: int = DEFAULT_NEON_CONNECT_TIMEOUT_SEC,
+        connect_fn: Callable[[str], Any] | None = None,
     ) -> None:
+        _ = (min_size, max_size)
         if pool is None and not dsn:
             raise ValueError("Either dsn or pool must be provided")
-        self._owns_pool = pool is None
-        self._pool: Any = (
-            pool
-            if pool is not None
-            else ConnectionPool(
-                conninfo=str(dsn),
-                min_size=min_size,
-                max_size=max_size,
-                configure=_configure_sync_connection,
-            )
+        self._pool: Any = pool
+        self._owns_pool = False
+        self._conninfo: str | None = (
+            build_neon_conninfo(str(dsn), connect_timeout=connect_timeout)
+            if dsn is not None
+            else None
+        )
+        self._connect_fn: Callable[[str], Any] = (
+            connect_fn if connect_fn is not None else psycopg.connect
         )
 
     @classmethod
@@ -342,24 +402,69 @@ class HiveMindStore:
         cls,
         env: Mapping[str, str] | None = None,
         *,
-        min_size: int = 1,
+        min_size: int = 0,
         max_size: int = 4,
+        connect_timeout: int = DEFAULT_NEON_CONNECT_TIMEOUT_SEC,
     ) -> HiveMindStore:
         """Create a `HiveMindStore` using `NEON_DATABASE_URL` (fallback `DATABASE_URL`)."""
-        return cls(dsn=resolve_neon_dsn(env), min_size=min_size, max_size=max_size)
+        return cls(
+            dsn=resolve_neon_dsn(env),
+            min_size=min_size,
+            max_size=max_size,
+            connect_timeout=connect_timeout,
+        )
 
     def close(self) -> None:
-        if self._owns_pool:
+        if self._owns_pool and self._pool is not None:
             self._pool.close()
+
+    @contextlib.contextmanager
+    def _open_connection(self) -> Iterator[Any]:
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                yield conn
+            return
+
+        if self._conninfo is None:
+            raise RuntimeError("HiveMindStore has neither a pool nor a Neon DSN configured")
+
+        conn = self._connect_fn(self._conninfo)
+        try:
+            if isinstance(conn, psycopg.Connection):
+                _configure_sync_connection(conn)
+            yield conn
+        finally:
+            close_fn = getattr(conn, "close", None)
+            if callable(close_fn):
+                with contextlib.suppress(Exception):
+                    close_fn()
+
+    def _run_with_reconnect(self, operation: Callable[[Any], _T]) -> _T:
+        """Run a DB operation on a short-lived connection with 1 clean reconnect retry."""
+        for attempt in range(2):
+            try:
+                with self._open_connection() as conn:
+                    if _is_connection_closed(conn):
+                        raise psycopg.OperationalError("Neon Postgres connection is closed")
+                    return operation(conn)
+            except Exception as exc:
+                if attempt == 0 and is_transient_connection_error(exc):
+                    continue
+                raise
+        raise RuntimeError("Unreachable reconnect retry state")  # pragma: no cover
 
     def apply_schema(self, schema_path: Path = SCHEMA_PATH) -> None:
         """Apply `schema.sql` to initialize tables and `pgvector` extension."""
         sql = load_schema_sql(schema_path)
-        with self._pool.connection() as conn, conn.cursor() as cur:
-            cur.execute(sql)
-            conn.commit()
-            if isinstance(conn, psycopg.Connection):
-                register_vector(conn)
+
+        def _op(conn: Any) -> None:
+            with conn.cursor() as cur:
+                cur.execute(sql)
+                conn.commit()
+                if isinstance(conn, psycopg.Connection):
+                    register_vector(conn)
+
+        self._run_with_reconnect(_op)
 
     def upsert_job_ticket(self, ticket: JobTicket) -> JobTicket:
         """Insert or update a `JobTicket` row."""
@@ -374,10 +479,15 @@ class HiveMindStore:
             ticket.estimated_cost_usd,
             Jsonb(ticket.output_artifacts),
         )
-        with self._pool.connection() as conn, conn.cursor() as cur:
-            cur.execute(_UPSERT_JOB_TICKET_SQL, params)
-            row = cur.fetchone()
-            conn.commit()
+
+        def _op(conn: Any) -> Any:
+            with conn.cursor() as cur:
+                cur.execute(_UPSERT_JOB_TICKET_SQL, params)
+                row = cur.fetchone()
+                conn.commit()
+                return row
+
+        row = self._run_with_reconnect(_op)
         if row is None:
             raise RuntimeError(f"Failed to upsert job ticket {ticket.job_id}")
         return _row_to_job_ticket(row)
@@ -400,10 +510,14 @@ class HiveMindStore:
         current_time = now if now is not None else datetime.now(UTC)
         expires_at = current_time + timedelta(seconds=ttl_seconds)
 
-        with self._pool.connection() as conn, conn.cursor() as cur:
-            cur.execute(_ACQUIRE_LEASE_SQL, (owner, expires_at, job_id, current_time, owner))
-            row = cur.fetchone()
-            conn.commit()
+        def _op(conn: Any) -> Any:
+            with conn.cursor() as cur:
+                cur.execute(_ACQUIRE_LEASE_SQL, (owner, expires_at, job_id, current_time, owner))
+                row = cur.fetchone()
+                conn.commit()
+                return row
+
+        row = self._run_with_reconnect(_op)
 
         if row is None:
             if raise_on_conflict:
@@ -428,19 +542,28 @@ class HiveMindStore:
         current_time = now if now is not None else datetime.now(UTC)
         expires_at = current_time + timedelta(seconds=ttl_seconds)
 
-        with self._pool.connection() as conn, conn.cursor() as cur:
-            cur.execute(_RENEW_LEASE_SQL, (expires_at, job_id, owner, current_time))
-            row = cur.fetchone()
-            conn.commit()
+        def _op(conn: Any) -> Any:
+            with conn.cursor() as cur:
+                cur.execute(_RENEW_LEASE_SQL, (expires_at, job_id, owner, current_time))
+                row = cur.fetchone()
+                conn.commit()
+                return row
+
+        row = self._run_with_reconnect(_op)
 
         return _row_to_job_ticket(row) if row is not None else None
 
     def release_lease(self, job_id: UUID, owner: str) -> bool:
         """Release a job lease only if currently owned by `owner`."""
-        with self._pool.connection() as conn, conn.cursor() as cur:
-            cur.execute(_RELEASE_LEASE_SQL, (job_id, owner))
-            row = cur.fetchone()
-            conn.commit()
+
+        def _op(conn: Any) -> Any:
+            with conn.cursor() as cur:
+                cur.execute(_RELEASE_LEASE_SQL, (job_id, owner))
+                row = cur.fetchone()
+                conn.commit()
+                return row
+
+        row = self._run_with_reconnect(_op)
         return row is not None
 
     def upsert_recipe(self, recipe: GenreRecipe) -> GenreRecipe:
@@ -460,10 +583,15 @@ class HiveMindStore:
             Jsonb(recipe.arrangement_bars),
             format_pgvector(recipe.embedding),
         )
-        with self._pool.connection() as conn, conn.cursor() as cur:
-            cur.execute(_UPSERT_RECIPE_SQL, params)
-            row = cur.fetchone()
-            conn.commit()
+
+        def _op(conn: Any) -> Any:
+            with conn.cursor() as cur:
+                cur.execute(_UPSERT_RECIPE_SQL, params)
+                row = cur.fetchone()
+                conn.commit()
+                return row
+
+        row = self._run_with_reconnect(_op)
         if row is None:
             raise RuntimeError(f"Failed to upsert genre recipe {recipe.recipe_id}")
         return _row_to_genre_recipe(row)
@@ -487,12 +615,18 @@ class HiveMindStore:
         if vec_literal is None:
             raise ValueError("query_embedding must be non-empty")
 
-        with self._pool.connection() as conn, conn.cursor() as cur:
-            if genre is not None:
-                cur.execute(_SEARCH_SIMILAR_BY_GENRE_SQL, (vec_literal, genre, vec_literal, limit))
-            else:
-                cur.execute(_SEARCH_SIMILAR_ALL_SQL, (vec_literal, vec_literal, limit))
-            rows = cur.fetchall()
+        def _op(conn: Any) -> list[Any]:
+            with conn.cursor() as cur:
+                if genre is not None:
+                    cur.execute(
+                        _SEARCH_SIMILAR_BY_GENRE_SQL,
+                        (vec_literal, genre, vec_literal, limit),
+                    )
+                else:
+                    cur.execute(_SEARCH_SIMILAR_ALL_SQL, (vec_literal, vec_literal, limit))
+                return list(cur.fetchall())
+
+        rows = self._run_with_reconnect(_op)
 
         results: list[tuple[GenreRecipe, float]] = []
         for row in rows:
@@ -526,10 +660,15 @@ class HiveMindStore:
             verdict.accepted,
             verdict.actionable_feedback,
         )
-        with self._pool.connection() as conn, conn.cursor() as cur:
-            cur.execute(_INSERT_CRITIC_REWARD_SQL, params)
-            row = cur.fetchone()
-            conn.commit()
+
+        def _op(conn: Any) -> Any:
+            with conn.cursor() as cur:
+                cur.execute(_INSERT_CRITIC_REWARD_SQL, params)
+                row = cur.fetchone()
+                conn.commit()
+                return row
+
+        row = self._run_with_reconnect(_op)
         if row is None:
             return resolved_reward_id
         return UUID(str(row["reward_id"] if isinstance(row, Mapping) else row[0]))
@@ -559,37 +698,45 @@ class HiveMindStore:
         sql += " ORDER BY created_at DESC LIMIT %s;"
         params.append(limit)
 
-        with self._pool.connection() as conn, conn.cursor() as cur:
-            cur.execute(sql, tuple(params))
-            rows = cur.fetchall()
+        def _op(conn: Any) -> list[Any]:
+            with conn.cursor() as cur:
+                cur.execute(sql, tuple(params))
+                return list(cur.fetchall())
+
+        rows = self._run_with_reconnect(_op)
 
         return [_row_to_critic_verdict(row) for row in rows]
 
 
 class AsyncHiveMindStore:
-    """Asynchronous Neon Serverless Postgres + pgvector repository."""
+    """Asynchronous Neon Serverless Postgres + pgvector repository.
+
+    Uses short-lived per-operation async connections when configured via `dsn` and retries once
+    on transient `OperationalError` / `InterfaceError` / SSL disconnects.
+    """
 
     def __init__(
         self,
         *,
         dsn: str | None = None,
         pool: Any = None,
-        min_size: int = 1,
+        min_size: int = 0,
         max_size: int = 4,
+        connect_timeout: int = DEFAULT_NEON_CONNECT_TIMEOUT_SEC,
+        connect_fn: Callable[[str], Awaitable[Any]] | None = None,
     ) -> None:
+        _ = (min_size, max_size)
         if pool is None and not dsn:
             raise ValueError("Either dsn or pool must be provided")
-        self._owns_pool = pool is None
-        self._pool: Any = (
-            pool
-            if pool is not None
-            else AsyncConnectionPool(
-                conninfo=str(dsn),
-                min_size=min_size,
-                max_size=max_size,
-                open=False,
-                configure=_configure_async_connection,
-            )
+        self._pool: Any = pool
+        self._owns_pool = False
+        self._conninfo: str | None = (
+            build_neon_conninfo(str(dsn), connect_timeout=connect_timeout)
+            if dsn is not None
+            else None
+        )
+        self._connect_fn: Callable[[str], Awaitable[Any]] = (
+            connect_fn if connect_fn is not None else psycopg.AsyncConnection.connect
         )
 
     @classmethod
@@ -597,27 +744,72 @@ class AsyncHiveMindStore:
         cls,
         env: Mapping[str, str] | None = None,
         *,
-        min_size: int = 1,
+        min_size: int = 0,
         max_size: int = 4,
+        connect_timeout: int = DEFAULT_NEON_CONNECT_TIMEOUT_SEC,
     ) -> AsyncHiveMindStore:
         """Create an `AsyncHiveMindStore` using `NEON_DATABASE_URL` (fallback `DATABASE_URL`)."""
-        return cls(dsn=resolve_neon_dsn(env), min_size=min_size, max_size=max_size)
+        return cls(
+            dsn=resolve_neon_dsn(env),
+            min_size=min_size,
+            max_size=max_size,
+            connect_timeout=connect_timeout,
+        )
 
     async def open(self) -> None:
-        if self._owns_pool:
+        if self._owns_pool and self._pool is not None:
             await self._pool.open()
 
     async def close(self) -> None:
-        if self._owns_pool:
+        if self._owns_pool and self._pool is not None:
             await self._pool.close()
+
+    @contextlib.asynccontextmanager
+    async def _open_connection(self) -> AsyncIterator[Any]:
+        if self._pool is not None:
+            async with self._pool.connection() as conn:
+                yield conn
+            return
+
+        if self._conninfo is None:
+            raise RuntimeError("AsyncHiveMindStore has neither a pool nor a Neon DSN configured")
+
+        conn = await self._connect_fn(self._conninfo)
+        try:
+            if isinstance(conn, psycopg.AsyncConnection):
+                await _configure_async_connection(conn)
+            yield conn
+        finally:
+            close_fn = getattr(conn, "close", None)
+            if callable(close_fn):
+                with contextlib.suppress(Exception):
+                    await close_fn()
+
+    async def _run_with_reconnect(self, operation: Callable[[Any], Awaitable[_T]]) -> _T:
+        """Run an async DB operation on a short-lived connection with 1 clean reconnect retry."""
+        for attempt in range(2):
+            try:
+                async with self._open_connection() as conn:
+                    if _is_connection_closed(conn):
+                        raise psycopg.OperationalError("Neon Postgres connection is closed")
+                    return await operation(conn)
+            except Exception as exc:
+                if attempt == 0 and is_transient_connection_error(exc):
+                    continue
+                raise
+        raise RuntimeError("Unreachable reconnect retry state")  # pragma: no cover
 
     async def apply_schema(self, schema_path: Path = SCHEMA_PATH) -> None:
         sql = load_schema_sql(schema_path)
-        async with self._pool.connection() as conn, conn.cursor() as cur:
-            await cur.execute(sql)
-            await conn.commit()
-            if isinstance(conn, psycopg.AsyncConnection):
-                await register_vector_async(conn)
+
+        async def _op(conn: Any) -> None:
+            async with conn.cursor() as cur:
+                await cur.execute(sql)
+                await conn.commit()
+                if isinstance(conn, psycopg.AsyncConnection):
+                    await register_vector_async(conn)
+
+        await self._run_with_reconnect(_op)
 
     async def upsert_job_ticket(self, ticket: JobTicket) -> JobTicket:
         params = (
@@ -631,10 +823,15 @@ class AsyncHiveMindStore:
             ticket.estimated_cost_usd,
             Jsonb(ticket.output_artifacts),
         )
-        async with self._pool.connection() as conn, conn.cursor() as cur:
-            await cur.execute(_UPSERT_JOB_TICKET_SQL, params)
-            row = await cur.fetchone()
-            await conn.commit()
+
+        async def _op(conn: Any) -> Any:
+            async with conn.cursor() as cur:
+                await cur.execute(_UPSERT_JOB_TICKET_SQL, params)
+                row = await cur.fetchone()
+                await conn.commit()
+                return row
+
+        row = await self._run_with_reconnect(_op)
         if row is None:
             raise RuntimeError(f"Failed to upsert job ticket {ticket.job_id}")
         return _row_to_job_ticket(row)
@@ -656,10 +853,16 @@ class AsyncHiveMindStore:
         current_time = now if now is not None else datetime.now(UTC)
         expires_at = current_time + timedelta(seconds=ttl_seconds)
 
-        async with self._pool.connection() as conn, conn.cursor() as cur:
-            await cur.execute(_ACQUIRE_LEASE_SQL, (owner, expires_at, job_id, current_time, owner))
-            row = await cur.fetchone()
-            await conn.commit()
+        async def _op(conn: Any) -> Any:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    _ACQUIRE_LEASE_SQL, (owner, expires_at, job_id, current_time, owner)
+                )
+                row = await cur.fetchone()
+                await conn.commit()
+                return row
+
+        row = await self._run_with_reconnect(_op)
 
         if row is None:
             if raise_on_conflict:
@@ -683,18 +886,26 @@ class AsyncHiveMindStore:
         current_time = now if now is not None else datetime.now(UTC)
         expires_at = current_time + timedelta(seconds=ttl_seconds)
 
-        async with self._pool.connection() as conn, conn.cursor() as cur:
-            await cur.execute(_RENEW_LEASE_SQL, (expires_at, job_id, owner, current_time))
-            row = await cur.fetchone()
-            await conn.commit()
+        async def _op(conn: Any) -> Any:
+            async with conn.cursor() as cur:
+                await cur.execute(_RENEW_LEASE_SQL, (expires_at, job_id, owner, current_time))
+                row = await cur.fetchone()
+                await conn.commit()
+                return row
+
+        row = await self._run_with_reconnect(_op)
 
         return _row_to_job_ticket(row) if row is not None else None
 
     async def release_lease(self, job_id: UUID, owner: str) -> bool:
-        async with self._pool.connection() as conn, conn.cursor() as cur:
-            await cur.execute(_RELEASE_LEASE_SQL, (job_id, owner))
-            row = await cur.fetchone()
-            await conn.commit()
+        async def _op(conn: Any) -> Any:
+            async with conn.cursor() as cur:
+                await cur.execute(_RELEASE_LEASE_SQL, (job_id, owner))
+                row = await cur.fetchone()
+                await conn.commit()
+                return row
+
+        row = await self._run_with_reconnect(_op)
         return row is not None
 
     async def upsert_recipe(self, recipe: GenreRecipe) -> GenreRecipe:
@@ -713,10 +924,15 @@ class AsyncHiveMindStore:
             Jsonb(recipe.arrangement_bars),
             format_pgvector(recipe.embedding),
         )
-        async with self._pool.connection() as conn, conn.cursor() as cur:
-            await cur.execute(_UPSERT_RECIPE_SQL, params)
-            row = await cur.fetchone()
-            await conn.commit()
+
+        async def _op(conn: Any) -> Any:
+            async with conn.cursor() as cur:
+                await cur.execute(_UPSERT_RECIPE_SQL, params)
+                row = await cur.fetchone()
+                await conn.commit()
+                return row
+
+        row = await self._run_with_reconnect(_op)
         if row is None:
             raise RuntimeError(f"Failed to upsert genre recipe {recipe.recipe_id}")
         return _row_to_genre_recipe(row)
@@ -738,14 +954,18 @@ class AsyncHiveMindStore:
         if vec_literal is None:
             raise ValueError("query_embedding must be non-empty")
 
-        async with self._pool.connection() as conn, conn.cursor() as cur:
-            if genre is not None:
-                await cur.execute(
-                    _SEARCH_SIMILAR_BY_GENRE_SQL, (vec_literal, genre, vec_literal, limit)
-                )
-            else:
-                await cur.execute(_SEARCH_SIMILAR_ALL_SQL, (vec_literal, vec_literal, limit))
-            rows = await cur.fetchall()
+        async def _op(conn: Any) -> list[Any]:
+            async with conn.cursor() as cur:
+                if genre is not None:
+                    await cur.execute(
+                        _SEARCH_SIMILAR_BY_GENRE_SQL,
+                        (vec_literal, genre, vec_literal, limit),
+                    )
+                else:
+                    await cur.execute(_SEARCH_SIMILAR_ALL_SQL, (vec_literal, vec_literal, limit))
+                return list(await cur.fetchall())
+
+        rows = await self._run_with_reconnect(_op)
 
         results: list[tuple[GenreRecipe, float]] = []
         for row in rows:
@@ -778,10 +998,15 @@ class AsyncHiveMindStore:
             verdict.accepted,
             verdict.actionable_feedback,
         )
-        async with self._pool.connection() as conn, conn.cursor() as cur:
-            await cur.execute(_INSERT_CRITIC_REWARD_SQL, params)
-            row = await cur.fetchone()
-            await conn.commit()
+
+        async def _op(conn: Any) -> Any:
+            async with conn.cursor() as cur:
+                await cur.execute(_INSERT_CRITIC_REWARD_SQL, params)
+                row = await cur.fetchone()
+                await conn.commit()
+                return row
+
+        row = await self._run_with_reconnect(_op)
         if row is None:
             return resolved_reward_id
         return UUID(str(row["reward_id"] if isinstance(row, Mapping) else row[0]))

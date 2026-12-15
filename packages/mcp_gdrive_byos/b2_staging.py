@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import os
 import re
 from collections.abc import Mapping
@@ -79,17 +80,23 @@ class B2StagingClient:
 
     def __init__(self, config: B2Config, *, s3_client: Any = None) -> None:
         self._config = config
-        self._s3: Any = (
-            s3_client
-            if s3_client is not None
-            else boto3.client(
+        if s3_client is not None:
+            self._s3: Any = s3_client
+        else:
+            botocore_cfg_cls: Any = importlib.import_module("botocore.config").Config
+            client_cfg = botocore_cfg_cls(
+                connect_timeout=15,
+                read_timeout=60,
+                retries={"max_attempts": 2, "mode": "standard"},
+            )
+            self._s3 = boto3.client(
                 "s3",
                 endpoint_url=config.endpoint_url,
                 aws_access_key_id=config.access_key_id,
                 aws_secret_access_key=config.secret_access_key,
                 region_name=config.region_name,
+                config=client_cfg,
             )
-        )
 
     @property
     def config(self) -> B2Config:

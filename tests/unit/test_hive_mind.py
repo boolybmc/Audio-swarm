@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
+import psycopg
 import pytest
 
 from packages.contracts import CriticVerdict, GenreRecipe, JobTicket
@@ -15,7 +16,9 @@ from packages.hive_mind import (
     AsyncHiveMindStore,
     HiveMindStore,
     LeaseConflictError,
+    build_neon_conninfo,
     format_pgvector,
+    is_transient_connection_error,
     load_schema_sql,
     load_seed_recipes,
 )
@@ -471,3 +474,155 @@ async def test_async_hive_mind_store_lease_and_rewards() -> None:
     reward_id = await store.log_critic_reward(job_id, verdict, recipe_id=seeded[0].recipe_id)
     assert isinstance(reward_id, UUID)
     assert await store.release_lease(job_id, "async-worker-1") is True
+
+
+def test_neon_store_short_lived_connections_keepalives_and_ssl_drop_recovery() -> None:
+    """Verify Neon client uses keepalives/short-lived connections and recovers from SSL drop."""
+    conninfo = build_neon_conninfo("postgresql://user:pw@ep-demo.neon.tech/neondb?sslmode=require")
+    assert "keepalives=1" in conninfo
+    assert "connect_timeout=15" in conninfo
+    assert "keepalives_idle=30" in conninfo
+    assert "keepalives_interval=10" in conninfo
+    assert "keepalives_count=3" in conninfo
+
+    ssl_err = psycopg.OperationalError(
+        "consuming input failed: SSL connection has been closed unexpectedly"
+    )
+    assert is_transient_connection_error(ssl_err) is True
+    assert is_transient_connection_error(psycopg.InterfaceError("connection closed")) is True
+    assert is_transient_connection_error(ValueError("bad input")) is False
+
+    state = _FakeDBState()
+    connect_calls: list[str] = []
+    closed_count = 0
+
+    class _FlakySyncCursor(_FakeSyncCursor):
+        def __init__(self, st: _FakeDBState, *, fail_ssl: bool) -> None:
+            super().__init__(st)
+            self._fail_ssl = fail_ssl
+
+        def execute(self, sql: str, params: Any = None) -> None:
+            if self._fail_ssl:
+                raise psycopg.OperationalError(
+                    "consuming input failed: SSL connection has been closed unexpectedly"
+                )
+            super().execute(sql, params)
+
+    class _ShortLivedSyncConn:
+        def __init__(
+            self,
+            st: _FakeDBState,
+            *,
+            fail_ssl: bool = False,
+            closed: bool = False,
+        ) -> None:
+            self._state = st
+            self._fail_ssl = fail_ssl
+            self.closed = closed
+
+        def cursor(self) -> _FlakySyncCursor:
+            return _FlakySyncCursor(self._state, fail_ssl=self._fail_ssl)
+
+        def commit(self) -> None:
+            self._state.commits += 1
+
+        def close(self) -> None:
+            nonlocal closed_count
+            self.closed = True
+            closed_count += 1
+
+    # Attempt 1 fails with Neon idle SSL drop; attempt 2 opens fresh connection and succeeds.
+    # Attempt 3 returns a pre-closed connection; attempt 4 opens fresh connection and succeeds.
+    plan = [
+        {"fail_ssl": True, "closed": False},
+        {"fail_ssl": False, "closed": False},
+        {"fail_ssl": False, "closed": True},
+        {"fail_ssl": False, "closed": False},
+    ]
+
+    def _connect_fn(dsn_str: str) -> _ShortLivedSyncConn:
+        idx = len(connect_calls)
+        connect_calls.append(dsn_str)
+        cfg = plan[idx]
+        return _ShortLivedSyncConn(state, fail_ssl=cfg["fail_ssl"], closed=cfg["closed"])
+
+    store = HiveMindStore(
+        dsn="postgresql://user:pw@ep-demo.neon.tech/neondb?sslmode=require",
+        connect_fn=_connect_fn,
+    )
+    job_id = uuid4()
+    ticket = JobTicket(
+        job_id=job_id,
+        track_id=uuid4(),
+        status="mastering",
+        compute_tier="modal_l4",
+    )
+
+    saved = store.upsert_job_ticket(ticket)
+    assert saved.job_id == job_id
+    assert saved.status == "mastering"
+    assert len(connect_calls) == 2
+    assert closed_count == 2  # every short-lived connection closed immediately after op
+    assert all("keepalives=1" in c for c in connect_calls)
+
+    # Next op encounters a pre-closed socket and cleanly reconnects
+    updated = store.upsert_job_ticket(ticket.model_copy(update={"status": "completed"}))
+    assert updated.status == "completed"
+    assert len(connect_calls) == 4
+    assert closed_count == 4
+
+
+@pytest.mark.asyncio
+async def test_async_neon_store_recovers_from_ssl_drop() -> None:
+    state = _FakeDBState()
+    connect_calls = 0
+    closed_calls = 0
+
+    class _FlakyAsyncCursor(_FakeAsyncCursor):
+        def __init__(self, st: _FakeDBState, *, fail_ssl: bool) -> None:
+            super().__init__(st)
+            self._fail_ssl = fail_ssl
+
+        async def execute(self, sql: str, params: Any = None) -> None:
+            if self._fail_ssl:
+                raise psycopg.OperationalError(
+                    "consuming input failed: SSL connection has been closed unexpectedly"
+                )
+            await super().execute(sql, params)
+
+    class _ShortLivedAsyncConn:
+        def __init__(self, st: _FakeDBState, *, fail_ssl: bool) -> None:
+            self._state = st
+            self._fail_ssl = fail_ssl
+            self.closed = False
+
+        def cursor(self) -> _FlakyAsyncCursor:
+            return _FlakyAsyncCursor(self._state, fail_ssl=self._fail_ssl)
+
+        async def commit(self) -> None:
+            self._state.commits += 1
+
+        async def close(self) -> None:
+            nonlocal closed_calls
+            self.closed = True
+            closed_calls += 1
+
+    async def _async_connect(_dsn: str) -> _ShortLivedAsyncConn:
+        nonlocal connect_calls
+        connect_calls += 1
+        return _ShortLivedAsyncConn(state, fail_ssl=(connect_calls == 1))
+
+    store = AsyncHiveMindStore(
+        dsn="postgresql://user:pw@ep-demo.neon.tech/neondb?sslmode=require",
+        connect_fn=_async_connect,
+    )
+    ticket = JobTicket(
+        job_id=uuid4(),
+        track_id=uuid4(),
+        status="tagging",
+        compute_tier="modal_l4",
+    )
+    saved = await store.upsert_job_ticket(ticket)
+    assert saved.status == "tagging"
+    assert connect_calls == 2
+    assert closed_calls == 2

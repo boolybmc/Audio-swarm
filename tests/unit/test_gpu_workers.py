@@ -676,3 +676,98 @@ def test_modal_worker_timeouts_progress_markers_volume_commit_and_runner_default
     assert "[modal_worker:synthesis]" in out
     assert "[modal_worker:b2_upload]" in out
     assert "test-secret" not in out
+
+
+def test_modal_worker_selectable_engines_and_bounded_cold_init_budget(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Verify ace_music_v1_flash/ace_step_15_xl engine routing & bounded cold-weight init."""
+    assert modal_worker_module.MODAL_COLD_WEIGHT_INIT_BUDGET_SEC == 90.0
+
+    sr = 48000
+    t = np.arange(sr, dtype=np.float64) / sr
+    stereo = np.column_stack([0.25 * np.sin(2.0 * np.pi * 60.0 * t)] * 2).astype(np.float32)
+    buf = io.BytesIO()
+    sf.write(buf, stereo, sr, subtype="PCM_24", format="WAV")
+
+    class _FakeS3:
+        def __init__(self) -> None:
+            self.objects: dict[tuple[str, str], bytes] = {
+                ("audio-swarm-test", "staging/job3/src.wav"): buf.getvalue()
+            }
+
+        def download_file(self, bucket: str, key: str, filename: str) -> None:
+            Path(filename).write_bytes(self.objects[(bucket, key)])
+
+        def upload_file(
+            self,
+            filename: str,
+            bucket: str,
+            key: str,
+            ExtraArgs: dict[str, Any] | None = None,
+        ) -> None:
+            _ = ExtraArgs
+            self.objects[(bucket, key)] = Path(filename).read_bytes()
+
+    b2_cfg = {
+        "endpoint_url": "https://s3.us-west-004.backblazeb2.com",
+        "bucket_name": "audio-swarm-test",
+        "access_key_id": "test-key",
+        "secret_access_key": "test-secret",
+    }
+    req = SynthesisRequest(
+        engine="ace_step_15_xl_base",
+        mode="cover",
+        cover_strength=0.6,
+        duration_sec=1.0,
+        stage="drop_preview_16bar",
+    )
+
+    # 1. ace_music_v1_flash fast fallback when weights are not cached
+    meta_flash = execute_modal_synthesis(
+        req.model_dump(mode="json"),
+        b2_source_key="staging/job3/src.wav",
+        b2_output_key="synth/job3/flash.wav",
+        b2_config=b2_cfg,
+        conditioning={"bpm": 132.0, "swing_ratio_pct": 58.0},
+        engine="ace_music_v1_flash",
+        cache_dir=tmp_path / "cache_flash",
+        s3_client=_FakeS3(),
+    )
+    assert meta_flash["engine_used"] == "ace_music_v1_flash"
+    assert meta_flash["model_mode"] == "dsp_ace_music_v1_flash_fallback"
+    assert meta_flash["fallback_reason"] in ("cuda_unavailable", "torch_unavailable")
+    assert meta_flash["elapsed_sec"] >= 0.0
+
+    # 2. Simulated hung cold weight fetch is cut off at budget and completes cleanly via fallback
+    release_hung = threading.Event()
+
+    def _hung_weight_fetch() -> tuple[bool, str | None]:
+        release_hung.wait(timeout=5.0)
+        return True, None
+
+    start = time.monotonic()
+    try:
+        meta_bounded = execute_modal_synthesis(
+            req.model_dump(mode="json"),
+            b2_source_key="staging/job3/src.wav",
+            b2_output_key="synth/job3/xl.wav",
+            b2_config=b2_cfg,
+            conditioning={"bpm": 132.0, "swing_ratio_pct": 58.0},
+            engine="ace_step_15_xl",
+            cache_dir=tmp_path / "cache_xl",
+            s3_client=_FakeS3(),
+            weight_init_budget_sec=0.05,
+            neural_runner=_hung_weight_fetch,
+        )
+        elapsed = time.monotonic() - start
+        assert elapsed < 2.0, f"Cold weight init guard hung for {elapsed:.2f}s"
+    finally:
+        release_hung.set()
+
+    assert meta_bounded["engine_used"] == "ace_step_15_xl"
+    assert meta_bounded["model_mode"] == "dsp_club_conditioning_warmup_fallback"
+    assert meta_bounded["fallback_reason"] == "cold_init_budget_exceeded_0.05s"
+    logs = capsys.readouterr().out
+    assert "exceeded 0.05s budget" in logs
