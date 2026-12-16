@@ -49,6 +49,7 @@ MODAL_COLD_WEIGHT_INIT_BUDGET_SEC = 90.0
 MODAL_FFMPEG_TIMEOUT_SEC = 60
 MODAL_SUPPORTED_ENGINES: tuple[str, ...] = (
     "ace_music_v1_flash",
+    "magenta_rt3_layer",
     "ace_step_15_xl",
     "ace_step_15_xl_sft",
     "ace_step_15_xl_base",
@@ -450,6 +451,64 @@ def _resolve_engine_cache_dir(resolved_engine: str, cache_dir: Path) -> Path:
     return cache_dir / "ace-step-1.5-xl"
 
 
+def _normalize_retake_at_sec(retake_at_sec: float | int | str | None) -> float | None:
+    """Parse and validate optional `retake_at_sec` timestamp (> 0.0 seconds)."""
+    if retake_at_sec is None:
+        return None
+    if isinstance(retake_at_sec, str):
+        cleaned = retake_at_sec.strip()
+        if not cleaned:
+            return None
+        try:
+            val = float(cleaned)
+        except ValueError:
+            return None
+    else:
+        val = float(retake_at_sec)
+    if not np.isfinite(val) or val <= 0.0:
+        return None
+    return round(val, 3)
+
+
+def _splice_retake_audio(
+    original_stereo: np.ndarray,
+    transformed_stereo: np.ndarray,
+    sample_rate: int,
+    retake_at_sec: float,
+) -> np.ndarray:
+    """Preserve original audio before `retake_at_sec` and splice transformed audio after it."""
+    orig = np.asarray(original_stereo, dtype=np.float64)
+    trans = np.asarray(transformed_stereo, dtype=np.float64)
+    if orig.ndim == 1:
+        orig = np.column_stack([orig, orig])
+    if trans.ndim == 1:
+        trans = np.column_stack([trans, trans])
+
+    total_samples = min(orig.shape[0], trans.shape[0])
+    if total_samples == 0:
+        return trans
+
+    split_idx = round(retake_at_sec * float(sample_rate))
+    if split_idx <= 0:
+        return trans
+    if split_idx >= total_samples:
+        return orig[:total_samples].copy()
+
+    spliced = np.empty((total_samples, 2), dtype=np.float64)
+    spliced[:split_idx] = orig[:split_idx]
+    spliced[split_idx:] = trans[split_idx:total_samples]
+
+    # Short 15 ms equal-power crossfade after split_idx to avoid boundary clicks
+    fade_len = min(round(0.015 * sample_rate), total_samples - split_idx)
+    if fade_len > 1:
+        ramp = np.linspace(0.0, 1.0, fade_len, dtype=np.float64)[:, None]
+        spliced[split_idx : split_idx + fade_len] = (
+            orig[split_idx : split_idx + fade_len] * (1.0 - ramp)
+            + trans[split_idx : split_idx + fade_len] * ramp
+        )
+    return spliced
+
+
 def _try_run_ace_step_15_xl_gpu(
     request: SynthesisRequest,
     *,
@@ -458,6 +517,7 @@ def _try_run_ace_step_15_xl_gpu(
     conditioning: Mapping[str, Any],
     cache_dir: Path,
     resolved_engine: str | None = None,
+    retake_at_sec: float | None = None,
 ) -> tuple[bool, str | None]:
     """Attempt ACE-Music v1 Flash / ACE-Step 1.5 XL GPU inference when cached weights are ready.
 
@@ -490,6 +550,45 @@ def _try_run_ace_step_15_xl_gpu(
             f"{MODAL_COLD_WEIGHT_INIT_BUDGET_SEC:g}s cold-start budget.",
         )
         return False, "weights_not_cached"
+
+    # ACE Music V1 Flash partial-song retake CLI path (`acemusic retake --at <sec>`)
+    acemusic_bin = shutil.which("acemusic")
+    if active_engine == "ace_music_v1_flash" and retake_at_sec is not None and acemusic_bin:
+        prompt = str(conditioning.get("text_prompt") or "UK garage club remix 132 BPM")
+        _log_progress(
+            "model_cache",
+            f"Invoking acemusic retake --at {retake_at_sec:g}s with cached weights '{model_dir}'.",
+        )
+        try:
+            proc = subprocess.run(
+                [
+                    acemusic_bin,
+                    "retake",
+                    "--input",
+                    str(source_wav_path),
+                    "--output",
+                    str(output_wav_path),
+                    "--at",
+                    f"{retake_at_sec:g}",
+                    "--prompt",
+                    prompt,
+                    "--checkpoint-dir",
+                    str(model_dir),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=int(MODAL_COLD_WEIGHT_INIT_BUDGET_SEC),
+            )
+            if (
+                proc.returncode == 0
+                and output_wav_path.is_file()
+                and output_wav_path.stat().st_size > 0
+            ):
+                return True, None
+            return False, f"acemusic_retake_exit_{proc.returncode}"
+        except Exception as exc:
+            return False, f"acemusic_retake_error:{type(exc).__name__}"
 
     try:
         acestep_mod: Any = importlib.import_module("acestep.pipeline_ace_step")
@@ -722,6 +821,7 @@ def execute_modal_synthesis(
     b2_config: Mapping[str, str] | None = None,
     conditioning: Mapping[str, Any] | None = None,
     engine: str | None = None,
+    retake_at_sec: float | None = None,
     cache_dir: Path | None = None,
     s3_client: Any = None,
     volume: Any = None,
@@ -736,13 +836,16 @@ def execute_modal_synthesis(
     resolved_cache_dir = cache_dir if cache_dir is not None else Path(MODAL_MODELS_CACHE_MOUNT)
     cond_dict = dict(conditioning or {})
     resolved_engine = _resolve_modal_engine(validated_req, cond_dict, engine)
+    resolved_retake_sec = _normalize_retake_at_sec(
+        retake_at_sec if retake_at_sec is not None else cond_dict.get("retake_at_sec")
+    )
 
     gpu_type, compute_tier = _detect_gpu_runtime()
     _log_progress(
         "start",
         f"engine={resolved_engine} stage={validated_req.stage} gpu={gpu_type} "
         f"tier={compute_tier} duration_sec={validated_req.duration_sec} "
-        f"init_budget_sec={weight_init_budget_sec:g}",
+        f"retake_at_sec={resolved_retake_sec} init_budget_sec={weight_init_budget_sec:g}",
     )
     tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-modal-"))
     try:
@@ -787,6 +890,7 @@ def execute_modal_synthesis(
                 conditioning=cond_dict,
                 cache_dir=resolved_cache_dir,
                 resolved_engine=resolved_engine,
+                retake_at_sec=resolved_retake_sec,
             )
 
         used_neural, fallback_reason = _run_neural_engine_with_budget(
@@ -833,6 +937,13 @@ def execute_modal_synthesis(
                     if resolved_engine == "ace_music_v1_flash"
                     else "dsp_club_conditioning_warmup_fallback"
                 )
+            if resolved_retake_sec is not None:
+                conditioned = _splice_retake_audio(
+                    stereo,
+                    conditioned,
+                    sample_rate,
+                    resolved_retake_sec,
+                )
             sf.write(str(output_wav), conditioned, sample_rate, subtype="PCM_24", format="WAV")
             out_sr = sample_rate
             duration_sec = round(float(conditioned.shape[0]) / float(sample_rate), 3)
@@ -870,6 +981,7 @@ def execute_modal_synthesis(
             "b2_output_key": uploaded_key,
             "model_mode": model_mode,
             "fallback_reason": fallback_reason,
+            "retake_at_sec": resolved_retake_sec,
             "sample_rate": out_sr,
             "cache_mount": str(resolved_cache_dir),
             "volume_committed": volume_committed,
@@ -919,6 +1031,7 @@ def _synthesize_remix_entrypoint(
     b2_config: dict[str, str] | None = None,
     conditioning: dict[str, Any] | None = None,
     engine: str | None = None,
+    retake_at_sec: float | None = None,
 ) -> dict[str, Any]:
     """Global-scope Modal GPU entrypoint for ACE-Music v1 Flash / ACE-Step 1.5 XL / club DSP."""
     return execute_modal_synthesis(
@@ -928,6 +1041,7 @@ def _synthesize_remix_entrypoint(
         b2_config=b2_config,
         conditioning=conditioning,
         engine=engine,
+        retake_at_sec=retake_at_sec,
         cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
         volume=models_volume,
     )

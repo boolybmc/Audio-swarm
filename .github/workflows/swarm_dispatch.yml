@@ -50,6 +50,26 @@ on:
         required: false
         default: ""
         type: string
+      main_drive_file_id:
+        description: "Optional Google Drive file ID for main input track"
+        required: false
+        default: ""
+        type: string
+      reference_cluster_json:
+        description: "Optional JSON array of up to 5 reference tracks [{filename, drive_file_id, weight}]"
+        required: false
+        default: "[]"
+        type: string
+      cluster_matchering_enabled:
+        description: "Apply Matchering 2.0 weighted EQ & dynamics match before club mastering"
+        required: false
+        default: true
+        type: boolean
+      retake_at_sec:
+        description: "Optional timestamp in seconds for ACE Music V1 Flash partial-song retake"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -85,6 +105,11 @@ jobs:
           TUTORIAL_YOUTUBE_URL: ${{ github.event.client_payload.tutorial_youtube_url || inputs.tutorial_youtube_url || '' }}
           SYNTH_ENGINE: ${{ github.event.client_payload.engine || inputs.engine || 'ace_music_v1_flash' }}
           FLOW_MUSIC_URL: ${{ github.event.client_payload.flow_music_source_url || inputs.flow_music_source_url || '' }}
+          MAIN_DRIVE_FILE_ID: ${{ github.event.client_payload.main_drive_file_id || inputs.main_drive_file_id || '' }}
+          REFERENCE_CLUSTER_JSON: ${{ github.event.client_payload.reference_cluster_json || inputs.reference_cluster_json || '[]' }}
+          CLUSTER_MATCHERING_ENABLED: ${{ format('{0}', github.event.client_payload.cluster_matchering_enabled) || format('{0}', inputs.cluster_matchering_enabled) || 'true' }}
+          RETAKE_AT_SEC: ${{ github.event.client_payload.retake_at_sec || inputs.retake_at_sec || '' }}
+          CREATIVE_PROMPT: ${{ github.event.client_payload.creative_prompt || '' }}
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           B2_BUCKET_NAME: ${{ secrets.B2_BUCKET_NAME }}
           B2_ENDPOINT_URL: ${{ secrets.B2_ENDPOINT_URL }}
@@ -105,6 +130,11 @@ jobs:
             --tutorial-youtube-url "$TUTORIAL_YOUTUBE_URL" \
             --engine "$SYNTH_ENGINE" \
             --flow-music-url "$FLOW_MUSIC_URL" \
+            --main-drive-file-id "$MAIN_DRIVE_FILE_ID" \
+            --reference-cluster-json "$REFERENCE_CLUSTER_JSON" \
+            --cluster-matchering-enabled "$CLUSTER_MATCHERING_ENABLED" \
+            --retake-at-sec "$RETAKE_AT_SEC" \
+            --creative-prompt "$CREATIVE_PROMPT" \
             --require-live \
             --summary-path SUMMARY.md
 

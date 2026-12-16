@@ -784,6 +784,46 @@ def test_modal_worker_selectable_engines_and_bounded_cold_init_budget(
     logs = capsys.readouterr().out
     assert "exceeded 0.05s budget" in logs
 
+    # 3. ACE Music V1 Flash partial-song retake preserves audio before retake_at_sec and reports it
+    sr_r = 48000
+    t_r = np.arange(sr_r * 2, dtype=np.float64) / sr_r
+    stereo_r = np.column_stack(
+        [
+            0.35 * np.sin(2.0 * np.pi * 60.0 * t_r) + 0.18 * np.sin(2.0 * np.pi * 440.0 * t_r),
+            0.35 * np.sin(2.0 * np.pi * 60.0 * t_r) + 0.18 * np.sin(2.0 * np.pi * 523.25 * t_r),
+        ]
+    ).astype(np.float32)
+    buf_r = io.BytesIO()
+    sf.write(buf_r, stereo_r, sr_r, subtype="PCM_24", format="WAV")
+    fake_s3_retake = _FakeS3()
+    fake_s3_retake.objects[("audio-swarm-test", "staging/job3/retake_src.wav")] = buf_r.getvalue()
+    req_retake = SynthesisRequest(
+        engine="ace_step_15_xl_base",
+        mode="cover",
+        cover_strength=0.7,
+        duration_sec=2.0,
+        stage="full_render",
+    )
+    meta_retake = execute_modal_synthesis(
+        req_retake.model_dump(mode="json"),
+        b2_source_key="staging/job3/retake_src.wav",
+        b2_output_key="synth/job3/retake_out.wav",
+        b2_config=b2_cfg,
+        conditioning={"bpm": 132.0, "swing_ratio_pct": 60.0},
+        engine="ace_music_v1_flash",
+        retake_at_sec=1.0,
+        cache_dir=tmp_path / "cache_retake",
+        s3_client=fake_s3_retake,
+    )
+    assert meta_retake["retake_at_sec"] == pytest.approx(1.0)
+    out_bytes = fake_s3_retake.objects[("audio-swarm-test", "synth/job3/retake_out.wav")]
+    out_audio, _ = sf.read(io.BytesIO(out_bytes), dtype="float64", always_2d=True)
+    orig_audio, _ = sf.read(io.BytesIO(buf_r.getvalue()), dtype="float64", always_2d=True)
+    # First 0.9s before retake_at_sec=1.0 must match original audio closely
+    assert np.allclose(out_audio[: int(0.9 * sr_r)], orig_audio[: int(0.9 * sr_r)], atol=1e-3)
+    # Region after 1.1s must be transformed (not identical to original)
+    assert not np.allclose(out_audio[int(1.1 * sr_r) :], orig_audio[int(1.1 * sr_r) :], atol=1e-4)
+
 
 def test_modal_worker_safe_config_path_resolution_from_shallow_container_path(
     tmp_path: Path,

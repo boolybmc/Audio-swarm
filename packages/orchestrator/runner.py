@@ -69,6 +69,13 @@ from packages.mcp_tutorial_vision import (
     resolve_gemini_vision_model,
     validate_youtube_url,
 )
+from packages.orchestrator.cluster_analyzer import (
+    SoundClusterAnalysis,
+    analyze_sound_cluster,
+    apply_cluster_matchering,
+    parse_reference_cluster_json,
+    score_cluster_match,
+)
 from packages.orchestrator.router import (
     ComputeQuotaState,
     RouteDecision,
@@ -83,6 +90,7 @@ from packages.workers import (
     build_manual_colab_bundle,
     load_modal_credentials_from_env,
     load_modal_policy,
+    render_symbolic_club_arrangement,
     validate_modal_config,
 )
 
@@ -110,10 +118,18 @@ _SENSITIVE_PARAM_RE = re.compile(
     re.IGNORECASE,
 )
 DEFAULT_MODAL_REMOTE_TIMEOUT_SEC: float = 480.0
-SynthEngineChoice = Literal["ace_music_v1_flash", "ace_step_15_xl", "dsp_master_only"]
+SynthEngineChoice = Literal[
+    "ace_music_v1_flash",
+    "magenta_rt3_layer",
+    "symbolic_music_skill",
+    "ace_step_15_xl",
+    "dsp_master_only",
+]
 DEFAULT_SYNTH_ENGINE: SynthEngineChoice = "ace_music_v1_flash"
 SYNTH_ENGINE_CHOICES: tuple[SynthEngineChoice, ...] = (
     "ace_music_v1_flash",
+    "magenta_rt3_layer",
+    "symbolic_music_skill",
     "ace_step_15_xl",
     "dsp_master_only",
 )
@@ -122,6 +138,65 @@ DEFAULT_RUN_HISTORY_PATH = Path("docs/run_history.json")
 MAX_RUN_HISTORY_ENTRIES = 15
 _DSP_MASTER_ONLY_TARGET_LUFS = -8.9
 _DSP_MASTER_ONLY_CEILING_DBTP = -1.0
+
+
+def _parse_optional_retake_sec(raw: float | int | str | None) -> float | None:
+    """Parse optional `--retake-at-sec` into a positive float (seconds) or None."""
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        cleaned = raw.strip()
+        if not cleaned:
+            return None
+        parsed = float(cleaned)
+    else:
+        parsed = float(raw)
+    if parsed <= 0.0:
+        raise ValueError("retake_at_sec must be strictly greater than 0.0 seconds")
+    return round(parsed, 3)
+
+
+def _build_b2_egress_guard(
+    *,
+    staged_bytes: int = 0,
+    egress_bytes: int = 0,
+) -> dict[str, Any]:
+    """Build lightweight B2 3x-storage free-tier egress guard telemetry for `latest_status.json`."""
+    staged = max(0, int(staged_bytes))
+    egress = max(0, int(egress_bytes))
+    ratio = round(float(egress) / float(staged), 3) if staged > 0 else 0.0
+    status = "warn" if staged > 0 and ratio > 2.5 else "ok"
+    return {
+        "staged_bytes_this_run": staged,
+        "egress_bytes_this_run": egress,
+        "staged_mb_this_run": round(staged / (1024.0 * 1024.0), 3),
+        "egress_mb_this_run": round(egress / (1024.0 * 1024.0), 3),
+        "egress_to_storage_ratio": ratio,
+        "free_tier_rule": "3x_stored_data_daily_egress",
+        "status": status,
+    }
+
+
+def _merge_cluster_into_prompt(
+    base_prompt: str,
+    cluster_analysis: SoundClusterAnalysis | None,
+) -> str:
+    """Merge Sound Cluster Blueprint + weighted BPM/Key/Swing targets into `creative_prompt`."""
+    parts: list[str] = []
+    if base_prompt.strip():
+        parts.append(base_prompt.strip())
+    if cluster_analysis is not None:
+        dna = cluster_analysis.cluster_dna
+        target_line = (
+            f"Sound Cluster Target: {float(dna['target_bpm']):.1f} BPM, "
+            f"Key {dna['target_key_camelot']} ({dna.get('target_key_musical', '')}), "
+            f"Swing {float(dna['target_swing_ratio']):.1f}%, "
+            f"Target Loudness {float(dna['target_lufs']):.1f} LUFS."
+        )
+        parts.append(target_line)
+        if cluster_analysis.blueprint.strip():
+            parts.append(f"Cluster Blueprint: {cluster_analysis.blueprint.strip()}")
+    return " | ".join(parts)
 
 
 def resolve_contract_synthesis_engine(engine: SynthEngineChoice) -> SynthesisEngine:
@@ -602,6 +677,8 @@ def render_summary_markdown(
     live_readiness: str | None = None,
     neural_synthesis_note: str | None = None,
     gemini_critic_fallback_note: str | None = None,
+    sound_cluster: Mapping[str, Any] | None = None,
+    retake_at_sec: float | None = None,
     error_message: str | None = None,
     timestamp_utc: str | None = None,
 ) -> str:
@@ -633,6 +710,9 @@ def render_summary_markdown(
 
     if neural_synthesis_note:
         lines.append(f"- **Neural Synthesis:** {neural_synthesis_note}")
+
+    if retake_at_sec is not None:
+        lines.append(f"- **Retake At (sec):** `{retake_at_sec:g}s`")
 
     if error_message:
         lines.extend(
@@ -694,6 +774,32 @@ def render_summary_markdown(
                 f"- **Feedback:** {verdict.actionable_feedback}",
             ]
         )
+
+    if sound_cluster is not None:
+        refs = sound_cluster.get("references") or []
+        match_score = sound_cluster.get("cluster_match_score")
+        score_str = f"`{float(match_score):.4f}`" if match_score is not None else "`pending`"
+        ref_labels = [
+            f"`{r.get('filename', 'ref')}` ({round(float(r.get('weight', 0.0)) * 100)}%)"
+            for r in refs
+        ]
+        lines.extend(
+            [
+                "",
+                "## Sound Cluster (Mimic Palette)",
+                f"- **References ({len(refs)}):** "
+                + (", ".join(ref_labels) if ref_labels else "_None_"),
+                f"- **Target BPM / Key / Swing:** `{sound_cluster.get('target_bpm')}` BPM / "
+                f"`{sound_cluster.get('target_key_camelot')}` / "
+                f"`{sound_cluster.get('target_swing_ratio')}%`",
+                f"- **Target Loudness:** `{sound_cluster.get('target_lufs')} LUFS`",
+                f"- **Matchering 2.0 Applied:** `{bool(sound_cluster.get('matchering_applied'))}`",
+                f"- **Cluster Match Score:** {score_str}",
+            ]
+        )
+        blueprint_text = str(sound_cluster.get("blueprint") or "").strip()
+        if blueprint_text:
+            lines.append(f"- **Blueprint:** {blueprint_text}")
 
     lines.extend(["", "## Output Artifacts"])
     if ticket.output_artifacts:
@@ -771,6 +877,9 @@ def build_telemetry_payload(
     neural_synthesis_gpu: str | None = None,
     neural_synthesis_note: str | None = None,
     gemini_critic_fallback_note: str | None = None,
+    sound_cluster: Mapping[str, Any] | None = None,
+    retake_at_sec: float | None = None,
+    b2_egress_guard: Mapping[str, Any] | None = None,
     error_message: str | None = None,
     started_utc: str | None = None,
     timestamp_utc: str | None = None,
@@ -866,8 +975,14 @@ def build_telemetry_payload(
             "engine": resolved_engine_used,
             "model_mode": neural_synthesis_mode or artifacts.get("synth_model_mode"),
             "gpu_type": neural_synthesis_gpu or artifacts.get("synth_gpu_type"),
+            "retake_at_sec": retake_at_sec,
             "note": neural_synthesis_note,
         },
+        "retake_at_sec": retake_at_sec,
+        "sound_cluster": dict(sound_cluster) if sound_cluster is not None else None,
+        "b2_egress_guard": (
+            dict(b2_egress_guard) if b2_egress_guard is not None else _build_b2_egress_guard()
+        ),
         "dsp_physics": dsp_obj,
         "critic_gates": critic_obj,
         "output_artifacts": output_obj,
@@ -940,6 +1055,9 @@ def run_orchestrated_job(
     live_readiness: str | None = None,
     readiness_report: LiveReadinessReport | None = None,
     neural_synthesis_note: str | None = None,
+    sound_cluster: Mapping[str, Any] | None = None,
+    retake_at_sec: float | None = None,
+    b2_egress_guard: Mapping[str, Any] | None = None,
     lease_owner: str = "github-actions-orchestrator",
     job_id: UUID | None = None,
     env: Mapping[str, str] | None = None,
@@ -1052,6 +1170,8 @@ def run_orchestrated_job(
         execution_mode=execution_mode,
         live_readiness=live_readiness,
         neural_synthesis_note=neural_synthesis_note,
+        sound_cluster=sound_cluster,
+        retake_at_sec=retake_at_sec,
         timestamp_utc=updated_utc,
     )
     written_path = (
@@ -1079,6 +1199,9 @@ def run_orchestrated_job(
             tutorial_youtube_url=tutorial_youtube_url,
             flow_music_source_url=flow_music_source_url,
             neural_synthesis_note=neural_synthesis_note,
+            sound_cluster=sound_cluster,
+            retake_at_sec=retake_at_sec,
+            b2_egress_guard=b2_egress_guard,
             started_utc=started_utc,
             timestamp_utc=updated_utc,
             env=env,
@@ -1129,6 +1252,9 @@ def _write_failure_summary(
     neural_synthesis_gpu: str | None = None,
     neural_synthesis_note: str | None = None,
     gemini_critic_fallback_note: str | None = None,
+    sound_cluster: Mapping[str, Any] | None = None,
+    retake_at_sec: float | None = None,
+    b2_egress_guard: Mapping[str, Any] | None = None,
     started_utc: str | None = None,
     injected_drive: bool = False,
     injected_b2: bool = False,
@@ -1150,6 +1276,8 @@ def _write_failure_summary(
         live_readiness=live_readiness,
         neural_synthesis_note=neural_synthesis_note,
         gemini_critic_fallback_note=gemini_critic_fallback_note,
+        sound_cluster=sound_cluster,
+        retake_at_sec=retake_at_sec,
         error_message=error_message,
         timestamp_utc=updated_utc,
     )
@@ -1179,6 +1307,9 @@ def _write_failure_summary(
         neural_synthesis_gpu=neural_synthesis_gpu,
         neural_synthesis_note=neural_synthesis_note,
         gemini_critic_fallback_note=gemini_critic_fallback_note,
+        sound_cluster=sound_cluster,
+        retake_at_sec=retake_at_sec,
+        b2_egress_guard=b2_egress_guard,
         error_message=error_message,
         started_utc=started_utc,
         timestamp_utc=updated_utc,
@@ -1214,6 +1345,7 @@ def _invoke_modal_synthesize_remix(
     b2_config: dict[str, str],
     conditioning: dict[str, Any],
     engine: str | None = None,
+    retake_at_sec: float | None = None,
     env: Mapping[str, str] | None = None,
     timeout_sec: float | None = None,
 ) -> Mapping[str, Any]:
@@ -1254,6 +1386,8 @@ def _invoke_modal_synthesize_remix(
             }
             if engine:
                 call_kwargs["engine"] = engine
+            if retake_at_sec is not None:
+                call_kwargs["retake_at_sec"] = retake_at_sec
             spawn_fn = getattr(remote_fn, "spawn", None)
             if callable(spawn_fn):
                 call = spawn_fn(**call_kwargs)
@@ -1305,6 +1439,7 @@ def _call_custom_modal_invoker(
     b2_config: dict[str, str],
     conditioning: dict[str, Any],
     engine: str,
+    retake_at_sec: float | None = None,
 ) -> Mapping[str, Any]:
     kwargs: dict[str, Any] = {
         "synthesis_request": synthesis_request,
@@ -1315,11 +1450,11 @@ def _call_custom_modal_invoker(
     }
     try:
         sig = inspect.signature(invoker)
-        accepts_engine = "engine" in sig.parameters or any(
-            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
-        )
-        if accepts_engine:
+        has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+        if "engine" in sig.parameters or has_var_kw:
             kwargs["engine"] = engine
+        if retake_at_sec is not None and ("retake_at_sec" in sig.parameters or has_var_kw):
+            kwargs["retake_at_sec"] = retake_at_sec
     except (TypeError, ValueError):
         pass
     return invoker(**kwargs)
@@ -1338,6 +1473,11 @@ def run_cli_orchestration(
     run_history_path: Path | None = None,
     tutorial_youtube_url: str = "",
     flow_music_source_url: str = "",
+    main_drive_file_id: str = "",
+    reference_cluster_json: str = "[]",
+    cluster_matchering_enabled: bool = True,
+    retake_at_sec: float | str | None = None,
+    creative_prompt: str = "",
     require_live: bool = False,
     env: Mapping[str, str] | None = None,
     drive_client: GoogleDriveBYOSClient | None = None,
@@ -1345,6 +1485,7 @@ def run_cli_orchestration(
     hive_mind_store: HiveMindStore | None = None,
     tutorial_extractor: TutorialVisionExtractor | None = None,
     gemini_critic: GeminiAudioCritic | None = None,
+    cluster_gemini_client: Any = None,
     modal_synth_invoker: Callable[..., Mapping[str, Any]] | None = None,
     modal_monthly_spend_usd: float = 0.0,
     modal_timeout_sec: float | None = None,
@@ -1368,6 +1509,11 @@ def run_cli_orchestration(
         run_history_path=run_history_path,
     )
     cleaned_flow_url: str | None = flow_music_source_url.strip() or None
+    cleaned_main_drive_id: str = main_drive_file_id.strip()
+    parsed_retake_sec = _parse_optional_retake_sec(retake_at_sec)
+    parsed_cluster_specs = parse_reference_cluster_json(reference_cluster_json)
+    b2_staged_bytes = 0
+    b2_egress_bytes = 0
 
     router = ZeroDollarComputeRouter()
     decision = router.route(workload)
@@ -1449,9 +1595,37 @@ def run_cli_orchestration(
             )
             raise err
 
+        offline_sound_cluster: dict[str, Any] | None = None
+        if parsed_cluster_specs:
+            offline_refs = [
+                {
+                    "filename": spec.filename,
+                    "drive_file_id": spec.drive_file_id,
+                    "weight": round(float(spec.weight), 4),
+                }
+                for spec in parsed_cluster_specs
+            ]
+            offline_sound_cluster = {
+                "references": offline_refs,
+                "target_bpm": None,
+                "target_key_camelot": None,
+                "target_swing_ratio": None,
+                "target_lufs": None,
+                "matchering_applied": False,
+                "matchering_note": (
+                    "deferred (offline_dry_run)" if cluster_matchering_enabled else "disabled"
+                ),
+                "blueprint": (
+                    f"Offline Sound Cluster palette queued with {len(offline_refs)} weighted "
+                    "reference track(s); connect live Drive/B2/Neon for full DSP + Matchering 2.0."
+                ),
+                "blueprint_source": "offline_dry_run",
+                "cluster_match_score": None,
+            }
+
         manifest = TrackManifest(
             track_id=track_id,
-            source_drive_file_id=f"dispatch:{filename}",
+            source_drive_file_id=cleaned_main_drive_id or f"dispatch:{filename}",
             source_sha256="0" * 64,
             original_filename=filename,
             staging_b2_key=f"staging/{track_id}/{filename}",
@@ -1472,6 +1646,9 @@ def run_cli_orchestration(
             execution_mode="offline_dry_run",
             live_readiness=readiness_line,
             readiness_report=readiness,
+            sound_cluster=offline_sound_cluster,
+            retake_at_sec=parsed_retake_sec,
+            b2_egress_guard=_build_b2_egress_guard(),
             job_id=job_id,
             env=source_env,
         )
@@ -1486,6 +1663,7 @@ def run_cli_orchestration(
     manifest_for_summary: TrackManifest | None = None
     dsp_report_for_summary: DSPAnalysisReport | None = None
     verdict_for_summary: CriticVerdict | None = None
+    sound_cluster_for_summary: dict[str, Any] | None = None
     neural_synth_note: str | None = None
     neural_synth_status: str | None = None
     neural_synth_mode: str | None = None
@@ -1536,6 +1714,12 @@ def run_cli_orchestration(
                 "skipped (engine=dsp_master_only; 0 GPU seconds — executed live DSP analysis, "
                 "club Mid/Side mastering, and Serato DJ tagging)"
             )
+        elif engine == "symbolic_music_skill":
+            neural_synth_status = "completed"
+            neural_synth_mode = "symbolic_music_skill_cpu"
+            neural_synth_note = (
+                "completed (symbolic_music_skill CPU; 0 GPU seconds — groove-locked MIDI & stems)"
+            )
         elif readiness.modal_ready:
             load_modal_credentials_from_env(source_env)
         else:
@@ -1578,11 +1762,19 @@ def run_cli_orchestration(
             )
             priority_recipes.append(extracted_recipe)
 
-        # 4. Find track inside Google Drive Audio-swarm/Input
-        entries = gdrive_server.list_input_tracks()
-        matched = _find_input_track_entry(entries, filename)
-        drive_file_id = str(matched["file_id"])
-        matched_name = str(matched["name"])
+        # 4. Find track by main_drive_file_id when provided, else Google Drive Audio-swarm/Input
+        if cleaned_main_drive_id:
+            drive_file_id = cleaned_main_drive_id
+            matched_name = filename.strip() or f"{cleaned_main_drive_id}.wav"
+            with contextlib.suppress(Exception):
+                meta_entry = resolved_drive.get_file_metadata(cleaned_main_drive_id)
+                if meta_entry.name.strip():
+                    matched_name = meta_entry.name
+        else:
+            entries = gdrive_server.list_input_tracks()
+            matched = _find_input_track_entry(entries, filename)
+            drive_file_id = str(matched["file_id"])
+            matched_name = str(matched["name"])
         staging_b2_key = f"staging/{track_id}/{matched_name}"
 
         with ScratchWorkspace(job_id, base_dir=scratch_base_dir) as ws:
@@ -1593,6 +1785,8 @@ def run_cli_orchestration(
                 local_raw,
                 rights_attestation_confirmed=rights_confirmed,
             )
+            if downloaded_path.is_file():
+                b2_staged_bytes += int(downloaded_path.stat().st_size)
             resolved_b2.upload_file(
                 downloaded_path,
                 staging_b2_key,
@@ -1660,18 +1854,74 @@ def run_cli_orchestration(
                 priority_recipes=priority_recipes,
             )
 
-            # 7b. Live Modal Neural Synthesis (skipped cleanly when engine == 'dsp_master_only')
+            # 7a. Optional Sound Cluster ("Mimic Palette") multi-reference analysis
+            cluster_analysis: SoundClusterAnalysis | None = None
+            if parsed_cluster_specs:
+                cluster_analysis = analyze_sound_cluster(
+                    parsed_cluster_specs,
+                    workspace=ws,
+                    drive_client=resolved_drive,
+                    rights_attestation_confirmed=rights_confirmed,
+                    target_genre=genre,
+                    is_private_unreleased=private_unreleased,
+                    env=source_env,
+                    gemini_client=cluster_gemini_client,
+                )
+                sound_cluster_for_summary = cluster_analysis.to_telemetry_dict(
+                    matchering_applied=False,
+                    cluster_match_score=None,
+                )
+
+            effective_creative_prompt = _merge_cluster_into_prompt(
+                creative_prompt,
+                cluster_analysis,
+            )
+
+            # 7b. Synthesis (Symbolic CPU bridge OR Live Modal GPU; skipped for dsp_master_only)
             stem_name = Path(matched_name).stem
             master_input_wav = wav_path
             synth_artifacts: dict[str, str] = {"engine_used": engine}
+            symbolic_midi_path: Path | None = None
             modal_policy = load_modal_policy()
             should_invoke_modal = (
-                engine != "dsp_master_only"
+                engine not in ("dsp_master_only", "symbolic_music_skill")
                 and (modal_synth_invoker is not None or readiness.modal_ready)
                 and decision.compute_tier in ("modal_l4", "modal_a10g", "modal_a100")
             )
 
-            if should_invoke_modal:
+            if engine == "symbolic_music_skill":
+                cluster_dna = cluster_analysis.cluster_dna if cluster_analysis is not None else {}
+                sym_result = render_symbolic_club_arrangement(
+                    ws.root / "symbolic",
+                    genre=genre,
+                    creative_prompt=effective_creative_prompt,
+                    target_bpm=(
+                        float(cluster_dna["target_bpm"])
+                        if "target_bpm" in cluster_dna
+                        else source_dsp_report.bpm
+                    ),
+                    target_key_camelot=(
+                        str(cluster_dna["target_key_camelot"])
+                        if "target_key_camelot" in cluster_dna
+                        else source_dsp_report.key_camelot
+                    ),
+                    target_swing_ratio=(
+                        float(cluster_dna["target_swing_ratio"])
+                        if "target_swing_ratio" in cluster_dna
+                        else source_dsp_report.swing_ratio_pct
+                    ),
+                    cluster_blueprint=(
+                        cluster_analysis.blueprint if cluster_analysis is not None else None
+                    ),
+                    export_stems_and_midi=True,
+                    duration_sec=min(duration_sec, 32.0),
+                )
+                master_input_wav = sym_result.mix_wav_path
+                symbolic_midi_path = sym_result.midi_path
+                synth_artifacts["synth_model_mode"] = "symbolic_music_skill_cpu"
+                synth_artifacts["symbolic_bpm"] = f"{sym_result.groove.bpm:.2f}"
+                synth_artifacts["symbolic_key_camelot"] = sym_result.groove.key_camelot
+            elif should_invoke_modal:
                 if modal_monthly_spend_usd >= modal_policy.soft_cap_usd:
                     neural_synth_status = "skipped"
                     neural_synth_note = (
@@ -1705,10 +1955,28 @@ def run_cli_orchestration(
                         engine=contract_engine,
                         duration_sec=min(duration_sec, 360.0),
                     )
-                    conditioning_dict = {
+                    merged_text_prompt = (
+                        f"{conditioning.text_prompt} | {effective_creative_prompt}"
+                        if effective_creative_prompt
+                        else conditioning.text_prompt
+                    )
+                    conditioning_dict: dict[str, Any] = {
                         **conditioning.to_dict(),
+                        "text_prompt": merged_text_prompt,
+                        "creative_prompt": effective_creative_prompt,
                         "requested_engine": engine,
                     }
+                    if cluster_analysis is not None:
+                        conditioning_dict["bpm"] = cluster_analysis.cluster_dna["target_bpm"]
+                        conditioning_dict["key_camelot"] = cluster_analysis.cluster_dna[
+                            "target_key_camelot"
+                        ]
+                        conditioning_dict["swing_ratio_pct"] = cluster_analysis.cluster_dna[
+                            "target_swing_ratio"
+                        ]
+                        conditioning_dict["cluster_blueprint"] = cluster_analysis.blueprint
+                    if parsed_retake_sec is not None:
+                        conditioning_dict["retake_at_sec"] = parsed_retake_sec
                     b2_synth_output_key = f"synth/{track_id}/{stem_name}_{genre}_synth.wav"
                     b2_worker_cfg = {
                         "endpoint_url": resolved_b2.config.endpoint_url,
@@ -1727,6 +1995,7 @@ def run_cli_orchestration(
                                 b2_config=b2_worker_cfg,
                                 conditioning=conditioning_dict,
                                 engine=engine,
+                                retake_at_sec=parsed_retake_sec,
                             )
                         else:
                             modal_result = _invoke_modal_synthesize_remix(
@@ -1736,6 +2005,7 @@ def run_cli_orchestration(
                                 b2_config=b2_worker_cfg,
                                 conditioning=conditioning_dict,
                                 engine=engine,
+                                retake_at_sec=parsed_retake_sec,
                                 env=source_env,
                                 timeout_sec=resolved_modal_timeout_sec,
                             )
@@ -1747,6 +2017,10 @@ def run_cli_orchestration(
                             "synth", f"{stem_name}_{genre}_synth_raw.wav"
                         )
                         resolved_b2.download_file(returned_b2_key, downloaded_synth_raw)
+                        if downloaded_synth_raw.is_file():
+                            synth_bytes = int(downloaded_synth_raw.stat().st_size)
+                            b2_staged_bytes += synth_bytes
+                            b2_egress_bytes += synth_bytes
                         synth_wav_48k, _, _ = _decode_to_48k_stereo_wav(
                             downloaded_synth_raw,
                             ws.path("synth", f"{stem_name}_{genre}_synth_48k.wav"),
@@ -1772,6 +2046,8 @@ def run_cli_orchestration(
                             "synth_gpu_type": neural_synth_gpu,
                             "synth_model_mode": neural_synth_mode,
                         }
+                        if parsed_retake_sec is not None:
+                            synth_artifacts["retake_at_sec"] = f"{parsed_retake_sec:g}"
                     except Exception as modal_exc:
                         sanitized_modal_err = sanitize_error_message(modal_exc, source_env)
                         failure_label = (
@@ -1785,10 +2061,29 @@ def run_cli_orchestration(
                             "live DSP mastering and Serato DJ tagging)"
                         )
 
-            # 8. Real Club Mid/Side Mastering (status: -> mastering)
+            # 8. Optional Matchering 2.0 weighted EQ/dynamics match -> Club Mid/Side Mastering
             ticket = resolved_store.upsert_job_ticket(
                 ticket.model_copy(update={"status": "mastering"})
             )
+            matchering_applied = False
+            matchering_note: str | None = None
+            if (
+                cluster_analysis is not None
+                and cluster_matchering_enabled
+                and cluster_analysis.reference_wavs
+            ):
+                matchered_wav = ws.path("output", f"{stem_name}_{genre}_matchered.wav")
+                mg_result = apply_cluster_matchering(
+                    master_input_wav,
+                    cluster_analysis.reference_wavs,
+                    cluster_analysis.normalized_weights,
+                    matchered_wav,
+                )
+                matchering_applied = mg_result.applied
+                matchering_note = mg_result.note
+                if mg_result.applied and mg_result.output_path.is_file():
+                    master_input_wav = mg_result.output_path
+
             aiff_remote_name = f"{stem_name}_{genre}_master.aiff"
             raw_master_aiff = ws.path("output", f"{stem_name}_{genre}_raw_master.aiff")
             master_target_lufs = (
@@ -1803,6 +2098,18 @@ def run_cli_orchestration(
                 ceiling_dbtp=_DSP_MASTER_ONLY_CEILING_DBTP,
             )
             dsp_report_for_summary = master_result.dsp_report
+
+            if cluster_analysis is not None:
+                cluster_score = score_cluster_match(
+                    cluster_analysis.cluster_dna,
+                    master_result.dsp_report,
+                    output_audio_path=master_result.output_path,
+                )
+                sound_cluster_for_summary = cluster_analysis.to_telemetry_dict(
+                    matchering_applied=matchering_applied,
+                    matchering_note=matchering_note,
+                    cluster_match_score=cluster_score,
+                )
 
             # Evaluate mastered deliverable with 3-Gate Critic (live Gemini Gate 3 ONLY if public;
             # fail-soft on Gemini API/quota/network errors so Drive /Output upload proceeds)
@@ -1941,6 +2248,24 @@ def run_cli_orchestration(
                 output_artifacts["drive_output_mp3_file_id"] = mp3_file_id
                 output_artifacts["drive_output_mp3_link"] = mp3_link
 
+            if symbolic_midi_path is not None and symbolic_midi_path.is_file():
+                midi_remote_name = f"{stem_name}_{genre}_groove.mid"
+                published_midi = gdrive_server.publish_output_to_drive(
+                    manifest,
+                    symbolic_midi_path,
+                    remote_name=midi_remote_name,
+                )
+                midi_file_id = str(published_midi["file_id"])
+                midi_link = str(
+                    published_midi.get("web_view_link")
+                    or f"https://drive.google.com/file/d/{midi_file_id}/view"
+                )
+                output_artifacts["drive_output_midi_filename"] = str(
+                    published_midi.get("name", midi_remote_name)
+                )
+                output_artifacts["drive_output_midi_file_id"] = midi_file_id
+                output_artifacts["drive_output_midi_link"] = midi_link
+
             # 11. Finalize JobTicket (status: tagging -> completed)
             ticket = resolved_store.upsert_job_ticket(
                 ticket.model_copy(
@@ -1951,6 +2276,10 @@ def run_cli_orchestration(
                 )
             )
 
+        b2_egress_guard = _build_b2_egress_guard(
+            staged_bytes=b2_staged_bytes,
+            egress_bytes=b2_egress_bytes,
+        )
         updated_utc = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         summary_md = render_summary_markdown(
             ticket,
@@ -1965,6 +2294,8 @@ def run_cli_orchestration(
             live_readiness=readiness_line,
             neural_synthesis_note=neural_synth_note,
             gemini_critic_fallback_note=gemini_critic_fallback_note,
+            sound_cluster=sound_cluster_for_summary,
+            retake_at_sec=parsed_retake_sec,
             timestamp_utc=updated_utc,
         )
         written_path = write_summary_markdown(summary_path, summary_md)
@@ -1989,6 +2320,9 @@ def run_cli_orchestration(
             neural_synthesis_gpu=neural_synth_gpu,
             neural_synthesis_note=neural_synth_note,
             gemini_critic_fallback_note=gemini_critic_fallback_note,
+            sound_cluster=sound_cluster_for_summary,
+            retake_at_sec=parsed_retake_sec,
+            b2_egress_guard=b2_egress_guard,
             started_utc=started_utc,
             timestamp_utc=updated_utc,
             env=source_env,
@@ -2040,6 +2374,12 @@ def run_cli_orchestration(
             neural_synthesis_gpu=neural_synth_gpu,
             neural_synthesis_note=neural_synth_note,
             gemini_critic_fallback_note=gemini_critic_fallback_note,
+            sound_cluster=sound_cluster_for_summary,
+            retake_at_sec=parsed_retake_sec,
+            b2_egress_guard=_build_b2_egress_guard(
+                staged_bytes=b2_staged_bytes,
+                egress_bytes=b2_egress_bytes,
+            ),
             started_utc=started_utc,
             injected_drive=drive_client is not None,
             injected_b2=b2_client is not None,
@@ -2084,6 +2424,31 @@ def main(argv: Sequence[str] | None = None) -> int:
         default="",
         help="Optional Flow Music source/reference URL metadata",
     )
+    parser.add_argument(
+        "--main-drive-file-id",
+        default="",
+        help="Optional Google Drive file ID for main input track",
+    )
+    parser.add_argument(
+        "--reference-cluster-json",
+        default="[]",
+        help="Optional JSON array of up to 5 reference tracks [{filename, drive_file_id, weight}]",
+    )
+    parser.add_argument(
+        "--cluster-matchering-enabled",
+        default="true",
+        help="Enable Matchering 2.0 weighted EQ & dynamics match before club mastering",
+    )
+    parser.add_argument(
+        "--retake-at-sec",
+        default="",
+        help="Optional timestamp in seconds for ACE Music V1 Flash partial-song retake",
+    )
+    parser.add_argument(
+        "--creative-prompt",
+        default="",
+        help="Optional producer creative prompt merged with Sound Cluster blueprint",
+    )
     parser.add_argument("--workload", default="drop_preview_16bar")
     parser.add_argument("--summary-path", default="SUMMARY.md")
     parser.add_argument("--latest-status-path", default="")
@@ -2097,6 +2462,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     rights_ok = _parse_bool(args.rights_confirmed)
     is_private = _parse_bool(args.private_unreleased)
+    matchering_ok = _parse_bool(args.cluster_matchering_enabled)
     genre: TargetGenre = args.genre
     engine: SynthEngineChoice = args.engine
     workload: WorkloadType = args.workload
@@ -2116,6 +2482,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             run_history_path=history_path,
             tutorial_youtube_url=args.tutorial_youtube_url,
             flow_music_source_url=args.flow_music_url,
+            main_drive_file_id=args.main_drive_file_id,
+            reference_cluster_json=args.reference_cluster_json,
+            cluster_matchering_enabled=matchering_ok,
+            retake_at_sec=args.retake_at_sec,
+            creative_prompt=args.creative_prompt,
             require_live=bool(args.require_live),
         )
     except Exception as exc:

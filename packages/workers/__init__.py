@@ -48,6 +48,13 @@ from packages.workers.modal_worker import (
     synthesize_remix,
     validate_modal_config,
 )
+from packages.workers.music_skill_bridge import (
+    SymbolicGrooveParams,
+    SymbolicRenderResult,
+    compile_symbolic_groove_params,
+    render_symbolic_club_arrangement,
+    write_groove_midi,
+)
 
 __all__ = [
     "MODAL_APP_NAME",
@@ -73,12 +80,15 @@ __all__ = [
     "ModalPolicyViolationError",
     "ModalStarterPolicy",
     "ModalWorkerConfig",
+    "SymbolicGrooveParams",
+    "SymbolicRenderResult",
     "ZeroGPUPolicyViolationError",
     "app",
     "build_kernel_metadata",
     "build_manual_colab_bundle",
     "build_modal_deploy_spec",
     "build_modal_function_kwargs",
+    "compile_symbolic_groove_params",
     "execute_modal_synthesis",
     "load_colab_policy",
     "load_hf_zerogpu_policy",
@@ -86,8 +96,10 @@ __all__ = [
     "load_modal_credentials_from_env",
     "load_modal_policy",
     "models_volume",
+    "render_symbolic_club_arrangement",
     "synthesize_remix",
     "validate_kaggle_spec",
     "validate_modal_config",
+    "write_groove_midi",
     "write_kaggle_bundle",
 ]

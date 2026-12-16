@@ -64,6 +64,21 @@ class GDriveBYOSMCPServer:
         """List available audio tracks in Google Drive `/Input`."""
         return [asdict(entry) for entry in self._drive.list_input_tracks(folder_id=folder_id)]
 
+    def list_reference_tracks(
+        self,
+        *,
+        folder_id: str | None = None,
+        create_if_missing: bool = True,
+    ) -> list[dict[str, Any]]:
+        """List available reference tracks in Google Drive `/References`."""
+        return [
+            asdict(entry)
+            for entry in self._drive.list_reference_tracks(
+                folder_id=folder_id,
+                create_if_missing=create_if_missing,
+            )
+        ]
+
     def ingest_track_to_b2(
         self,
         *,
