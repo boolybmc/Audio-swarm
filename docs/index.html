@@ -8,6 +8,7 @@
   <meta name="apple-mobile-web-app-title" content="Audio-Swarm Studio" />
   <meta name="theme-color" content="#0b0e14" />
   <title>AUDIO-SWARM STUDIO — $0 Cloud Neural Producer Console</title>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     :root {
       color-scheme: dark;
@@ -218,9 +219,261 @@
 
     .drawer-grid {
       display: grid;
-      grid-template-columns: 1fr 1.3fr auto auto;
+      grid-template-columns: 1fr 1.2fr 1.2fr auto auto;
       gap: 10px;
       align-items: end;
+    }
+
+    /* Drive Connected Pill */
+    .drive-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      background: var(--emerald-soft);
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: #6ee7b7;
+      font-family: var(--font-mono);
+      letter-spacing: 0.04em;
+    }
+
+    /* Main Track Dropzone & Upload Bar */
+    .dropzone {
+      border: 1.5px dashed rgba(6, 182, 212, 0.55);
+      border-radius: var(--radius-sm);
+      background: linear-gradient(160deg, rgba(6, 182, 212, 0.07), rgba(9, 12, 18, 0.90));
+      padding: 14px;
+      transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+    }
+    .dropzone.dragover {
+      border-color: var(--cyan);
+      background: rgba(6, 182, 212, 0.15);
+      box-shadow: 0 0 22px rgba(6, 182, 212, 0.22);
+    }
+    .dropzone-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .dropzone-copy {
+      font-size: 0.80rem;
+      color: var(--muted);
+    }
+    .dropzone-copy strong {
+      color: #cffafe;
+      display: block;
+      font-size: 0.84rem;
+      margin-bottom: 2px;
+    }
+    .selected-track-chip {
+      margin-top: 10px;
+      padding: 8px 11px;
+      border-radius: 9px;
+      border: 1px solid rgba(6, 182, 212, 0.40);
+      background: rgba(6, 182, 212, 0.10);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.79rem;
+    }
+    .upload-progress-wrap {
+      margin-top: 10px;
+    }
+    .upload-progress-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 0.73rem;
+      color: #a5f3fc;
+      margin-bottom: 4px;
+    }
+
+    /* Sound Cluster ("Mimic Palette") Emerald Glow Card */
+    .cluster-card {
+      margin-top: 14px;
+      padding: 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(16, 185, 129, 0.50);
+      background: linear-gradient(155deg, rgba(16, 185, 129, 0.11), rgba(9, 12, 18, 0.94));
+      box-shadow: 0 0 24px rgba(16, 185, 129, 0.12);
+    }
+    .cluster-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .cluster-title {
+      font-size: 0.77rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #6ee7b7;
+    }
+    .cluster-ref-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin: 10px 0;
+    }
+    .cluster-ref-chip {
+      padding: 9px 11px;
+      border-radius: 9px;
+      border: 1px solid rgba(16, 185, 129, 0.30);
+      background: var(--bg-input);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .cluster-ref-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.79rem;
+    }
+    .cluster-ref-name {
+      font-weight: 600;
+      color: #e2e8f0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .cluster-ref-slider-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .cluster-ref-slider-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--emerald);
+    }
+    .cluster-share-pct {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: #6ee7b7;
+      min-width: 44px;
+      text-align: right;
+    }
+    .btn-icon-remove {
+      background: transparent;
+      border: 1px solid rgba(244, 63, 94, 0.35);
+      color: #fda4af;
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 0.78rem;
+      cursor: pointer;
+      line-height: 1.2;
+    }
+    .btn-icon-remove:hover {
+      background: var(--rose-soft);
+      border-color: var(--rose);
+    }
+
+    /* Drive File Browser Modal */
+    .drive-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .drive-file-list {
+      margin-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      max-height: 330px;
+      overflow-y: auto;
+    }
+    .drive-file-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 11px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      cursor: pointer;
+      font-size: 0.81rem;
+      transition: border-color 0.14s ease, background 0.14s ease;
+    }
+    .drive-file-row:hover {
+      border-color: var(--cyan);
+      background: rgba(6, 182, 212, 0.08);
+    }
+    .drive-file-row.selected {
+      border-color: var(--emerald);
+      background: var(--emerald-soft);
+    }
+    .drive-file-meta {
+      font-family: var(--font-mono);
+      font-size: 0.70rem;
+      color: var(--dim);
+    }
+
+    /* Checklist inside Flow Music Lyria 4 builder */
+    .checklist-box {
+      margin-top: 9px;
+      padding: 9px 11px;
+      border-radius: 8px;
+      border: 1px solid rgba(16, 185, 129, 0.28);
+      background: rgba(16, 185, 129, 0.06);
+      font-size: 0.76rem;
+      color: #cbd5e1;
+    }
+    .checklist-box ul {
+      margin: 5px 0 0;
+      padding-left: 18px;
+    }
+    .checklist-box li { margin-bottom: 3px; }
+
+    /* Sound Cluster Target Card in Right Sidebar */
+    .cluster-compare-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    details.blueprint-details {
+      margin-top: 10px;
+      border: 1px solid rgba(16, 185, 129, 0.30);
+      border-radius: 9px;
+      background: var(--bg-input);
+      padding: 8px 10px;
+      font-size: 0.78rem;
+    }
+    details.blueprint-details summary {
+      cursor: pointer;
+      font-weight: 700;
+      color: #a7f3d0;
+    }
+    .blueprint-body {
+      margin-top: 7px;
+      color: #cbd5e1;
+      line-height: 1.5;
+    }
+
+    input[type="number"] {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--text);
+      font-size: 0.88rem;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s ease;
     }
 
     /* Toast / Banner */
@@ -800,9 +1053,14 @@
           <span id="liveStatusDot" class="dot"></span>
           <span id="liveStatusText">$0/mo Guardrail · Connecting...</span>
         </div>
+        <div id="driveConnectedPill" class="drive-pill hidden" title="Google Drive API v3 OAuth session active">
+          <span class="dot ok"></span>
+          <span>DRIVE CONNECTED</span>
+        </div>
       </div>
 
       <div class="header-actions">
+        <button type="button" class="btn btn-emerald" id="connectDriveBtn">Connect Google Drive</button>
         <a
           class="btn btn-cyan"
           href="https://www.flowmusic.app/ShowSolar70"
@@ -819,7 +1077,7 @@
     </header>
 
     <!-- Collapsible Settings Drawer (Local Browser Storage Only) -->
-    <section id="settingsDrawer" class="drawer" aria-label="GitHub Repo Connection Settings">
+    <section id="settingsDrawer" class="drawer" aria-label="GitHub Repo & Google Drive Connection Settings">
       <div class="drawer-grid">
         <div>
           <label class="field-label" for="repoInput">GitHub Repo (owner/repo)</label>
@@ -828,9 +1086,21 @@
         <div>
           <label class="field-label" for="patInput">
             <span>Fine-Grained PAT (Contents: Read + Actions: Write)</span>
-            <span class="micro-badge">Stored in browser localStorage only</span>
+            <span class="micro-badge">localStorage only</span>
           </label>
           <input id="patInput" type="password" placeholder="Paste fine-grained token" autocomplete="off" />
+        </div>
+        <div>
+          <label class="field-label" for="gdriveClientIdInput">
+            <span>Google OAuth Client ID (Browser GIS — no secret needed)</span>
+            <span class="micro-badge ok">Drive API v3</span>
+          </label>
+          <input
+            id="gdriveClientIdInput"
+            type="text"
+            placeholder="1234567890-abc.apps.googleusercontent.com"
+            autocomplete="off"
+          />
         </div>
         <button type="button" class="btn btn-emerald" id="saveCredsBtn">Save Connection</button>
         <button type="button" class="btn" id="clearCredsBtn">Clear</button>
@@ -875,13 +1145,21 @@
         <!-- Flow Music Prompt Builder (visible in From Flow Music mode) -->
         <div id="flowBuilderBox" class="sub-box hidden">
           <div class="sub-box-title">
-            <span>Lyria 3.5 Club Prompt Builder · Flow Music</span>
+            <span>Lyria 4 (48 kHz · up to 5 min · Audio Ref &amp; Stem Edits) · Flow Music</span>
             <a href="https://www.flowmusic.app/ShowSolar70" target="_blank" rel="noopener noreferrer" class="btn btn-cyan" style="padding:4px 9px;font-size:0.74rem;">Open flowmusic.app/ShowSolar70 ↗</a>
           </div>
           <div id="lyriaPromptOutput" class="prompt-preview"></div>
           <div class="chip-row">
-            <button type="button" class="btn btn-cyan" id="copyLyriaPromptBtn">Copy Lyria 3.5 Prompt</button>
+            <button type="button" class="btn btn-cyan" id="copyLyriaPromptBtn">Copy Lyria 4 Prompt</button>
             <button type="button" class="btn" id="applyLyriaPromptBtn">Use as Creative Prompt</button>
+          </div>
+          <div class="checklist-box">
+            <strong>Lyria 4 → Audio-Swarm Studio Workflow Checklist:</strong>
+            <ul>
+              <li>Feed a <strong>Strudel loop</strong> or <strong>hummed melody</strong> into <code>flowmusic.app/ShowSolar70</code> using Lyria 4's Audio Ref &amp; Stem Edits (48 kHz · up to 5 min).</li>
+              <li>Export the 48 kHz WAV and drop it straight into the upload zone below (or pick it from Google Drive).</li>
+              <li>Load 2–5 club references in the <strong>Sound Cluster</strong> + <strong>Matchering 2.0</strong> mastering chain for DJ-ready -1.0 dBTP &amp; &lt;120 Hz mono club polish.</li>
+            </ul>
           </div>
         </div>
 
@@ -969,13 +1247,99 @@
           </label>
         </div>
 
-        <!-- Track & Reference Inputs -->
+        <!-- Main Track Interactive Upload & Picker Zone -->
         <div id="filenameFieldWrap">
           <label class="field-label" for="filenameInput">
-            <span>Filename in Google Drive <code>/Input</code> (<code>original_filename</code>)</span>
+            <span>Main Track Source (<code>Audio-swarm/Input</code> · <code>main_drive_file_id</code>)</span>
             <span id="filenameReqBadge" class="micro-badge">Required</span>
           </label>
-          <input id="filenameInput" type="text" placeholder="test_track.mp3 or flow_export.wav" />
+          <div id="mainDropzone" class="dropzone">
+            <div class="dropzone-head">
+              <div class="dropzone-copy">
+                <strong>Drop club track here or upload straight to Google Drive /Input</strong>
+                <span>Accepts .wav, .mp3, .aiff, .flac, .m4a · Resumable Drive API v3 upload</span>
+              </div>
+              <div class="chip-row">
+                <button type="button" class="btn btn-cyan" id="uploadMainBtn">Upload from Computer</button>
+                <button type="button" class="btn" id="pickMainDriveBtn">Pick from Google Drive</button>
+              </div>
+            </div>
+            <input
+              id="mainFilePicker"
+              type="file"
+              accept=".wav,.mp3,.aiff,.aif,.flac,.m4a"
+              class="hidden"
+            />
+            <div id="mainUploadProgressWrap" class="upload-progress-wrap hidden">
+              <div class="upload-progress-meta">
+                <span id="mainUploadLabel">Uploading...</span>
+                <span id="mainUploadPct">0%</span>
+              </div>
+              <div class="bar-track" style="margin:0;">
+                <div id="mainUploadBar" class="bar-fill"></div>
+              </div>
+            </div>
+            <div id="selectedMainChip" class="selected-track-chip hidden">
+              <div>
+                <strong id="selectedMainName">—</strong>
+                <div id="selectedMainMeta" class="drive-file-meta">ID: —</div>
+              </div>
+              <button type="button" class="btn-icon-remove" id="clearMainTrackBtn" title="Clear selected track">×</button>
+            </div>
+          </div>
+          <div style="margin-top:8px;">
+            <input
+              id="filenameInput"
+              type="text"
+              placeholder="Manual fallback filename in Audio-swarm/Input (e.g. test_track.mp3)"
+            />
+          </div>
+        </div>
+
+        <!-- ACE Music V1 Flash Retake From (sec) Control -->
+        <div id="retakeAtSecWrap" class="sub-box hidden">
+          <div class="sub-box-title">
+            <span>ACE Music V1 Flash — Partial-Song Retake (<code>retake_at_sec</code>)</span>
+            <span class="micro-badge cyan">Optional</span>
+          </div>
+          <input
+            id="retakeAtSecInput"
+            type="number"
+            min="0"
+            step="0.5"
+            placeholder="Optional — keep intro up to X sec and regenerate the rest"
+          />
+        </div>
+
+        <!-- Sound Cluster ("Mimic Palette") Emerald Card -->
+        <div id="soundClusterCard" class="cluster-card">
+          <div class="cluster-head">
+            <span class="cluster-title">SOUND CLUSTER — ADD 2–5 REFERENCE TRACKS TO MIMIC</span>
+            <div class="chip-row">
+              <button type="button" class="btn btn-emerald" id="uploadRefsBtn" style="padding:5px 10px;font-size:0.76rem;">+ Upload Refs</button>
+              <button type="button" class="btn" id="pickRefsDriveBtn" style="padding:5px 10px;font-size:0.76rem;">+ Pick from Drive</button>
+            </div>
+          </div>
+          <input
+            id="clusterRefsPicker"
+            type="file"
+            accept=".wav,.mp3,.aiff,.aif,.flac,.m4a"
+            multiple
+            class="hidden"
+          />
+          <div id="clusterUploadProgressList" class="stack" style="gap:6px;margin-bottom:8px;"></div>
+          <div id="clusterRefList" class="cluster-ref-list">
+            <div class="metric-sub" style="white-space:normal;">
+              No reference tracks loaded yet. Add 2–5 tracks from your computer or Google Drive to lock BPM, Camelot key, swing, spectral curve, and Matchering 2.0 dynamics.
+            </div>
+          </div>
+          <label class="toggle-item" style="margin:6px 0 0;">
+            <input id="clusterMatcheringCheck" type="checkbox" checked />
+            <span>
+              <strong>Matchering 2.0 Weighted EQ &amp; Dynamics Match (<code>cluster_matchering_enabled</code>)</strong>
+              <span class="toggle-hint">Applies weighted cluster frequency &amp; RMS matching immediately before Club Mid/Side Mastering (-1.0 dBTP &amp; &lt;120 Hz mono).</span>
+            </span>
+          </label>
         </div>
 
         <div id="flowUrlFieldWrap" class="hidden">
@@ -1090,6 +1454,40 @@
           <div id="mFailureBox" class="feedback-note hidden" style="margin-top:10px;border-color:rgba(244,63,94,0.45);color:#fecdd3;"></div>
         </section>
 
+        <!-- Sound Cluster Target Card (revealed when latest_status.json has sound_cluster) -->
+        <section id="soundClusterTargetCard" class="panel hidden" style="border-color:rgba(16,185,129,0.42);">
+          <div class="panel-head">
+            <h2 class="panel-title" style="color:#6ee7b7;">SOUND CLUSTER TARGET</h2>
+            <span id="scMatcheringBadge" class="micro-badge ok">Matchering 2.0</span>
+          </div>
+          <div class="cluster-compare-grid">
+            <div class="metric-tile">
+              <div class="metric-k">Target vs Out BPM</div>
+              <div id="scBpmCompare" class="metric-v" style="font-size:0.84rem;">—</div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-k">Target vs Out Key</div>
+              <div id="scKeyCompare" class="metric-v" style="font-size:0.84rem;">—</div>
+            </div>
+            <div class="metric-tile">
+              <div class="metric-k">Target vs Out Swing</div>
+              <div id="scSwingCompare" class="metric-v" style="font-size:0.84rem;">—</div>
+            </div>
+          </div>
+          <div class="poll-meta" style="margin-bottom:4px;">
+            <span>Style Match Score</span>
+            <span id="scMatchPctText" style="color:#6ee7b7;">—</span>
+          </div>
+          <div class="bar-track" style="margin:0 0 8px;">
+            <div id="scMatchBarFill" class="bar-fill"></div>
+          </div>
+          <div id="scRefSummary" class="metric-sub" style="white-space:normal;">—</div>
+          <details class="blueprint-details">
+            <summary>Gemini Cluster Blueprint</summary>
+            <div id="scBlueprintBody" class="blueprint-body">—</div>
+          </details>
+        </section>
+
         <!-- 3-Gate Critic Card -->
         <section class="panel">
           <div class="panel-head">
@@ -1170,6 +1568,31 @@
         </div>
       </div>
       <div id="strudelPatternsContainer"></div>
+    </div>
+  </div>
+
+  <!-- Google Drive Audio Browser Modal -->
+  <div id="driveBrowserModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="driveModalTitle">
+    <div class="modal-box">
+      <div class="panel-head">
+        <h2 id="driveModalTitle" class="panel-title" style="color:#fff;">Google Drive Audio Browser</h2>
+        <div class="header-actions">
+          <button type="button" class="btn btn-emerald hidden" id="confirmDriveMultiBtn">Add Selected Refs</button>
+          <button type="button" class="btn" id="closeDriveModalBtn">Close</button>
+        </div>
+      </div>
+      <div class="drive-tabs" id="driveBrowserTabs">
+        <button type="button" class="chip active" data-drive-tab="input">Audio-swarm/Input</button>
+        <button type="button" class="chip" data-drive-tab="references">Audio-swarm/References</button>
+        <button type="button" class="chip" data-drive-tab="all">All Drive Audio</button>
+      </div>
+      <input
+        id="driveSearchInput"
+        type="text"
+        placeholder="Search audio files by name (.wav, .mp3, .aiff, .flac, .m4a)..."
+      />
+      <div id="driveBrowserStatus" class="metric-sub" style="margin-top:8px;">Connect Google Drive to browse your folders.</div>
+      <div id="driveFileList" class="drive-file-list"></div>
     </div>
   </div>
 
@@ -1266,9 +1689,560 @@
         engine: "ace_music_v1_flash",
         mrt3Role: "drums",
         mrt3Mirror: 0.35,
+        mainDriveFileId: "",
+        mainTrackName: "",
+        clusterRefs: [],
+        driveAccessToken: "",
+        driveTokenExpiresAt: 0,
+        driveTokenClient: null,
+        driveFolders: { root: "", input: "", output: "", references: "" },
+        driveModalMode: "main", // "main" | "refs"
+        driveModalTab: "input",
+        driveModalFiles: [],
+        driveModalMultiSelected: new Map(),
         pollTimer: null,
         pollingActive: false
       };
+
+      const MAX_CLUSTER_REFS = 5;
+      const DRIVE_API_BASE = "https://www.googleapis.com/drive/v3";
+      const DRIVE_UPLOAD_BASE = "https://www.googleapis.com/upload/drive/v3";
+      const AUDIO_EXT_RE = /\.(wav|mp3|aiff|aif|flac|m4a)$/i;
+
+      function getGdriveClientId() {
+        return ($("gdriveClientIdInput").value || "").trim();
+      }
+
+      function hasActiveDriveToken() {
+        return Boolean(state.driveAccessToken && Date.now() < state.driveTokenExpiresAt - 15000);
+      }
+
+      function updateDrivePill() {
+        const connected = hasActiveDriveToken();
+        $("driveConnectedPill").classList.toggle("hidden", !connected);
+        $("connectDriveBtn").textContent = connected ? "Reconnect Drive" : "Connect Google Drive";
+      }
+
+      async function driveFetchJson(url, options = {}) {
+        const headers = {
+          ...(options.headers || {}),
+          Authorization: `Bearer ${state.driveAccessToken}`
+        };
+        const res = await fetch(url, { ...options, headers });
+        if (!res.ok) {
+          const text = await res.text();
+          throw new Error(`Drive API HTTP ${res.status}: ${text || res.statusText}`);
+        }
+        return await res.json();
+      }
+
+      async function resolveDriveFolderByName(folderName, parentId = null) {
+        const targetLower = folderName.toLowerCase();
+        let q;
+        if (parentId) {
+          const escParent = parentId.replace(/'/g, "\\'");
+          q = `'${escParent}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+        } else {
+          const variants = Array.from(
+            new Set([folderName, folderName.toLowerCase(), folderName.toUpperCase(), "Audio-Swarm", "Audio-swarm"])
+          );
+          const nameExpr = variants.map((v) => `name = '${v.replace(/'/g, "\\'")}'`).join(" or ");
+          q = `(${nameExpr}) and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+        }
+        const params = new URLSearchParams({ q, fields: "files(id,name)", pageSize: "100" });
+        const data = await driveFetchJson(`${DRIVE_API_BASE}/files?${params.toString()}`);
+        const files = data.files || [];
+        const exact = files.find((f) => String(f.name || "").trim() === folderName);
+        if (exact) return exact.id;
+        const ci = files.find((f) => String(f.name || "").trim().toLowerCase() === targetLower);
+        return ci ? ci.id : "";
+      }
+
+      async function createDriveFolder(folderName, parentId = null) {
+        const body = {
+          name: folderName,
+          mimeType: "application/vnd.google-apps.folder"
+        };
+        if (parentId) body.parents = [parentId];
+        const created = await driveFetchJson(`${DRIVE_API_BASE}/files?fields=id,name`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json; charset=UTF-8" },
+          body: JSON.stringify(body)
+        });
+        return created.id;
+      }
+
+      async function ensureDriveWorkspaceFolders() {
+        if (!hasActiveDriveToken()) {
+          throw new Error("Connect Google Drive first.");
+        }
+        if (!state.driveFolders.root) {
+          state.driveFolders.root = await resolveDriveFolderByName("Audio-swarm");
+          if (!state.driveFolders.root) {
+            state.driveFolders.root = await createDriveFolder("Audio-swarm");
+          }
+        }
+        if (!state.driveFolders.input) {
+          state.driveFolders.input =
+            (await resolveDriveFolderByName("Input", state.driveFolders.root)) ||
+            (await createDriveFolder("Input", state.driveFolders.root));
+        }
+        if (!state.driveFolders.output) {
+          state.driveFolders.output =
+            (await resolveDriveFolderByName("Output", state.driveFolders.root)) ||
+            (await createDriveFolder("Output", state.driveFolders.root));
+        }
+        if (!state.driveFolders.references) {
+          state.driveFolders.references =
+            (await resolveDriveFolderByName("References", state.driveFolders.root)) ||
+            (await createDriveFolder("References", state.driveFolders.root));
+        }
+        return state.driveFolders;
+      }
+
+      function connectGoogleDrive(onConnected = null) {
+        const clientId = getGdriveClientId();
+        if (!clientId) {
+          $("settingsDrawer").classList.add("open");
+          showToast(
+            "Enter your Google OAuth Client ID in Settings first (browser localStorage only — no secret required).",
+            "err"
+          );
+          return;
+        }
+        if (
+          typeof window.google === "undefined" ||
+          !window.google.accounts ||
+          !window.google.accounts.oauth2
+        ) {
+          showToast("Google Identity Services script is still loading. Try again in a moment.", "err");
+          return;
+        }
+        localStorage.setItem("cas_gdrive_client_id", clientId);
+        state.driveTokenClient = window.google.accounts.oauth2.initTokenClient({
+          client_id: clientId,
+          scope: "https://www.googleapis.com/auth/drive",
+          callback: async (tokenResponse) => {
+            if (!tokenResponse || tokenResponse.error || !tokenResponse.access_token) {
+              showToast(
+                `Google Drive auth failed: ${(tokenResponse && tokenResponse.error) || "cancelled"}`,
+                "err"
+              );
+              return;
+            }
+            state.driveAccessToken = tokenResponse.access_token;
+            const expiresInSec = Number(tokenResponse.expires_in || 3500);
+            state.driveTokenExpiresAt = Date.now() + expiresInSec * 1000;
+            updateDrivePill();
+            try {
+              await ensureDriveWorkspaceFolders();
+              showToast(
+                "Google Drive connected! Resolved Audio-swarm/Input, Output & References.",
+                "ok"
+              );
+              if (typeof onConnected === "function") onConnected();
+            } catch (err) {
+              showToast(`Drive connected, but folder setup failed: ${err.message}`, "err");
+            }
+          }
+        });
+        state.driveTokenClient.requestAccessToken({ prompt: hasActiveDriveToken() ? "" : "consent" });
+      }
+
+      function uploadFileMultipartFallback(file, folderId, onProgress) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
+          reader.onload = () => {
+            const boundary = `audio_swarm_web_${Date.now()}`;
+            const meta = JSON.stringify({ name: file.name, parents: [folderId] });
+            const mime = file.type || "application/octet-stream";
+            const head = new TextEncoder().encode(
+              `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n` +
+                `--${boundary}\r\nContent-Type: ${mime}\r\n\r\n`
+            );
+            const tail = new TextEncoder().encode(`\r\n--${boundary}--`);
+            const fileBytes = new Uint8Array(reader.result);
+            const payload = new Uint8Array(head.length + fileBytes.length + tail.length);
+            payload.set(head, 0);
+            payload.set(fileBytes, head.length);
+            payload.set(tail, head.length + fileBytes.length);
+
+            const xhr = new XMLHttpRequest();
+            xhr.open(
+              "POST",
+              `${DRIVE_UPLOAD_BASE}/files?uploadType=multipart&fields=id,name,mimeType,size`
+            );
+            xhr.setRequestHeader("Authorization", `Bearer ${state.driveAccessToken}`);
+            xhr.setRequestHeader("Content-Type", `multipart/related; boundary=${boundary}`);
+            xhr.upload.onprogress = (ev) => {
+              if (ev.lengthComputable && typeof onProgress === "function") {
+                onProgress(Math.round((ev.loaded / ev.total) * 100));
+              }
+            };
+            xhr.onload = () => {
+              if (xhr.status >= 200 && xhr.status < 300) {
+                resolve(JSON.parse(xhr.responseText));
+              } else {
+                reject(new Error(`Multipart upload HTTP ${xhr.status}: ${xhr.responseText}`));
+              }
+            };
+            xhr.onerror = () => reject(new Error("Network error during multipart Drive upload."));
+            xhr.send(payload);
+          };
+          reader.readAsArrayBuffer(file);
+        });
+      }
+
+      async function uploadFileToDrive(file, folderId, onProgress) {
+        const mime = file.type || "application/octet-stream";
+        const initRes = await fetch(
+          `${DRIVE_UPLOAD_BASE}/files?uploadType=resumable&fields=id,name,mimeType,size`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${state.driveAccessToken}`,
+              "Content-Type": "application/json; charset=UTF-8",
+              "X-Upload-Content-Type": mime,
+              "X-Upload-Content-Length": String(file.size)
+            },
+            body: JSON.stringify({ name: file.name, parents: [folderId] })
+          }
+        );
+        if (!initRes.ok) {
+          const errTxt = await initRes.text();
+          throw new Error(`Resumable init HTTP ${initRes.status}: ${errTxt || initRes.statusText}`);
+        }
+        const uploadUrl = initRes.headers.get("Location");
+        if (!uploadUrl) {
+          if (file.size < 5 * 1024 * 1024) {
+            return await uploadFileMultipartFallback(file, folderId, onProgress);
+          }
+          throw new Error("Drive resumable upload did not return a Location header.");
+        }
+
+        return await new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("PUT", uploadUrl);
+          xhr.setRequestHeader("Authorization", `Bearer ${state.driveAccessToken}`);
+          xhr.setRequestHeader("Content-Type", mime);
+          xhr.upload.onprogress = (ev) => {
+            if (ev.lengthComputable && typeof onProgress === "function") {
+              onProgress(Math.round((ev.loaded / ev.total) * 100));
+            }
+          };
+          xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              resolve(JSON.parse(xhr.responseText));
+            } else {
+              reject(new Error(`Resumable PUT HTTP ${xhr.status}: ${xhr.responseText}`));
+            }
+          };
+          xhr.onerror = () => reject(new Error("Network error during resumable Drive upload."));
+          xhr.send(file);
+        });
+      }
+
+      function updateRetakeVisibility() {
+        const hasTrack = Boolean(
+          state.mainDriveFileId || ($("filenameInput").value || "").trim()
+        );
+        const show = state.engine === "ace_music_v1_flash" && hasTrack;
+        $("retakeAtSecWrap").classList.toggle("hidden", !show);
+      }
+
+      function setSelectedMainTrack(name, fileId = "") {
+        state.mainTrackName = name || "";
+        state.mainDriveFileId = fileId || "";
+        if (name) {
+          $("filenameInput").value = name;
+        }
+        const chip = $("selectedMainChip");
+        if (name || fileId) {
+          $("selectedMainName").textContent = name || fileId;
+          $("selectedMainMeta").textContent = fileId
+            ? `Drive ID: ${fileId} · Ready in Audio-swarm/Input`
+            : "Manual filename mode (no Drive file ID)";
+          chip.classList.remove("hidden");
+        } else {
+          chip.classList.add("hidden");
+        }
+        updateRetakeVisibility();
+      }
+
+      async function handleMainFileUpload(file) {
+        if (!file) return;
+        if (!AUDIO_EXT_RE.test(file.name)) {
+          showToast("Unsupported format. Use .wav, .mp3, .aiff, .flac, or .m4a.", "err");
+          return;
+        }
+        if (!hasActiveDriveToken()) {
+          connectGoogleDrive(() => handleMainFileUpload(file));
+          return;
+        }
+        try {
+          const folders = await ensureDriveWorkspaceFolders();
+          $("mainUploadProgressWrap").classList.remove("hidden");
+          $("mainUploadLabel").textContent = `Uploading ${file.name} to Audio-swarm/Input...`;
+          $("mainUploadPct").textContent = "0%";
+          $("mainUploadBar").style.width = "0%";
+
+          const uploaded = await uploadFileToDrive(file, folders.input, (pct) => {
+            $("mainUploadPct").textContent = `${pct}%`;
+            $("mainUploadBar").style.width = `${pct}%`;
+          });
+          $("mainUploadPct").textContent = "100%";
+          $("mainUploadBar").style.width = "100%";
+          setSelectedMainTrack(uploaded.name || file.name, uploaded.id || "");
+          showToast(`Uploaded ${uploaded.name || file.name} to Audio-swarm/Input.`, "ok");
+        } catch (err) {
+          showToast(`Main track upload failed: ${err.message}`, "err");
+        } finally {
+          setTimeout(() => {
+            $("mainUploadProgressWrap").classList.add("hidden");
+          }, 1200);
+        }
+      }
+
+      function getNormalizedClusterRefs() {
+        const active = state.clusterRefs.slice(0, MAX_CLUSTER_REFS);
+        const total = active.reduce((acc, r) => acc + Math.max(1, Number(r.rawWeight || 50)), 0);
+        if (!active.length || total <= 0) return [];
+        let running = 0;
+        return active.map((r, idx) => {
+          const w =
+            idx === active.length - 1
+              ? Math.max(0, Number((1 - running).toFixed(4)))
+              : Number((Math.max(1, Number(r.rawWeight || 50)) / total).toFixed(4));
+          running += w;
+          return {
+            filename: r.filename,
+            drive_file_id: r.drive_file_id || null,
+            weight: w
+          };
+        });
+      }
+
+      function renderClusterRefChips() {
+        const list = $("clusterRefList");
+        if (!state.clusterRefs.length) {
+          list.innerHTML =
+            '<div class="metric-sub" style="white-space:normal;">No reference tracks loaded yet. Add 2–5 tracks from your computer or Google Drive to lock BPM, Camelot key, swing, spectral curve, and Matchering 2.0 dynamics.</div>';
+          return;
+        }
+        const totalRaw = state.clusterRefs.reduce(
+          (acc, r) => acc + Math.max(1, Number(r.rawWeight || 50)),
+          0
+        );
+        list.innerHTML = "";
+        state.clusterRefs.forEach((ref, idx) => {
+          const sharePct = Math.round((Math.max(1, Number(ref.rawWeight || 50)) / totalRaw) * 100);
+          const chip = document.createElement("div");
+          chip.className = "cluster-ref-chip";
+          chip.innerHTML = `
+            <div class="cluster-ref-top">
+              <span class="cluster-ref-name"></span>
+              <button type="button" class="btn-icon-remove" data-remove-ref="${idx}" title="Remove reference">×</button>
+            </div>
+            <div class="cluster-ref-slider-row">
+              <span class="metric-sub" style="margin:0;">Influence</span>
+              <input type="range" min="5" max="100" step="5" value="${Number(ref.rawWeight || 50)}" data-ref-slider="${idx}" />
+              <span class="cluster-share-pct" data-ref-pct="${idx}">${sharePct}%</span>
+            </div>
+          `;
+          chip.querySelector(".cluster-ref-name").textContent = ref.filename;
+          chip.querySelector("[data-remove-ref]").addEventListener("click", () => {
+            state.clusterRefs.splice(idx, 1);
+            renderClusterRefChips();
+          });
+          chip.querySelector("[data-ref-slider]").addEventListener("input", (e) => {
+            state.clusterRefs[idx].rawWeight = Number(e.target.value);
+            const newTotal = state.clusterRefs.reduce(
+              (acc, r) => acc + Math.max(1, Number(r.rawWeight || 50)),
+              0
+            );
+            state.clusterRefs.forEach((r, i) => {
+              const pctEl = list.querySelector(`[data-ref-pct="${i}"]`);
+              if (pctEl) {
+                pctEl.textContent = `${Math.round((Math.max(1, Number(r.rawWeight || 50)) / newTotal) * 100)}%`;
+              }
+            });
+          });
+          list.appendChild(chip);
+        });
+      }
+
+      function addClusterReference(entry) {
+        if (state.clusterRefs.length >= MAX_CLUSTER_REFS) {
+          showToast(`Sound Cluster holds up to ${MAX_CLUSTER_REFS} reference tracks.`, "info");
+          return false;
+        }
+        const exists = state.clusterRefs.some(
+          (r) =>
+            (entry.drive_file_id && r.drive_file_id === entry.drive_file_id) ||
+            r.filename.toLowerCase() === String(entry.filename || "").toLowerCase()
+        );
+        if (exists) return false;
+        state.clusterRefs.push({
+          filename: entry.filename,
+          drive_file_id: entry.drive_file_id || null,
+          rawWeight: 50
+        });
+        return true;
+      }
+
+      async function handleClusterRefsUpload(fileList) {
+        const files = Array.from(fileList || []).filter((f) => AUDIO_EXT_RE.test(f.name));
+        if (!files.length) {
+          showToast("Select .wav, .mp3, .aiff, .flac, or .m4a reference tracks.", "err");
+          return;
+        }
+        const remaining = MAX_CLUSTER_REFS - state.clusterRefs.length;
+        if (remaining <= 0) {
+          showToast(`Sound Cluster already has ${MAX_CLUSTER_REFS} tracks. Remove one first.`, "err");
+          return;
+        }
+        if (!hasActiveDriveToken()) {
+          connectGoogleDrive(() => handleClusterRefsUpload(files));
+          return;
+        }
+        const batch = files.slice(0, remaining);
+        const progList = $("clusterUploadProgressList");
+        progList.innerHTML = "";
+        try {
+          const folders = await ensureDriveWorkspaceFolders();
+          for (const file of batch) {
+            const row = document.createElement("div");
+            row.className = "upload-progress-wrap";
+            row.innerHTML = `
+              <div class="upload-progress-meta">
+                <span class="u-name"></span>
+                <span class="u-pct">0%</span>
+              </div>
+              <div class="bar-track" style="margin:0;"><div class="bar-fill u-bar"></div></div>
+            `;
+            row.querySelector(".u-name").textContent = `Uploading ref: ${file.name}`;
+            progList.appendChild(row);
+            const uploaded = await uploadFileToDrive(file, folders.references, (pct) => {
+              row.querySelector(".u-pct").textContent = `${pct}%`;
+              row.querySelector(".u-bar").style.width = `${pct}%`;
+            });
+            row.querySelector(".u-pct").textContent = "100%";
+            row.querySelector(".u-bar").style.width = "100%";
+            addClusterReference({
+              filename: uploaded.name || file.name,
+              drive_file_id: uploaded.id || null
+            });
+            renderClusterRefChips();
+          }
+          showToast(`Uploaded ${batch.length} reference track(s) to Audio-swarm/References.`, "ok");
+        } catch (err) {
+          showToast(`Reference upload failed: ${err.message}`, "err");
+        } finally {
+          setTimeout(() => {
+            progList.innerHTML = "";
+          }, 1500);
+        }
+      }
+
+      async function loadDriveBrowserFiles(tab) {
+        state.driveModalTab = tab;
+        document.querySelectorAll("#driveBrowserTabs .chip").forEach((c) => {
+          c.classList.toggle("active", c.dataset.driveTab === tab);
+        });
+        $("driveBrowserStatus").textContent = "Loading audio files from Google Drive...";
+        $("driveFileList").innerHTML = "";
+        try {
+          const folders = await ensureDriveWorkspaceFolders();
+          let q;
+          if (tab === "input") {
+            q = `'${folders.input}' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'`;
+          } else if (tab === "references") {
+            q = `'${folders.references}' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'`;
+          } else {
+            q = `trashed = false and mimeType != 'application/vnd.google-apps.folder' and (mimeType contains 'audio/' or name contains '.wav' or name contains '.mp3' or name contains '.aiff' or name contains '.flac' or name contains '.m4a')`;
+          }
+          const params = new URLSearchParams({
+            q,
+            fields: "files(id,name,mimeType,size,modifiedTime)",
+            orderBy: "modifiedTime desc",
+            pageSize: "100"
+          });
+          const data = await driveFetchJson(`${DRIVE_API_BASE}/files?${params.toString()}`);
+          state.driveModalFiles = (data.files || []).filter(
+            (f) => !String(f.name || "").toLowerCase().endsWith(".lock")
+          );
+          renderDriveBrowserList();
+        } catch (err) {
+          $("driveBrowserStatus").textContent = `Drive browser error: ${err.message}`;
+        }
+      }
+
+      function renderDriveBrowserList() {
+        const filterText = ($("driveSearchInput").value || "").trim().toLowerCase();
+        const filtered = state.driveModalFiles.filter((f) =>
+          !filterText || String(f.name || "").toLowerCase().includes(filterText)
+        );
+        $("driveBrowserStatus").textContent = `${filtered.length} audio file(s) shown`;
+        const list = $("driveFileList");
+        list.innerHTML = "";
+        if (!filtered.length) {
+          list.innerHTML = '<div class="metric-sub">No matching audio files found in this tab.</div>';
+          return;
+        }
+        filtered.forEach((f) => {
+          const row = document.createElement("div");
+          const isSelected = state.driveModalMultiSelected.has(f.id);
+          row.className = `drive-file-row${isSelected ? " selected" : ""}`;
+          const sizeMb = f.size ? `${(Number(f.size) / (1024 * 1024)).toFixed(1)} MB` : "";
+          row.innerHTML = `
+            <div style="min-width:0;">
+              <div class="cluster-ref-name"></div>
+              <div class="drive-file-meta"></div>
+            </div>
+            <span class="micro-badge ${isSelected ? "ok" : ""}">${state.driveModalMode === "refs" ? (isSelected ? "Selected" : "+ Select") : "Use Track"}</span>
+          `;
+          row.querySelector(".cluster-ref-name").textContent = f.name;
+          row.querySelector(".drive-file-meta").textContent = [sizeMb, f.id].filter(Boolean).join(" · ");
+          row.addEventListener("click", () => {
+            if (state.driveModalMode === "main") {
+              setSelectedMainTrack(f.name, f.id);
+              $("driveBrowserModal").classList.remove("open");
+              showToast(`Selected ${f.name} from Google Drive.`, "ok");
+            } else {
+              if (state.driveModalMultiSelected.has(f.id)) {
+                state.driveModalMultiSelected.delete(f.id);
+              } else {
+                const maxAllowed = MAX_CLUSTER_REFS - state.clusterRefs.length;
+                if (state.driveModalMultiSelected.size >= maxAllowed) {
+                  showToast(`You can select at most ${maxAllowed} more reference track(s).`, "info");
+                  return;
+                }
+                state.driveModalMultiSelected.set(f.id, f);
+              }
+              renderDriveBrowserList();
+            }
+          });
+          list.appendChild(row);
+        });
+      }
+
+      function openDriveBrowserModal(mode) {
+        if (!hasActiveDriveToken()) {
+          connectGoogleDrive(() => openDriveBrowserModal(mode));
+          return;
+        }
+        state.driveModalMode = mode;
+        state.driveModalMultiSelected.clear();
+        $("driveSearchInput").value = "";
+        $("driveModalTitle").textContent =
+          mode === "refs"
+            ? "Pick 2–5 Reference Tracks for Sound Cluster"
+            : "Pick Main Track from Google Drive";
+        $("confirmDriveMultiBtn").classList.toggle("hidden", mode !== "refs");
+        $("driveBrowserModal").classList.add("open");
+        loadDriveBrowserFiles(mode === "refs" ? "references" : "input");
+      }
 
       function showToast(message, kind = "info") {
         const banner = $("toastBanner");
@@ -1320,6 +2294,10 @@
         $("flowBuilderBox").classList.toggle("hidden", mode !== "flow");
         $("flowUrlFieldWrap").classList.toggle("hidden", !cfg.showFlow);
         $("tutorialUrlFieldWrap").classList.toggle("hidden", !cfg.showTutorial);
+        $("soundClusterCard").classList.toggle(
+          "hidden",
+          !["create", "remix", "flow"].includes(mode)
+        );
 
         document.querySelectorAll(".engine-card").forEach((card) => {
           const eng = card.dataset.engine;
@@ -1328,6 +2306,7 @@
 
         setEngine(cfg.defaultEngine);
         refreshLyriaPrompt();
+        updateRetakeVisibility();
       }
 
       function setGenre(genre) {
@@ -1348,6 +2327,7 @@
         });
         $("mrt3Controls").classList.toggle("hidden", engine !== "magenta_rt3_layer");
         $("symbolicControls").classList.toggle("hidden", engine !== "symbolic_music_skill");
+        updateRetakeVisibility();
       }
 
       function setMrt3Role(role) {
@@ -1464,6 +2444,37 @@
           failBox.classList.remove("hidden");
         } else {
           failBox.classList.add("hidden");
+        }
+
+        // Sound Cluster Target Card (Right Sidebar)
+        const sc = doc.sound_cluster || null;
+        const scCard = $("soundClusterTargetCard");
+        if (sc && typeof sc === "object") {
+          scCard.classList.remove("hidden");
+          const tBpm = sc.target_bpm != null ? Number(sc.target_bpm).toFixed(1) : "—";
+          const oBpm = dsp.bpm != null ? Number(dsp.bpm).toFixed(1) : "—";
+          $("scBpmCompare").textContent = `${tBpm} / ${oBpm}`;
+          $("scKeyCompare").textContent = `${sc.target_key_camelot || "—"} / ${dsp.key_camelot || "—"}`;
+          const tSw = sc.target_swing_ratio != null ? `${Number(sc.target_swing_ratio).toFixed(0)}%` : "—";
+          const oSw = dsp.swing_ratio_pct != null ? `${Number(dsp.swing_ratio_pct).toFixed(0)}%` : "—";
+          $("scSwingCompare").textContent = `${tSw} / ${oSw}`;
+
+          const mgBadge = $("scMatcheringBadge");
+          mgBadge.textContent = sc.matchering_applied ? "Matchering 2.0: ON" : "Matchering 2.0: Off";
+          mgBadge.className = `micro-badge ${sc.matchering_applied ? "ok" : "warn"}`;
+
+          const scoreVal = sc.cluster_match_score != null ? Number(sc.cluster_match_score) : null;
+          const pct = scoreVal != null ? Math.max(0, Math.min(100, Math.round(scoreVal * 100))) : 0;
+          $("scMatchPctText").textContent = scoreVal != null ? `${pct}% (${scoreVal.toFixed(3)})` : "Pending";
+          $("scMatchBarFill").style.width = `${pct}%`;
+
+          const refs = Array.isArray(sc.references) ? sc.references : [];
+          $("scRefSummary").textContent = refs.length
+            ? `Refs: ${refs.map((r) => `${r.filename} (${Math.round(Number(r.weight || 0) * 100)}%)`).join(", ")}`
+            : "No reference tracks recorded.";
+          $("scBlueprintBody").textContent = sc.blueprint || "No cluster blueprint recorded.";
+        } else {
+          scCard.classList.add("hidden");
         }
 
         // 3-Gate Critic Card
@@ -1737,8 +2748,11 @@
           filename = `original_${state.genre}.wav`;
         }
 
+        const normalizedRefs = getNormalizedClusterRefs();
+        const retakeVal = ($("retakeAtSecInput").value || "").trim();
         const payload = {
           original_filename: filename,
+          main_drive_file_id: state.mainDriveFileId || "",
           target_genre: state.genre,
           rights_attestation_confirmed: true,
           is_private_unreleased: Boolean($("privateToggle").checked),
@@ -1746,6 +2760,9 @@
           engine: state.engine,
           flow_music_source_url: ($("flowUrlInput").value || "").trim(),
           creative_prompt: ($("creativePromptInput").value || "").trim(),
+          reference_cluster_json: JSON.stringify(normalizedRefs),
+          cluster_matchering_enabled: Boolean($("clusterMatcheringCheck").checked),
+          retake_at_sec: state.engine === "ace_music_v1_flash" ? retakeVal : "",
           studio_mode: state.mode,
           source: "audio_swarm_studio"
         };
@@ -1824,8 +2841,11 @@
       window.addEventListener("DOMContentLoaded", () => {
         $("repoInput").value = localStorage.getItem("cas_repo") || DEFAULT_REPO;
         $("patInput").value = localStorage.getItem("cas_pat") || "";
+        $("gdriveClientIdInput").value = localStorage.getItem("cas_gdrive_client_id") || "";
         updateConnectionBadge();
+        updateDrivePill();
         renderStrudelModal();
+        renderClusterRefChips();
         setMode("remix");
         setGenre("uk_garage");
 
@@ -1835,18 +2855,96 @@
         $("saveCredsBtn").addEventListener("click", () => {
           localStorage.setItem("cas_repo", getRepo());
           localStorage.setItem("cas_pat", getPat());
+          localStorage.setItem("cas_gdrive_client_id", getGdriveClientId());
           updateConnectionBadge();
           $("settingsDrawer").classList.remove("open");
-          showToast("Connection saved in browser localStorage only.", "ok");
+          showToast("Connection & Google OAuth Client ID saved in browser localStorage only.", "ok");
           loadTelemetryFiles();
           pollWorkflowRunsOnce();
         });
         $("clearCredsBtn").addEventListener("click", () => {
           localStorage.removeItem("cas_pat");
+          localStorage.removeItem("cas_gdrive_client_id");
           $("patInput").value = "";
+          $("gdriveClientIdInput").value = "";
+          state.driveAccessToken = "";
+          state.driveTokenExpiresAt = 0;
           updateConnectionBadge();
-          showToast("Cleared saved PAT from this browser.", "info");
+          updateDrivePill();
+          showToast("Cleared saved PAT and Google OAuth Client ID from this browser.", "info");
         });
+        $("connectDriveBtn").addEventListener("click", () => connectGoogleDrive());
+
+        // Main Track Upload & Dropzone
+        const dropzone = $("mainDropzone");
+        $("uploadMainBtn").addEventListener("click", () => $("mainFilePicker").click());
+        $("mainFilePicker").addEventListener("change", (e) => {
+          const f = e.target.files && e.target.files[0];
+          if (f) handleMainFileUpload(f);
+          e.target.value = "";
+        });
+        dropzone.addEventListener("dragover", (e) => {
+          e.preventDefault();
+          dropzone.classList.add("dragover");
+        });
+        dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+        dropzone.addEventListener("drop", (e) => {
+          e.preventDefault();
+          dropzone.classList.remove("dragover");
+          const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+          if (f) handleMainFileUpload(f);
+        });
+        $("pickMainDriveBtn").addEventListener("click", () => openDriveBrowserModal("main"));
+        $("clearMainTrackBtn").addEventListener("click", () => {
+          $("filenameInput").value = "";
+          setSelectedMainTrack("", "");
+        });
+        $("filenameInput").addEventListener("input", () => {
+          if (($("filenameInput").value || "").trim() !== state.mainTrackName) {
+            state.mainDriveFileId = "";
+            state.mainTrackName = ($("filenameInput").value || "").trim();
+            if (!state.mainTrackName) {
+              $("selectedMainChip").classList.add("hidden");
+            }
+          }
+          updateRetakeVisibility();
+        });
+
+        // Sound Cluster Upload & Drive Multi-Picker
+        $("uploadRefsBtn").addEventListener("click", () => $("clusterRefsPicker").click());
+        $("clusterRefsPicker").addEventListener("change", (e) => {
+          if (e.target.files && e.target.files.length) {
+            handleClusterRefsUpload(e.target.files);
+          }
+          e.target.value = "";
+        });
+        $("pickRefsDriveBtn").addEventListener("click", () => openDriveBrowserModal("refs"));
+
+        // Drive Browser Modal Events
+        document.querySelectorAll("#driveBrowserTabs .chip").forEach((tab) => {
+          tab.addEventListener("click", () => loadDriveBrowserFiles(tab.dataset.driveTab));
+        });
+        $("driveSearchInput").addEventListener("input", renderDriveBrowserList);
+        $("closeDriveModalBtn").addEventListener("click", () => {
+          $("driveBrowserModal").classList.remove("open");
+        });
+        $("driveBrowserModal").addEventListener("click", (e) => {
+          if (e.target === $("driveBrowserModal")) $("driveBrowserModal").classList.remove("open");
+        });
+        $("confirmDriveMultiBtn").addEventListener("click", () => {
+          let added = 0;
+          state.driveModalMultiSelected.forEach((f) => {
+            if (addClusterReference({ filename: f.name, drive_file_id: f.id })) {
+              added += 1;
+            }
+          });
+          renderClusterRefChips();
+          $("driveBrowserModal").classList.remove("open");
+          if (added > 0) {
+            showToast(`Added ${added} reference track(s) to Sound Cluster.`, "ok");
+          }
+        });
+
         $("toastCloseBtn").addEventListener("click", hideToast);
         $("refreshBtn").addEventListener("click", () => {
           loadTelemetryFiles();
@@ -1872,11 +2970,11 @@
         });
 
         $("copyLyriaPromptBtn").addEventListener("click", () => {
-          copyText($("lyriaPromptOutput").textContent, "Lyria 3.5 Club Prompt");
+          copyText($("lyriaPromptOutput").textContent, "Lyria 4 Club Prompt");
         });
         $("applyLyriaPromptBtn").addEventListener("click", () => {
           $("creativePromptInput").value = $("lyriaPromptOutput").textContent;
-          showToast("Applied Lyria 3.5 prompt to Creative Prompt.", "ok");
+          showToast("Applied Lyria 4 prompt to Creative Prompt.", "ok");
         });
 
         $("openStrudelBtn").addEventListener("click", () => {

@@ -199,13 +199,30 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
         "dsp_master_only",
     ]
     assert "flow_music_source_url" in inputs_cfg
+    assert "main_drive_file_id" in inputs_cfg
+    assert "reference_cluster_json" in inputs_cfg
+    assert "cluster_matchering_enabled" in inputs_cfg
+    assert inputs_cfg["cluster_matchering_enabled"]["default"] is True
+    assert "retake_at_sec" in inputs_cfg
     assert "SYNTH_ENGINE" in step_env
     assert "FLOW_MUSIC_URL" in step_env
+    assert "MAIN_DRIVE_FILE_ID" in step_env
+    assert "REFERENCE_CLUSTER_JSON" in step_env
+    assert "CLUSTER_MATCHERING_ENABLED" in step_env
+    assert "RETAKE_AT_SEC" in step_env
+    assert (
+        "format('{0}', github.event.client_payload.cluster_matchering_enabled)"
+        in (step_env["CLUSTER_MATCHERING_ENABLED"])
+    )
 
     run_cmd = runner_step["run"]
     assert '--tutorial-youtube-url "$TUTORIAL_YOUTUBE_URL"' in run_cmd
     assert '--engine "$SYNTH_ENGINE"' in run_cmd
     assert '--flow-music-url "$FLOW_MUSIC_URL"' in run_cmd
+    assert '--main-drive-file-id "$MAIN_DRIVE_FILE_ID"' in run_cmd
+    assert '--reference-cluster-json "$REFERENCE_CLUSTER_JSON"' in run_cmd
+    assert '--cluster-matchering-enabled "$CLUSTER_MATCHERING_ENABLED"' in run_cmd
+    assert '--retake-at-sec "$RETAKE_AT_SEC"' in run_cmd
     assert "--require-live" in run_cmd
 
     # Ensure step summary & SUMMARY.md + JSON telemetry commit always run with [skip ci]
@@ -327,6 +344,13 @@ def test_mobile_control_panel_html_obeys_zero_load_and_no_secret_guardrails() ->
         "mrt3_mirror",
         "export_stems_and_midi",
         "creative_prompt",
+        "accounts.google.com/gsi/client",
+        "uploadType=resumable",
+        "reference_cluster_json",
+        "cluster_matchering_enabled",
+        "retake_at_sec",
+        "main_drive_file_id",
+        "Lyria 4",
     ):
         assert studio_field in html, f"Missing Studio control '{studio_field}' in docs/index.html"
 
@@ -1504,3 +1528,219 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
     trimmed_doc = json.loads(trimmed_raw)
     assert len(trimmed_doc["runs"]) == 15
     assert trimmed_doc["runs"][0]["job_id"] == "00000000-0000-4000-8000-000000000017"
+
+
+def test_runner_sound_cluster_matchering_retake_and_b2_egress_guard(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify runner accepts cluster/retake CLI flags and emits sound_cluster + b2_egress_guard."""
+    main_wav = _make_synthetic_club_wav_bytes(bpm=132.0, duration_sec=4.0)
+    ref1_wav = _make_synthetic_club_wav_bytes(bpm=134.0, duration_sec=4.0)
+    ref2_wav = _make_synthetic_club_wav_bytes(bpm=130.0, duration_sec=4.0)
+
+    upload_counter = 0
+
+    def drive_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal upload_counter
+        if request.method == "GET" and request.url.path.endswith("/files"):
+            q = request.url.params.get("q", "")
+            if "Audio-swarm" in q or "Audio-Swarm" in q:
+                return httpx.Response(
+                    200, json={"files": [{"id": "root-sc", "name": "Audio-swarm"}]}
+                )
+            if "'root-sc' in parents" in q and "folder" in q:
+                return httpx.Response(
+                    200,
+                    json={
+                        "files": [
+                            {"id": "in-sc", "name": "Input"},
+                            {"id": "out-sc", "name": "Output"},
+                            {"id": "refs-sc", "name": "References"},
+                        ]
+                    },
+                )
+            if "'refs-sc' in parents" in q:
+                return httpx.Response(
+                    200,
+                    json={
+                        "files": [
+                            {"id": "ref-sc-2", "name": "palette_b.wav", "mimeType": "audio/wav"},
+                        ]
+                    },
+                )
+            return httpx.Response(200, json={"files": []})
+
+        if request.method == "GET" and request.url.path.endswith("/files/main-id-77"):
+            if request.url.params.get("alt") == "media":
+                return httpx.Response(200, content=main_wav)
+            return httpx.Response(
+                200,
+                json={"id": "main-id-77", "name": "direct_uploaded.wav", "mimeType": "audio/wav"},
+            )
+        if request.method == "GET" and request.url.path.endswith("/files/ref-sc-1"):
+            return httpx.Response(200, content=ref1_wav)
+        if request.method == "GET" and request.url.path.endswith("/files/ref-sc-2"):
+            return httpx.Response(200, content=ref2_wav)
+
+        if request.method == "POST" and "/upload/drive/v3/files" in str(request.url):
+            upload_counter += 1
+            fid = f"drive-out-sc-{upload_counter}"
+            raw_body = request.content.decode("latin-1")
+            name = (
+                "direct_uploaded_uk_garage_master.mp3"
+                if ".mp3" in raw_body
+                else "direct_uploaded_uk_garage_master.aiff"
+            )
+            return httpx.Response(
+                200,
+                json={
+                    "id": fid,
+                    "name": name,
+                    "mimeType": "audio/aiff",
+                    "size": str(len(request.content)),
+                    "webViewLink": f"https://drive.google.com/file/d/{fid}/view",
+                },
+            )
+        return httpx.Response(404)
+
+    creds = MagicMock(spec=Credentials)
+    creds.valid = True
+    creds.expired = False
+    creds.token = "tok-sc"
+    drive_client = GoogleDriveBYOSClient(
+        creds,
+        http_client=httpx.Client(transport=httpx.MockTransport(drive_handler)),
+    )
+    fake_s3 = _FakeS3()
+    b2_cfg = B2Config.from_env(
+        {
+            "B2_BUCKET_NAME": "audio-swarm-sc",
+            "B2_ENDPOINT_URL": "https://s3.us-west-004.backblazeb2.com",
+            "B2_KEY_ID": "key-sc",
+            "B2_APP_KEY": "secret-sc",
+        }
+    )
+    b2_client = B2StagingClient(b2_cfg, s3_client=fake_s3)
+    neon_pool = _InMemoryNeonPool()
+    store = HiveMindStore(pool=neon_pool)
+
+    seen_modal_kwargs: list[dict[str, Any]] = []
+
+    def _custom_modal_invoker(**kwargs: Any) -> dict[str, Any]:
+        seen_modal_kwargs.append(dict(kwargs))
+        meta = execute_modal_synthesis(
+            kwargs["synthesis_request"],
+            b2_source_key=kwargs["b2_source_key"],
+            b2_output_key=kwargs["b2_output_key"],
+            b2_config=kwargs["b2_config"],
+            conditioning=kwargs["conditioning"],
+            engine=kwargs.get("engine"),
+            retake_at_sec=kwargs.get("retake_at_sec"),
+            s3_client=fake_s3,
+        )
+        meta["gpu_type"] = "L4"
+        meta["compute_tier"] = "modal_l4"
+        return meta
+
+    cluster_json = json.dumps(
+        [
+            {"filename": "palette_a.wav", "drive_file_id": "ref-sc-1", "weight": 60},
+            {"filename": "palette_b.wav", "drive_file_id": None, "weight": 40},
+        ]
+    )
+
+    summary_path = tmp_path / "SUMMARY_cluster.md"
+    latest_path = tmp_path / "docs" / "latest_status.json"
+    history_path = tmp_path / "docs" / "run_history.json"
+
+    res = run_cli_orchestration(
+        filename="direct_uploaded.wav",
+        genre="uk_garage",
+        rights_confirmed=True,
+        private_unreleased=True,
+        engine="ace_music_v1_flash",
+        main_drive_file_id="main-id-77",
+        reference_cluster_json=cluster_json,
+        cluster_matchering_enabled=True,
+        retake_at_sec=1.5,
+        creative_prompt="Skippy London garage dub",
+        summary_path=summary_path,
+        latest_status_path=latest_path,
+        run_history_path=history_path,
+        drive_client=drive_client,
+        b2_client=b2_client,
+        hive_mind_store=store,
+        modal_synth_invoker=_custom_modal_invoker,
+        scratch_base_dir=tmp_path / "scratch_sc",
+    )
+
+    assert res.ticket.status == "completed"
+    assert len(seen_modal_kwargs) == 1
+    assert seen_modal_kwargs[0]["retake_at_sec"] == pytest.approx(1.5)
+    assert "Cluster Blueprint:" in seen_modal_kwargs[0]["conditioning"]["text_prompt"]
+
+    summary_md = summary_path.read_text(encoding="utf-8")
+    assert "## Sound Cluster (Mimic Palette)" in summary_md
+    assert "Retake At (sec):** `1.5s`" in summary_md
+    assert "Matchering 2.0 Applied:** `True`" in summary_md
+
+    latest_doc = json.loads(latest_path.read_text(encoding="utf-8"))
+    assert latest_doc["retake_at_sec"] == pytest.approx(1.5)
+    assert latest_doc["sound_cluster"] is not None
+    assert latest_doc["sound_cluster"]["matchering_applied"] is True
+    assert 0.0 <= latest_doc["sound_cluster"]["cluster_match_score"] <= 1.0
+    assert len(latest_doc["sound_cluster"]["references"]) == 2
+    assert latest_doc["dsp_physics"]["true_peak_dbtp"] <= -1.0
+    assert latest_doc["dsp_physics"]["sub_mono_correlation_120hz"] >= 0.85
+    assert latest_doc["b2_egress_guard"]["staged_bytes_this_run"] > 0
+    assert latest_doc["b2_egress_guard"]["free_tier_rule"] == "3x_stored_data_daily_egress"
+
+    # CLI flags work cleanly in offline mode too
+    for key in (
+        "GDRIVE_CLIENT_ID",
+        "GDRIVE_CLIENT_SECRET",
+        "GDRIVE_REFRESH_TOKEN",
+        "B2_ENDPOINT_URL",
+        "B2_BUCKET_NAME",
+        "B2_KEY_ID",
+        "B2_APP_KEY",
+        "NEON_DATABASE_URL",
+        "DATABASE_URL",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    cli_summary = tmp_path / "SUMMARY_cli_cluster.md"
+    cli_latest = tmp_path / "docs_cli" / "latest_status.json"
+    cli_history = tmp_path / "docs_cli" / "run_history.json"
+    rc = runner_main(
+        [
+            "--filename",
+            "offline_track.wav",
+            "--genre",
+            "uk_garage",
+            "--rights-confirmed",
+            "true",
+            "--private-unreleased",
+            "true",
+            "--main-drive-file-id",
+            "drive-main-999",
+            "--reference-cluster-json",
+            cluster_json,
+            "--cluster-matchering-enabled",
+            "true",
+            "--retake-at-sec",
+            "12.5",
+            "--summary-path",
+            str(cli_summary),
+            "--latest-status-path",
+            str(cli_latest),
+            "--run-history-path",
+            str(cli_history),
+        ]
+    )
+    assert rc == 0
+    cli_doc = json.loads(cli_latest.read_text(encoding="utf-8"))
+    assert cli_doc["retake_at_sec"] == pytest.approx(12.5)
+    assert cli_doc["sound_cluster"] is not None
+    assert len(cli_doc["sound_cluster"]["references"]) == 2

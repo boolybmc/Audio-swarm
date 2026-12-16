@@ -189,6 +189,7 @@ class GoogleDriveBYOSClient:
         *,
         input_folder_id: str | None = None,
         output_folder_id: str | None = None,
+        references_folder_id: str | None = None,
         root_folder_name: str = DEFAULT_ROOT_FOLDER_NAME,
         root_folder_id: str | None = None,
         http_client: httpx.Client | None = None,
@@ -198,6 +199,7 @@ class GoogleDriveBYOSClient:
         self._credentials = credentials
         self._input_folder_id = (input_folder_id or "").strip() or None
         self._output_folder_id = (output_folder_id or "").strip() or None
+        self._references_folder_id = (references_folder_id or "").strip() or None
         self._root_folder_name = root_folder_name.strip() or DEFAULT_ROOT_FOLDER_NAME
         self._root_folder_id = (root_folder_id or "").strip() or None
         self._owns_client = http_client is None
@@ -216,6 +218,7 @@ class GoogleDriveBYOSClient:
         creds = load_oauth_credentials_from_env(source)
         input_folder_id = (source.get("GDRIVE_INPUT_FOLDER_ID") or "").strip() or None
         output_folder_id = (source.get("GDRIVE_OUTPUT_FOLDER_ID") or "").strip() or None
+        references_folder_id = (source.get("GDRIVE_REFERENCES_FOLDER_ID") or "").strip() or None
         root_folder_name = (
             source.get("GDRIVE_ROOT_FOLDER_NAME") or DEFAULT_ROOT_FOLDER_NAME
         ).strip()
@@ -223,6 +226,7 @@ class GoogleDriveBYOSClient:
             creds,
             input_folder_id=input_folder_id,
             output_folder_id=output_folder_id,
+            references_folder_id=references_folder_id,
             root_folder_name=root_folder_name or DEFAULT_ROOT_FOLDER_NAME,
             http_client=http_client,
             timeout_sec=timeout_sec,
@@ -298,6 +302,30 @@ class GoogleDriveBYOSClient:
         location = f" inside parent '{parent_id}'" if parent_id is not None else ""
         raise FileNotFoundError(f"Google Drive folder '{folder_name}' not found{location}")
 
+    def create_folder(self, folder_name: str, *, parent_id: str | None = None) -> str:
+        """Create a Google Drive folder (optionally under `parent_id`) and return its folder ID."""
+        cleaned = folder_name.strip()
+        if not cleaned:
+            raise ValueError("folder_name must not be empty")
+        _reject_lock_filename(cleaned)
+        body: dict[str, Any] = {
+            "name": cleaned,
+            "mimeType": FOLDER_MIME_TYPE,
+        }
+        if parent_id is not None:
+            body["parents"] = [parent_id]
+        headers = self._auth_headers()
+        headers["Content-Type"] = "application/json; charset=UTF-8"
+        response = self._http.post(
+            f"{DRIVE_API_BASE}/files",
+            headers=headers,
+            params={"fields": "id,name"},
+            json=body,
+        )
+        response.raise_for_status()
+        item = response.json()
+        return str(item["id"])
+
     def resolve_root_folder_id(self) -> str:
         """Resolve and cache the `Audio-swarm` parent folder ID (case-insensitive)."""
         if self._root_folder_id is None:
@@ -318,15 +346,56 @@ class GoogleDriveBYOSClient:
             self._output_folder_id = self.resolve_folder_id("Output", parent_id=root_id)
         return self._output_folder_id
 
+    def resolve_references_folder_id(self, *, create_if_missing: bool = True) -> str:
+        """Resolve and cache `Audio-swarm/References`, auto-creating it if absent."""
+        if self._references_folder_id is None:
+            root_id = self.resolve_root_folder_id()
+            try:
+                self._references_folder_id = self.resolve_folder_id("References", parent_id=root_id)
+            except FileNotFoundError:
+                if not create_if_missing:
+                    raise
+                self._references_folder_id = self.create_folder("References", parent_id=root_id)
+        return self._references_folder_id
+
     def resolve_workspace_folders(self) -> tuple[str, str]:
         """Resolve and return `(input_folder_id, output_folder_id)` under `Audio-swarm`."""
         return self.resolve_input_folder_id(), self.resolve_output_folder_id()
 
-    def list_input_tracks(self, *, folder_id: str | None = None) -> list[DriveFileEntry]:
-        """List non-trashed non-folder files in `/Input`, ignoring any `.lock` entries."""
-        target_folder_id = folder_id or self.resolve_input_folder_id()
+    def get_file_metadata(self, file_id: str) -> DriveFileEntry:
+        """Fetch Drive metadata for a single file by its Google Drive `file_id`."""
+        cleaned_id = file_id.strip()
+        if not cleaned_id:
+            raise ValueError("file_id must not be empty")
+        response = self._http.get(
+            f"{DRIVE_API_BASE}/files/{cleaned_id}",
+            headers=self._auth_headers(),
+            params={"fields": "id,name,mimeType,size,md5Checksum,modifiedTime,webViewLink"},
+        )
+        response.raise_for_status()
+        item = response.json()
+        name = str(item.get("name", cleaned_id))
+        _reject_lock_filename(name)
+        size_raw = item.get("size")
+        return DriveFileEntry(
+            file_id=str(item.get("id", cleaned_id)),
+            name=name,
+            mime_type=str(item.get("mimeType", "application/octet-stream")),
+            size_bytes=int(size_raw) if size_raw is not None else None,
+            md5_checksum=(
+                str(item["md5Checksum"]) if item.get("md5Checksum") is not None else None
+            ),
+            modified_time=(
+                str(item["modifiedTime"]) if item.get("modifiedTime") is not None else None
+            ),
+            web_view_link=(
+                str(item["webViewLink"]) if item.get("webViewLink") is not None else None
+            ),
+        )
 
-        escaped_folder = target_folder_id.replace("'", "\\'")
+    def list_folder_tracks(self, folder_id: str) -> list[DriveFileEntry]:
+        """List non-trashed non-folder files in a Drive folder, ignoring `.lock` entries."""
+        escaped_folder = folder_id.replace("'", "\\'")
         query = (
             f"'{escaped_folder}' in parents and trashed = false "
             f"and mimeType != '{FOLDER_MIME_TYPE}'"
@@ -364,6 +433,23 @@ class GoogleDriveBYOSClient:
                 )
             )
         return entries
+
+    def list_input_tracks(self, *, folder_id: str | None = None) -> list[DriveFileEntry]:
+        """List non-trashed non-folder files in `/Input`, ignoring any `.lock` entries."""
+        target_folder_id = folder_id or self.resolve_input_folder_id()
+        return self.list_folder_tracks(target_folder_id)
+
+    def list_reference_tracks(
+        self,
+        *,
+        folder_id: str | None = None,
+        create_if_missing: bool = True,
+    ) -> list[DriveFileEntry]:
+        """List non-trashed non-folder files in `/References`, ignoring any `.lock` entries."""
+        target_folder_id = folder_id or self.resolve_references_folder_id(
+            create_if_missing=create_if_missing
+        )
+        return self.list_folder_tracks(target_folder_id)
 
     def download_track(
         self,
