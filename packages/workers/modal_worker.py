@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import zipfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -41,12 +42,21 @@ def _resolve_config_path(filename: str, *, anchor_file: str | Path = __file__) -
 DEFAULT_COMPUTE_POLICY_PATH = _resolve_config_path("compute_policy.yaml")
 MODAL_APP_NAME = "audio-swarm-synth"
 MODAL_SYNTH_FUNCTION_NAME = "synthesize_remix"
+MODAL_ROFORMER_FUNCTION_NAME = "separate_stems_roformer"
+MODAL_INPAINT_FUNCTION_NAME = "inpaint_stable_audio"
 MODAL_MODELS_VOLUME_NAME = "audio-swarm-models-cache"
 MODAL_MODELS_CACHE_MOUNT = "/models_cache"
 MODAL_DEFAULT_TIMEOUT_SEC = 600
 MODAL_STARTUP_TIMEOUT_SEC = 300
 MODAL_COLD_WEIGHT_INIT_BUDGET_SEC = 90.0
 MODAL_FFMPEG_TIMEOUT_SEC = 60
+MODAL_SEPARATION_MODES: tuple[str, ...] = (
+    "vocals_inst",
+    "four_stem",
+    "dereverb_clean_inst",
+)
+MODAL_ROFORMER_VOCAL_CKPT = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
+MODAL_ROFORMER_DEREVERB_CKPT = "deverb_bs_roformer_8_384dim_10depth.ckpt"
 MODAL_SUPPORTED_ENGINES: tuple[str, ...] = (
     "ace_music_v1_flash",
     "magenta_rt3_layer",
@@ -55,6 +65,8 @@ MODAL_SUPPORTED_ENGINES: tuple[str, ...] = (
     "ace_step_15_xl_base",
     "diffrhythm_plus",
     "stable_audio_sfx",
+    "stem_lab_roformer",
+    "stable_audio_3_inpaint",
 )
 MODAL_BASE_PIP_PACKAGES: tuple[str, ...] = (
     "boto3>=1.35",
@@ -68,6 +80,22 @@ MODAL_BASE_PIP_PACKAGES: tuple[str, ...] = (
     "huggingface_hub>=0.26",
 )
 MODAL_EXTRA_PIP_PACKAGES: tuple[str, ...] = ("httpx>=0.27",)
+MODAL_SURGERY_APT_PACKAGES: tuple[str, ...] = ("ffmpeg", "libsndfile1")
+MODAL_SURGERY_PIP_PACKAGES: tuple[str, ...] = (
+    "boto3>=1.35",
+    "numpy>=1.26",
+    "scipy>=1.14",
+    "soundfile>=0.12",
+    "pydantic>=2.9",
+    "pyyaml>=6.0",
+    "httpx>=0.27",
+    "huggingface_hub>=0.26",
+    "audio-separator>=0.24",
+    "diffusers>=0.31",
+    "transformers>=4.46",
+    "accelerate>=1.0",
+    "safetensors>=0.4",
+)
 
 modal: Any = None
 try:
@@ -278,6 +306,39 @@ def build_modal_deploy_spec(policy_path: Path | None = None) -> dict[str, Any]:
         "volume_version": 2,
         "timeout": MODAL_DEFAULT_TIMEOUT_SEC,
         "startup_timeout": MODAL_STARTUP_TIMEOUT_SEC,
+        "region": None,
+        "shared_endpoint": False,
+        "use_sandbox": False,
+    }
+
+
+def build_modal_surgery_deploy_spec(policy_path: Path | None = None) -> dict[str, Any]:
+    """Return validated Modal Pass 4 Audio Surgery deploy spec (isolated image + snapshots)."""
+    policy = load_modal_policy(policy_path)
+    primary = validate_modal_config(
+        ModalWorkerConfig(
+            app_name=MODAL_APP_NAME,
+            gpu=policy.default_gpu,
+            scaledown_window_sec=policy.scaledown_window_sec,
+            volume_name=MODAL_MODELS_VOLUME_NAME,
+            volume_v2_cache_mount=policy.volume_v2_cache_mount,
+            max_concurrent_jobs=policy.max_concurrent_jobs,
+        ),
+        policy_path=policy_path,
+    )
+    return {
+        "app_name": primary.app_name,
+        "roformer_function_name": MODAL_ROFORMER_FUNCTION_NAME,
+        "inpaint_function_name": MODAL_INPAINT_FUNCTION_NAME,
+        "gpu": primary.gpu,
+        "scaledown_window": primary.scaledown_window_sec,
+        "max_containers": primary.max_concurrent_jobs,
+        "volume_name": primary.volume_name,
+        "volume_mount": primary.volume_v2_cache_mount,
+        "volume_version": 2,
+        "timeout": MODAL_DEFAULT_TIMEOUT_SEC,
+        "startup_timeout": MODAL_STARTUP_TIMEOUT_SEC,
+        "enable_memory_snapshot": True,
         "region": None,
         "shared_endpoint": False,
         "use_sandbox": False,
@@ -991,7 +1052,624 @@ def execute_modal_synthesis(
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def _normalize_separation_mode(separation_mode: str) -> str:
+    cleaned = (separation_mode or "four_stem").strip().lower()
+    if cleaned not in MODAL_SEPARATION_MODES:
+        raise ValueError(
+            f"Unsupported separation_mode '{separation_mode}'; "
+            f"expected one of {MODAL_SEPARATION_MODES}"
+        )
+    return cleaned
+
+
+def _dsp_midside_stem_separation_fallback(
+    stereo: np.ndarray,
+    sample_rate: int,
+    *,
+    separation_mode: str,
+    out_dir: Path,
+) -> dict[str, Path]:
+    """Deterministic Mid/Side + Butterworth stem separation fallback (zero pedalboard HPF)."""
+    working = np.asarray(stereo, dtype=np.float64)
+    if working.ndim == 1:
+        working = np.column_stack([working, working])
+    if working.shape[0] < 32:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        vocals_p = out_dir / "vocals.wav"
+        inst_p = out_dir / "instrumental.wav"
+        sf.write(str(vocals_p), working * 0.25, sample_rate, subtype="PCM_24", format="WAV")
+        sf.write(str(inst_p), working * 0.75, sample_rate, subtype="PCM_24", format="WAV")
+        return {"vocals": vocals_p, "instrumental": inst_p}
+
+    nyquist = 0.5 * float(sample_rate)
+    mid = 0.5 * (working[:, 0] + working[:, 1])
+    side = 0.5 * (working[:, 0] - working[:, 1])
+
+    # Extract center vocal presence band (220 Hz .. 6.5 kHz) via zero-phase Butterworth bandpass
+    low_v = min(0.92, max(0.002, 220.0 / nyquist))
+    high_v = min(0.96, max(low_v + 0.02, 6500.0 / nyquist))
+    sos_vocal = signal.butter(2, [low_v, high_v], btype="bandpass", output="sos")
+    vocal_mono = signal.sosfiltfilt(sos_vocal, mid) * 0.72
+    vocals = np.column_stack([vocal_mono, vocal_mono])
+
+    # Clean instrumental removes center vocal presence while retaining mono sub + stereo sides
+    inst_mid = mid - vocal_mono
+    side_scale = 0.85 if separation_mode == "dereverb_clean_inst" else 1.0
+    inst_l = inst_mid + (side * side_scale)
+    inst_r = inst_mid - (side * side_scale)
+    instrumental = np.column_stack([inst_l, inst_r])
+
+    def _safe_norm(arr: np.ndarray) -> np.ndarray:
+        peak = float(np.max(np.abs(arr))) if arr.size else 0.0
+        ceil = 10.0 ** (-1.0 / 20.0)
+        if peak > ceil and peak > 1e-12:
+            return np.asarray(arr * (ceil / peak), dtype=np.float64)
+        return np.asarray(arr, dtype=np.float64)
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stem_paths: dict[str, Path] = {}
+    vocals_path = out_dir / "vocals.wav"
+    inst_path = out_dir / "instrumental.wav"
+    sf.write(str(vocals_path), _safe_norm(vocals), sample_rate, subtype="PCM_24", format="WAV")
+    sf.write(str(inst_path), _safe_norm(instrumental), sample_rate, subtype="PCM_24", format="WAV")
+    stem_paths["vocals"] = vocals_path
+    stem_paths["instrumental"] = inst_path
+
+    if separation_mode == "four_stem":
+        bass_cut = min(0.90, max(0.002, 160.0 / nyquist))
+        sos_bass = signal.butter(2, bass_cut, btype="lowpass", output="sos")
+        bass_mono = signal.sosfiltfilt(sos_bass, inst_mid)
+        bass = np.column_stack([bass_mono, bass_mono])
+
+        non_bass = instrumental - bass
+        # Simple high-pass transient proxy for drums vs remaining harmonic `other`
+        drum_cut = min(0.92, max(0.005, 180.0 / nyquist))
+        sos_drum_hp = signal.butter(2, drum_cut, btype="highpass", output="sos")
+        drum_l = signal.sosfiltfilt(sos_drum_hp, non_bass[:, 0])
+        drum_r = signal.sosfiltfilt(sos_drum_hp, non_bass[:, 1])
+        # Emulate percussive/harmonic split cleanly via short moving average envelope
+        drums = np.column_stack([drum_l, drum_r]) * 0.55
+        other = non_bass - drums
+
+        bass_path = out_dir / "bass.wav"
+        drums_path = out_dir / "drums.wav"
+        other_path = out_dir / "other.wav"
+        sf.write(str(bass_path), _safe_norm(bass), sample_rate, subtype="PCM_24", format="WAV")
+        sf.write(str(drums_path), _safe_norm(drums), sample_rate, subtype="PCM_24", format="WAV")
+        sf.write(str(other_path), _safe_norm(other), sample_rate, subtype="PCM_24", format="WAV")
+        stem_paths["bass"] = bass_path
+        stem_paths["drums"] = drums_path
+        stem_paths["other"] = other_path
+
+    return stem_paths
+
+
+def _try_run_roformer_separator(
+    source_wav_path: Path,
+    *,
+    separation_mode: str,
+    out_dir: Path,
+    cache_dir: Path,
+) -> tuple[dict[str, Path] | None, str | None]:
+    """Run `audio_separator.separator.Separator` BS-RoFormer when installed and GPU/models ready."""
+    try:
+        sep_mod: Any = importlib.import_module("audio_separator.separator")
+        separator_cls: Any = getattr(sep_mod, "Separator", None)
+        if separator_cls is None:
+            return None, "audio_separator_class_missing"
+    except Exception:
+        return None, "audio_separator_not_installed"
+
+    model_dir = cache_dir / "roformer"
+    model_dir.mkdir(parents=True, exist_ok=True)
+    raw_out = out_dir / "roformer_raw"
+    raw_out.mkdir(parents=True, exist_ok=True)
+
+    try:
+        separator = separator_cls(
+            model_file_dir=str(model_dir),
+            output_dir=str(raw_out),
+            output_format="WAV",
+            sample_rate=48000,
+        )
+        separator.load_model(model_filename=MODAL_ROFORMER_VOCAL_CKPT)
+        outputs = separator.separate(str(source_wav_path))
+        stem_files: dict[str, Path] = {}
+        for item in outputs or []:
+            candidate = Path(str(item))
+            if not candidate.is_absolute():
+                candidate = raw_out / candidate
+            if not candidate.is_file():
+                continue
+            lower_name = candidate.name.lower()
+            if "vocal" in lower_name:
+                target = out_dir / "vocals.wav"
+                shutil.copy2(candidate, target)
+                stem_files["vocals"] = target
+            elif "inst" in lower_name or "no_vocal" in lower_name:
+                target = out_dir / "instrumental.wav"
+                shutil.copy2(candidate, target)
+                stem_files["instrumental"] = target
+
+        if (
+            separation_mode == "dereverb_clean_inst"
+            and "instrumental" in stem_files
+            and (model_dir / MODAL_ROFORMER_DEREVERB_CKPT).is_file()
+        ):
+            dereverb_out = out_dir / "roformer_dereverb"
+            dereverb_out.mkdir(parents=True, exist_ok=True)
+            dereverb_sep = separator_cls(
+                model_file_dir=str(model_dir),
+                output_dir=str(dereverb_out),
+                output_format="WAV",
+                sample_rate=48000,
+            )
+            dereverb_sep.load_model(model_filename=MODAL_ROFORMER_DEREVERB_CKPT)
+            dv_files = dereverb_sep.separate(str(stem_files["instrumental"]))
+            for dv in dv_files or []:
+                dv_path = Path(str(dv))
+                if not dv_path.is_absolute():
+                    dv_path = dereverb_out / dv_path
+                if dv_path.is_file() and (
+                    "noreverb" in dv_path.name.lower() or "dry" in dv_path.name.lower()
+                ):
+                    shutil.copy2(dv_path, stem_files["instrumental"])
+                    break
+
+        if "instrumental" in stem_files and "vocals" in stem_files:
+            if separation_mode == "four_stem":
+                # Derive bass/drums/other cleanly from RoFormer instrumental when 4-stem requested
+                inst_audio, inst_sr = sf.read(
+                    str(stem_files["instrumental"]), dtype="float64", always_2d=True
+                )
+                extra_dir = out_dir / "four_stem_sub"
+                extra = _dsp_midside_stem_separation_fallback(
+                    inst_audio,
+                    int(inst_sr),
+                    separation_mode="four_stem",
+                    out_dir=extra_dir,
+                )
+                for key in ("bass", "drums", "other"):
+                    if key in extra and extra[key].is_file():
+                        dest = out_dir / f"{key}.wav"
+                        shutil.copy2(extra[key], dest)
+                        stem_files[key] = dest
+            return stem_files, None
+        return None, "roformer_incomplete_outputs"
+    except Exception as exc:
+        _log_progress(
+            "roformer",
+            f"BS-RoFormer separation fell back to DSP Mid/Side ({type(exc).__name__}).",
+        )
+        return None, f"roformer_error:{type(exc).__name__}"
+
+
+def execute_modal_stem_separation(
+    *,
+    b2_source_key: str,
+    b2_output_prefix: str,
+    separation_mode: str = "four_stem",
+    b2_config: Mapping[str, str] | None = None,
+    cache_dir: Path | None = None,
+    s3_client: Any = None,
+    volume: Any = None,
+    separator_runner: Callable[[Path, str, Path, Path], tuple[dict[str, Path] | None, str | None]]
+    | None = None,
+) -> dict[str, Any]:
+    """Download track from B2, run BS-RoFormer (or Mid/Side fallback), upload stems + ZIP to B2."""
+    total_start = time.monotonic()
+    mode = _normalize_separation_mode(separation_mode)
+    resolved_b2_cfg = _resolve_b2_config_for_worker(b2_config)
+    b2_client = B2StagingClient(resolved_b2_cfg, s3_client=s3_client)
+    resolved_cache_dir = cache_dir if cache_dir is not None else Path(MODAL_MODELS_CACHE_MOUNT)
+    clean_prefix = b2_output_prefix.strip().strip("/") or "stems/output"
+    gpu_type, compute_tier = _detect_gpu_runtime()
+
+    _log_progress(
+        "roformer_start",
+        f"separation_mode={mode} gpu={gpu_type} prefix={clean_prefix}",
+    )
+    tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-roformer-"))
+    try:
+        source_name = Path(b2_source_key).name or "source.wav"
+        local_source = tmp_dir / source_name
+        b2_client.download_file(b2_source_key, local_source)
+
+        decoded_wav = tmp_dir / "source_48k.wav"
+        stereo, sample_rate = _decode_source_to_48k_stereo(local_source, decoded_wav)
+        if not decoded_wav.is_file():
+            sf.write(str(decoded_wav), stereo, sample_rate, subtype="PCM_24", format="WAV")
+        duration_sec = round(float(stereo.shape[0]) / float(sample_rate), 3)
+
+        stems_dir = tmp_dir / "stems"
+        stems_dir.mkdir(parents=True, exist_ok=True)
+        cache_before = _snapshot_cache_state(resolved_cache_dir)
+
+        if separator_runner is not None:
+            neural_stems, fallback_reason = separator_runner(
+                decoded_wav, mode, stems_dir, resolved_cache_dir
+            )
+        else:
+            neural_stems, fallback_reason = _try_run_roformer_separator(
+                decoded_wav,
+                separation_mode=mode,
+                out_dir=stems_dir,
+                cache_dir=resolved_cache_dir,
+            )
+        cache_after = _snapshot_cache_state(resolved_cache_dir)
+        volume_committed = _commit_volume_if_updated(volume, cache_before, cache_after)
+
+        if neural_stems and "instrumental" in neural_stems:
+            stem_files = neural_stems
+            model_mode = (
+                "bs_roformer_dereverb_gpu" if mode == "dereverb_clean_inst" else "bs_roformer_gpu"
+            )
+            fallback_reason = None
+        else:
+            stem_files = _dsp_midside_stem_separation_fallback(
+                stereo,
+                sample_rate,
+                separation_mode=mode,
+                out_dir=stems_dir,
+            )
+            model_mode = (
+                "dsp_midside_dereverb_fallback"
+                if mode == "dereverb_clean_inst"
+                else "dsp_midside_roformer_fallback"
+            )
+
+        # Bundle all separated stems into stems.zip
+        zip_path = tmp_dir / "stems.zip"
+        with zipfile.ZipFile(zip_path, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for stem_label, stem_path in sorted(stem_files.items()):
+                if stem_path.is_file():
+                    zf.write(stem_path, arcname=f"{stem_label}.wav")
+
+        stems_b2_keys: dict[str, str] = {}
+        for stem_label, stem_path in sorted(stem_files.items()):
+            if stem_path.is_file():
+                key = f"{clean_prefix}/{stem_label}.wav"
+                uploaded = b2_client.upload_file(
+                    stem_path,
+                    key,
+                    content_type="audio/wav",
+                    metadata={
+                        "engine_used": "stem_lab_roformer",
+                        "separation_mode": mode,
+                        "stem": stem_label,
+                        "model_mode": model_mode,
+                    },
+                )
+                stems_b2_keys[stem_label] = uploaded
+
+        stems_zip_key = b2_client.upload_file(
+            zip_path,
+            f"{clean_prefix}/stems.zip",
+            content_type="application/zip",
+            metadata={
+                "engine_used": "stem_lab_roformer",
+                "separation_mode": mode,
+                "model_mode": model_mode,
+            },
+        )
+        elapsed_sec = round(time.monotonic() - total_start, 3)
+        _log_progress(
+            "roformer_done",
+            f"mode={model_mode} stems={sorted(stems_b2_keys)} elapsed={elapsed_sec:.2f}s",
+        )
+        return {
+            "engine_used": "stem_lab_roformer",
+            "separation_mode": mode,
+            "stems_b2_keys": stems_b2_keys,
+            "stems_zip_b2_key": stems_zip_key,
+            "clean_instrumental_b2_key": stems_b2_keys.get("instrumental", ""),
+            "vocals_b2_key": stems_b2_keys.get("vocals", ""),
+            "model_mode": model_mode,
+            "fallback_reason": fallback_reason,
+            "duration_sec": duration_sec,
+            "sample_rate": sample_rate,
+            "gpu_type": gpu_type,
+            "compute_tier": compute_tier,
+            "cache_mount": str(resolved_cache_dir),
+            "volume_committed": volume_committed,
+            "elapsed_sec": elapsed_sec,
+        }
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def _dsp_spectral_bridge_inpaint(
+    stereo: np.ndarray,
+    sample_rate: int,
+    *,
+    inpaint_start_sec: float,
+    inpaint_end_sec: float,
+    target_genre: str,
+) -> np.ndarray:
+    """Deterministic masked inpaint preserving audio outside [start, end] with smooth fades."""
+    orig = np.asarray(stereo, dtype=np.float64)
+    if orig.ndim == 1:
+        orig = np.column_stack([orig, orig])
+    total = orig.shape[0]
+    if total == 0:
+        return orig.copy()
+
+    start_idx = max(0, min(total, round(inpaint_start_sec * float(sample_rate))))
+    end_idx = max(start_idx, min(total, round(inpaint_end_sec * float(sample_rate))))
+    seg_len = end_idx - start_idx
+    if seg_len <= 0:
+        return orig.copy()
+
+    genre_bpm = {
+        "uk_garage": 132.0,
+        "speed_garage": 135.0,
+        "bassline": 138.0,
+        "tech_house": 128.0,
+    }.get(target_genre, 132.0)
+
+    # Synthesize harmonic/spectral bridge from segment + gentle club pulse with mono sub
+    source_seg = orig[start_idx:end_idx].copy()
+    t = np.arange(seg_len, dtype=np.float64) / float(sample_rate)
+    beat_hz = genre_bpm / 60.0
+    pulse = 0.85 + 0.15 * np.sin(2.0 * np.pi * beat_hz * t)
+
+    nyquist = 0.5 * float(sample_rate)
+    if seg_len >= 32 and nyquist > 200.0:
+        xover = min(0.92, 130.0 / nyquist)
+        sos_lp = signal.butter(2, xover, btype="lowpass", output="sos")
+        sos_hp = signal.butter(2, xover, btype="highpass", output="sos")
+        sub_mono = signal.sosfiltfilt(sos_lp, 0.5 * (source_seg[:, 0] + source_seg[:, 1]))
+        hi_l = signal.sosfiltfilt(sos_hp, source_seg[:, 0])
+        hi_r = signal.sosfiltfilt(sos_hp, source_seg[:, 1])
+        # Subtle warm fill + mirrored stereo sweep inside the masked window
+        fill_l = sub_mono + (np.tanh(hi_l * 1.35) / np.tanh(1.35)) * pulse
+        fill_r = sub_mono + (np.tanh(hi_r * 1.35) / np.tanh(1.35)) * pulse
+        inpainted_seg = np.column_stack([fill_l, fill_r])
+    else:
+        inpainted_seg = source_seg * pulse[:, None]
+
+    # Add gentle harmonic bridge shimmer (kept low so headroom stays safe)
+    rms = float(np.sqrt(np.mean(source_seg**2))) if source_seg.size else 0.05
+    bridge_amp = min(0.12, max(0.02, rms * 0.28))
+    shimmer_l = bridge_amp * np.sin(2.0 * np.pi * 220.0 * t) * pulse
+    shimmer_r = bridge_amp * np.sin(2.0 * np.pi * 330.0 * t) * pulse
+    inpainted_seg = inpainted_seg + np.column_stack([shimmer_l, shimmer_r])
+
+    out = orig.copy()
+    out[start_idx:end_idx] = inpainted_seg
+
+    # Smooth 25 ms equal-power crossfades strictly inside the masked boundary edges
+    fade_len = min(round(0.025 * float(sample_rate)), seg_len // 2)
+    if fade_len > 1:
+        ramp_in = np.linspace(0.0, 1.0, fade_len, dtype=np.float64)[:, None]
+        ramp_out = 1.0 - ramp_in
+        out[start_idx : start_idx + fade_len] = (
+            orig[start_idx : start_idx + fade_len] * (1.0 - ramp_in)
+            + inpainted_seg[:fade_len] * ramp_in
+        )
+        out[end_idx - fade_len : end_idx] = inpainted_seg[seg_len - fade_len :] * ramp_out + orig[
+            end_idx - fade_len : end_idx
+        ] * (1.0 - ramp_out)
+
+    peak = float(np.max(np.abs(out))) if out.size else 0.0
+    target_peak = 10.0 ** (-1.5 / 20.0)
+    if peak > target_peak and peak > 1e-12:
+        out = out * (target_peak / peak)
+    return out
+
+
+def _try_run_stable_audio_inpaint_gpu(
+    source_wav_path: Path,
+    output_wav_path: Path,
+    *,
+    inpaint_start_sec: float,
+    inpaint_end_sec: float,
+    creative_prompt: str,
+    target_genre: str,
+    cache_dir: Path,
+    hf_token: str | None = None,
+) -> tuple[bool, str | None]:
+    """Run cached Stable Audio 3 diffusers inpainting when weights & CUDA are available."""
+    try:
+        torch_mod: Any = importlib.import_module("torch")
+        if not bool(torch_mod.cuda.is_available()):
+            return False, "cuda_unavailable"
+    except Exception:
+        return False, "torch_unavailable"
+
+    model_dir = cache_dir / "stable-audio-3"
+    if not model_dir.is_dir() or not any(model_dir.iterdir()):
+        token_note = "hf_token_set" if (hf_token or os.environ.get("HF_TOKEN")) else "no_hf_token"
+        _log_progress(
+            "stable_audio_inpaint",
+            f"No cached Stable Audio 3 weights at '{model_dir}' ({token_note}); "
+            "using deterministic spectral bridge fallback.",
+        )
+        return False, "weights_not_cached"
+
+    try:
+        diffusers_mod: Any = importlib.import_module("diffusers")
+        pipe_cls: Any = getattr(diffusers_mod, "StableAudioPipeline", None)
+        if pipe_cls is None:
+            return False, "stable_audio_pipeline_missing"
+        pipe = pipe_cls.from_pretrained(
+            str(model_dir),
+            torch_dtype=torch_mod.float16,
+            token=hf_token or os.environ.get("HF_TOKEN") or None,
+        ).to("cuda")
+        prompt = creative_prompt.strip() or f"{target_genre.replace('_', ' ')} club fill transition"
+        duration = max(1.0, inpaint_end_sec - inpaint_start_sec)
+        result = pipe(prompt=prompt, audio_end_in_s=float(duration), num_inference_steps=30)
+        audios = getattr(result, "audios", None)
+        if audios is None or len(audios) == 0:
+            return False, "empty_stable_audio_output"
+        generated = np.asarray(audios[0].T.float().cpu().numpy(), dtype=np.float64)
+        orig, sr = sf.read(str(source_wav_path), dtype="float64", always_2d=True)
+        out = orig.copy()
+        s_idx = max(0, min(out.shape[0], round(inpaint_start_sec * sr)))
+        e_idx = max(s_idx, min(out.shape[0], round(inpaint_end_sec * sr)))
+        span = e_idx - s_idx
+        if span > 0 and generated.shape[0] > 0:
+            if generated.ndim == 1:
+                generated = np.column_stack([generated, generated])
+            rep = generated[:span]
+            if rep.shape[0] < span:
+                pad = np.zeros((span - rep.shape[0], 2), dtype=np.float64)
+                rep = np.vstack([rep, pad])
+            out[s_idx:e_idx] = rep
+        sf.write(str(output_wav_path), out, sr, subtype="PCM_24", format="WAV")
+        return True, None
+    except Exception as exc:
+        _log_progress(
+            "stable_audio_inpaint",
+            f"Stable Audio 3 GPU inpaint fell back to DSP spectral bridge ({type(exc).__name__}).",
+        )
+        return False, f"stable_audio_error:{type(exc).__name__}"
+
+
+def execute_modal_inpaint(
+    *,
+    b2_source_key: str,
+    b2_output_key: str,
+    inpaint_start_sec: float,
+    inpaint_end_sec: float,
+    creative_prompt: str = "",
+    target_genre: str = "uk_garage",
+    b2_config: Mapping[str, str] | None = None,
+    cache_dir: Path | None = None,
+    s3_client: Any = None,
+    volume: Any = None,
+    hf_token: str | None = None,
+    inpaint_runner: Callable[[Path, Path], tuple[bool, str | None]] | None = None,
+) -> dict[str, Any]:
+    """Download track from B2, run masked bar-accurate inpainting, upload 48kHz WAV to B2."""
+    total_start = time.monotonic()
+    start_s = float(inpaint_start_sec)
+    end_s = float(inpaint_end_sec)
+    if not (np.isfinite(start_s) and np.isfinite(end_s)) or start_s < 0.0 or start_s >= end_s:
+        raise ValueError(
+            f"Invalid inpaint window: require 0 <= inpaint_start_sec < inpaint_end_sec "
+            f"(got start={start_s}, end={end_s})"
+        )
+
+    resolved_b2_cfg = _resolve_b2_config_for_worker(b2_config)
+    b2_client = B2StagingClient(resolved_b2_cfg, s3_client=s3_client)
+    resolved_cache_dir = cache_dir if cache_dir is not None else Path(MODAL_MODELS_CACHE_MOUNT)
+    gpu_type, compute_tier = _detect_gpu_runtime()
+
+    _log_progress(
+        "inpaint_start",
+        f"window=[{start_s:.2f}s, {end_s:.2f}s] genre={target_genre} gpu={gpu_type}",
+    )
+    tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-inpaint-"))
+    try:
+        source_name = Path(b2_source_key).name or "source.wav"
+        local_source = tmp_dir / source_name
+        b2_client.download_file(b2_source_key, local_source)
+
+        decoded_wav = tmp_dir / "source_48k.wav"
+        stereo, sample_rate = _decode_source_to_48k_stereo(local_source, decoded_wav)
+        if not decoded_wav.is_file():
+            sf.write(str(decoded_wav), stereo, sample_rate, subtype="PCM_24", format="WAV")
+
+        output_wav = tmp_dir / "inpainted_48k.wav"
+        cache_before = _snapshot_cache_state(resolved_cache_dir)
+
+        if inpaint_runner is not None:
+            used_neural, fallback_reason = inpaint_runner(decoded_wav, output_wav)
+        else:
+            used_neural, fallback_reason = _try_run_stable_audio_inpaint_gpu(
+                decoded_wav,
+                output_wav,
+                inpaint_start_sec=start_s,
+                inpaint_end_sec=end_s,
+                creative_prompt=creative_prompt,
+                target_genre=target_genre,
+                cache_dir=resolved_cache_dir,
+                hf_token=hf_token,
+            )
+
+        cache_after = _snapshot_cache_state(resolved_cache_dir)
+        volume_committed = _commit_volume_if_updated(volume, cache_before, cache_after)
+
+        if used_neural and output_wav.is_file() and output_wav.stat().st_size > 0:
+            model_mode = "stable_audio_3_gpu"
+            out_info = sf.info(str(output_wav))
+            out_sr = int(out_info.samplerate)
+            duration_sec = round(float(out_info.duration), 3)
+            fallback_reason = None
+        else:
+            bridged = _dsp_spectral_bridge_inpaint(
+                stereo,
+                sample_rate,
+                inpaint_start_sec=start_s,
+                inpaint_end_sec=end_s,
+                target_genre=target_genre,
+            )
+            sf.write(str(output_wav), bridged, sample_rate, subtype="PCM_24", format="WAV")
+            out_sr = sample_rate
+            duration_sec = round(float(bridged.shape[0]) / float(sample_rate), 3)
+            model_mode = "dsp_spectral_bridge_inpaint_fallback"
+
+        uploaded_key = b2_client.upload_file(
+            output_wav,
+            b2_output_key,
+            content_type="audio/wav",
+            metadata={
+                "engine_used": "stable_audio_3_inpaint",
+                "inpaint_start_sec": f"{start_s:g}",
+                "inpaint_end_sec": f"{end_s:g}",
+                "model_mode": model_mode,
+            },
+        )
+        elapsed_sec = round(time.monotonic() - total_start, 3)
+        _log_progress(
+            "inpaint_done",
+            f"mode={model_mode} window=[{start_s:.2f}s, {end_s:.2f}s] elapsed={elapsed_sec:.2f}s",
+        )
+        return {
+            "engine_used": "stable_audio_3_inpaint",
+            "inpaint_start_sec": round(start_s, 3),
+            "inpaint_end_sec": round(end_s, 3),
+            "b2_output_key": uploaded_key,
+            "model_mode": model_mode,
+            "fallback_reason": fallback_reason,
+            "duration_sec": duration_sec,
+            "sample_rate": out_sr,
+            "gpu_type": gpu_type,
+            "compute_tier": compute_tier,
+            "cache_mount": str(resolved_cache_dir),
+            "volume_committed": volume_committed,
+            "elapsed_sec": elapsed_sec,
+        }
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 _DEPLOY_SPEC = build_modal_deploy_spec()
+_SURGERY_DEPLOY_SPEC = build_modal_surgery_deploy_spec()
+
+
+def _build_modal_surgery_image() -> Any:
+    """Build isolated Pass 4 GPU image (`surgery_image`) without altering cached synth layers."""
+    if modal is None:  # pragma: no cover - CPU/hub environment without `modal`
+        return None
+
+    image = (
+        modal.Image.debian_slim(python_version="3.12")
+        .apt_install(*MODAL_SURGERY_APT_PACKAGES)
+        .pip_install(*MODAL_SURGERY_PIP_PACKAGES)
+        .add_local_python_source("packages")
+    )
+    config_dir = DEFAULT_COMPUTE_POLICY_PATH.parent
+    if config_dir.is_dir():
+        image = image.add_local_dir(config_dir, remote_path="/root/config")
+    elif DEFAULT_COMPUTE_POLICY_PATH.is_file():
+        image = image.add_local_file(
+            DEFAULT_COMPUTE_POLICY_PATH,
+            remote_path="/root/config/compute_policy.yaml",
+        )
+    return image
 
 
 def _build_modal_runtime_objects() -> tuple[Any, Any, Any]:
@@ -1047,12 +1725,101 @@ def _synthesize_remix_entrypoint(
     )
 
 
+def _separate_stems_roformer_entrypoint(
+    b2_source_key: str,
+    b2_output_prefix: str,
+    separation_mode: str = "four_stem",
+    b2_config: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Global-scope Modal GPU entrypoint for Pass 4 BS-RoFormer stem separation."""
+    return execute_modal_stem_separation(
+        b2_source_key=b2_source_key,
+        b2_output_prefix=b2_output_prefix,
+        separation_mode=separation_mode,
+        b2_config=b2_config,
+        cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
+        volume=models_volume,
+    )
+
+
+def _inpaint_stable_audio_entrypoint(
+    b2_source_key: str,
+    b2_output_key: str,
+    inpaint_start_sec: float,
+    inpaint_end_sec: float,
+    creative_prompt: str = "",
+    target_genre: str = "uk_garage",
+    b2_config: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Global-scope Modal GPU entrypoint for Pass 4 Stable Audio 3 masked inpainting."""
+    return execute_modal_inpaint(
+        b2_source_key=b2_source_key,
+        b2_output_key=b2_output_key,
+        inpaint_start_sec=inpaint_start_sec,
+        inpaint_end_sec=inpaint_end_sec,
+        creative_prompt=creative_prompt,
+        target_genre=target_genre,
+        b2_config=b2_config,
+        cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
+        volume=models_volume,
+    )
+
+
+class _AudioSurgerySnapshotWorkerImpl:
+    """Memory-snapshot-ready Modal worker class hydrating CPU modules/policy on snap=True."""
+
+    def hydrate_cpu_snapshot(self) -> None:
+        """Pre-warm non-GPU modules and $0 policy prior to Modal CPU memory snapshotting."""
+        self.policy = load_modal_policy()
+        self.cache_mount = Path(MODAL_MODELS_CACHE_MOUNT)
+
+    def run_separate_stems(
+        self,
+        b2_source_key: str,
+        b2_output_prefix: str,
+        separation_mode: str = "four_stem",
+        b2_config: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        return _separate_stems_roformer_entrypoint(
+            b2_source_key=b2_source_key,
+            b2_output_prefix=b2_output_prefix,
+            separation_mode=separation_mode,
+            b2_config=b2_config,
+        )
+
+    def run_inpaint_stable_audio(
+        self,
+        b2_source_key: str,
+        b2_output_key: str,
+        inpaint_start_sec: float,
+        inpaint_end_sec: float,
+        creative_prompt: str = "",
+        target_genre: str = "uk_garage",
+        b2_config: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        return _inpaint_stable_audio_entrypoint(
+            b2_source_key=b2_source_key,
+            b2_output_key=b2_output_key,
+            inpaint_start_sec=inpaint_start_sec,
+            inpaint_end_sec=inpaint_end_sec,
+            creative_prompt=creative_prompt,
+            target_genre=target_genre,
+            b2_config=b2_config,
+        )
+
+
 app: Any
 models_volume: Any
 modal_image: Any
+surgery_image: Any
 synthesize_remix: Any
+separate_stems_roformer: Any
+inpaint_stable_audio: Any
+AudioSurgeryWorker: Any
 
 app, models_volume, modal_image = _build_modal_runtime_objects()
+surgery_image = _build_modal_surgery_image()
+
 if app is not None and models_volume is not None and modal_image is not None:
     synthesize_remix = app.function(
         name=MODAL_SYNTH_FUNCTION_NAME,
@@ -1066,3 +1833,90 @@ if app is not None and models_volume is not None and modal_image is not None:
     )(_synthesize_remix_entrypoint)
 else:  # pragma: no cover - CPU/hub fallback when `modal` SDK is absent
     synthesize_remix = _synthesize_remix_entrypoint
+
+if (
+    app is not None
+    and models_volume is not None
+    and surgery_image is not None
+    and modal is not None
+):
+    separate_stems_roformer = app.function(
+        name=MODAL_ROFORMER_FUNCTION_NAME,
+        image=surgery_image,
+        gpu=_SURGERY_DEPLOY_SPEC["gpu"],
+        scaledown_window=_SURGERY_DEPLOY_SPEC["scaledown_window"],
+        max_containers=_SURGERY_DEPLOY_SPEC["max_containers"],
+        volumes={_SURGERY_DEPLOY_SPEC["volume_mount"]: models_volume},
+        timeout=_SURGERY_DEPLOY_SPEC["timeout"],
+        startup_timeout=_SURGERY_DEPLOY_SPEC["startup_timeout"],
+        enable_memory_snapshot=_SURGERY_DEPLOY_SPEC["enable_memory_snapshot"],
+    )(_separate_stems_roformer_entrypoint)
+
+    inpaint_stable_audio = app.function(
+        name=MODAL_INPAINT_FUNCTION_NAME,
+        image=surgery_image,
+        gpu=_SURGERY_DEPLOY_SPEC["gpu"],
+        scaledown_window=_SURGERY_DEPLOY_SPEC["scaledown_window"],
+        max_containers=_SURGERY_DEPLOY_SPEC["max_containers"],
+        volumes={_SURGERY_DEPLOY_SPEC["volume_mount"]: models_volume},
+        timeout=_SURGERY_DEPLOY_SPEC["timeout"],
+        startup_timeout=_SURGERY_DEPLOY_SPEC["startup_timeout"],
+        enable_memory_snapshot=_SURGERY_DEPLOY_SPEC["enable_memory_snapshot"],
+    )(_inpaint_stable_audio_entrypoint)
+
+    @app.cls(
+        image=surgery_image,
+        gpu=_SURGERY_DEPLOY_SPEC["gpu"],
+        scaledown_window=_SURGERY_DEPLOY_SPEC["scaledown_window"],
+        max_containers=_SURGERY_DEPLOY_SPEC["max_containers"],
+        volumes={_SURGERY_DEPLOY_SPEC["volume_mount"]: models_volume},
+        timeout=_SURGERY_DEPLOY_SPEC["timeout"],
+        startup_timeout=_SURGERY_DEPLOY_SPEC["startup_timeout"],
+        enable_memory_snapshot=_SURGERY_DEPLOY_SPEC["enable_memory_snapshot"],
+    )
+    class _ModalAudioSurgeryWorker(_AudioSurgerySnapshotWorkerImpl):
+        @modal.enter(snap=True)  # type: ignore[untyped-decorator]
+        def snap_enter(self) -> None:
+            self.hydrate_cpu_snapshot()
+
+        @modal.method()  # type: ignore[untyped-decorator]
+        def separate_stems(
+            self,
+            b2_source_key: str,
+            b2_output_prefix: str,
+            separation_mode: str = "four_stem",
+            b2_config: dict[str, str] | None = None,
+        ) -> dict[str, Any]:
+            return self.run_separate_stems(
+                b2_source_key=b2_source_key,
+                b2_output_prefix=b2_output_prefix,
+                separation_mode=separation_mode,
+                b2_config=b2_config,
+            )
+
+        @modal.method()  # type: ignore[untyped-decorator]
+        def inpaint_section(
+            self,
+            b2_source_key: str,
+            b2_output_key: str,
+            inpaint_start_sec: float,
+            inpaint_end_sec: float,
+            creative_prompt: str = "",
+            target_genre: str = "uk_garage",
+            b2_config: dict[str, str] | None = None,
+        ) -> dict[str, Any]:
+            return self.run_inpaint_stable_audio(
+                b2_source_key=b2_source_key,
+                b2_output_key=b2_output_key,
+                inpaint_start_sec=inpaint_start_sec,
+                inpaint_end_sec=inpaint_end_sec,
+                creative_prompt=creative_prompt,
+                target_genre=target_genre,
+                b2_config=b2_config,
+            )
+
+    AudioSurgeryWorker = _ModalAudioSurgeryWorker
+else:  # pragma: no cover - CPU/hub fallback when `modal` SDK is absent
+    separate_stems_roformer = _separate_stems_roformer_entrypoint
+    inpaint_stable_audio = _inpaint_stable_audio_entrypoint
+    AudioSurgeryWorker = _AudioSurgerySnapshotWorkerImpl

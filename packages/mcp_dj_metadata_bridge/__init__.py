@@ -7,6 +7,7 @@ from packages.mcp_dj_metadata_bridge.sanitizer import (
     sanitize_audio_container,
 )
 from packages.mcp_dj_metadata_bridge.serato_tags import (
+    HOTCUES_TXXX_DESC,
     SERATO_AUTOTAGS_DESC,
     SERATO_BEATGRID_DESC,
     SERATO_MARKERS2_DESC,
@@ -27,6 +28,7 @@ from packages.mcp_dj_metadata_bridge.server import DJMetadataBridgeMCPServer
 
 __all__ = [
     "ALLOWED_CLUB_SAMPLE_RATES",
+    "HOTCUES_TXXX_DESC",
     "SERATO_AUTOTAGS_DESC",
     "SERATO_BEATGRID_DESC",
     "SERATO_MARKERS2_DESC",

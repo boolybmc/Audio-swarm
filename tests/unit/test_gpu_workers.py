@@ -882,3 +882,175 @@ def test_modal_worker_safe_config_path_resolution_from_shallow_container_path(
         assert not re.search(r"parents\[\d+\]", source), (
             f"Found unsafe fixed parents[N] indexing in {py_file}"
         )
+
+
+def test_modal_audio_surgery_isolated_image_snapshots_and_offline_exec(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify Pass 4 surgery_image isolation, memory snapshots, RoFormer & Stable Audio Inpaint."""
+    import zipfile
+
+    spec = modal_worker_module.build_modal_surgery_deploy_spec()
+    assert spec["app_name"] == MODAL_APP_NAME
+    assert spec["roformer_function_name"] == "separate_stems_roformer"
+    assert spec["inpaint_function_name"] == "inpaint_stable_audio"
+    assert spec["gpu"] == "L4"
+    assert spec["scaledown_window"] == 15
+    assert spec["max_containers"] == 2
+    assert spec["volume_mount"] == "/models_cache"
+    assert spec["volume_version"] == 2
+    assert spec["timeout"] == 600
+    assert spec["startup_timeout"] == 300
+    assert spec["enable_memory_snapshot"] is True
+    assert spec["region"] is None
+    assert spec["shared_endpoint"] is False
+    assert spec["use_sandbox"] is False
+
+    assert modal_worker_module.separate_stems_roformer is not None
+    assert modal_worker_module.inpaint_stable_audio is not None
+    assert modal_worker_module.AudioSurgeryWorker is not None
+
+    # Verify isolated surgery_image mounts packages + /root/config AFTER pip layers
+    recorded_ops: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+
+    class _RecImg:
+        def apt_install(self, *args: Any, **kwargs: Any) -> _RecImg:
+            recorded_ops.append(("apt_install", args, kwargs))
+            return self
+
+        def pip_install(self, *args: Any, **kwargs: Any) -> _RecImg:
+            recorded_ops.append(("pip_install", args, kwargs))
+            return self
+
+        def add_local_python_source(self, *args: Any, **kwargs: Any) -> _RecImg:
+            recorded_ops.append(("add_local_python_source", args, kwargs))
+            return self
+
+        def add_local_dir(self, *args: Any, **kwargs: Any) -> _RecImg:
+            recorded_ops.append(("add_local_dir", args, kwargs))
+            return self
+
+        def add_local_file(self, *args: Any, **kwargs: Any) -> _RecImg:
+            recorded_ops.append(("add_local_file", args, kwargs))
+            return self
+
+    class _FakeImgCls:
+        @staticmethod
+        def debian_slim(**kwargs: Any) -> _RecImg:
+            recorded_ops.append(("debian_slim", (), kwargs))
+            return _RecImg()
+
+    class _FakeModal:
+        Image = _FakeImgCls
+
+    monkeypatch.setattr(modal_worker_module, "modal", _FakeModal)
+    _ = modal_worker_module._build_modal_surgery_image()
+
+    pip_pkgs = [p for op, args, _ in recorded_ops if op == "pip_install" for p in args]
+    for required_pkg in (
+        "audio-separator",
+        "diffusers",
+        "transformers",
+        "accelerate",
+        "safetensors",
+    ):
+        assert any(str(p).lower().startswith(required_pkg) for p in pip_pkgs), (
+            f"surgery_image missing required package '{required_pkg}'"
+        )
+    op_names = [op for op, _, _ in recorded_ops]
+    last_pip = max(i for i, n in enumerate(op_names) if n == "pip_install")
+    cfg_mounts = [
+        i
+        for i, (op, _a, kw) in enumerate(recorded_ops)
+        if op in ("add_local_dir", "add_local_file")
+        and str(kw.get("remote_path", "")).startswith("/root/config")
+    ]
+    assert cfg_mounts and cfg_mounts[0] > last_pip
+
+    # Offline execution of execute_modal_stem_separation and execute_modal_inpaint
+    sr = 48000
+    t = np.arange(sr * 3, dtype=np.float64) / float(sr)
+    stereo = np.column_stack(
+        [
+            0.25 * np.sin(2.0 * np.pi * 55.0 * t) + 0.2 * np.sin(2.0 * np.pi * 880.0 * t),
+            0.25 * np.sin(2.0 * np.pi * 55.0 * t) + 0.2 * np.sin(2.0 * np.pi * 880.0 * t),
+        ]
+    ).astype(np.float32)
+    buf = io.BytesIO()
+    sf.write(buf, stereo, sr, subtype="PCM_24", format="WAV")
+
+    class _FakeS3:
+        def __init__(self) -> None:
+            self.objects: dict[tuple[str, str], bytes] = {
+                ("audio-swarm-test", "staging/p4/src.wav"): buf.getvalue()
+            }
+
+        def download_file(self, bucket: str, key: str, filename: str) -> None:
+            Path(filename).write_bytes(self.objects[(bucket, key)])
+
+        def upload_file(
+            self,
+            filename: str,
+            bucket: str,
+            key: str,
+            ExtraArgs: dict[str, Any] | None = None,
+        ) -> None:
+            _ = ExtraArgs
+            self.objects[(bucket, key)] = Path(filename).read_bytes()
+
+    b2_cfg = {
+        "endpoint_url": "https://s3.us-west-004.backblazeb2.com",
+        "bucket_name": "audio-swarm-test",
+        "access_key_id": "test-key",
+        "secret_access_key": "test-secret",
+    }
+    fake_s3 = _FakeS3()
+
+    sep_meta = modal_worker_module.execute_modal_stem_separation(
+        b2_source_key="staging/p4/src.wav",
+        b2_output_prefix="stems/p4/run1",
+        separation_mode="four_stem",
+        b2_config=b2_cfg,
+        s3_client=fake_s3,
+    )
+    assert sep_meta["engine_used"] == "stem_lab_roformer"
+    assert sep_meta["separation_mode"] == "four_stem"
+    assert sep_meta["model_mode"] == "dsp_midside_roformer_fallback"
+    assert set(sep_meta["stems_b2_keys"].keys()) == {
+        "vocals",
+        "instrumental",
+        "drums",
+        "bass",
+        "other",
+    }
+    zip_bytes = fake_s3.objects[("audio-swarm-test", sep_meta["stems_zip_b2_key"])]
+    with zipfile.ZipFile(io.BytesIO(zip_bytes), mode="r") as zf:
+        assert "vocals.wav" in zf.namelist()
+        assert "instrumental.wav" in zf.namelist()
+
+    # Inpaint validates 0 <= start < end
+    with pytest.raises(ValueError, match="Invalid inpaint window"):
+        modal_worker_module.execute_modal_inpaint(
+            b2_source_key="staging/p4/src.wav",
+            b2_output_key="synth/p4/bad.wav",
+            inpaint_start_sec=2.0,
+            inpaint_end_sec=1.0,
+            b2_config=b2_cfg,
+            s3_client=fake_s3,
+        )
+
+    inp_meta = modal_worker_module.execute_modal_inpaint(
+        b2_source_key="staging/p4/src.wav",
+        b2_output_key="synth/p4/inpainted.wav",
+        inpaint_start_sec=1.0,
+        inpaint_end_sec=2.0,
+        creative_prompt="Skippy garage drum fill",
+        target_genre="uk_garage",
+        b2_config=b2_cfg,
+        s3_client=fake_s3,
+    )
+    assert inp_meta["engine_used"] == "stable_audio_3_inpaint"
+    assert inp_meta["inpaint_start_sec"] == pytest.approx(1.0)
+    assert inp_meta["inpaint_end_sec"] == pytest.approx(2.0)
+    assert inp_meta["model_mode"] == "dsp_spectral_bridge_inpaint_fallback"
+    assert ("audio-swarm-test", "synth/p4/inpainted.wav") in fake_s3.objects

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import base64
+import json
 import struct
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ SERATO_BEATGRID_DESC = "Serato BeatGrid"
 SERATO_AUTOTAGS_DESC = "Serato Autotags"
 VERSION_COMMENT_DESC = "AudioSwarmVersion"
 VERSION_TXXX_DESC = "AUDIO_SWARM_VERSION"
+HOTCUES_TXXX_DESC = "AUDIO_SWARM_HOTCUES"
 SERATO_MIME_TYPE = "application/octet-stream"
 
 
@@ -268,7 +270,8 @@ def write_dj_metadata_tags(
     gain_db: float = 0.0,
     bpm_lock: bool = True,
     key_musical: str | None = None,
-) -> None:
+    hotcues_summary: Sequence[Mapping[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
     """Write standard ID3 tags and Serato GEOB frames for a `DJMetadataPlan`."""
     audio = _open_mutagen_file(audio_path)
     if audio.tags is None:
@@ -291,6 +294,38 @@ def write_dj_metadata_tags(
         tags.delall("TXXX:MUSICAL_KEY")
         tags.add(
             TXXX(encoding=3, desc="MUSICAL_KEY", text=[key_musical])  # type: ignore[no-untyped-call]
+        )
+
+    written_hotcues: list[dict[str, Any]] = []
+    if hotcues_summary is not None:
+        for item in hotcues_summary:
+            written_hotcues.append(
+                {
+                    "name": str(item.get("name", item.get("label", "Cue"))),
+                    "position_ms": int(item.get("position_ms", item.get("time_ms", 0))),
+                    "bar_index": int(item.get("bar_index", 0)),
+                    "color_hex": str(item.get("color_hex", item.get("rgb_hex", "#00CCFF"))),
+                }
+            )
+    else:
+        for cue in sorted(plan.hotcues, key=lambda c: c.index):
+            written_hotcues.append(
+                {
+                    "name": cue.label,
+                    "position_ms": int(cue.time_ms),
+                    "bar_index": 0,
+                    "color_hex": cue.rgb_hex,
+                }
+            )
+
+    if written_hotcues:
+        tags.delall(f"TXXX:{HOTCUES_TXXX_DESC}")
+        tags.add(
+            TXXX(  # type: ignore[no-untyped-call]
+                encoding=3,
+                desc=HOTCUES_TXXX_DESC,
+                text=[json.dumps(written_hotcues, separators=(",", ":"))],
+            )
         )
 
     tags.delall(f"COMM:{VERSION_COMMENT_DESC}")
@@ -319,6 +354,7 @@ def write_dj_metadata_tags(
         )
 
     audio.save()
+    return written_hotcues
 
 
 def read_dj_metadata_tags(audio_path: Path) -> DecodedDJMetadata:

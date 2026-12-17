@@ -37,14 +37,18 @@ on:
         default: ""
         type: string
       engine:
-        description: "Synthesis engine (ace_music_v1_flash, ace_step_15_xl, or dsp_master_only)"
+        description: "Synthesis / audio surgery engine (7 selectable engines)"
         required: false
         default: "ace_music_v1_flash"
         type: choice
         options:
           - ace_music_v1_flash
+          - magenta_rt3_layer
+          - symbolic_music_skill
           - ace_step_15_xl
           - dsp_master_only
+          - stem_lab_roformer
+          - stable_audio_3_inpaint
       flow_music_source_url:
         description: "Optional Flow Music source/reference URL metadata"
         required: false
@@ -90,6 +94,45 @@ on:
         required: false
         default: false
         type: boolean
+      pre_clean_vocals:
+        description: "Run BS-RoFormer dereverb_clean_inst pre-pass before remix/MRT3"
+        required: false
+        default: false
+        type: boolean
+      separation_mode:
+        description: "BS-RoFormer separation mode (vocals_inst, four_stem, dereverb_clean_inst)"
+        required: false
+        default: "four_stem"
+        type: choice
+        options:
+          - vocals_inst
+          - four_stem
+          - dereverb_clean_inst
+      inpaint_start_sec:
+        description: "Start timestamp in seconds for Stable Audio 3 masked inpainting"
+        required: false
+        default: ""
+        type: string
+      inpaint_end_sec:
+        description: "End timestamp in seconds for Stable Audio 3 masked inpainting"
+        required: false
+        default: ""
+        type: string
+      save_palette_name:
+        description: "Optional palette name to save/update Sound Cluster in Neon + docs/sound_palettes.json"
+        required: false
+        default: ""
+        type: string
+      load_palette_id:
+        description: "Optional saved Sound Palette ID to load when reference_cluster_json is empty"
+        required: false
+        default: ""
+        type: string
+      auto_serato_hotcues:
+        description: "Auto-generate phrase-snapped Serato DJ hotcues via Beat This! / onset fallback"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: write
@@ -133,6 +176,13 @@ jobs:
           SWARM_RETAKE_AT_SEC: ${{ format('{0}', inputs.retake_at_sec) || format('{0}', github.event.client_payload.job.retake_at_sec) || format('{0}', github.event.client_payload.retake_at_sec) || '' }}
           SWARM_RIGHTS_ATTESTATION_CONFIRMED: ${{ format('{0}', inputs.rights_attestation_confirmed) || format('{0}', github.event.client_payload.job.rights_attestation_confirmed) || format('{0}', github.event.client_payload.rights_attestation_confirmed) || 'false' }}
           SWARM_IS_PRIVATE_UNRELEASED: ${{ format('{0}', inputs.is_private_unreleased) || format('{0}', github.event.client_payload.job.is_private_unreleased) || format('{0}', github.event.client_payload.is_private_unreleased) || 'true' }}
+          SWARM_PRE_CLEAN_VOCALS: ${{ format('{0}', inputs.pre_clean_vocals) || format('{0}', github.event.client_payload.job.pre_clean_vocals) || format('{0}', github.event.client_payload.pre_clean_vocals) || 'false' }}
+          SWARM_SEPARATION_MODE: ${{ inputs.separation_mode || github.event.client_payload.job.separation_mode || github.event.client_payload.separation_mode || 'four_stem' }}
+          SWARM_INPAINT_START_SEC: ${{ format('{0}', inputs.inpaint_start_sec) || format('{0}', github.event.client_payload.job.inpaint_start_sec) || format('{0}', github.event.client_payload.inpaint_start_sec) || '' }}
+          SWARM_INPAINT_END_SEC: ${{ format('{0}', inputs.inpaint_end_sec) || format('{0}', github.event.client_payload.job.inpaint_end_sec) || format('{0}', github.event.client_payload.inpaint_end_sec) || '' }}
+          SWARM_SAVE_PALETTE_NAME: ${{ inputs.save_palette_name || github.event.client_payload.job.save_palette_name || github.event.client_payload.save_palette_name || '' }}
+          SWARM_LOAD_PALETTE_ID: ${{ inputs.load_palette_id || github.event.client_payload.job.load_palette_id || github.event.client_payload.load_palette_id || '' }}
+          SWARM_AUTO_SERATO_HOTCUES: ${{ format('{0}', inputs.auto_serato_hotcues) || format('{0}', github.event.client_payload.job.auto_serato_hotcues) || format('{0}', github.event.client_payload.auto_serato_hotcues) || 'true' }}
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           B2_BUCKET_NAME: ${{ secrets.B2_BUCKET_NAME }}
           B2_ENDPOINT_URL: ${{ secrets.B2_ENDPOINT_URL }}
@@ -158,6 +208,13 @@ jobs:
             --cluster-matchering-enabled "$SWARM_CLUSTER_MATCHERING_ENABLED" \
             --retake-at-sec "$SWARM_RETAKE_AT_SEC" \
             --creative-prompt "$SWARM_CREATIVE_PROMPT" \
+            --pre-clean-vocals "$SWARM_PRE_CLEAN_VOCALS" \
+            --separation-mode "$SWARM_SEPARATION_MODE" \
+            --inpaint-start-sec "$SWARM_INPAINT_START_SEC" \
+            --inpaint-end-sec "$SWARM_INPAINT_END_SEC" \
+            --save-palette-name "$SWARM_SAVE_PALETTE_NAME" \
+            --load-palette-id "$SWARM_LOAD_PALETTE_ID" \
+            --auto-serato-hotcues "$SWARM_AUTO_SERATO_HOTCUES" \
             --require-live \
             --summary-path SUMMARY.md
 
@@ -168,15 +225,15 @@ jobs:
             cat SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Commit and push updated SUMMARY.md and JSON telemetry to main
+      - name: Commit and push updated SUMMARY.md, JSON telemetry, and sound palettes to main
         if: always()
         run: |
-          if [ -n "$(git status --porcelain SUMMARY.md docs/latest_status.json docs/run_history.json)" ]; then
+          if [ -n "$(git status --porcelain SUMMARY.md docs/latest_status.json docs/run_history.json docs/sound_palettes.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add SUMMARY.md docs/latest_status.json docs/run_history.json
-            git commit -m "chore(summary): update SUMMARY.md and studio telemetry from swarm run [skip ci]"
+            git add SUMMARY.md docs/latest_status.json docs/run_history.json docs/sound_palettes.json
+            git commit -m "chore(summary): update SUMMARY.md, studio telemetry, and sound palettes [skip ci]"
             git push origin HEAD:main
           else
-            echo "SUMMARY.md and telemetry JSON unchanged; skipping commit."
+            echo "SUMMARY.md, telemetry JSON, and sound palettes unchanged; skipping commit."
           fi

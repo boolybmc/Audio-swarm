@@ -444,6 +444,62 @@
       gap: 8px;
       margin-bottom: 10px;
     }
+    .inpaint-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .palette-pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 6px 0 10px;
+    }
+    .palette-pill {
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(16, 185, 129, 0.40);
+      background: rgba(16, 185, 129, 0.10);
+      color: #a7f3d0;
+      font-size: 0.74rem;
+      font-weight: 600;
+      font-family: var(--font-mono);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .palette-pill:hover {
+      border-color: var(--emerald);
+      background: rgba(16, 185, 129, 0.22);
+    }
+    .palette-pill.active {
+      border-color: #34d399;
+      background: rgba(16, 185, 129, 0.28);
+      color: #fff;
+    }
+    .hotcue-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 4px;
+    }
+    .hotcue-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      font-family: var(--font-mono);
+      font-size: 0.73rem;
+      color: #e2e8f0;
+    }
+    .hotcue-swatch {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
     details.blueprint-details {
       margin-top: 10px;
       border: 1px solid rgba(16, 185, 129, 0.30);
@@ -1163,9 +1219,9 @@
           </div>
         </div>
 
-        <!-- 5 Selectable Engine Cards -->
+        <!-- 7 Selectable Engine Cards -->
         <div class="field-label">
-          <span>Cloud Engine Router ($0/month Guardrail)</span>
+          <span>Cloud Engine Router ($0/month Guardrail · 7 Engines)</span>
           <span id="selectedEngineBadge" class="micro-badge ok">ace_music_v1_flash</span>
         </div>
         <div class="engine-grid" id="engineCards">
@@ -1183,6 +1239,22 @@
               <span class="engine-tag">Modal L4</span>
             </div>
             <div class="engine-sub">Phase-Locked Stem Layering · Modal L4 (MRT3 role &amp; mirror)</div>
+          </button>
+
+          <button type="button" class="engine-card" data-engine="stem_lab_roformer">
+            <div class="engine-name">
+              <span>Stem Lab (BS-RoFormer)</span>
+              <span class="engine-tag">Modal L4</span>
+            </div>
+            <div class="engine-sub"><code>stem_lab_roformer</code> · 4-Stem Split, Vocals/Inst &amp; Dereverb Clean Inst</div>
+          </button>
+
+          <button type="button" class="engine-card" data-engine="stable_audio_3_inpaint">
+            <div class="engine-name">
+              <span>Stable Audio 3 Inpaint</span>
+              <span class="engine-tag">Modal L4</span>
+            </div>
+            <div class="engine-sub"><code>stable_audio_3_inpaint</code> · Bar-accurate masked section fill &amp; bridge</div>
           </button>
 
           <button type="button" class="engine-card" data-engine="symbolic_music_skill">
@@ -1208,6 +1280,52 @@
             </div>
             <div class="engine-sub">Club Mid/Side Master (-8.9 LUFS, -1.0 dBTP, &lt;120 Hz mono) + Serato DJ Tags · 0 GPU sec</div>
           </button>
+        </div>
+
+        <!-- Stem Lab (BS-RoFormer) Controls -->
+        <div id="stemLabControls" class="sub-box hidden">
+          <div class="sub-box-title">
+            <span>Stem Lab (BS-RoFormer) Separation Mode (<code>separation_mode</code>)</span>
+            <span class="micro-badge cyan">Modal L4 Snapshot</span>
+          </div>
+          <div class="chip-row" id="separationModeChips">
+            <button type="button" class="chip active" data-sep-mode="four_stem">4-Stem Split</button>
+            <button type="button" class="chip" data-sep-mode="vocals_inst">Vocals + Inst</button>
+            <button type="button" class="chip" data-sep-mode="dereverb_clean_inst">Dereverb Clean Inst</button>
+          </div>
+        </div>
+
+        <!-- Stable Audio 3 Inpaint Window Controls -->
+        <div id="inpaintControls" class="sub-box hidden">
+          <div class="sub-box-title">
+            <span>Stable Audio 3 Masked Inpaint Section (<code>inpaint_start_sec</code> – <code>inpaint_end_sec</code>)</span>
+            <span class="micro-badge cyan">Bar-Accurate</span>
+          </div>
+          <div class="inpaint-grid">
+            <div>
+              <label class="field-label" for="inpaintStartInput" style="margin-top:0;">
+                <span>Inpaint Start (sec)</span>
+              </label>
+              <input id="inpaintStartInput" type="number" min="0" step="0.5" placeholder="e.g. 16.0" />
+            </div>
+            <div>
+              <label class="field-label" for="inpaintEndInput" style="margin-top:0;">
+                <span>Inpaint End (sec)</span>
+              </label>
+              <input id="inpaintEndInput" type="number" min="0.5" step="0.5" placeholder="e.g. 32.0" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Pre-Clean Vocal Bleed Toggle (Remix / MRT3 modes) -->
+        <div id="preCleanWrap" class="sub-box emerald">
+          <label class="toggle-item" style="margin:0;">
+            <input id="preCleanVocalsCheck" type="checkbox" />
+            <span>
+              <strong>Pre-Clean Vocal Bleed (BS-RoFormer) (<code>pre_clean_vocals</code>)</strong>
+              <span class="toggle-hint">Runs <code>separate_stems_roformer</code> in <code>dereverb_clean_inst</code> mode before remixing or MRT3 layering to strip vocal bleed.</span>
+            </span>
+          </label>
         </div>
 
         <!-- Magenta RT3 Controls (revealed when magenta_rt3_layer selected) -->
@@ -1328,12 +1446,33 @@
             class="hidden"
           />
           <div id="clusterUploadProgressList" class="stack" style="gap:6px;margin-bottom:8px;"></div>
+          <!-- Saved Sound Palettes (docs/sound_palettes.json) -->
+          <div style="margin-bottom:8px;">
+            <div class="field-label" style="margin:0 0 4px;">
+              <span>Saved Sound Palettes (<code>docs/sound_palettes.json</code> · <code>load_palette_id</code>)</span>
+              <span id="savedPalettesCount" class="micro-badge">0 saved</span>
+            </div>
+            <div id="savedPalettesBar" class="palette-pill-row">
+              <span class="metric-sub" style="margin:0;">No saved palettes yet — name &amp; run a Sound Cluster below to save one.</span>
+            </div>
+          </div>
           <div id="clusterRefList" class="cluster-ref-list">
             <div class="metric-sub" style="white-space:normal;">
               No reference tracks loaded yet. Add 2–5 tracks from your computer or Google Drive to lock BPM, Camelot key, swing, spectral curve, and Matchering 2.0 dynamics.
             </div>
           </div>
-          <label class="toggle-item" style="margin:6px 0 0;">
+          <div style="margin-top:8px;">
+            <label class="field-label" for="savePaletteNameInput" style="margin:0 0 4px;">
+              <span>Save Cluster as Palette (<code>save_palette_name</code>)</span>
+              <span class="micro-badge">Optional</span>
+            </label>
+            <input
+              id="savePaletteNameInput"
+              type="text"
+              placeholder="Optional — e.g. Dark 2-Step UKG (saves references + DNA to Neon & Studio)"
+            />
+          </div>
+          <label class="toggle-item" style="margin:8px 0 0;">
             <input id="clusterMatcheringCheck" type="checkbox" checked />
             <span>
               <strong>Matchering 2.0 Weighted EQ &amp; Dynamics Match (<code>cluster_matchering_enabled</code>)</strong>
@@ -1369,6 +1508,13 @@
 
         <!-- Governance & Privacy Toggles -->
         <div class="toggle-list">
+          <label class="toggle-item">
+            <input id="autoHotcuesToggle" type="checkbox" checked />
+            <span>
+              <strong>Auto Serato Hotcues (Beat This!) (<code>auto_serato_hotcues</code>)</strong>
+              <span class="toggle-hint">Snaps up to 5 DJ phrase hotcues (Intro, Drop 1, Breakdown, Drop 2, Outro) to 8/16-bar downbeats in Serato Markers2 tags.</span>
+            </span>
+          </label>
           <label class="toggle-item">
             <input id="privateToggle" type="checkbox" checked />
             <span>
@@ -1451,6 +1597,13 @@
             <span id="mSynthNote">Neural Synthesis: —</span>
             <span id="mSynthStatusBadge" class="micro-badge">—</span>
           </div>
+          <div id="hotcuesCardWrap" class="hidden" style="margin-top:10px;">
+            <div class="field-label" style="margin:0 0 4px;">
+              <span style="letter-spacing:0.06em;text-transform:uppercase;color:#a5f3fc;">SERATO HOTCUES</span>
+              <span id="hotcuesCountBadge" class="micro-badge cyan">0 cues</span>
+            </div>
+            <div id="hotcuesPillStrip" class="hotcue-strip"></div>
+          </div>
           <div id="mFailureBox" class="feedback-note hidden" style="margin-top:10px;border-color:rgba(244,63,94,0.45);color:#fecdd3;"></div>
         </section>
 
@@ -1524,7 +1677,9 @@
             <a id="btnPlayMp3" class="btn btn-emerald hidden" href="#" target="_blank" rel="noopener noreferrer">Play MP3 in Drive ↗</a>
             <a id="btnDownloadAiff" class="btn btn-cyan hidden" href="#" target="_blank" rel="noopener noreferrer">Download AIFF Master ↗</a>
             <a id="btnDownloadMidi" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Download MIDI ↗</a>
-            <a id="btnDownloadStems" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Download Stems ↗</a>
+            <a id="btnDownloadStems" class="btn btn-emerald hidden" href="#" target="_blank" rel="noopener noreferrer">Download Separated Stems (ZIP) ↗</a>
+            <a id="btnDownloadVocals" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Download Vocals WAV ↗</a>
+            <a id="btnDownloadInst" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Download Clean Inst WAV ↗</a>
           </div>
           <div id="outputEmptyNote" class="metric-sub" style="margin-top:6px;">Connect your repo or complete a run to unlock Google Drive links.</div>
         </section>
@@ -1648,7 +1803,13 @@
         remix: {
           label: "Remix Drive Track",
           defaultEngine: "ace_music_v1_flash",
-          preferredEngines: ["ace_music_v1_flash", "magenta_rt3_layer", "ace_step_15_xl"],
+          preferredEngines: [
+            "ace_music_v1_flash",
+            "magenta_rt3_layer",
+            "stem_lab_roformer",
+            "stable_audio_3_inpaint",
+            "ace_step_15_xl"
+          ],
           requireFilename: true,
           showFilename: true,
           showFlow: false,
@@ -1666,7 +1827,13 @@
         flow: {
           label: "From Flow Music",
           defaultEngine: "dsp_master_only",
-          preferredEngines: ["dsp_master_only", "magenta_rt3_layer", "ace_music_v1_flash"],
+          preferredEngines: [
+            "dsp_master_only",
+            "magenta_rt3_layer",
+            "stem_lab_roformer",
+            "stable_audio_3_inpaint",
+            "ace_music_v1_flash"
+          ],
           requireFilename: true,
           showFilename: true,
           showFlow: true,
@@ -1675,7 +1842,7 @@
         master: {
           label: "Club Master Only",
           defaultEngine: "dsp_master_only",
-          preferredEngines: ["dsp_master_only"],
+          preferredEngines: ["dsp_master_only", "stem_lab_roformer"],
           requireFilename: true,
           showFilename: true,
           showFlow: true,
@@ -1687,11 +1854,14 @@
         mode: "remix",
         genre: "uk_garage",
         engine: "ace_music_v1_flash",
+        separationMode: "four_stem",
         mrt3Role: "drums",
         mrt3Mirror: 0.35,
         mainDriveFileId: "",
         mainTrackName: "",
         clusterRefs: [],
+        savedPalettes: [],
+        loadedPaletteId: "",
         driveAccessToken: "",
         driveTokenExpiresAt: 0,
         driveTokenClient: null,
@@ -2327,7 +2497,69 @@
         });
         $("mrt3Controls").classList.toggle("hidden", engine !== "magenta_rt3_layer");
         $("symbolicControls").classList.toggle("hidden", engine !== "symbolic_music_skill");
+        $("stemLabControls").classList.toggle("hidden", engine !== "stem_lab_roformer");
+        $("inpaintControls").classList.toggle("hidden", engine !== "stable_audio_3_inpaint");
+        const showPreClean =
+          state.mode === "remix" ||
+          ["ace_music_v1_flash", "magenta_rt3_layer", "ace_step_15_xl"].includes(engine);
+        $("preCleanWrap").classList.toggle(
+          "hidden",
+          !showPreClean || engine === "stem_lab_roformer" || engine === "dsp_master_only"
+        );
         updateRetakeVisibility();
+      }
+
+      function setSeparationMode(mode) {
+        state.separationMode = mode;
+        document.querySelectorAll("#separationModeChips .chip").forEach((chip) => {
+          chip.classList.toggle("active", chip.dataset.sepMode === mode);
+        });
+      }
+
+      function renderSavedPalettes(doc) {
+        const palettes = Array.isArray(doc)
+          ? doc
+          : Array.isArray(doc && doc.palettes)
+            ? doc.palettes
+            : [];
+        state.savedPalettes = palettes;
+        $("savedPalettesCount").textContent = `${palettes.length} saved`;
+        const bar = $("savedPalettesBar");
+        bar.innerHTML = "";
+        if (!palettes.length) {
+          bar.innerHTML =
+            '<span class="metric-sub" style="margin:0;">No saved palettes yet — name &amp; run a Sound Cluster below to save one.</span>';
+          return;
+        }
+        palettes.forEach((pal) => {
+          const dna = pal.cluster_dna || {};
+          const bpmText = dna.target_bpm != null ? `${Math.round(Number(dna.target_bpm))} BPM` : "";
+          const keyText = dna.target_key_camelot || "";
+          const labelParts = [pal.name || pal.palette_id, bpmText, keyText].filter(Boolean);
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `palette-pill${state.loadedPaletteId === pal.palette_id ? " active" : ""}`;
+          btn.textContent = labelParts.join(" · ");
+          btn.addEventListener("click", () => {
+            state.loadedPaletteId = pal.palette_id || "";
+            const refs = Array.isArray(pal.references) ? pal.references : [];
+            state.clusterRefs = refs.slice(0, MAX_CLUSTER_REFS).map((r) => ({
+              filename: r.filename,
+              drive_file_id: r.drive_file_id || null,
+              rawWeight: Math.max(5, Math.min(100, Math.round(Number(r.weight || 0.25) * 100)))
+            }));
+            if (pal.target_genre && GENRE_PRESETS[pal.target_genre]) {
+              setGenre(pal.target_genre);
+            }
+            renderClusterRefChips();
+            renderSavedPalettes({ palettes: state.savedPalettes });
+            showToast(
+              `Loaded Sound Palette "${pal.name}" (${state.clusterRefs.length} reference track(s)).`,
+              "ok"
+            );
+          });
+          bar.appendChild(btn);
+        });
       }
 
       function setMrt3Role(role) {
@@ -2393,13 +2625,38 @@
         const out = doc.output_artifacts || {};
         const all = out.all || {};
         const short = doc.artifacts || {};
+        const stemsObj = doc.stems_artifacts || {};
         return {
           status: out.drive_output_status || short.status || null,
           mp3: out.drive_output_mp3_link || all.drive_output_mp3_link || short.mp3_link || null,
           aiff: out.drive_output_link || all.drive_output_link || short.aiff_link || null,
           midi: out.midi_link || all.drive_output_midi_link || short.midi_link || null,
-          stems: out.stems_link || all.drive_output_stems_link || short.stems_link || null
+          stems:
+            short.stems_link ||
+            stemsObj.stems_link ||
+            out.stems_link ||
+            all.drive_output_stems_link ||
+            null,
+          vocals:
+            short.vocals_link ||
+            stemsObj.vocals_link ||
+            out.vocals_link ||
+            all.drive_output_vocals_link ||
+            null,
+          instrumental:
+            short.instrumental_link ||
+            stemsObj.instrumental_link ||
+            out.instrumental_link ||
+            all.drive_output_instrumental_link ||
+            null
         };
+      }
+
+      function formatCueTime(ms) {
+        const totalSec = Math.max(0, Math.floor(Number(ms || 0) / 1000));
+        const mm = Math.floor(totalSec / 60);
+        const ss = String(totalSec % 60).padStart(2, "0");
+        return `${mm}:${ss}`;
       }
 
       function renderLatestStatus(doc) {
@@ -2436,6 +2693,30 @@
         const nsBadge = $("mSynthStatusBadge");
         nsBadge.textContent = ns.status || "—";
         nsBadge.className = `micro-badge ${ns.status === "completed" ? "ok" : ns.status === "fallback" ? "warn" : "cyan"}`;
+
+        // SERATO HOTCUES Timeline Strip
+        const hotcues = Array.isArray(doc.hotcues) ? doc.hotcues : [];
+        const hcWrap = $("hotcuesCardWrap");
+        const hcStrip = $("hotcuesPillStrip");
+        if (hotcues.length > 0) {
+          hcWrap.classList.remove("hidden");
+          $("hotcuesCountBadge").textContent = `${hotcues.length} cue${hotcues.length === 1 ? "" : "s"}`;
+          hcStrip.innerHTML = "";
+          hotcues.forEach((cue) => {
+            const pill = document.createElement("span");
+            pill.className = "hotcue-pill";
+            const swatch = document.createElement("span");
+            swatch.className = "hotcue-swatch";
+            swatch.style.background = cue.color_hex || "#06b6d4";
+            const label = document.createElement("span");
+            label.textContent = `${cue.name || "Cue"} ${formatCueTime(cue.position_ms)}`;
+            pill.appendChild(swatch);
+            pill.appendChild(label);
+            hcStrip.appendChild(pill);
+          });
+        } else {
+          hcWrap.classList.add("hidden");
+        }
 
         // Failure Box
         const failBox = $("mFailureBox");
@@ -2522,8 +2803,17 @@
         setLinkBtn("btnDownloadAiff", links.aiff);
         setLinkBtn("btnDownloadMidi", links.midi);
         setLinkBtn("btnDownloadStems", links.stems);
+        setLinkBtn("btnDownloadVocals", links.vocals);
+        setLinkBtn("btnDownloadInst", links.instrumental);
 
-        const anyLink = Boolean(links.mp3 || links.aiff || links.midi || links.stems);
+        const anyLink = Boolean(
+          links.mp3 ||
+            links.aiff ||
+            links.midi ||
+            links.stems ||
+            links.vocals ||
+            links.instrumental
+        );
         $("outputEmptyNote").classList.toggle("hidden", anyLink);
         $("outputStatusBadge").textContent = links.status || (anyLink ? "ready" : "none");
         $("outputStatusBadge").className = `micro-badge ${anyLink ? "ok" : ""}`;
@@ -2658,6 +2948,12 @@
         } catch (_err) {
           // Optional if first run has not committed history yet
         }
+        try {
+          const palText = await fetchRepoFileRaw("docs/sound_palettes.json");
+          renderSavedPalettes(JSON.parse(palText));
+        } catch (_err) {
+          // Optional if no saved palettes file exists yet
+        }
       }
 
       function stopPolling() {
@@ -2750,6 +3046,14 @@
 
         const normalizedRefs = getNormalizedClusterRefs();
         const retakeVal = ($("retakeAtSecInput").value || "").trim();
+        const inpaintStartVal = ($("inpaintStartInput").value || "").trim();
+        const inpaintEndVal = ($("inpaintEndInput").value || "").trim();
+        if (state.engine === "stable_audio_3_inpaint" && inpaintStartVal && inpaintEndVal) {
+          if (Number(inpaintStartVal) >= Number(inpaintEndVal)) {
+            showToast("Inpaint Start (sec) must be less than Inpaint End (sec).", "err");
+            return;
+          }
+        }
         const job = {
           original_filename: filename,
           main_drive_file_id: state.mainDriveFileId || "",
@@ -2767,6 +3071,13 @@
           reference_cluster_json: JSON.stringify(normalizedRefs),
           cluster_matchering_enabled: Boolean($("clusterMatcheringCheck").checked),
           retake_at_sec: state.engine === "ace_music_v1_flash" ? retakeVal : "",
+          pre_clean_vocals: Boolean($("preCleanVocalsCheck").checked),
+          separation_mode: state.separationMode || "four_stem",
+          inpaint_start_sec: state.engine === "stable_audio_3_inpaint" ? inpaintStartVal : "",
+          inpaint_end_sec: state.engine === "stable_audio_3_inpaint" ? inpaintEndVal : "",
+          save_palette_name: ($("savePaletteNameInput").value || "").trim(),
+          load_palette_id: state.loadedPaletteId || "",
+          auto_serato_hotcues: Boolean($("autoHotcuesToggle").checked),
           rights_attestation_confirmed: true,
           is_private_unreleased: Boolean($("privateToggle").checked),
           studio_mode: state.mode,
@@ -2958,6 +3269,9 @@
         });
         document.querySelectorAll(".engine-card").forEach((card) => {
           card.addEventListener("click", () => setEngine(card.dataset.engine));
+        });
+        document.querySelectorAll("#separationModeChips .chip").forEach((chip) => {
+          chip.addEventListener("click", () => setSeparationMode(chip.dataset.sepMode));
         });
         document.querySelectorAll("#mrt3RoleChips .chip").forEach((chip) => {
           chip.addEventListener("click", () => setMrt3Role(chip.dataset.role));

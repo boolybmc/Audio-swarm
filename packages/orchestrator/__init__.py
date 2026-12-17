@@ -18,6 +18,13 @@ from packages.orchestrator.cluster_analyzer import (
     score_cluster_match,
 )
 from packages.orchestrator.hub_gateway import app, create_hub_app
+from packages.orchestrator.palette_store import (
+    CREATE_SOUND_PALETTES_TABLE_SQL,
+    DEFAULT_PALETTES_JSON_PATH,
+    MAX_SAVED_PALETTES,
+    SavedSoundPalette,
+    SoundPaletteStore,
+)
 from packages.orchestrator.router import (
     DEFAULT_COMPUTE_POLICY_PATH,
     BudgetPolicyViolationError,
@@ -59,14 +66,17 @@ from packages.orchestrator.runner import (
 )
 
 __all__ = [
+    "CREATE_SOUND_PALETTES_TABLE_SQL",
     "DEFAULT_CLUSTER_BLUEPRINT_MODEL",
     "DEFAULT_COMPUTE_POLICY_PATH",
     "DEFAULT_LATEST_STATUS_PATH",
     "DEFAULT_MODAL_REMOTE_TIMEOUT_SEC",
+    "DEFAULT_PALETTES_JSON_PATH",
     "DEFAULT_RUN_HISTORY_PATH",
     "DEFAULT_SYNTH_ENGINE",
     "MAX_CLUSTER_REFERENCES",
     "MAX_RUN_HISTORY_ENTRIES",
+    "MAX_SAVED_PALETTES",
     "MODAL_REMOTE_CALL_TIMEOUT_SEC",
     "SYNTH_ENGINE_CHOICES",
     "AnalyzedReference",
@@ -80,7 +90,9 @@ __all__ = [
     "OrchestratorRunResult",
     "ReferenceTrackSpec",
     "RouteDecision",
+    "SavedSoundPalette",
     "SoundClusterAnalysis",
+    "SoundPaletteStore",
     "SpectralAnchorCLAP2Scorer",
     "SynthEngineChoice",
     "WorkloadType",
