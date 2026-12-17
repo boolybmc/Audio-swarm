@@ -1,8 +1,161 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-15T07:18:21Z",
+  "updated_utc": "2026-12-17T02:02:44Z",
   "max_entries": 15,
   "runs": [
+    {
+      "schema_version": "1.0",
+      "started_utc": "2026-12-17T02:00:46Z",
+      "updated_utc": "2026-12-17T02:02:44Z",
+      "job_id": "bcfe0b2f-9cf3-45c5-b6c2-583eabdf8941",
+      "track_id": "bee58865-ff6b-4cb6-ad51-c124217a34c3",
+      "status": "completed",
+      "execution_mode": "live",
+      "compute_tier": "modal_l4",
+      "retries": 0,
+      "estimated_cost_usd": 0.0,
+      "engine_requested": "ace_music_v1_flash",
+      "engine_used": "ace_music_v1_flash",
+      "target_genre": "speed_garage",
+      "original_filename": "03_juiced 2 (new flavours) - conducta & sammy virji_whippet (jeftuz remix).flac",
+      "rights_attestation_confirmed": true,
+      "is_private_unreleased": false,
+      "tutorial_youtube_url": null,
+      "flow_music_source_url": null,
+      "routing_reason": "Selected Modal Starter L4 (spend $0.00/$28.00, active 0/2).",
+      "live_readiness": {
+        "drive": true,
+        "b2": true,
+        "neon": true,
+        "gemini": true,
+        "modal": true,
+        "summary": "drive=set, b2=set, neon=set, gemini=set, modal=set"
+      },
+      "neural_synthesis": {
+        "status": "completed",
+        "engine": "ace_music_v1_flash",
+        "model_mode": "dsp_ace_music_v1_flash_fallback",
+        "gpu_type": "L4",
+        "retake_at_sec": null,
+        "note": "completed (modal_l4)"
+      },
+      "retake_at_sec": null,
+      "sound_cluster": {
+        "references": [
+          {
+            "filename": "03_juiced 2 (new flavours) - conducta & sammy virji_whippet (jeftuz remix).flac",
+            "drive_file_id": "19MRbwuxB3y5US1u2sIiQUUIFtg895PeD",
+            "weight": 0.3333,
+            "bpm": 130.81,
+            "key_camelot": "12A",
+            "key_musical": "C# minor",
+            "swing_ratio_pct": 58.0,
+            "integrated_lufs": -9.61
+          },
+          {
+            "filename": "Sammy Virji - Hackney Pigeon [RIP] copy.mp3",
+            "drive_file_id": "1bW7e7eoIMy2bMyoiWd8xIh3MAl1LbTsD",
+            "weight": 0.3333,
+            "bpm": 137.2,
+            "key_camelot": "10A",
+            "key_musical": "B minor",
+            "swing_ratio_pct": 48.78,
+            "integrated_lufs": -14.43
+          },
+          {
+            "filename": "Versatile (Gorgon City Remix).mp3",
+            "drive_file_id": "13FMqJUG4WJfm3nnv8FZarAOGoK_3BNAg",
+            "weight": 0.3334,
+            "bpm": 130.81,
+            "key_camelot": "7A",
+            "key_musical": "D minor",
+            "swing_ratio_pct": 50.0,
+            "integrated_lufs": -8.01
+          }
+        ],
+        "target_bpm": 132.94,
+        "target_key_camelot": "7A",
+        "target_key_musical": "D minor",
+        "target_swing_ratio": 52.26,
+        "target_lufs": -10.68,
+        "target_crest_factor_db": 12.01,
+        "target_sub_mono_120hz": 0.9994,
+        "spectral_band_profile": [
+          0.994426,
+          0.102608,
+          0.024253
+        ],
+        "matchering_applied": true,
+        "matchering_note": "Applied Matchering 2.0 weighted EQ & dynamics match across 3 reference tracks.",
+        "blueprint": "At 133 BPM in D minor with a driving 52% swing, this blueprint anchors a solid mono sub-bass foundation below 120Hz against snappy, short-decay transients and syncopated metallic percussion. The harmonic mood pairs dark, hypnotic UKG synth stabs with an aggressive -10.7 LUFS mix character, featuring a wide crest factor that maintains punchy dynamic impact across the low-mid and high spectral bands.",
+        "blueprint_source": "gemini_3_5_flash_lite",
+        "cluster_match_score": 0.7147
+      },
+      "b2_egress_guard": {
+        "staged_bytes_this_run": 82131846,
+        "egress_bytes_this_run": 60768044,
+        "staged_mb_this_run": 78.327,
+        "egress_mb_this_run": 57.953,
+        "egress_to_storage_ratio": 0.74,
+        "free_tier_rule": "3x_stored_data_daily_egress",
+        "status": "ok"
+      },
+      "dsp_physics": {
+        "bpm": 130.81,
+        "key_camelot": "12A",
+        "key_musical": "C# minor",
+        "swing_ratio_pct": 58.14,
+        "sub_mono_correlation_120hz": 0.9999,
+        "integrated_lufs": -9.16,
+        "true_peak_dbtp": -1.03,
+        "crest_factor_db": 10.19
+      },
+      "critic_gates": {
+        "accepted": true,
+        "dsp_hard_pass": true,
+        "dsp_failures": [],
+        "clap2_anchor_sim": 0.9998,
+        "clap2_text_sim": 0.9,
+        "gemini_structure_score": 0.85,
+        "gemini_fallback_note": null,
+        "composite_score": 0.9574,
+        "feedback": "Gemini audio critic: Solid speed garage groove with smooth transitions and good arrangement flow. Minimal vocal bleed and clean harmonic compatibility throughout the mix."
+      },
+      "output_artifacts": {
+        "drive_output_status": "uploaded",
+        "drive_output_filename": "03_juiced 2 (new flavours) - conducta & sammy virji_whippet (jeftuz remix)_speed_garage_master.aiff",
+        "drive_output_file_id": "1GrfgAHqyJSGMi4OR_qezlCC5wasgDzVh",
+        "drive_output_link": "https://drive.google.com/file/d/1GrfgAHqyJSGMi4OR_qezlCC5wasgDzVh/view?usp=drivesdk",
+        "drive_output_mp3_filename": "03_juiced 2 (new flavours) - conducta & sammy virji_whippet (jeftuz remix)_speed_garage_master.mp3",
+        "drive_output_mp3_file_id": "111j_SRFORpNkd0CEzCQ68e7y_aYmAWj_",
+        "drive_output_mp3_link": "https://drive.google.com/file/d/111j_SRFORpNkd0CEzCQ68e7y_aYmAWj_/view?usp=drivesdk",
+        "staging_b2_key": "staging/bee58865-ff6b-4cb6-ad51-c124217a34c3/03_juiced 2 (new flavours) - conducta & sammy virji_whippet (jeftuz remix).flac",
+        "version_hash": "v1-e5a4de7a1fdf",
+        "all": {
+          "dsp_bpm": "130.81",
+          "engine_used": "ace_music_v1_flash",
+          "synth_b2_key": "synth/bee58865-ff6b-4cb6-ad51-c124217a34c3/03_juiced 2 (new flavours) - conducta & sammy virji_whippet (jeftuz remix)_speed_garage_synth.wav",
+          "version_hash": "v1-e5a4de7a1fdf",
+          "staging_b2_key": "staging/bee58865-ff6b-4cb6-ad51-c124217a34c3/03_juiced 2 (new flavours) - conducta & sammy virji_whippet (jeftuz remix).flac",
+          "synth_gpu_type": "L4",
+          "dsp_key_camelot": "12A",
+          "synth_model_mode": "dsp_ace_music_v1_flash_fallback",
+          "drive_output_link": "https://drive.google.com/file/d/1GrfgAHqyJSGMi4OR_qezlCC5wasgDzVh/view?usp=drivesdk",
+          "synth_engine_used": "ace_music_v1_flash",
+          "dsp_true_peak_dbtp": "-1.03 dBTP",
+          "drive_output_status": "uploaded",
+          "dsp_crest_factor_db": "10.19 dB",
+          "dsp_integrated_lufs": "-9.16 LUFS",
+          "drive_output_file_id": "1GrfgAHqyJSGMi4OR_qezlCC5wasgDzVh",
+          "drive_output_filename": "03_juiced 2 (new flavours) - conducta & sammy virji_whippet (jeftuz remix)_speed_garage_master.aiff",
+          "drive_output_mp3_link": "https://drive.google.com/file/d/111j_SRFORpNkd0CEzCQ68e7y_aYmAWj_/view?usp=drivesdk",
+          "drive_output_mp3_file_id": "111j_SRFORpNkd0CEzCQ68e7y_aYmAWj_",
+          "drive_output_mp3_filename": "03_juiced 2 (new flavours) - conducta & sammy virji_whippet (jeftuz remix)_speed_garage_master.mp3",
+          "dsp_sub_mono_correlation_120hz": "0.9999"
+        }
+      },
+      "error": null
+    },
     {
       "schema_version": "1.0",
       "started_utc": "2026-12-15T07:16:22Z",
