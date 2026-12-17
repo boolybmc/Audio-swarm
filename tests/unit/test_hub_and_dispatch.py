@@ -332,6 +332,11 @@ def test_dispatch_payload_10_prop_limit_and_shell_quoting_regression() -> None:
         "save_palette_name",
         "load_palette_id",
         "auto_serato_hotcues",
+        "strict_neural",
+        "remix_strength",
+        "lora_adapter_name",
+        "lora_scale",
+        "batch_id",
         "rights_attestation_confirmed",
         "is_private_unreleased",
         "studio_mode",
@@ -382,6 +387,11 @@ def test_dispatch_payload_10_prop_limit_and_shell_quoting_regression() -> None:
         "save_palette_name": "SWARM_SAVE_PALETTE_NAME",
         "load_palette_id": "SWARM_LOAD_PALETTE_ID",
         "auto_serato_hotcues": "SWARM_AUTO_SERATO_HOTCUES",
+        "strict_neural": "SWARM_STRICT_NEURAL",
+        "remix_strength": "SWARM_REMIX_STRENGTH",
+        "lora_adapter_name": "SWARM_LORA_ADAPTER_NAME",
+        "lora_scale": "SWARM_LORA_SCALE",
+        "batch_id": "SWARM_BATCH_ID",
         "rights_attestation_confirmed": "SWARM_RIGHTS_ATTESTATION_CONFIRMED",
         "is_private_unreleased": "SWARM_IS_PRIVATE_UNRELEASED",
     }
@@ -390,6 +400,7 @@ def test_dispatch_payload_10_prop_limit_and_shell_quoting_regression() -> None:
         "cluster_matchering_enabled",
         "pre_clean_vocals",
         "auto_serato_hotcues",
+        "strict_neural",
         "rights_attestation_confirmed",
         "is_private_unreleased",
     }
@@ -1330,6 +1341,7 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
                 b2_output_key=kwargs["b2_output_key"],
                 b2_config=kwargs["b2_config"],
                 conditioning=kwargs["conditioning"],
+                strict_neural=False,
                 s3_client=fake_s3_a,
             )
             meta["gpu_type"] = "L4"
@@ -1371,6 +1383,7 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
         genre="uk_garage",
         rights_confirmed=True,
         private_unreleased=False,
+        strict_neural=False,
         summary_path=summary_public,
         env=live_env,
         drive_client=drive_a,
@@ -1425,6 +1438,7 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
                 b2_output_key=kwargs["b2_output_key"],
                 b2_config=kwargs["b2_config"],
                 conditioning=kwargs["conditioning"],
+                strict_neural=False,
                 s3_client=fake_s3_b,
             )
             meta["gpu_type"] = "L4"
@@ -1443,6 +1457,7 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
         genre="uk_garage",
         rights_confirmed=True,
         private_unreleased=True,
+        strict_neural=False,
         summary_path=summary_private,
         env=live_env,
         drive_client=drive_b,
@@ -1474,6 +1489,7 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
         genre="uk_garage",
         rights_confirmed=True,
         private_unreleased=True,
+        strict_neural=False,
         summary_path=summary_fallback,
         env=live_env,
         drive_client=drive_c,
@@ -1536,6 +1552,7 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
             genre="uk_garage",
             rights_confirmed=True,
             private_unreleased=True,
+            strict_neural=False,
             summary_path=summary_timeout,
             env=live_env,
             drive_client=drive_e,
@@ -1566,6 +1583,7 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
                 b2_output_key=kwargs["b2_output_key"],
                 b2_config=kwargs["b2_config"],
                 conditioning=kwargs["conditioning"],
+                strict_neural=False,
                 s3_client=fake_s3_f,
             )
             meta["gpu_type"] = "L4"
@@ -1604,6 +1622,7 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
         genre="uk_garage",
         rights_confirmed=True,
         private_unreleased=False,
+        strict_neural=False,
         summary_path=summary_gemini_fallback,
         env=live_env,
         drive_client=drive_f,
@@ -1837,6 +1856,7 @@ def test_runner_sound_cluster_matchering_retake_and_b2_egress_guard(
             conditioning=kwargs["conditioning"],
             engine=kwargs.get("engine"),
             retake_at_sec=kwargs.get("retake_at_sec"),
+            strict_neural=False,
             s3_client=fake_s3,
         )
         meta["gpu_type"] = "L4"
@@ -1865,6 +1885,7 @@ def test_runner_sound_cluster_matchering_retake_and_b2_egress_guard(
         cluster_matchering_enabled=True,
         retake_at_sec=1.5,
         creative_prompt="Skippy London garage dub",
+        strict_neural=False,
         summary_path=summary_path,
         latest_status_path=latest_path,
         run_history_path=history_path,

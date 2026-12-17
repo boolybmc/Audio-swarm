@@ -30,17 +30,35 @@ def _normalize_b2_endpoint(endpoint_url: str) -> str:
 
 @dataclass(frozen=True)
 class B2Config:
-    """Configuration for Backblaze B2 S3-compatible object staging."""
+    """Configuration for Backblaze B2 or zero-egress Cloudflare R2 S3-compatible object staging."""
 
     endpoint_url: str
     bucket_name: str
     access_key_id: str
     secret_access_key: str = field(repr=False)
     region_name: str = "us-west-004"
+    provider: str = "backblaze_b2"
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> B2Config:
         source = env if env is not None else os.environ
+
+        # Optional zero-egress Cloudflare R2 drop-in override when all 4 R2 vars are configured
+        r2_endpoint = (source.get("R2_ENDPOINT_URL") or "").strip()
+        r2_bucket = (source.get("R2_BUCKET_NAME") or "").strip()
+        r2_key_id = (source.get("R2_ACCESS_KEY_ID") or "").strip()
+        r2_secret = (source.get("R2_SECRET_ACCESS_KEY") or "").strip()
+        if r2_endpoint and r2_bucket and r2_key_id and r2_secret:
+            r2_region = (source.get("R2_REGION") or "").strip() or "auto"
+            return cls(
+                endpoint_url=_normalize_b2_endpoint(r2_endpoint),
+                bucket_name=r2_bucket,
+                access_key_id=r2_key_id,
+                secret_access_key=r2_secret,
+                region_name=r2_region,
+                provider="cloudflare_r2",
+            )
+
         endpoint_raw = (source.get("B2_ENDPOINT_URL") or "").strip()
         bucket_name = (source.get("B2_BUCKET_NAME") or "").strip()
         access_key_id = (source.get("B2_KEY_ID") or source.get("B2_ACCESS_KEY_ID") or "").strip()
@@ -72,6 +90,7 @@ class B2Config:
             access_key_id=access_key_id,
             secret_access_key=secret_access_key,
             region_name=region_name,
+            provider="backblaze_b2",
         )
 
 
@@ -105,6 +124,10 @@ class B2StagingClient:
     @property
     def bucket_name(self) -> str:
         return self._config.bucket_name
+
+    @property
+    def provider(self) -> str:
+        return self._config.provider
 
     @staticmethod
     def _validate_key(b2_key: str) -> str:
