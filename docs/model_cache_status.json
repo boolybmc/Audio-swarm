@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
-  "updated_utc": null,
+  "updated_utc": "2026-12-17T04:59:30Z",
   "cache_mount": "/models_cache",
-  "last_warmup_target": null,
-  "total_size_gb": 0.0,
+  "last_warmup_target": "ace_step_xl_turbo",
+  "total_size_gb": 18.583,
   "models": {
     "roformer": {
       "label": "BS-RoFormer + HTDemucs FT",
@@ -20,9 +20,9 @@
     "ace_step_xl_turbo": {
       "label": "ACE-Step 1.5 XL Turbo",
       "cache_dir": "/models_cache/acestep-v15-xl-turbo",
-      "cached": false,
-      "file_count": 0,
-      "size_gb": 0.0,
+      "cached": true,
+      "file_count": 36,
+      "size_gb": 18.583,
       "repo_id": "ACE-Music/acestep-v15-xl-turbo"
     },
     "ace_music_v1_flash": {
@@ -42,5 +42,9 @@
       "repo_id": "google/magenta-realtime"
     }
   },
-  "loras": []
+  "loras": [],
+  "warmup_results": {
+    "ace_step_xl_turbo": "cached"
+  },
+  "volume_committed": true
 }
