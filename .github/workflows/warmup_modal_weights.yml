@@ -1,0 +1,61 @@
+name: Warmup Modal Model Weights
+
+# Strictly manual execution ($0/month guardrail — NEVER add `schedule:` or `push:` triggers).
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Neural checkpoint bundle to download & commit to Modal Volume /models_cache"
+        required: true
+        default: "roformer"
+        type: choice
+        options:
+          - roformer
+          - ace_step_xl_turbo
+          - ace_music_v1_flash
+          - mrt3
+          - all_core
+
+permissions:
+  contents: write
+
+jobs:
+  warmup-modal-weights:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12 and sync hub/dev dependencies
+        run: |
+          uv python install 3.12
+          uv sync --frozen --group dev --group hub
+
+      - name: Invoke audio-swarm-synth.warmup_model_weights and write cache inventory
+        env:
+          WARMUP_TARGET: ${{ inputs.target || 'roformer' }}
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          uv run python -m packages.workers.modal_worker warmup \
+            --target "$WARMUP_TARGET" \
+            --output-path docs/model_cache_status.json
+
+      - name: Commit and push docs/model_cache_status.json to main
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain docs/model_cache_status.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add docs/model_cache_status.json
+            git commit -m "chore(cache): update Modal model_cache_status.json [skip ci]"
+            git push origin HEAD:main
+          else
+            echo "docs/model_cache_status.json unchanged; skipping commit."
+          fi

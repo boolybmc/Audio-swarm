@@ -1,0 +1,46 @@
+{
+  "schema_version": "1.0",
+  "updated_utc": null,
+  "cache_mount": "/models_cache",
+  "last_warmup_target": null,
+  "total_size_gb": 0.0,
+  "models": {
+    "roformer": {
+      "label": "BS-RoFormer + HTDemucs FT",
+      "cache_dir": "/models_cache/roformer",
+      "cached": false,
+      "file_count": 0,
+      "size_gb": 0.0,
+      "checkpoints": [
+        "model_bs_roformer_ep_317_sdr_12.9755.ckpt",
+        "deverb_bs_roformer_8_384dim_10depth.ckpt",
+        "htdemucs_ft.yaml"
+      ]
+    },
+    "ace_step_xl_turbo": {
+      "label": "ACE-Step 1.5 XL Turbo",
+      "cache_dir": "/models_cache/acestep-v15-xl-turbo",
+      "cached": false,
+      "file_count": 0,
+      "size_gb": 0.0,
+      "repo_id": "ACE-Music/acestep-v15-xl-turbo"
+    },
+    "ace_music_v1_flash": {
+      "label": "ACE-Music V1 Flash",
+      "cache_dir": "/models_cache/ace-music-v1-flash",
+      "cached": false,
+      "file_count": 0,
+      "size_gb": 0.0,
+      "repo_id": "ACE-Music/ACE-Music-V1-Flash"
+    },
+    "mrt3": {
+      "label": "Magenta RT3",
+      "cache_dir": "/models_cache/mrt3",
+      "cached": false,
+      "file_count": 0,
+      "size_gb": 0.0,
+      "repo_id": "google/magenta-realtime"
+    }
+  },
+  "loras": []
+}

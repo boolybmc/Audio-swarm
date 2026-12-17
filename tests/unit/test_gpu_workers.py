@@ -165,11 +165,13 @@ def test_modal_deployable_app_imports_cleanly_without_creds_and_executes_offline
             "secret_access_key": "test-secret",
         },
         conditioning={"bpm": 132.0, "swing_ratio_pct": 60.0},
+        strict_neural=False,
         s3_client=fake_s3,
     )
     assert meta["engine_used"] == "ace_step_15_xl_sft"
     assert meta["b2_output_key"] == "synth/job1/remix.wav"
     assert meta["model_mode"] == "dsp_club_conditioning_warmup_fallback"
+    assert meta["is_fallback"] is True
     assert meta["cache_mount"] == "/models_cache"
     assert meta["duration_sec"] == pytest.approx(2.0, abs=0.05)
     assert ("audio-swarm-test", "synth/job1/remix.wav") in fake_s3.objects
@@ -677,6 +679,7 @@ def test_modal_worker_timeouts_progress_markers_volume_commit_and_runner_default
             "secret_access_key": "test-secret",
         },
         conditioning={"bpm": 132.0, "swing_ratio_pct": 58.0},
+        strict_neural=False,
         cache_dir=tmp_path / "empty_cache",
         s3_client=_FakeS3(),
         volume=spy_vol,
@@ -736,7 +739,7 @@ def test_modal_worker_selectable_engines_and_bounded_cold_init_budget(
         stage="drop_preview_16bar",
     )
 
-    # 1. ace_music_v1_flash fast fallback when weights are not cached
+    # 1. ace_music_v1_flash fast fallback when weights are not cached (strict_neural=False)
     meta_flash = execute_modal_synthesis(
         req.model_dump(mode="json"),
         b2_source_key="staging/job3/src.wav",
@@ -744,12 +747,16 @@ def test_modal_worker_selectable_engines_and_bounded_cold_init_budget(
         b2_config=b2_cfg,
         conditioning={"bpm": 132.0, "swing_ratio_pct": 58.0},
         engine="ace_music_v1_flash",
+        strict_neural=False,
         cache_dir=tmp_path / "cache_flash",
         s3_client=_FakeS3(),
     )
     assert meta_flash["engine_used"] == "ace_music_v1_flash"
     assert meta_flash["model_mode"] == "dsp_ace_music_v1_flash_fallback"
-    assert meta_flash["fallback_reason"] in ("cuda_unavailable", "torch_unavailable")
+    assert meta_flash["is_fallback"] is True
+    assert str(meta_flash["fallback_reason"]).startswith("weights_not_cached:") or meta_flash[
+        "fallback_reason"
+    ] in ("cuda_unavailable", "torch_unavailable")
     assert meta_flash["elapsed_sec"] >= 0.0
 
     # 2. Simulated hung cold weight fetch is cut off at budget and completes cleanly via fallback
@@ -768,6 +775,7 @@ def test_modal_worker_selectable_engines_and_bounded_cold_init_budget(
             b2_config=b2_cfg,
             conditioning={"bpm": 132.0, "swing_ratio_pct": 58.0},
             engine="ace_step_15_xl",
+            strict_neural=False,
             cache_dir=tmp_path / "cache_xl",
             s3_client=_FakeS3(),
             weight_init_budget_sec=0.05,
@@ -812,6 +820,7 @@ def test_modal_worker_selectable_engines_and_bounded_cold_init_budget(
         conditioning={"bpm": 132.0, "swing_ratio_pct": 60.0},
         engine="ace_music_v1_flash",
         retake_at_sec=1.0,
+        strict_neural=False,
         cache_dir=tmp_path / "cache_retake",
         s3_client=fake_s3_retake,
     )
@@ -1010,12 +1019,14 @@ def test_modal_audio_surgery_isolated_image_snapshots_and_offline_exec(
         b2_source_key="staging/p4/src.wav",
         b2_output_prefix="stems/p4/run1",
         separation_mode="four_stem",
+        strict_neural=False,
         b2_config=b2_cfg,
         s3_client=fake_s3,
     )
     assert sep_meta["engine_used"] == "stem_lab_roformer"
     assert sep_meta["separation_mode"] == "four_stem"
     assert sep_meta["model_mode"] == "dsp_midside_roformer_fallback"
+    assert sep_meta["is_fallback"] is True
     assert set(sep_meta["stems_b2_keys"].keys()) == {
         "vocals",
         "instrumental",

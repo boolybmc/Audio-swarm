@@ -448,6 +448,7 @@ def test_runner_pass4_stem_lab_inpaint_pre_clean_palettes_and_hotcues(tmp_path: 
             b2_source_key=kwargs["b2_source_key"],
             b2_output_prefix=kwargs["b2_output_prefix"],
             separation_mode=kwargs["separation_mode"],
+            strict_neural=False,
             b2_config=kwargs["b2_config"],
             s3_client=fake_s3,
         )
@@ -480,6 +481,7 @@ def test_runner_pass4_stem_lab_inpaint_pre_clean_palettes_and_hotcues(tmp_path: 
         ),
         save_palette_name="Pass4 UKG Vault",
         auto_serato_hotcues=True,
+        strict_neural=False,
         summary_path=s1,
         latest_status_path=l1,
         run_history_path=h1,
@@ -545,6 +547,7 @@ def test_runner_pass4_stem_lab_inpaint_pre_clean_palettes_and_hotcues(tmp_path: 
             b2_config=kwargs["b2_config"],
             conditioning=kwargs["conditioning"],
             engine=kwargs.get("engine"),
+            strict_neural=False,
             s3_client=fake_s3,
         )
 
@@ -558,6 +561,7 @@ def test_runner_pass4_stem_lab_inpaint_pre_clean_palettes_and_hotcues(tmp_path: 
         private_unreleased=True,
         engine="ace_music_v1_flash",
         pre_clean_vocals=True,
+        strict_neural=False,
         summary_path=s3,
         latest_status_path=l3,
         run_history_path=h3,

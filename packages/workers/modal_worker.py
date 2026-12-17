@@ -6,15 +6,18 @@ live Modal credentials configured.
 
 from __future__ import annotations
 
+import argparse
 import importlib
+import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 import zipfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -44,6 +47,7 @@ MODAL_APP_NAME = "audio-swarm-synth"
 MODAL_SYNTH_FUNCTION_NAME = "synthesize_remix"
 MODAL_ROFORMER_FUNCTION_NAME = "separate_stems_roformer"
 MODAL_INPAINT_FUNCTION_NAME = "inpaint_stable_audio"
+MODAL_WARMUP_FUNCTION_NAME = "warmup_model_weights"
 MODAL_MODELS_VOLUME_NAME = "audio-swarm-models-cache"
 MODAL_MODELS_CACHE_MOUNT = "/models_cache"
 MODAL_DEFAULT_TIMEOUT_SEC = 600
@@ -57,6 +61,17 @@ MODAL_SEPARATION_MODES: tuple[str, ...] = (
 )
 MODAL_ROFORMER_VOCAL_CKPT = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
 MODAL_ROFORMER_DEREVERB_CKPT = "deverb_bs_roformer_8_384dim_10depth.ckpt"
+MODAL_HTDEMUCS_FT_CKPT = "htdemucs_ft.yaml"
+MODAL_ACE_STEP_XL_TURBO_REPO = "ACE-Music/acestep-v15-xl-turbo"
+MODAL_ACE_MUSIC_FLASH_REPO = "ACE-Music/ACE-Music-V1-Flash"
+MODAL_MRT3_REPO = "google/magenta-realtime"
+MODAL_WARMUP_TARGETS: tuple[str, ...] = (
+    "roformer",
+    "ace_step_xl_turbo",
+    "ace_music_v1_flash",
+    "mrt3",
+    "all_core",
+)
 MODAL_SUPPORTED_ENGINES: tuple[str, ...] = (
     "ace_music_v1_flash",
     "magenta_rt3_layer",
@@ -80,6 +95,12 @@ MODAL_BASE_PIP_PACKAGES: tuple[str, ...] = (
     "huggingface_hub>=0.26",
 )
 MODAL_EXTRA_PIP_PACKAGES: tuple[str, ...] = ("httpx>=0.27",)
+MODAL_NEURAL_PIP_PACKAGES: tuple[str, ...] = (
+    "transformers>=4.46",
+    "accelerate>=1.0",
+    "safetensors>=0.4",
+    "peft>=0.13",
+)
 MODAL_SURGERY_APT_PACKAGES: tuple[str, ...] = ("ffmpeg", "libsndfile1")
 MODAL_SURGERY_PIP_PACKAGES: tuple[str, ...] = (
     "boto3>=1.35",
@@ -89,12 +110,16 @@ MODAL_SURGERY_PIP_PACKAGES: tuple[str, ...] = (
     "pydantic>=2.9",
     "pyyaml>=6.0",
     "httpx>=0.27",
+    "torch>=2.4",
+    "torchaudio>=2.4",
+    "onnxruntime-gpu>=1.19",
     "huggingface_hub>=0.26",
-    "audio-separator>=0.24",
+    "audio-separator[gpu]>=0.24",
     "diffusers>=0.31",
     "transformers>=4.46",
     "accelerate>=1.0",
     "safetensors>=0.4",
+    "peft>=0.13",
 )
 
 modal: Any = None
@@ -108,6 +133,10 @@ except ImportError:  # pragma: no cover - optional in minimal CPU environments
 
 class ModalPolicyViolationError(ValueError):
     """Raised when a Modal worker config violates $0/month free-tier guardrails."""
+
+
+class StrictNeuralExecutionError(RuntimeError):
+    """Raised when `strict_neural=True` and real neural weights or inference fail."""
 
 
 @dataclass(frozen=True)
@@ -346,37 +375,68 @@ def build_modal_surgery_deploy_spec(policy_path: Path | None = None) -> dict[str
 
 
 def _resolve_b2_config_for_worker(b2_config: Mapping[str, str] | None) -> B2Config:
-    """Resolve `B2Config` from explicit call-time dict or container environment variables."""
+    """Resolve `B2Config` (Backblaze B2 or Cloudflare R2) from call-time dict or container env."""
     if not b2_config:
         return B2Config.from_env()
 
-    normalized_env: dict[str, str] = {}
-    endpoint = (b2_config.get("endpoint_url") or b2_config.get("B2_ENDPOINT_URL") or "").strip()
-    bucket = (b2_config.get("bucket_name") or b2_config.get("B2_BUCKET_NAME") or "").strip()
+    provider = (b2_config.get("provider") or "").strip().lower()
+    endpoint = (
+        b2_config.get("endpoint_url")
+        or b2_config.get("R2_ENDPOINT_URL")
+        or b2_config.get("B2_ENDPOINT_URL")
+        or ""
+    ).strip()
+    bucket = (
+        b2_config.get("bucket_name")
+        or b2_config.get("R2_BUCKET_NAME")
+        or b2_config.get("B2_BUCKET_NAME")
+        or ""
+    ).strip()
     key_id = (
         b2_config.get("access_key_id")
+        or b2_config.get("R2_ACCESS_KEY_ID")
         or b2_config.get("B2_KEY_ID")
         or b2_config.get("B2_ACCESS_KEY_ID")
         or ""
     ).strip()
     app_key = (
         b2_config.get("secret_access_key")
+        or b2_config.get("R2_SECRET_ACCESS_KEY")
         or b2_config.get("B2_APP_KEY")
         or b2_config.get("B2_APPLICATION_KEY")
         or ""
     ).strip()
-    region = (b2_config.get("region_name") or b2_config.get("B2_REGION") or "").strip()
+    region = (
+        b2_config.get("region_name")
+        or b2_config.get("R2_REGION")
+        or b2_config.get("B2_REGION")
+        or ""
+    ).strip()
 
-    if endpoint:
-        normalized_env["B2_ENDPOINT_URL"] = endpoint
-    if bucket:
-        normalized_env["B2_BUCKET_NAME"] = bucket
-    if key_id:
-        normalized_env["B2_KEY_ID"] = key_id
-    if app_key:
-        normalized_env["B2_APP_KEY"] = app_key
-    if region:
-        normalized_env["B2_REGION"] = region
+    normalized_env: dict[str, str] = {}
+    is_r2 = provider == "cloudflare_r2" or "r2.cloudflarestorage.com" in endpoint.lower()
+    if is_r2:
+        if endpoint:
+            normalized_env["R2_ENDPOINT_URL"] = endpoint
+        if bucket:
+            normalized_env["R2_BUCKET_NAME"] = bucket
+        if key_id:
+            normalized_env["R2_ACCESS_KEY_ID"] = key_id
+        if app_key:
+            normalized_env["R2_SECRET_ACCESS_KEY"] = app_key
+        if region:
+            normalized_env["R2_REGION"] = region
+    else:
+        if endpoint:
+            normalized_env["B2_ENDPOINT_URL"] = endpoint
+        if bucket:
+            normalized_env["B2_BUCKET_NAME"] = bucket
+        if key_id:
+            normalized_env["B2_KEY_ID"] = key_id
+        if app_key:
+            normalized_env["B2_APP_KEY"] = app_key
+        if region:
+            normalized_env["B2_REGION"] = region
     return B2Config.from_env(normalized_env)
 
 
@@ -509,7 +569,65 @@ def _resolve_modal_engine(
 def _resolve_engine_cache_dir(resolved_engine: str, cache_dir: Path) -> Path:
     if resolved_engine == "ace_music_v1_flash":
         return cache_dir / "ace-music-v1-flash"
-    return cache_dir / "ace-step-1.5-xl"
+    if resolved_engine == "magenta_rt3_layer":
+        return cache_dir / "mrt3"
+    turbo_dir = cache_dir / "acestep-v15-xl-turbo"
+    legacy_dir = cache_dir / "ace-step-1.5-xl"
+    if turbo_dir.is_dir() and any(turbo_dir.iterdir()):
+        return turbo_dir
+    if legacy_dir.is_dir() and any(legacy_dir.iterdir()):
+        return legacy_dir
+    return turbo_dir
+
+
+def _normalize_remix_strength(
+    remix_strength: float | int | str | None, default: float = 0.65
+) -> float:
+    """Clamp `remix_strength` cleanly to [0.15, 0.95]."""
+    if remix_strength is None:
+        return default
+    if isinstance(remix_strength, str):
+        cleaned = remix_strength.strip()
+        if not cleaned:
+            return default
+        val = float(cleaned)
+    else:
+        val = float(remix_strength)
+    if not np.isfinite(val):
+        return default
+    return round(max(0.15, min(0.95, val)), 3)
+
+
+def _normalize_lora_scale(lora_scale: float | int | str | None, default: float = 0.75) -> float:
+    """Clamp `lora_scale` cleanly to [0.0, 1.0]."""
+    if lora_scale is None:
+        return default
+    if isinstance(lora_scale, str):
+        cleaned = lora_scale.strip()
+        if not cleaned:
+            return default
+        val = float(cleaned)
+    else:
+        val = float(lora_scale)
+    if not np.isfinite(val):
+        return default
+    return round(max(0.0, min(1.0, val)), 3)
+
+
+def _resolve_lora_adapter_path(lora_adapter_name: str, cache_dir: Path) -> Path | None:
+    """Resolve optional LoRA `.safetensors` file or adapter dir under `/models_cache/loras/`."""
+    cleaned = Path(lora_adapter_name.strip()).name if lora_adapter_name.strip() else ""
+    if not cleaned:
+        return None
+    loras_root = cache_dir / "loras"
+    candidates = [
+        loras_root / cleaned,
+        loras_root / f"{cleaned}.safetensors",
+    ]
+    for candidate in candidates:
+        if candidate.is_file() or (candidate.is_dir() and any(candidate.iterdir())):
+            return candidate
+    return None
 
 
 def _normalize_retake_at_sec(retake_at_sec: float | int | str | None) -> float | None:
@@ -570,6 +688,48 @@ def _splice_retake_audio(
     return spliced
 
 
+def _write_pipeline_audio_to_wav(
+    raw_output: Any,
+    output_wav_path: Path,
+    default_sr: int = 48000,
+) -> bool:
+    """Persist `transformers` text-to-audio pipeline output dict/array to 48 kHz 24-bit WAV."""
+    audio_data: Any = None
+    sr = default_sr
+    if isinstance(raw_output, Mapping):
+        audio_data = raw_output.get("audio")
+        if raw_output.get("sampling_rate") is not None:
+            sr = int(raw_output["sampling_rate"])
+    elif isinstance(raw_output, list) and raw_output and isinstance(raw_output[0], Mapping):
+        audio_data = raw_output[0].get("audio")
+        if raw_output[0].get("sampling_rate") is not None:
+            sr = int(raw_output[0]["sampling_rate"])
+    elif raw_output is not None:
+        audio_data = raw_output
+
+    if audio_data is None:
+        return False
+
+    arr = np.asarray(audio_data, dtype=np.float64)
+    arr = np.squeeze(arr)
+    if arr.size == 0:
+        return False
+    if arr.ndim == 1:
+        stereo = np.column_stack([arr, arr])
+    elif arr.ndim == 2:
+        if arr.shape[0] <= 2 and arr.shape[1] > 2:
+            arr = arr.T
+        stereo = arr[:, :2] if arr.shape[1] >= 2 else np.repeat(arr, 2, axis=1)
+    else:
+        return False
+
+    peak = float(np.max(np.abs(stereo)))
+    if peak > 1.0 and peak > 1e-12:
+        stereo = stereo / peak * (10.0 ** (-1.0 / 20.0))
+    sf.write(str(output_wav_path), stereo, sr, subtype="PCM_24", format="WAV")
+    return output_wav_path.is_file() and output_wav_path.stat().st_size > 0
+
+
 def _try_run_ace_step_15_xl_gpu(
     request: SynthesisRequest,
     *,
@@ -579,63 +739,114 @@ def _try_run_ace_step_15_xl_gpu(
     cache_dir: Path,
     resolved_engine: str | None = None,
     retake_at_sec: float | None = None,
-) -> tuple[bool, str | None]:
-    """Attempt ACE-Music v1 Flash / ACE-Step 1.5 XL GPU inference when cached weights are ready.
+    remix_strength: float = 0.65,
+    lora_adapter_name: str = "",
+    lora_scale: float = 0.75,
+) -> tuple[bool, str | None, str, str]:
+    """Run real ACE-Step 1.5 XL Turbo / ACE-Music V1 Flash GPU inference from `/models_cache`.
 
-    Never initiates an unbounded multi-GB Hugging Face download during a cold-start request:
-    when the target `/models_cache/<engine>` directory is not pre-populated, returns immediately
-    so the fast GPU-accelerated torch/DSP club remix path completes well within timeout.
+    Returns `(used_neural, fallback_reason, model_mode, checkpoint_id)`.
     """
     active_engine = resolved_engine or request.engine
-    if not (active_engine.startswith("ace_step_15") or active_engine == "ace_music_v1_flash"):
+    if not (
+        active_engine.startswith("ace_step_15")
+        or active_engine in ("ace_music_v1_flash", "magenta_rt3_layer")
+    ):
         _log_progress(
             "model_cache",
-            f"Engine '{active_engine}' does not use ACE cache; using fast remix path.",
+            f"Engine '{active_engine}' does not have a Modal neural synth checkpoint.",
         )
-        return False, "unsupported_neural_engine"
+        return False, "unsupported_neural_engine", "dsp_club_conditioning_warmup_fallback", ""
+
+    has_source_audio = source_wav_path.is_file() and source_wav_path.stat().st_size > 0
+    has_abc_score = bool(str(conditioning.get("abc_score") or "").strip())
+    routed_flash_to_xl_turbo = (
+        active_engine == "ace_music_v1_flash"
+        and has_source_audio
+        and not has_abc_score
+        and retake_at_sec is None
+    )
+
+    effective_engine = "ace_step_15_xl" if routed_flash_to_xl_turbo else active_engine
+    model_dir = _resolve_engine_cache_dir(effective_engine, cache_dir)
+    if effective_engine == "ace_music_v1_flash":
+        checkpoint_id = MODAL_ACE_MUSIC_FLASH_REPO
+    elif effective_engine == "magenta_rt3_layer":
+        checkpoint_id = MODAL_MRT3_REPO
+    else:
+        checkpoint_id = MODAL_ACE_STEP_XL_TURBO_REPO
+
+    if not model_dir.is_dir() or not any(model_dir.iterdir()):
+        _log_progress(
+            "model_cache",
+            f"Missing cached neural weights at '{model_dir}' for checkpoint '{checkpoint_id}'. "
+            "Run Warmup Modal Model Weights (.github/workflows/warmup_modal_weights.yml).",
+        )
+        return (
+            False,
+            f"weights_not_cached:{model_dir}",
+            (
+                "dsp_ace_music_v1_flash_fallback"
+                if active_engine == "ace_music_v1_flash"
+                else "dsp_club_conditioning_warmup_fallback"
+            ),
+            checkpoint_id,
+        )
 
     try:
         torch_mod: Any = importlib.import_module("torch")
         if not bool(torch_mod.cuda.is_available()):
-            _log_progress("model_cache", "CUDA unavailable; skipping neural GPU inference path.")
-            return False, "cuda_unavailable"
+            _log_progress("model_cache", "CUDA unavailable; cannot execute GPU neural inference.")
+            return False, "cuda_unavailable", "dsp_club_conditioning_warmup_fallback", checkpoint_id
     except Exception:
-        _log_progress("model_cache", "PyTorch unavailable; skipping neural GPU inference path.")
-        return False, "torch_unavailable"
+        _log_progress("model_cache", "PyTorch unavailable; cannot execute GPU neural inference.")
+        return False, "torch_unavailable", "dsp_club_conditioning_warmup_fallback", checkpoint_id
 
-    model_dir = _resolve_engine_cache_dir(active_engine, cache_dir)
-    if not model_dir.is_dir() or not any(model_dir.iterdir()):
+    prompt = str(conditioning.get("text_prompt") or "UK garage club remix 132 BPM")
+    lora_path = _resolve_lora_adapter_path(lora_adapter_name, cache_dir)
+    if lora_adapter_name.strip() and lora_path is None:
         _log_progress(
             "model_cache",
-            f"No pre-populated weights at '{model_dir}'; skipping cold HF download to stay within "
-            f"{MODAL_COLD_WEIGHT_INIT_BUDGET_SEC:g}s cold-start budget.",
+            f"Requested LoRA '{lora_adapter_name}' not found under '{cache_dir / 'loras'}'; "
+            "continuing with base checkpoint.",
         )
-        return False, "weights_not_cached"
 
-    # ACE Music V1 Flash partial-song retake CLI path (`acemusic retake --at <sec>`)
+    # 1. ACE Music V1 Flash CLI path (retake or prompt/ABC generation)
     acemusic_bin = shutil.which("acemusic")
-    if active_engine == "ace_music_v1_flash" and retake_at_sec is not None and acemusic_bin:
-        prompt = str(conditioning.get("text_prompt") or "UK garage club remix 132 BPM")
-        _log_progress(
-            "model_cache",
-            f"Invoking acemusic retake --at {retake_at_sec:g}s with cached weights '{model_dir}'.",
-        )
+    if effective_engine == "ace_music_v1_flash" and acemusic_bin:
+        cmd: list[str]
+        if retake_at_sec is not None:
+            cmd = [
+                acemusic_bin,
+                "retake",
+                "--input",
+                str(source_wav_path),
+                "--output",
+                str(output_wav_path),
+                "--at",
+                f"{retake_at_sec:g}",
+                "--prompt",
+                prompt,
+                "--checkpoint-dir",
+                str(model_dir),
+            ]
+        else:
+            cmd = [
+                acemusic_bin,
+                "generate",
+                "--output",
+                str(output_wav_path),
+                "--prompt",
+                prompt,
+                "--duration",
+                f"{float(request.duration_sec):g}",
+                "--checkpoint-dir",
+                str(model_dir),
+            ]
+        _log_progress("model_cache", f"Invoking acemusic CLI with cached weights '{model_dir}'.")
         try:
             proc = subprocess.run(
-                [
-                    acemusic_bin,
-                    "retake",
-                    "--input",
-                    str(source_wav_path),
-                    "--output",
-                    str(output_wav_path),
-                    "--at",
-                    f"{retake_at_sec:g}",
-                    "--prompt",
-                    prompt,
-                    "--checkpoint-dir",
-                    str(model_dir),
-                ],
+                cmd,
                 capture_output=True,
                 text=True,
                 check=False,
@@ -646,57 +857,161 @@ def _try_run_ace_step_15_xl_gpu(
                 and output_wav_path.is_file()
                 and output_wav_path.stat().st_size > 0
             ):
-                return True, None
-            return False, f"acemusic_retake_exit_{proc.returncode}"
+                return True, None, "ace_music_v1_flash_gpu", checkpoint_id
+            return (
+                False,
+                f"acemusic_cli_exit_{proc.returncode}",
+                "dsp_ace_music_v1_flash_fallback",
+                checkpoint_id,
+            )
         except Exception as exc:
-            return False, f"acemusic_retake_error:{type(exc).__name__}"
+            return (
+                False,
+                f"acemusic_cli_error:{type(exc).__name__}",
+                "dsp_ace_music_v1_flash_fallback",
+                checkpoint_id,
+            )
 
+    # 2. Native `acestep` runtime if installed
     try:
         acestep_mod: Any = importlib.import_module("acestep.pipeline_ace_step")
         pipeline_cls: Any = getattr(acestep_mod, "ACEStepPipeline", None)
-        if pipeline_cls is None:
-            _log_progress("model_cache", "ACEStepPipeline class missing; using GPU remix fallback.")
-            return False, "acestep_pipeline_missing"
-
-        _log_progress(
-            "model_cache",
-            f"Loading neural weights for engine='{active_engine}' from '{model_dir}'.",
-        )
-        pipeline = pipeline_cls(checkpoint_dir=str(model_dir), dtype="bfloat16")
-        prompt = str(conditioning.get("text_prompt") or "UK garage club remix 132 BPM")
-        pipeline(
-            prompt=prompt,
-            audio_duration=float(request.duration_sec),
-            src_audio_path=str(source_wav_path),
-            ref_audio_strength=float(request.cover_strength),
-            save_path=str(output_wav_path),
-        )
-        if output_wav_path.is_file() and output_wav_path.stat().st_size > 0:
-            return True, None
-        return False, "empty_neural_output"
+        if pipeline_cls is not None:
+            _log_progress(
+                "model_cache",
+                f"Loading ACEStepPipeline for '{checkpoint_id}' from '{model_dir}' "
+                f"(remix_strength={remix_strength:g}, "
+                f"lora={lora_path.name if lora_path else 'none'}).",
+            )
+            pipeline = pipeline_cls(checkpoint_dir=str(model_dir), dtype="bfloat16")
+            call_kwargs: dict[str, Any] = {
+                "prompt": prompt,
+                "audio_duration": float(request.duration_sec),
+                "src_audio_path": str(source_wav_path),
+                "ref_audio_strength": float(remix_strength),
+                "save_path": str(output_wav_path),
+            }
+            if lora_path is not None:
+                call_kwargs["lora_name_or_path"] = str(lora_path)
+                call_kwargs["lora_weight"] = float(lora_scale)
+            pipeline(**call_kwargs)
+            if output_wav_path.is_file() and output_wav_path.stat().st_size > 0:
+                mode_label = (
+                    "ace_step_15_xl_turbo_a2a_routed"
+                    if routed_flash_to_xl_turbo
+                    else "ace_step_15_xl_turbo_gpu"
+                )
+                return True, None, mode_label, checkpoint_id
+            return (
+                False,
+                "empty_neural_output",
+                "dsp_club_conditioning_warmup_fallback",
+                checkpoint_id,
+            )
+    except ImportError:
+        pass
     except Exception as exc:
         _log_progress(
             "model_cache",
-            f"Neural inference unavailable ({type(exc).__name__}); using fast GPU/DSP fallback.",
+            f"ACEStepPipeline failed ({type(exc).__name__}); trying transformers pipeline.",
         )
-        return False, f"neural_error:{type(exc).__name__}"
+
+    # 3. Hugging Face `transformers` text-to-audio pipeline with trust_remote_code=True
+    try:
+        transformers_mod: Any = importlib.import_module("transformers")
+        hf_pipeline_fn: Any = getattr(transformers_mod, "pipeline", None)
+        if hf_pipeline_fn is None:
+            return (
+                False,
+                "transformers_pipeline_missing",
+                "dsp_club_conditioning_warmup_fallback",
+                checkpoint_id,
+            )
+
+        _log_progress(
+            "model_cache",
+            f"Loading transformers text-to-audio pipeline from '{model_dir}' "
+            f"(checkpoint={checkpoint_id}, remix_strength={remix_strength:g}).",
+        )
+        pipe = hf_pipeline_fn(
+            "text-to-audio",
+            model=str(model_dir),
+            trust_remote_code=True,
+            device=0,
+            torch_dtype=torch_mod.bfloat16,
+        )
+        if lora_path is not None:
+            model_obj = getattr(pipe, "model", None)
+            if model_obj is not None:
+                load_lora = getattr(model_obj, "load_adapter", None)
+                if callable(load_lora):
+                    load_lora(str(lora_path), adapter_name="custom_lora")
+                    set_adapters = getattr(model_obj, "set_adapters", None)
+                    if callable(set_adapters):
+                        set_adapters(["custom_lora"], adapter_weights=[float(lora_scale)])
+                else:
+                    peft_mod: Any = importlib.import_module("peft")
+                    peft_cls: Any = getattr(peft_mod, "PeftModel", None)
+                    if peft_cls is not None and lora_path.is_dir():
+                        pipe.model = peft_cls.from_pretrained(model_obj, str(lora_path))
+
+        forward_params: dict[str, Any] = {
+            "num_inference_steps": 8,
+            "audio_length_in_s": float(request.duration_sec),
+        }
+        if has_source_audio:
+            src_audio, src_sr = sf.read(str(source_wav_path), dtype="float32", always_2d=True)
+            forward_params["source_audio"] = src_audio
+            forward_params["source_sample_rate"] = int(src_sr)
+            forward_params["strength"] = float(remix_strength)
+
+        raw_out = pipe(prompt, forward_params=forward_params)
+        if _write_pipeline_audio_to_wav(raw_out, output_wav_path):
+            mode_label = (
+                "ace_step_15_xl_turbo_a2a_routed"
+                if routed_flash_to_xl_turbo
+                else (
+                    "ace_music_v1_flash_gpu"
+                    if effective_engine == "ace_music_v1_flash"
+                    else "ace_step_15_xl_turbo_gpu"
+                )
+            )
+            return True, None, mode_label, checkpoint_id
+        return False, "empty_neural_output", "dsp_club_conditioning_warmup_fallback", checkpoint_id
+    except Exception as exc:
+        _log_progress(
+            "model_cache",
+            f"Neural inference failed ({type(exc).__name__}: {exc}).",
+        )
+        return (
+            False,
+            f"neural_error:{type(exc).__name__}",
+            "dsp_club_conditioning_warmup_fallback",
+            checkpoint_id,
+        )
 
 
 def _run_neural_engine_with_budget(
     *,
     budget_sec: float,
-    runner_fn: Callable[[], tuple[bool, str | None]],
-) -> tuple[bool, str | None]:
+    runner_fn: Callable[[], tuple[Any, ...]],
+) -> tuple[bool, str | None, str | None, str]:
     """Bound neural weight loading / inference so cold fetches never stall Modal past budget."""
     bounded = max(0.01, float(budget_sec))
     done_event = threading.Event()
-    outcome: list[tuple[bool, str | None]] = []
+    outcome: list[tuple[bool, str | None, str | None, str]] = []
 
     def _target() -> None:
         try:
-            outcome.append(runner_fn())
+            raw = runner_fn()
+            if len(raw) >= 4:
+                outcome.append((bool(raw[0]), raw[1], raw[2], str(raw[3] or "")))
+            elif len(raw) == 2:
+                outcome.append((bool(raw[0]), raw[1], None, ""))
+            else:
+                outcome.append((False, "neural_invalid_outcome", None, ""))
         except Exception as exc:
-            outcome.append((False, f"neural_error:{type(exc).__name__}"))
+            outcome.append((False, f"neural_error:{type(exc).__name__}", None, ""))
         finally:
             done_event.set()
 
@@ -705,11 +1020,10 @@ def _run_neural_engine_with_budget(
     if not done_event.wait(timeout=bounded):
         _log_progress(
             "model_cache",
-            f"Neural weight init/inference exceeded {bounded:g}s budget; switching immediately to "
-            "fast GPU/DSP club remix fallback.",
+            f"Neural weight init/inference exceeded {bounded:g}s budget.",
         )
-        return False, f"cold_init_budget_exceeded_{bounded:g}s"
-    return outcome[0] if outcome else (False, "neural_no_outcome")
+        return False, f"cold_init_budget_exceeded_{bounded:g}s", None, ""
+    return outcome[0] if outcome else (False, "neural_no_outcome", None, "")
 
 
 def _prepare_band_split_for_club_remix(
@@ -883,13 +1197,17 @@ def execute_modal_synthesis(
     conditioning: Mapping[str, Any] | None = None,
     engine: str | None = None,
     retake_at_sec: float | None = None,
+    strict_neural: bool = True,
+    remix_strength: float = 0.65,
+    lora_adapter_name: str = "",
+    lora_scale: float = 0.75,
     cache_dir: Path | None = None,
     s3_client: Any = None,
     volume: Any = None,
     weight_init_budget_sec: float = MODAL_COLD_WEIGHT_INIT_BUDGET_SEC,
-    neural_runner: Callable[[], tuple[bool, str | None]] | None = None,
+    neural_runner: Callable[[], tuple[Any, ...]] | None = None,
 ) -> dict[str, Any]:
-    """Download source from B2, run selected engine (with 90s cold init guard), upload to B2."""
+    """Download source from B2, run real neural synthesis (or explicit fallback), upload to B2."""
     total_start = time.monotonic()
     validated_req = SynthesisRequest.model_validate(dict(synthesis_request))
     resolved_b2_cfg = _resolve_b2_config_for_worker(b2_config)
@@ -900,13 +1218,27 @@ def execute_modal_synthesis(
     resolved_retake_sec = _normalize_retake_at_sec(
         retake_at_sec if retake_at_sec is not None else cond_dict.get("retake_at_sec")
     )
+    resolved_remix_strength = _normalize_remix_strength(
+        remix_strength if remix_strength is not None else cond_dict.get("remix_strength"),
+        default=float(validated_req.cover_strength),
+    )
+    resolved_lora_name = (
+        lora_adapter_name or str(cond_dict.get("lora_adapter_name") or "")
+    ).strip()
+    resolved_lora_scale = _normalize_lora_scale(
+        lora_scale if lora_scale is not None else cond_dict.get("lora_scale"),
+        default=0.75,
+    )
+    effective_req = validated_req.model_copy(update={"cover_strength": resolved_remix_strength})
 
     gpu_type, compute_tier = _detect_gpu_runtime()
     _log_progress(
         "start",
-        f"engine={resolved_engine} stage={validated_req.stage} gpu={gpu_type} "
-        f"tier={compute_tier} duration_sec={validated_req.duration_sec} "
-        f"retake_at_sec={resolved_retake_sec} init_budget_sec={weight_init_budget_sec:g}",
+        f"engine={resolved_engine} stage={effective_req.stage} gpu={gpu_type} "
+        f"tier={compute_tier} duration_sec={effective_req.duration_sec} "
+        f"strict_neural={strict_neural} remix_strength={resolved_remix_strength:g} "
+        f"lora={resolved_lora_name or 'none'} retake_at_sec={resolved_retake_sec} "
+        f"init_budget_sec={weight_init_budget_sec:g}",
     )
     tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-modal-"))
     try:
@@ -943,40 +1275,69 @@ def execute_modal_synthesis(
         synth_start = time.monotonic()
         output_wav = tmp_dir / "synthesized_remix.wav"
 
-        def _default_neural_call() -> tuple[bool, str | None]:
+        def _default_neural_call() -> tuple[bool, str | None, str, str]:
             return _try_run_ace_step_15_xl_gpu(
-                validated_req,
+                effective_req,
                 source_wav_path=decoded_wav,
                 output_wav_path=output_wav,
                 conditioning=cond_dict,
                 cache_dir=resolved_cache_dir,
                 resolved_engine=resolved_engine,
                 retake_at_sec=resolved_retake_sec,
+                remix_strength=resolved_remix_strength,
+                lora_adapter_name=resolved_lora_name,
+                lora_scale=resolved_lora_scale,
             )
 
-        used_neural, fallback_reason = _run_neural_engine_with_budget(
-            budget_sec=weight_init_budget_sec,
-            runner_fn=neural_runner if neural_runner is not None else _default_neural_call,
+        used_neural, fallback_reason, neural_mode_hint, checkpoint_id = (
+            _run_neural_engine_with_budget(
+                budget_sec=weight_init_budget_sec,
+                runner_fn=neural_runner if neural_runner is not None else _default_neural_call,
+            )
         )
 
         cache_after = _snapshot_cache_state(resolved_cache_dir)
         volume_committed = _commit_volume_if_updated(volume, cache_before, cache_after)
 
+        is_fallback = False
         if used_neural and output_wav.is_file() and output_wav.stat().st_size > 0:
-            model_mode = (
+            model_mode = neural_mode_hint or (
                 "ace_music_v1_flash_gpu"
                 if resolved_engine == "ace_music_v1_flash"
-                else "ace_step_15_xl_gpu"
+                else "ace_step_15_xl_turbo_gpu"
             )
             out_info = sf.info(str(output_wav))
             out_sr = int(out_info.samplerate)
             duration_sec = round(float(out_info.duration), 3)
             fallback_reason = None
+            resolved_checkpoint = checkpoint_id or (
+                MODAL_ACE_MUSIC_FLASH_REPO
+                if resolved_engine == "ace_music_v1_flash"
+                else MODAL_ACE_STEP_XL_TURBO_REPO
+            )
         else:
+            reason = fallback_reason or "neural_inference_failed"
+            expected_cache = _resolve_engine_cache_dir(
+                "ace_step_15_xl"
+                if resolved_engine == "ace_music_v1_flash" and resolved_retake_sec is None
+                else resolved_engine,
+                resolved_cache_dir,
+            )
+            if strict_neural:
+                raise StrictNeuralExecutionError(
+                    f"Strict Neural Mode blocked DSP fallback for engine='{resolved_engine}' "
+                    f"(reason={reason}). Expected cached weights in '{expected_cache}'. "
+                    "Run GitHub Actions workflow 'Warmup Modal Model Weights' "
+                    "(.github/workflows/warmup_modal_weights.yml) or disable Strict Neural Mode."
+                )
+
+            is_fallback = True
+            resolved_checkpoint = ""
+            fallback_reason = reason
             gpu_conditioned = _try_run_torch_gpu_club_remix_conditioning(
                 stereo,
                 sample_rate,
-                request=validated_req,
+                request=effective_req,
                 conditioning=cond_dict,
             )
             if gpu_conditioned is not None:
@@ -990,7 +1351,7 @@ def execute_modal_synthesis(
                 conditioned = _run_club_dsp_remix_conditioning(
                     stereo,
                     sample_rate,
-                    request=validated_req,
+                    request=effective_req,
                     conditioning=cond_dict,
                 )
                 model_mode = (
@@ -1011,7 +1372,8 @@ def execute_modal_synthesis(
 
         _log_progress(
             "synthesis",
-            f"Completed synthesis engine={resolved_engine} mode={model_mode} sr={out_sr}Hz "
+            f"Completed synthesis engine={resolved_engine} mode={model_mode} "
+            f"is_fallback={is_fallback} sr={out_sr}Hz "
             f"duration={duration_sec:.2f}s in {time.monotonic() - synth_start:.2f}s.",
         )
 
@@ -1025,6 +1387,7 @@ def execute_modal_synthesis(
                 "engine_used": resolved_engine,
                 "gpu_type": gpu_type,
                 "model_mode": model_mode,
+                "is_fallback": str(is_fallback).lower(),
             },
         )
         ul_bytes = output_wav.stat().st_size if output_wav.is_file() else 0
@@ -1041,7 +1404,12 @@ def execute_modal_synthesis(
             "duration_sec": duration_sec,
             "b2_output_key": uploaded_key,
             "model_mode": model_mode,
+            "checkpoint": resolved_checkpoint,
+            "is_fallback": is_fallback,
             "fallback_reason": fallback_reason,
+            "remix_strength": resolved_remix_strength,
+            "lora_adapter_name": resolved_lora_name or None,
+            "lora_scale": resolved_lora_scale,
             "retake_at_sec": resolved_retake_sec,
             "sample_rate": out_sr,
             "cache_mount": str(resolved_cache_dir),
@@ -1151,7 +1519,7 @@ def _try_run_roformer_separator(
     out_dir: Path,
     cache_dir: Path,
 ) -> tuple[dict[str, Path] | None, str | None]:
-    """Run `audio_separator.separator.Separator` BS-RoFormer when installed and GPU/models ready."""
+    """Run real BS-RoFormer + HTDemucs FT neural stem separation via `audio-separator`."""
     try:
         sep_mod: Any = importlib.import_module("audio_separator.separator")
         separator_cls: Any = getattr(sep_mod, "Separator", None)
@@ -1182,7 +1550,7 @@ def _try_run_roformer_separator(
             if not candidate.is_file():
                 continue
             lower_name = candidate.name.lower()
-            if "vocal" in lower_name:
+            if "vocal" in lower_name and "no_vocal" not in lower_name:
                 target = out_dir / "vocals.wav"
                 shutil.copy2(candidate, target)
                 stem_files["vocals"] = target
@@ -1193,53 +1561,69 @@ def _try_run_roformer_separator(
 
         if (
             separation_mode == "dereverb_clean_inst"
-            and "instrumental" in stem_files
             and (model_dir / MODAL_ROFORMER_DEREVERB_CKPT).is_file()
         ):
-            dereverb_out = out_dir / "roformer_dereverb"
-            dereverb_out.mkdir(parents=True, exist_ok=True)
-            dereverb_sep = separator_cls(
+            for target_key in ("vocals", "instrumental"):
+                if target_key not in stem_files:
+                    continue
+                dereverb_out = out_dir / f"roformer_dereverb_{target_key}"
+                dereverb_out.mkdir(parents=True, exist_ok=True)
+                dereverb_sep = separator_cls(
+                    model_file_dir=str(model_dir),
+                    output_dir=str(dereverb_out),
+                    output_format="WAV",
+                    sample_rate=48000,
+                )
+                dereverb_sep.load_model(model_filename=MODAL_ROFORMER_DEREVERB_CKPT)
+                dv_files = dereverb_sep.separate(str(stem_files[target_key]))
+                for dv in dv_files or []:
+                    dv_path = Path(str(dv))
+                    if not dv_path.is_absolute():
+                        dv_path = dereverb_out / dv_path
+                    if dv_path.is_file() and (
+                        "noreverb" in dv_path.name.lower() or "dry" in dv_path.name.lower()
+                    ):
+                        shutil.copy2(dv_path, stem_files[target_key])
+                        break
+
+        if "instrumental" not in stem_files or "vocals" not in stem_files:
+            return None, "roformer_incomplete_outputs"
+
+        if separation_mode == "four_stem":
+            # Real neural 4-stem split via htdemucs_ft.yaml for drums, bass, and other
+            demucs_out = out_dir / "htdemucs_raw"
+            demucs_out.mkdir(parents=True, exist_ok=True)
+            demucs_sep = separator_cls(
                 model_file_dir=str(model_dir),
-                output_dir=str(dereverb_out),
+                output_dir=str(demucs_out),
                 output_format="WAV",
                 sample_rate=48000,
             )
-            dereverb_sep.load_model(model_filename=MODAL_ROFORMER_DEREVERB_CKPT)
-            dv_files = dereverb_sep.separate(str(stem_files["instrumental"]))
-            for dv in dv_files or []:
-                dv_path = Path(str(dv))
-                if not dv_path.is_absolute():
-                    dv_path = dereverb_out / dv_path
-                if dv_path.is_file() and (
-                    "noreverb" in dv_path.name.lower() or "dry" in dv_path.name.lower()
-                ):
-                    shutil.copy2(dv_path, stem_files["instrumental"])
-                    break
+            demucs_sep.load_model(model_filename=MODAL_HTDEMUCS_FT_CKPT)
+            demucs_outputs = demucs_sep.separate(str(source_wav_path))
+            for item in demucs_outputs or []:
+                candidate = Path(str(item))
+                if not candidate.is_absolute():
+                    candidate = demucs_out / candidate
+                if not candidate.is_file():
+                    continue
+                lower_name = candidate.name.lower()
+                for stem_key in ("drums", "bass", "other"):
+                    if stem_key in lower_name:
+                        dest = out_dir / f"{stem_key}.wav"
+                        shutil.copy2(candidate, dest)
+                        stem_files[stem_key] = dest
+                        break
 
-        if "instrumental" in stem_files and "vocals" in stem_files:
-            if separation_mode == "four_stem":
-                # Derive bass/drums/other cleanly from RoFormer instrumental when 4-stem requested
-                inst_audio, inst_sr = sf.read(
-                    str(stem_files["instrumental"]), dtype="float64", always_2d=True
-                )
-                extra_dir = out_dir / "four_stem_sub"
-                extra = _dsp_midside_stem_separation_fallback(
-                    inst_audio,
-                    int(inst_sr),
-                    separation_mode="four_stem",
-                    out_dir=extra_dir,
-                )
-                for key in ("bass", "drums", "other"):
-                    if key in extra and extra[key].is_file():
-                        dest = out_dir / f"{key}.wav"
-                        shutil.copy2(extra[key], dest)
-                        stem_files[key] = dest
-            return stem_files, None
-        return None, "roformer_incomplete_outputs"
+            missing_four = [k for k in ("drums", "bass", "other") if k not in stem_files]
+            if missing_four:
+                return None, f"htdemucs_incomplete_outputs:{','.join(missing_four)}"
+
+        return stem_files, None
     except Exception as exc:
         _log_progress(
             "roformer",
-            f"BS-RoFormer separation fell back to DSP Mid/Side ({type(exc).__name__}).",
+            f"BS-RoFormer/HTDemucs neural separation failed ({type(exc).__name__}: {exc}).",
         )
         return None, f"roformer_error:{type(exc).__name__}"
 
@@ -1249,6 +1633,7 @@ def execute_modal_stem_separation(
     b2_source_key: str,
     b2_output_prefix: str,
     separation_mode: str = "four_stem",
+    strict_neural: bool = True,
     b2_config: Mapping[str, str] | None = None,
     cache_dir: Path | None = None,
     s3_client: Any = None,
@@ -1256,7 +1641,7 @@ def execute_modal_stem_separation(
     separator_runner: Callable[[Path, str, Path, Path], tuple[dict[str, Path] | None, str | None]]
     | None = None,
 ) -> dict[str, Any]:
-    """Download track from B2, run BS-RoFormer (or Mid/Side fallback), upload stems + ZIP to B2."""
+    """Download track from B2, run BS-RoFormer/HTDemucs (strict or fallback), upload stems + ZIP."""
     total_start = time.monotonic()
     mode = _normalize_separation_mode(separation_mode)
     resolved_b2_cfg = _resolve_b2_config_for_worker(b2_config)
@@ -1267,7 +1652,8 @@ def execute_modal_stem_separation(
 
     _log_progress(
         "roformer_start",
-        f"separation_mode={mode} gpu={gpu_type} prefix={clean_prefix}",
+        f"separation_mode={mode} strict_neural={strict_neural} "
+        f"gpu={gpu_type} prefix={clean_prefix}",
     )
     tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-roformer-"))
     try:
@@ -1299,13 +1685,34 @@ def execute_modal_stem_separation(
         cache_after = _snapshot_cache_state(resolved_cache_dir)
         volume_committed = _commit_volume_if_updated(volume, cache_before, cache_after)
 
+        is_fallback = False
         if neural_stems and "instrumental" in neural_stems:
             stem_files = neural_stems
-            model_mode = (
-                "bs_roformer_dereverb_gpu" if mode == "dereverb_clean_inst" else "bs_roformer_gpu"
-            )
+            if mode == "four_stem":
+                model_mode = "bs_roformer_htdemucs_gpu"
+                checkpoint_label = f"{MODAL_ROFORMER_VOCAL_CKPT} + {MODAL_HTDEMUCS_FT_CKPT}"
+            elif mode == "dereverb_clean_inst":
+                model_mode = "bs_roformer_dereverb_gpu"
+                checkpoint_label = MODAL_ROFORMER_VOCAL_CKPT
+            else:
+                model_mode = "bs_roformer_gpu"
+                checkpoint_label = MODAL_ROFORMER_VOCAL_CKPT
             fallback_reason = None
         else:
+            reason = fallback_reason or "roformer_unavailable"
+            roformer_cache = resolved_cache_dir / "roformer"
+            if strict_neural:
+                raise StrictNeuralExecutionError(
+                    f"Strict Neural Mode blocked Mid/Side stem fallback for mode='{mode}' "
+                    f"(reason={reason}). Expected cached checkpoints in '{roformer_cache}' "
+                    f"({MODAL_ROFORMER_VOCAL_CKPT} / {MODAL_HTDEMUCS_FT_CKPT}). "
+                    "Run GitHub Actions workflow 'Warmup Modal Model Weights' "
+                    "(.github/workflows/warmup_modal_weights.yml) or disable Strict Neural Mode."
+                )
+
+            is_fallback = True
+            fallback_reason = reason
+            checkpoint_label = ""
             stem_files = _dsp_midside_stem_separation_fallback(
                 stereo,
                 sample_rate,
@@ -1338,6 +1745,7 @@ def execute_modal_stem_separation(
                         "separation_mode": mode,
                         "stem": stem_label,
                         "model_mode": model_mode,
+                        "is_fallback": str(is_fallback).lower(),
                     },
                 )
                 stems_b2_keys[stem_label] = uploaded
@@ -1350,12 +1758,14 @@ def execute_modal_stem_separation(
                 "engine_used": "stem_lab_roformer",
                 "separation_mode": mode,
                 "model_mode": model_mode,
+                "is_fallback": str(is_fallback).lower(),
             },
         )
         elapsed_sec = round(time.monotonic() - total_start, 3)
         _log_progress(
             "roformer_done",
-            f"mode={model_mode} stems={sorted(stems_b2_keys)} elapsed={elapsed_sec:.2f}s",
+            f"mode={model_mode} is_fallback={is_fallback} stems={sorted(stems_b2_keys)} "
+            f"elapsed={elapsed_sec:.2f}s",
         )
         return {
             "engine_used": "stem_lab_roformer",
@@ -1365,6 +1775,8 @@ def execute_modal_stem_separation(
             "clean_instrumental_b2_key": stems_b2_keys.get("instrumental", ""),
             "vocals_b2_key": stems_b2_keys.get("vocals", ""),
             "model_mode": model_mode,
+            "checkpoint": checkpoint_label,
+            "is_fallback": is_fallback,
             "fallback_reason": fallback_reason,
             "duration_sec": duration_sec,
             "sample_rate": sample_rate,
@@ -1592,13 +2004,17 @@ def execute_modal_inpaint(
         cache_after = _snapshot_cache_state(resolved_cache_dir)
         volume_committed = _commit_volume_if_updated(volume, cache_before, cache_after)
 
+        is_fallback = False
         if used_neural and output_wav.is_file() and output_wav.stat().st_size > 0:
             model_mode = "stable_audio_3_gpu"
             out_info = sf.info(str(output_wav))
             out_sr = int(out_info.samplerate)
             duration_sec = round(float(out_info.duration), 3)
             fallback_reason = None
+            checkpoint_label = "stable-audio-3"
         else:
+            is_fallback = True
+            checkpoint_label = ""
             bridged = _dsp_spectral_bridge_inpaint(
                 stereo,
                 sample_rate,
@@ -1620,12 +2036,14 @@ def execute_modal_inpaint(
                 "inpaint_start_sec": f"{start_s:g}",
                 "inpaint_end_sec": f"{end_s:g}",
                 "model_mode": model_mode,
+                "is_fallback": str(is_fallback).lower(),
             },
         )
         elapsed_sec = round(time.monotonic() - total_start, 3)
         _log_progress(
             "inpaint_done",
-            f"mode={model_mode} window=[{start_s:.2f}s, {end_s:.2f}s] elapsed={elapsed_sec:.2f}s",
+            f"mode={model_mode} is_fallback={is_fallback} window=[{start_s:.2f}s, {end_s:.2f}s] "
+            f"elapsed={elapsed_sec:.2f}s",
         )
         return {
             "engine_used": "stable_audio_3_inpaint",
@@ -1633,6 +2051,8 @@ def execute_modal_inpaint(
             "inpaint_end_sec": round(end_s, 3),
             "b2_output_key": uploaded_key,
             "model_mode": model_mode,
+            "checkpoint": checkpoint_label,
+            "is_fallback": is_fallback,
             "fallback_reason": fallback_reason,
             "duration_sec": duration_sec,
             "sample_rate": out_sr,
@@ -1646,12 +2066,186 @@ def execute_modal_inpaint(
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def inspect_model_cache_inventory(
+    cache_dir: Path | None = None,
+    *,
+    last_warmup_target: str | None = None,
+    updated_utc: str | None = None,
+) -> dict[str, Any]:
+    """Scan `/models_cache` directories + `/models_cache/loras` and return JSON inventory."""
+    root = cache_dir if cache_dir is not None else Path(MODAL_MODELS_CACHE_MOUNT)
+    ts = updated_utc or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    model_specs = {
+        "roformer": {
+            "label": "BS-RoFormer + HTDemucs FT",
+            "path": root / "roformer",
+            "checkpoints": [
+                MODAL_ROFORMER_VOCAL_CKPT,
+                MODAL_ROFORMER_DEREVERB_CKPT,
+                MODAL_HTDEMUCS_FT_CKPT,
+            ],
+        },
+        "ace_step_xl_turbo": {
+            "label": "ACE-Step 1.5 XL Turbo",
+            "path": root / "acestep-v15-xl-turbo",
+            "repo_id": MODAL_ACE_STEP_XL_TURBO_REPO,
+        },
+        "ace_music_v1_flash": {
+            "label": "ACE-Music V1 Flash",
+            "path": root / "ace-music-v1-flash",
+            "repo_id": MODAL_ACE_MUSIC_FLASH_REPO,
+        },
+        "mrt3": {
+            "label": "Magenta RT3",
+            "path": root / "mrt3",
+            "repo_id": MODAL_MRT3_REPO,
+        },
+    }
+
+    models_inventory: dict[str, Any] = {}
+    total_bytes = 0
+    for key, spec in model_specs.items():
+        path = spec["path"]
+        assert isinstance(path, Path)
+        file_count, byte_count = _snapshot_cache_state(path)
+        total_bytes += byte_count
+        models_inventory[key] = {
+            "label": spec["label"],
+            "cache_dir": str(path),
+            "cached": file_count > 0,
+            "file_count": file_count,
+            "size_gb": round(byte_count / (1024.0**3), 4),
+        }
+        if "repo_id" in spec:
+            models_inventory[key]["repo_id"] = spec["repo_id"]
+        if "checkpoints" in spec:
+            models_inventory[key]["checkpoints"] = spec["checkpoints"]
+
+    loras_dir = root / "loras"
+    loras: list[dict[str, Any]] = []
+    if loras_dir.is_dir():
+        for item in sorted(loras_dir.iterdir(), key=lambda p: p.name.lower()):
+            if item.is_file() and item.suffix.lower() == ".safetensors":
+                sz = item.stat().st_size
+                total_bytes += sz
+                loras.append(
+                    {
+                        "name": item.stem,
+                        "filename": item.name,
+                        "size_mb": round(sz / (1024.0**2), 3),
+                    }
+                )
+
+    return {
+        "schema_version": "1.0",
+        "updated_utc": ts,
+        "cache_mount": str(root),
+        "last_warmup_target": last_warmup_target,
+        "total_size_gb": round(total_bytes / (1024.0**3), 4),
+        "models": models_inventory,
+        "loras": loras,
+    }
+
+
+def execute_modal_warmup_weights(
+    target: str = "roformer",
+    *,
+    hf_token: str | None = None,
+    cache_dir: Path | None = None,
+    volume: Any = None,
+    hf_downloader: Callable[[str, Path, str | None], None] | None = None,
+    roformer_loader: Callable[[Path, str], None] | None = None,
+) -> dict[str, Any]:
+    """Download requested neural checkpoints into `/models_cache`, commit volume, return status."""
+    cleaned_target = (target or "roformer").strip().lower()
+    if cleaned_target not in MODAL_WARMUP_TARGETS:
+        raise ValueError(
+            f"Unsupported warmup target '{target}'; expected one of {MODAL_WARMUP_TARGETS}"
+        )
+
+    resolved_cache_dir = cache_dir if cache_dir is not None else Path(MODAL_MODELS_CACHE_MOUNT)
+    resolved_cache_dir.mkdir(parents=True, exist_ok=True)
+    (resolved_cache_dir / "loras").mkdir(parents=True, exist_ok=True)
+    token = (hf_token or os.environ.get("HF_TOKEN") or "").strip() or None
+
+    targets_to_run = (
+        ("roformer", "ace_step_xl_turbo", "ace_music_v1_flash", "mrt3")
+        if cleaned_target == "all_core"
+        else (cleaned_target,)
+    )
+    _log_progress("warmup_start", f"target={cleaned_target} targets={list(targets_to_run)}")
+    results: dict[str, str] = {}
+
+    def _default_hf_download(repo_id: str, dest: Path, auth_token: str | None) -> None:
+        hf_hub: Any = importlib.import_module("huggingface_hub")
+        dest.mkdir(parents=True, exist_ok=True)
+        hf_hub.snapshot_download(
+            repo_id=repo_id,
+            local_dir=str(dest),
+            token=auth_token,
+        )
+
+    def _default_roformer_load(model_dir: Path, ckpt_name: str) -> None:
+        sep_mod: Any = importlib.import_module("audio_separator.separator")
+        separator_cls: Any = sep_mod.Separator
+        model_dir.mkdir(parents=True, exist_ok=True)
+        sep = separator_cls(model_file_dir=str(model_dir), output_format="WAV", sample_rate=48000)
+        sep.load_model(model_filename=ckpt_name)
+
+    dl_fn = hf_downloader if hf_downloader is not None else _default_hf_download
+    rof_fn = roformer_loader if roformer_loader is not None else _default_roformer_load
+
+    for item in targets_to_run:
+        if item == "roformer":
+            roformer_dir = resolved_cache_dir / "roformer"
+            roformer_dir.mkdir(parents=True, exist_ok=True)
+            for ckpt in (
+                MODAL_ROFORMER_VOCAL_CKPT,
+                MODAL_ROFORMER_DEREVERB_CKPT,
+                MODAL_HTDEMUCS_FT_CKPT,
+            ):
+                _log_progress("warmup_roformer", f"Loading checkpoint '{ckpt}' into {roformer_dir}")
+                rof_fn(roformer_dir, ckpt)
+            results["roformer"] = "cached"
+        elif item == "ace_step_xl_turbo":
+            dest = resolved_cache_dir / "acestep-v15-xl-turbo"
+            _log_progress("warmup_hf", f"Downloading {MODAL_ACE_STEP_XL_TURBO_REPO} -> {dest}")
+            dl_fn(MODAL_ACE_STEP_XL_TURBO_REPO, dest, token)
+            results["ace_step_xl_turbo"] = "cached"
+        elif item == "ace_music_v1_flash":
+            dest = resolved_cache_dir / "ace-music-v1-flash"
+            _log_progress("warmup_hf", f"Downloading {MODAL_ACE_MUSIC_FLASH_REPO} -> {dest}")
+            dl_fn(MODAL_ACE_MUSIC_FLASH_REPO, dest, token)
+            results["ace_music_v1_flash"] = "cached"
+        elif item == "mrt3":
+            dest = resolved_cache_dir / "mrt3"
+            _log_progress("warmup_hf", f"Downloading {MODAL_MRT3_REPO} -> {dest}")
+            dl_fn(MODAL_MRT3_REPO, dest, token)
+            results["mrt3"] = "cached"
+
+    commit_fn = getattr(volume, "commit", None)
+    volume_committed = False
+    if callable(commit_fn):
+        commit_fn()
+        volume_committed = True
+        _log_progress("warmup_commit", "Committed /models_cache Volume v2 after weight warmup.")
+
+    inventory = inspect_model_cache_inventory(
+        resolved_cache_dir,
+        last_warmup_target=cleaned_target,
+    )
+    inventory["warmup_results"] = results
+    inventory["volume_committed"] = volume_committed
+    return inventory
+
+
 _DEPLOY_SPEC = build_modal_deploy_spec()
 _SURGERY_DEPLOY_SPEC = build_modal_surgery_deploy_spec()
 
 
 def _build_modal_surgery_image() -> Any:
-    """Build isolated Pass 4 GPU image (`surgery_image`) without altering cached synth layers."""
+    """Build isolated Pass 4/5 GPU image (`surgery_image`) with audio-separator[gpu] & HF stack."""
     if modal is None:  # pragma: no cover - CPU/hub environment without `modal`
         return None
 
@@ -1688,6 +2282,7 @@ def _build_modal_runtime_objects() -> tuple[Any, Any, Any]:
         .apt_install("ffmpeg", "rubberband-cli", "libsndfile1")
         .pip_install(*MODAL_BASE_PIP_PACKAGES)
         .pip_install(*MODAL_EXTRA_PIP_PACKAGES)
+        .pip_install(*MODAL_NEURAL_PIP_PACKAGES)
         .add_local_python_source("packages")
     )
     config_dir = DEFAULT_COMPUTE_POLICY_PATH.parent
@@ -1710,8 +2305,12 @@ def _synthesize_remix_entrypoint(
     conditioning: dict[str, Any] | None = None,
     engine: str | None = None,
     retake_at_sec: float | None = None,
+    strict_neural: bool = True,
+    remix_strength: float = 0.65,
+    lora_adapter_name: str = "",
+    lora_scale: float = 0.75,
 ) -> dict[str, Any]:
-    """Global-scope Modal GPU entrypoint for ACE-Music v1 Flash / ACE-Step 1.5 XL / club DSP."""
+    """Global-scope Modal GPU entrypoint for ACE-Step 1.5 XL Turbo / ACE-Music V1 Flash."""
     return execute_modal_synthesis(
         synthesis_request,
         b2_source_key=b2_source_key,
@@ -1720,6 +2319,10 @@ def _synthesize_remix_entrypoint(
         conditioning=conditioning,
         engine=engine,
         retake_at_sec=retake_at_sec,
+        strict_neural=strict_neural,
+        remix_strength=remix_strength,
+        lora_adapter_name=lora_adapter_name,
+        lora_scale=lora_scale,
         cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
         volume=models_volume,
     )
@@ -1730,12 +2333,14 @@ def _separate_stems_roformer_entrypoint(
     b2_output_prefix: str,
     separation_mode: str = "four_stem",
     b2_config: dict[str, str] | None = None,
+    strict_neural: bool = True,
 ) -> dict[str, Any]:
-    """Global-scope Modal GPU entrypoint for Pass 4 BS-RoFormer stem separation."""
+    """Global-scope Modal GPU entrypoint for BS-RoFormer + HTDemucs FT stem separation."""
     return execute_modal_stem_separation(
         b2_source_key=b2_source_key,
         b2_output_prefix=b2_output_prefix,
         separation_mode=separation_mode,
+        strict_neural=strict_neural,
         b2_config=b2_config,
         cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
         volume=models_volume,
@@ -1765,6 +2370,19 @@ def _inpaint_stable_audio_entrypoint(
     )
 
 
+def _warmup_model_weights_entrypoint(
+    target: str = "roformer",
+    hf_token: str | None = None,
+) -> dict[str, Any]:
+    """Global-scope Modal GPU entrypoint populating `/models_cache` Volume v2 checkpoints."""
+    return execute_modal_warmup_weights(
+        target=target,
+        hf_token=hf_token,
+        cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
+        volume=models_volume,
+    )
+
+
 class _AudioSurgerySnapshotWorkerImpl:
     """Memory-snapshot-ready Modal worker class hydrating CPU modules/policy on snap=True."""
 
@@ -1779,12 +2397,14 @@ class _AudioSurgerySnapshotWorkerImpl:
         b2_output_prefix: str,
         separation_mode: str = "four_stem",
         b2_config: dict[str, str] | None = None,
+        strict_neural: bool = True,
     ) -> dict[str, Any]:
         return _separate_stems_roformer_entrypoint(
             b2_source_key=b2_source_key,
             b2_output_prefix=b2_output_prefix,
             separation_mode=separation_mode,
             b2_config=b2_config,
+            strict_neural=strict_neural,
         )
 
     def run_inpaint_stable_audio(
@@ -1815,6 +2435,7 @@ surgery_image: Any
 synthesize_remix: Any
 separate_stems_roformer: Any
 inpaint_stable_audio: Any
+warmup_model_weights: Any
 AudioSurgeryWorker: Any
 
 app, models_volume, modal_image = _build_modal_runtime_objects()
@@ -1864,6 +2485,17 @@ if (
         enable_memory_snapshot=_SURGERY_DEPLOY_SPEC["enable_memory_snapshot"],
     )(_inpaint_stable_audio_entrypoint)
 
+    warmup_model_weights = app.function(
+        name=MODAL_WARMUP_FUNCTION_NAME,
+        image=surgery_image,
+        gpu=_SURGERY_DEPLOY_SPEC["gpu"],
+        scaledown_window=_SURGERY_DEPLOY_SPEC["scaledown_window"],
+        max_containers=_SURGERY_DEPLOY_SPEC["max_containers"],
+        volumes={_SURGERY_DEPLOY_SPEC["volume_mount"]: models_volume},
+        timeout=_SURGERY_DEPLOY_SPEC["timeout"],
+        startup_timeout=_SURGERY_DEPLOY_SPEC["startup_timeout"],
+    )(_warmup_model_weights_entrypoint)
+
     @app.cls(
         image=surgery_image,
         gpu=_SURGERY_DEPLOY_SPEC["gpu"],
@@ -1886,12 +2518,14 @@ if (
             b2_output_prefix: str,
             separation_mode: str = "four_stem",
             b2_config: dict[str, str] | None = None,
+            strict_neural: bool = True,
         ) -> dict[str, Any]:
             return self.run_separate_stems(
                 b2_source_key=b2_source_key,
                 b2_output_prefix=b2_output_prefix,
                 separation_mode=separation_mode,
                 b2_config=b2_config,
+                strict_neural=strict_neural,
             )
 
         @modal.method()  # type: ignore[untyped-decorator]
@@ -1919,4 +2553,56 @@ if (
 else:  # pragma: no cover - CPU/hub fallback when `modal` SDK is absent
     separate_stems_roformer = _separate_stems_roformer_entrypoint
     inpaint_stable_audio = _inpaint_stable_audio_entrypoint
+    warmup_model_weights = _warmup_model_weights_entrypoint
     AudioSurgeryWorker = _AudioSurgerySnapshotWorkerImpl
+
+
+def run_remote_warmup_cli(
+    target: str,
+    *,
+    output_path: Path = Path("docs/model_cache_status.json"),
+    hf_token: str | None = None,
+) -> dict[str, Any]:
+    """Invoke deployed `audio-swarm-synth.warmup_model_weights` and persist JSON inventory."""
+    if modal is None:
+        raise RuntimeError("modal SDK is required to invoke remote warmup_model_weights")
+    remote_fn = modal.Function.from_name(MODAL_APP_NAME, MODAL_WARMUP_FUNCTION_NAME)
+    result: dict[str, Any] = dict(
+        remote_fn.remote(
+            target=target,
+            hf_token=(hf_token or os.environ.get("HF_TOKEN") or "").strip() or None,
+        )
+    )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    return result
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entrypoint for `.github/workflows/warmup_modal_weights.yml`."""
+    parser = argparse.ArgumentParser(description="Audio-swarm Modal GPU Worker CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+    warmup_p = sub.add_parser("warmup", help="Warm up neural model weights on Modal /models_cache")
+    warmup_p.add_argument(
+        "--target",
+        default="roformer",
+        choices=list(MODAL_WARMUP_TARGETS),
+    )
+    warmup_p.add_argument("--output-path", default="docs/model_cache_status.json")
+    args = parser.parse_args(list(argv) if argv is not None else None)
+
+    if args.command == "warmup":
+        inventory = run_remote_warmup_cli(
+            target=str(args.target),
+            output_path=Path(str(args.output_path)),
+        )
+        print(
+            f"Warmed up Modal weights target={args.target}: "
+            f"total_size_gb={inventory.get('total_size_gb', 0.0)}"
+        )
+        return 0
+    return 1
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main(sys.argv[1:]))

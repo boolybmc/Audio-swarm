@@ -98,6 +98,7 @@ from packages.workers import (
     MODAL_ROFORMER_FUNCTION_NAME,
     MODAL_SYNTH_FUNCTION_NAME,
     ModalWorkerConfig,
+    StrictNeuralExecutionError,
     build_manual_colab_bundle,
     load_modal_credentials_from_env,
     load_modal_policy,
@@ -112,6 +113,8 @@ _SECRET_ENV_KEYS: tuple[str, ...] = (
     "B2_ACCESS_KEY_ID",
     "B2_APP_KEY",
     "B2_APPLICATION_KEY",
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
     "GEMINI_API_KEY",
     "GOOGLE_API_KEY",
     "GDRIVE_CLIENT_ID",
@@ -119,6 +122,7 @@ _SECRET_ENV_KEYS: tuple[str, ...] = (
     "GDRIVE_REFRESH_TOKEN",
     "MODAL_TOKEN_ID",
     "MODAL_TOKEN_SECRET",
+    "HF_TOKEN",
     "CF_ACCESS_CLIENT_SECRET",
 )
 _DRIVE_FILE_URL_RE = re.compile(r"/file/d/([A-Za-z0-9_-]+)")
@@ -198,23 +202,132 @@ def _parse_optional_retake_sec(raw: float | int | str | None) -> float | None:
     return round(parsed, 3)
 
 
+def _parse_clamped_float(
+    raw: float | int | str | None,
+    *,
+    default: float,
+    min_value: float,
+    max_value: float,
+) -> float:
+    """Parse optional float string/number and clamp cleanly to [min_value, max_value]."""
+    if raw is None:
+        return default
+    if isinstance(raw, str):
+        cleaned = raw.strip()
+        if not cleaned:
+            return default
+        parsed = float(cleaned)
+    else:
+        parsed = float(raw)
+    if not np.isfinite(parsed):
+        return default
+    return round(max(min_value, min(max_value, parsed)), 3)
+
+
+def build_neural_execution_telemetry(
+    *,
+    mode: Literal["neural", "dsp_only", "fallback"],
+    is_fallback: bool,
+    checkpoint: str = "",
+    fallback_reason: str | None = None,
+    remix_strength: float = 0.65,
+    lora_adapter_name: str | None = None,
+) -> dict[str, Any]:
+    """Build honest `neural_execution` telemetry payload for `SUMMARY.md` & `latest_status.json`."""
+    cleaned_lora = (lora_adapter_name or "").strip() or None
+    return {
+        "mode": mode,
+        "is_fallback": bool(is_fallback),
+        "checkpoint": str(checkpoint or ""),
+        "fallback_reason": (fallback_reason.strip() if fallback_reason else None),
+        "remix_strength": round(float(remix_strength), 3),
+        "lora_adapter_name": cleaned_lora,
+    }
+
+
+def compute_free_tier_telemetry(
+    runs: Sequence[Mapping[str, Any]],
+    *,
+    staging_provider: str = "backblaze_b2",
+    modal_soft_cap_usd: float = 28.0,
+    reference_utc: str | None = None,
+) -> dict[str, Any]:
+    """Aggregate month-to-date $0/month free-tier estimates from `docs/run_history.json`."""
+    ref_ts = reference_utc or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    month_prefix = ref_ts[:7]
+
+    modal_est_spend = 0.0
+    runs_mtd = 0
+    staged_mb_mtd = 0.0
+    egress_mb_mtd = 0.0
+    egress_warn = False
+
+    # Modal L4 nominal credit rate (~$0.80/hr = $0.000222/sec against $30/mo free credit)
+    l4_usd_per_sec = 0.80 / 3600.0
+
+    for run in runs:
+        ts = str(run.get("updated_utc") or "")
+        if ts and not ts.startswith(month_prefix):
+            continue
+        runs_mtd += 1
+        est_cost = float(run.get("estimated_cost_usd") or 0.0)
+        ns = run.get("neural_synthesis") or {}
+        if isinstance(ns, Mapping) and str(ns.get("status") or "") == "completed":
+            elapsed_s = float(ns.get("elapsed_sec") or 0.0)
+            if elapsed_s > 0.0 and str(run.get("compute_tier") or "").startswith("modal_"):
+                est_cost = max(est_cost, elapsed_s * l4_usd_per_sec)
+        modal_est_spend += max(0.0, est_cost)
+
+        b2_guard = run.get("b2_egress_guard") or {}
+        if isinstance(b2_guard, Mapping):
+            staged_mb_mtd += max(0.0, float(b2_guard.get("staged_mb_this_run") or 0.0))
+            egress_mb_mtd += max(0.0, float(b2_guard.get("egress_mb_this_run") or 0.0))
+            if str(b2_guard.get("status") or "") == "warn":
+                egress_warn = True
+
+    if staging_provider == "cloudflare_r2":
+        b2_egress_warning = False
+    else:
+        b2_egress_warning = egress_warn or (
+            staged_mb_mtd > 0.0 and egress_mb_mtd > staged_mb_mtd * 2.5
+        )
+
+    return {
+        "month_utc": month_prefix,
+        "modal_est_spend_usd": round(modal_est_spend, 4),
+        "modal_soft_cap_usd": round(float(modal_soft_cap_usd), 2),
+        "github_actions_runs_mtd": runs_mtd,
+        "b2_staged_mb_mtd": round(staged_mb_mtd, 3),
+        "b2_egress_mb_mtd": round(egress_mb_mtd, 3),
+        "b2_egress_warning": b2_egress_warning,
+        "staging_provider": staging_provider,
+    }
+
+
 def _build_b2_egress_guard(
     *,
     staged_bytes: int = 0,
     egress_bytes: int = 0,
+    staging_provider: str = "backblaze_b2",
 ) -> dict[str, Any]:
-    """Build lightweight B2 3x-storage free-tier egress guard telemetry for `latest_status.json`."""
+    """Build lightweight B2/R2 free-tier egress guard telemetry for `latest_status.json`."""
     staged = max(0, int(staged_bytes))
     egress = max(0, int(egress_bytes))
     ratio = round(float(egress) / float(staged), 3) if staged > 0 else 0.0
-    status = "warn" if staged > 0 and ratio > 2.5 else "ok"
+    if staging_provider == "cloudflare_r2":
+        status = "ok"
+        rule = "cloudflare_r2_zero_egress"
+    else:
+        status = "warn" if staged > 0 and ratio > 2.5 else "ok"
+        rule = "3x_stored_data_daily_egress"
     return {
         "staged_bytes_this_run": staged,
         "egress_bytes_this_run": egress,
         "staged_mb_this_run": round(staged / (1024.0 * 1024.0), 3),
         "egress_mb_this_run": round(egress / (1024.0 * 1024.0), 3),
         "egress_to_storage_ratio": ratio,
-        "free_tier_rule": "3x_stored_data_daily_egress",
+        "free_tier_rule": rule,
+        "staging_provider": staging_provider,
         "status": status,
     }
 
@@ -283,6 +396,7 @@ class LiveReadinessReport:
     missing_neon_vars: tuple[str, ...] = ()
     missing_gemini_vars: tuple[str, ...] = ()
     missing_modal_vars: tuple[str, ...] = ()
+    staging_provider: str = "backblaze_b2"
 
     @property
     def core_live_ready(self) -> bool:
@@ -409,16 +523,25 @@ def inspect_live_readiness(env: Mapping[str, str] | None = None) -> LiveReadines
         if not (source.get(key) or "").strip()
     )
 
-    missing_b2_list: list[str] = []
-    if not (source.get("B2_ENDPOINT_URL") or "").strip():
-        missing_b2_list.append("B2_ENDPOINT_URL")
-    if not (source.get("B2_BUCKET_NAME") or "").strip():
-        missing_b2_list.append("B2_BUCKET_NAME")
-    if not (source.get("B2_KEY_ID") or source.get("B2_ACCESS_KEY_ID") or "").strip():
-        missing_b2_list.append("B2_KEY_ID")
-    if not (source.get("B2_APP_KEY") or source.get("B2_APPLICATION_KEY") or "").strip():
-        missing_b2_list.append("B2_APP_KEY")
-    missing_b2 = tuple(missing_b2_list)
+    r2_ready = all(
+        bool((source.get(key) or "").strip())
+        for key in ("R2_ENDPOINT_URL", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME")
+    )
+    if r2_ready:
+        missing_b2: tuple[str, ...] = ()
+        staging_provider = "cloudflare_r2"
+    else:
+        missing_b2_list: list[str] = []
+        if not (source.get("B2_ENDPOINT_URL") or "").strip():
+            missing_b2_list.append("B2_ENDPOINT_URL")
+        if not (source.get("B2_BUCKET_NAME") or "").strip():
+            missing_b2_list.append("B2_BUCKET_NAME")
+        if not (source.get("B2_KEY_ID") or source.get("B2_ACCESS_KEY_ID") or "").strip():
+            missing_b2_list.append("B2_KEY_ID")
+        if not (source.get("B2_APP_KEY") or source.get("B2_APPLICATION_KEY") or "").strip():
+            missing_b2_list.append("B2_APP_KEY")
+        missing_b2 = tuple(missing_b2_list)
+        staging_provider = "backblaze_b2"
 
     missing_neon = (
         ()
@@ -447,6 +570,7 @@ def inspect_live_readiness(env: Mapping[str, str] | None = None) -> LiveReadines
         missing_neon_vars=missing_neon,
         missing_gemini_vars=missing_gemini,
         missing_modal_vars=missing_modal,
+        staging_provider=staging_provider,
     )
 
 
@@ -721,6 +845,8 @@ def render_summary_markdown(
     execution_mode: str | None = None,
     live_readiness: str | None = None,
     neural_synthesis_note: str | None = None,
+    neural_execution: Mapping[str, Any] | None = None,
+    batch_id: str | None = None,
     gemini_critic_fallback_note: str | None = None,
     sound_cluster: Mapping[str, Any] | None = None,
     retake_at_sec: float | None = None,
@@ -759,6 +885,23 @@ def render_summary_markdown(
 
     if neural_synthesis_note:
         lines.append(f"- **Neural Synthesis:** {neural_synthesis_note}")
+
+    if neural_execution is not None:
+        lines.append(
+            f"- **Neural Execution Mode:** `{neural_execution.get('mode', 'dsp_only')}` "
+            f"(is_fallback=`{bool(neural_execution.get('is_fallback'))}`, "
+            f"remix_strength=`{neural_execution.get('remix_strength', 0.65)}`)"
+        )
+        if neural_execution.get("checkpoint"):
+            lines.append(f"- **Neural Checkpoint:** `{neural_execution['checkpoint']}`")
+        if neural_execution.get("lora_adapter_name"):
+            lines.append(f"- **LoRA Adapter:** `{neural_execution['lora_adapter_name']}`")
+        if neural_execution.get("fallback_reason"):
+            safe_fb = str(neural_execution["fallback_reason"]).replace("`", "'")
+            lines.append(f"- **Neural Fallback Reason:** `{safe_fb}`")
+
+    if batch_id:
+        lines.append(f"- **Batch ID:** `{batch_id}`")
 
     if retake_at_sec is not None:
         lines.append(f"- **Retake At (sec):** `{retake_at_sec:g}s`")
@@ -978,7 +1121,11 @@ def build_telemetry_payload(
     neural_synthesis_status: str | None = None,
     neural_synthesis_mode: str | None = None,
     neural_synthesis_gpu: str | None = None,
+    neural_synthesis_elapsed_sec: float | None = None,
     neural_synthesis_note: str | None = None,
+    neural_execution: Mapping[str, Any] | None = None,
+    batch_id: str | None = None,
+    staging_provider: str | None = None,
     gemini_critic_fallback_note: str | None = None,
     sound_cluster: Mapping[str, Any] | None = None,
     retake_at_sec: float | None = None,
@@ -1095,9 +1242,50 @@ def build_telemetry_payload(
             "engine": resolved_engine_used,
             "model_mode": neural_synthesis_mode or artifacts.get("synth_model_mode"),
             "gpu_type": neural_synthesis_gpu or artifacts.get("synth_gpu_type"),
+            "elapsed_sec": (
+                round(float(neural_synthesis_elapsed_sec), 3)
+                if neural_synthesis_elapsed_sec is not None
+                else None
+            ),
             "retake_at_sec": retake_at_sec,
             "note": neural_synthesis_note,
         },
+        "neural_execution": (
+            dict(neural_execution)
+            if neural_execution is not None
+            else build_neural_execution_telemetry(
+                mode=(
+                    "dsp_only"
+                    if resolved_engine_used in ("dsp_master_only", "symbolic_music_skill")
+                    else (
+                        "fallback"
+                        if (
+                            neural_synthesis_status == "fallback"
+                            or _infer_neural_synthesis_status(neural_synthesis_note) == "fallback"
+                        )
+                        else "dsp_only"
+                    )
+                ),
+                is_fallback=(
+                    neural_synthesis_status == "fallback"
+                    or _infer_neural_synthesis_status(neural_synthesis_note) == "fallback"
+                ),
+                checkpoint="",
+                fallback_reason=(
+                    neural_synthesis_note
+                    if (
+                        neural_synthesis_status == "fallback"
+                        or _infer_neural_synthesis_status(neural_synthesis_note) == "fallback"
+                    )
+                    else None
+                ),
+            )
+        ),
+        "batch_id": (batch_id.strip() if batch_id else None),
+        "staging_provider": (
+            staging_provider
+            or (readiness.staging_provider if readiness is not None else "backblaze_b2")
+        ),
         "retake_at_sec": retake_at_sec,
         "sound_cluster": dict(sound_cluster) if sound_cluster is not None else None,
         "hotcues": [dict(c) for c in hotcues] if hotcues else [],
@@ -1136,9 +1324,6 @@ def write_telemetry_json(
     """Persist `docs/latest_status.json` and prepend/trim `docs/run_history.json` (last 15)."""
     clean_payload = _redact_secrets_recursive(dict(payload), env)
 
-    latest_status_path.parent.mkdir(parents=True, exist_ok=True)
-    latest_status_path.write_text(json.dumps(clean_payload, indent=2) + "\n", encoding="utf-8")
-
     prior_runs: list[dict[str, Any]] = []
     if run_history_path.is_file():
         with contextlib.suppress(Exception):
@@ -1152,7 +1337,19 @@ def write_telemetry_json(
     deduped = [
         r for r in prior_runs if not current_job_id or str(r.get("job_id")) != current_job_id
     ]
-    updated_runs = [clean_payload, *deduped][: max(1, int(max_entries))]
+    all_runs_for_mtd = [clean_payload, *deduped]
+    staging_provider = str(clean_payload.get("staging_provider") or "backblaze_b2")
+    clean_payload["free_tier_telemetry"] = compute_free_tier_telemetry(
+        all_runs_for_mtd,
+        staging_provider=staging_provider,
+        modal_soft_cap_usd=load_modal_policy().soft_cap_usd,
+        reference_utc=str(clean_payload.get("updated_utc") or "") or None,
+    )
+
+    latest_status_path.parent.mkdir(parents=True, exist_ok=True)
+    latest_status_path.write_text(json.dumps(clean_payload, indent=2) + "\n", encoding="utf-8")
+
+    updated_runs = all_runs_for_mtd[: max(1, int(max_entries))]
 
     history_doc: dict[str, Any] = {
         "schema_version": "1.0",
@@ -1188,6 +1385,9 @@ def run_orchestrated_job(
     live_readiness: str | None = None,
     readiness_report: LiveReadinessReport | None = None,
     neural_synthesis_note: str | None = None,
+    neural_execution: Mapping[str, Any] | None = None,
+    batch_id: str | None = None,
+    staging_provider: str | None = None,
     sound_cluster: Mapping[str, Any] | None = None,
     retake_at_sec: float | None = None,
     hotcues: Sequence[Mapping[str, Any]] | None = None,
@@ -1307,6 +1507,8 @@ def run_orchestrated_job(
         execution_mode=execution_mode,
         live_readiness=live_readiness,
         neural_synthesis_note=neural_synthesis_note,
+        neural_execution=neural_execution,
+        batch_id=batch_id,
         sound_cluster=sound_cluster,
         retake_at_sec=retake_at_sec,
         hotcues=hotcues,
@@ -1340,6 +1542,9 @@ def run_orchestrated_job(
             tutorial_youtube_url=tutorial_youtube_url,
             flow_music_source_url=flow_music_source_url,
             neural_synthesis_note=neural_synthesis_note,
+            neural_execution=neural_execution,
+            batch_id=batch_id,
+            staging_provider=staging_provider,
             sound_cluster=sound_cluster,
             retake_at_sec=retake_at_sec,
             hotcues=hotcues,
@@ -1395,7 +1600,11 @@ def _write_failure_summary(
     neural_synthesis_status: str | None = None,
     neural_synthesis_mode: str | None = None,
     neural_synthesis_gpu: str | None = None,
+    neural_synthesis_elapsed_sec: float | None = None,
     neural_synthesis_note: str | None = None,
+    neural_execution: Mapping[str, Any] | None = None,
+    batch_id: str | None = None,
+    staging_provider: str | None = None,
     gemini_critic_fallback_note: str | None = None,
     sound_cluster: Mapping[str, Any] | None = None,
     retake_at_sec: float | None = None,
@@ -1424,6 +1633,8 @@ def _write_failure_summary(
         execution_mode=execution_mode,
         live_readiness=live_readiness,
         neural_synthesis_note=neural_synthesis_note,
+        neural_execution=neural_execution,
+        batch_id=batch_id,
         gemini_critic_fallback_note=gemini_critic_fallback_note,
         sound_cluster=sound_cluster,
         retake_at_sec=retake_at_sec,
@@ -1458,7 +1669,11 @@ def _write_failure_summary(
         neural_synthesis_status=neural_synthesis_status,
         neural_synthesis_mode=neural_synthesis_mode,
         neural_synthesis_gpu=neural_synthesis_gpu,
+        neural_synthesis_elapsed_sec=neural_synthesis_elapsed_sec,
         neural_synthesis_note=neural_synthesis_note,
+        neural_execution=neural_execution,
+        batch_id=batch_id,
+        staging_provider=staging_provider,
         gemini_critic_fallback_note=gemini_critic_fallback_note,
         sound_cluster=sound_cluster,
         retake_at_sec=retake_at_sec,
@@ -1574,6 +1789,10 @@ def _invoke_modal_synthesize_remix(
     conditioning: dict[str, Any],
     engine: str | None = None,
     retake_at_sec: float | None = None,
+    strict_neural: bool = True,
+    remix_strength: float = 0.65,
+    lora_adapter_name: str = "",
+    lora_scale: float = 0.75,
     env: Mapping[str, str] | None = None,
     timeout_sec: float | None = None,
 ) -> Mapping[str, Any]:
@@ -1584,6 +1803,10 @@ def _invoke_modal_synthesize_remix(
         "b2_output_key": b2_output_key,
         "b2_config": b2_config,
         "conditioning": conditioning,
+        "strict_neural": bool(strict_neural),
+        "remix_strength": float(remix_strength),
+        "lora_adapter_name": lora_adapter_name,
+        "lora_scale": float(lora_scale),
     }
     if engine:
         call_kwargs["engine"] = engine
@@ -1603,6 +1826,7 @@ def _invoke_modal_separate_stems(
     b2_output_prefix: str,
     separation_mode: str,
     b2_config: dict[str, str],
+    strict_neural: bool = True,
     env: Mapping[str, str] | None = None,
     timeout_sec: float | None = None,
 ) -> Mapping[str, Any]:
@@ -1614,6 +1838,7 @@ def _invoke_modal_separate_stems(
             "b2_output_prefix": b2_output_prefix,
             "separation_mode": separation_mode,
             "b2_config": b2_config,
+            "strict_neural": bool(strict_neural),
         },
         env=env,
         timeout_sec=timeout_sec,
@@ -1659,6 +1884,10 @@ def _call_custom_modal_invoker(
     conditioning: dict[str, Any],
     engine: str,
     retake_at_sec: float | None = None,
+    strict_neural: bool = True,
+    remix_strength: float = 0.65,
+    lora_adapter_name: str = "",
+    lora_scale: float = 0.75,
 ) -> Mapping[str, Any]:
     kwargs: dict[str, Any] = {
         "synthesis_request": synthesis_request,
@@ -1674,6 +1903,14 @@ def _call_custom_modal_invoker(
             kwargs["engine"] = engine
         if retake_at_sec is not None and ("retake_at_sec" in sig.parameters or has_var_kw):
             kwargs["retake_at_sec"] = retake_at_sec
+        if "strict_neural" in sig.parameters or has_var_kw:
+            kwargs["strict_neural"] = bool(strict_neural)
+        if "remix_strength" in sig.parameters or has_var_kw:
+            kwargs["remix_strength"] = float(remix_strength)
+        if "lora_adapter_name" in sig.parameters or has_var_kw:
+            kwargs["lora_adapter_name"] = lora_adapter_name
+        if "lora_scale" in sig.parameters or has_var_kw:
+            kwargs["lora_scale"] = float(lora_scale)
     except (TypeError, ValueError):
         pass
     return invoker(**kwargs)
@@ -1705,6 +1942,11 @@ def run_cli_orchestration(
     save_palette_name: str = "",
     load_palette_id: str = "",
     auto_serato_hotcues: bool = True,
+    strict_neural: bool = True,
+    remix_strength: float | str = 0.65,
+    lora_adapter_name: str = "",
+    lora_scale: float | str = 0.75,
+    batch_id: str = "",
     require_live: bool = False,
     env: Mapping[str, str] | None = None,
     drive_client: GoogleDriveBYOSClient | None = None,
@@ -1744,6 +1986,17 @@ def run_cli_orchestration(
     palette_store = SoundPaletteStore(json_path=resolved_palettes_path, env=source_env)
     cleaned_flow_url: str | None = flow_music_source_url.strip() or None
     cleaned_main_drive_id: str = main_drive_file_id.strip()
+    cleaned_lora_adapter: str = lora_adapter_name.strip()
+    cleaned_batch_id: str | None = batch_id.strip() or None
+    resolved_remix_strength = _parse_clamped_float(
+        remix_strength, default=0.65, min_value=0.15, max_value=0.95
+    )
+    resolved_lora_scale = _parse_clamped_float(
+        lora_scale, default=0.75, min_value=0.0, max_value=1.0
+    )
+    active_staging_provider = (
+        b2_client.provider if b2_client is not None else readiness.staging_provider
+    )
     parsed_retake_sec = _parse_optional_retake_sec(retake_at_sec)
     parsed_inpaint_start = _parse_optional_nonneg_sec(
         inpaint_start_sec, field_name="inpaint_start_sec"
@@ -1917,6 +2170,14 @@ def run_cli_orchestration(
             is_private_unreleased=private_unreleased,
             target_genre=genre,
         )
+        offline_neural_exec = build_neural_execution_telemetry(
+            mode="dsp_only",
+            is_fallback=False,
+            checkpoint="",
+            fallback_reason=None,
+            remix_strength=resolved_remix_strength,
+            lora_adapter_name=cleaned_lora_adapter or None,
+        )
         return run_orchestrated_job(
             manifest=manifest,
             workload=workload,
@@ -1929,11 +2190,14 @@ def run_cli_orchestration(
             execution_mode="offline_dry_run",
             live_readiness=readiness_line,
             readiness_report=readiness,
+            neural_execution=offline_neural_exec,
+            batch_id=cleaned_batch_id,
+            staging_provider=active_staging_provider,
             sound_cluster=offline_sound_cluster,
             retake_at_sec=parsed_retake_sec,
             inpaint_window=offline_inpaint_window,
             saved_palette=offline_saved_palette,
-            b2_egress_guard=_build_b2_egress_guard(),
+            b2_egress_guard=_build_b2_egress_guard(staging_provider=active_staging_provider),
             job_id=job_id,
             env=source_env,
         )
@@ -1957,6 +2221,15 @@ def run_cli_orchestration(
     neural_synth_status: str | None = None
     neural_synth_mode: str | None = None
     neural_synth_gpu: str | None = None
+    neural_synth_elapsed_sec: float | None = None
+    neural_execution_for_summary: dict[str, Any] = build_neural_execution_telemetry(
+        mode="dsp_only",
+        is_fallback=False,
+        checkpoint="",
+        fallback_reason=None,
+        remix_strength=resolved_remix_strength,
+        lora_adapter_name=cleaned_lora_adapter or None,
+    )
     engine_used: str = engine
     gemini_critic_fallback_note: str | None = None
     resolved_modal_timeout_sec = (
@@ -1986,6 +2259,7 @@ def run_cli_orchestration(
             resolved_drive = GoogleDriveBYOSClient.from_env(source_env)
         if resolved_b2 is None:
             resolved_b2 = B2StagingClient(B2Config.from_env(source_env))
+        active_staging_provider = resolved_b2.provider
         if resolved_store is None:
             resolved_store = HiveMindStore.from_env(source_env)
 
@@ -2190,6 +2464,7 @@ def run_cli_orchestration(
                 "access_key_id": resolved_b2.config.access_key_id,
                 "secret_access_key": resolved_b2.config.secret_access_key,
                 "region_name": resolved_b2.config.region_name,
+                "provider": resolved_b2.config.provider,
             }
 
             def _run_roformer_pass(
@@ -2199,17 +2474,28 @@ def run_cli_orchestration(
                 mode: str,
             ) -> Mapping[str, Any]:
                 if modal_roformer_invoker is not None:
-                    return modal_roformer_invoker(
-                        b2_source_key=source_key,
-                        b2_output_prefix=output_prefix,
-                        separation_mode=mode,
-                        b2_config=b2_worker_cfg,
-                    )
+                    rof_kwargs: dict[str, Any] = {
+                        "b2_source_key": source_key,
+                        "b2_output_prefix": output_prefix,
+                        "separation_mode": mode,
+                        "b2_config": b2_worker_cfg,
+                    }
+                    try:
+                        sig = inspect.signature(modal_roformer_invoker)
+                        has_var_kw = any(
+                            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+                        )
+                        if "strict_neural" in sig.parameters or has_var_kw:
+                            rof_kwargs["strict_neural"] = bool(strict_neural)
+                    except (TypeError, ValueError):
+                        pass
+                    return modal_roformer_invoker(**rof_kwargs)
                 return _invoke_modal_separate_stems(
                     b2_source_key=source_key,
                     b2_output_prefix=output_prefix,
                     separation_mode=mode,
                     b2_config=b2_worker_cfg,
+                    strict_neural=bool(strict_neural),
                     env=source_env,
                     timeout_sec=resolved_modal_timeout_sec,
                 )
@@ -2321,10 +2607,34 @@ def run_cli_orchestration(
                         engine_used = "stem_lab_roformer"
                         neural_synth_gpu = str(rof_res.get("gpu_type", modal_policy.default_gpu))
                         neural_synth_mode = str(rof_res.get("model_mode", "bs_roformer_gpu"))
-                        neural_synth_status = "completed"
+                        if rof_res.get("elapsed_sec") is not None:
+                            neural_synth_elapsed_sec = float(rof_res["elapsed_sec"])
+                        rof_is_fallback = bool(
+                            rof_res.get("is_fallback", "fallback" in neural_synth_mode.lower())
+                        )
+                        rof_fb_reason = str(rof_res.get("fallback_reason") or "").strip() or None
+                        rof_ckpt = str(rof_res.get("checkpoint") or "")
+                        if strict_neural and rof_is_fallback:
+                            raise StrictNeuralExecutionError(
+                                f"Strict Neural Mode blocked Mid/Side fallback for "
+                                f"stem_lab_roformer ({rof_fb_reason or neural_synth_mode}). "
+                                "Run 'Warmup Modal Model Weights' workflow."
+                            )
+                        neural_synth_status = "fallback" if rof_is_fallback else "completed"
                         neural_synth_note = (
-                            f"completed (stem_lab_roformer:{separation_mode} "
+                            f"fallback (stem_lab_roformer:{separation_mode} via "
+                            f"{neural_synth_mode}: {rof_fb_reason or 'dsp_midside'})"
+                            if rof_is_fallback
+                            else f"completed (stem_lab_roformer:{separation_mode} "
                             f"via {neural_synth_mode})"
+                        )
+                        neural_execution_for_summary = build_neural_execution_telemetry(
+                            mode="fallback" if rof_is_fallback else "neural",
+                            is_fallback=rof_is_fallback,
+                            checkpoint=rof_ckpt,
+                            fallback_reason=rof_fb_reason,
+                            remix_strength=resolved_remix_strength,
+                            lora_adapter_name=cleaned_lora_adapter or None,
                         )
                         stems_artifacts_for_summary = {
                             "separation_mode": str(rof_res.get("separation_mode", separation_mode)),
@@ -2349,6 +2659,16 @@ def run_cli_orchestration(
                             f"fallback (BS-RoFormer failed: {sanitized_err}; continued with "
                             "live DSP mastering and Serato DJ tagging)"
                         )
+                        neural_execution_for_summary = build_neural_execution_telemetry(
+                            mode="fallback",
+                            is_fallback=True,
+                            checkpoint="",
+                            fallback_reason=sanitized_err,
+                            remix_strength=resolved_remix_strength,
+                            lora_adapter_name=cleaned_lora_adapter or None,
+                        )
+                        if strict_neural:
+                            raise
             elif engine == "stable_audio_3_inpaint":
                 eff_start = parsed_inpaint_start if parsed_inpaint_start is not None else 0.0
                 eff_end = (
@@ -2419,10 +2739,24 @@ def run_cli_orchestration(
                         engine_used = "stable_audio_3_inpaint"
                         neural_synth_gpu = str(inp_res.get("gpu_type", modal_policy.default_gpu))
                         neural_synth_mode = str(inp_res.get("model_mode", "stable_audio_3_gpu"))
-                        neural_synth_status = "completed"
+                        if inp_res.get("elapsed_sec") is not None:
+                            neural_synth_elapsed_sec = float(inp_res["elapsed_sec"])
+                        inp_is_fallback = bool(
+                            inp_res.get("is_fallback", "fallback" in neural_synth_mode.lower())
+                        )
+                        inp_fb_reason = str(inp_res.get("fallback_reason") or "").strip() or None
+                        neural_synth_status = "fallback" if inp_is_fallback else "completed"
                         neural_synth_note = (
                             f"completed (stable_audio_3_inpaint [{eff_start:g}s-{eff_end:g}s] "
                             f"via {neural_synth_mode})"
+                        )
+                        neural_execution_for_summary = build_neural_execution_telemetry(
+                            mode="fallback" if inp_is_fallback else "neural",
+                            is_fallback=inp_is_fallback,
+                            checkpoint=str(inp_res.get("checkpoint") or ""),
+                            fallback_reason=inp_fb_reason,
+                            remix_strength=resolved_remix_strength,
+                            lora_adapter_name=cleaned_lora_adapter or None,
                         )
                         inpaint_window_for_summary = {
                             "start_sec": round(
@@ -2523,6 +2857,9 @@ def run_cli_orchestration(
                         "text_prompt": merged_text_prompt,
                         "creative_prompt": effective_creative_prompt,
                         "requested_engine": engine,
+                        "remix_strength": resolved_remix_strength,
+                        "lora_adapter_name": cleaned_lora_adapter,
+                        "lora_scale": resolved_lora_scale,
                     }
                     if cluster_analysis is not None:
                         conditioning_dict["bpm"] = cluster_analysis.cluster_dna["target_bpm"]
@@ -2547,6 +2884,10 @@ def run_cli_orchestration(
                                 conditioning=conditioning_dict,
                                 engine=engine,
                                 retake_at_sec=parsed_retake_sec,
+                                strict_neural=bool(strict_neural),
+                                remix_strength=resolved_remix_strength,
+                                lora_adapter_name=cleaned_lora_adapter,
+                                lora_scale=resolved_lora_scale,
                             )
                         else:
                             modal_result = _invoke_modal_synthesize_remix(
@@ -2557,6 +2898,10 @@ def run_cli_orchestration(
                                 conditioning=conditioning_dict,
                                 engine=engine,
                                 retake_at_sec=parsed_retake_sec,
+                                strict_neural=bool(strict_neural),
+                                remix_strength=resolved_remix_strength,
+                                lora_adapter_name=cleaned_lora_adapter,
+                                lora_scale=resolved_lora_scale,
                                 env=source_env,
                                 timeout_sec=resolved_modal_timeout_sec,
                             )
@@ -2586,10 +2931,36 @@ def run_cli_orchestration(
                         engine_used = str(modal_result.get("engine_used") or engine)
                         neural_synth_gpu = str(modal_result.get("gpu_type", target_gpu))
                         neural_synth_mode = str(
-                            modal_result.get("model_mode", "ace_step_15_xl_gpu")
+                            modal_result.get("model_mode", "ace_step_15_xl_turbo_gpu")
                         )
-                        neural_synth_status = "completed"
+                        if modal_result.get("elapsed_sec") is not None:
+                            neural_synth_elapsed_sec = float(modal_result["elapsed_sec"])
+                        modal_is_fallback = bool(
+                            modal_result.get(
+                                "is_fallback",
+                                "fallback" in neural_synth_mode.lower(),
+                            )
+                        )
+                        modal_fb_reason = (
+                            str(modal_result.get("fallback_reason") or "").strip() or None
+                        )
+                        modal_checkpoint = str(modal_result.get("checkpoint") or "")
+                        if strict_neural and modal_is_fallback:
+                            raise StrictNeuralExecutionError(
+                                f"Strict Neural Mode rejected DSP fallback render for "
+                                f"engine='{engine_used}' ({modal_fb_reason or neural_synth_mode}). "
+                                "Run 'Warmup Modal Model Weights' workflow."
+                            )
+                        neural_synth_status = "fallback" if modal_is_fallback else "completed"
                         neural_synth_note = f"completed ({resolved_tier})"
+                        neural_execution_for_summary = build_neural_execution_telemetry(
+                            mode="fallback" if modal_is_fallback else "neural",
+                            is_fallback=modal_is_fallback,
+                            checkpoint=modal_checkpoint,
+                            fallback_reason=modal_fb_reason,
+                            remix_strength=resolved_remix_strength,
+                            lora_adapter_name=cleaned_lora_adapter or None,
+                        )
                         synth_artifacts = {
                             "engine_used": engine_used,
                             "synth_b2_key": returned_b2_key,
@@ -2611,6 +2982,16 @@ def run_cli_orchestration(
                             f"fallback ({failure_label}: {sanitized_modal_err}; continued with "
                             "live DSP mastering and Serato DJ tagging)"
                         )
+                        neural_execution_for_summary = build_neural_execution_telemetry(
+                            mode="fallback",
+                            is_fallback=True,
+                            checkpoint="",
+                            fallback_reason=sanitized_modal_err,
+                            remix_strength=resolved_remix_strength,
+                            lora_adapter_name=cleaned_lora_adapter or None,
+                        )
+                        if strict_neural:
+                            raise
 
             # 8. Optional Matchering 2.0 weighted EQ/dynamics match -> Club Mid/Side Mastering
             ticket = resolved_store.upsert_job_ticket(
@@ -2880,6 +3261,7 @@ def run_cli_orchestration(
         b2_egress_guard = _build_b2_egress_guard(
             staged_bytes=b2_staged_bytes,
             egress_bytes=b2_egress_bytes,
+            staging_provider=active_staging_provider,
         )
         updated_utc = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         summary_md = render_summary_markdown(
@@ -2894,6 +3276,8 @@ def run_cli_orchestration(
             execution_mode="live",
             live_readiness=readiness_line,
             neural_synthesis_note=neural_synth_note,
+            neural_execution=neural_execution_for_summary,
+            batch_id=cleaned_batch_id,
             gemini_critic_fallback_note=gemini_critic_fallback_note,
             sound_cluster=sound_cluster_for_summary,
             retake_at_sec=parsed_retake_sec,
@@ -2923,7 +3307,11 @@ def run_cli_orchestration(
             neural_synthesis_status=neural_synth_status,
             neural_synthesis_mode=neural_synth_mode,
             neural_synthesis_gpu=neural_synth_gpu,
+            neural_synthesis_elapsed_sec=neural_synth_elapsed_sec,
             neural_synthesis_note=neural_synth_note,
+            neural_execution=neural_execution_for_summary,
+            batch_id=cleaned_batch_id,
+            staging_provider=active_staging_provider,
             gemini_critic_fallback_note=gemini_critic_fallback_note,
             sound_cluster=sound_cluster_for_summary,
             retake_at_sec=parsed_retake_sec,
@@ -2981,7 +3369,11 @@ def run_cli_orchestration(
             neural_synthesis_status=neural_synth_status,
             neural_synthesis_mode=neural_synth_mode,
             neural_synthesis_gpu=neural_synth_gpu,
+            neural_synthesis_elapsed_sec=neural_synth_elapsed_sec,
             neural_synthesis_note=neural_synth_note,
+            neural_execution=neural_execution_for_summary,
+            batch_id=cleaned_batch_id,
+            staging_provider=active_staging_provider,
             gemini_critic_fallback_note=gemini_critic_fallback_note,
             sound_cluster=sound_cluster_for_summary,
             retake_at_sec=parsed_retake_sec,
@@ -2992,6 +3384,7 @@ def run_cli_orchestration(
             b2_egress_guard=_build_b2_egress_guard(
                 staged_bytes=b2_staged_bytes,
                 egress_bytes=b2_egress_bytes,
+                staging_provider=active_staging_provider,
             ),
             started_utc=started_utc,
             injected_drive=drive_client is not None,
@@ -3098,6 +3491,31 @@ def main(argv: Sequence[str] | None = None) -> int:
         default="true",
         help="Auto-generate phrase-snapped Serato DJ hotcues via Beat This! / onset fallback",
     )
+    parser.add_argument(
+        "--strict-neural",
+        default="true",
+        help="Fail loudly instead of silently falling back to DSP if neural weights are not cached",
+    )
+    parser.add_argument(
+        "--remix-strength",
+        default="0.65",
+        help="Audio-to-audio remix transform strength (0.15 subtle to 0.95 radical)",
+    )
+    parser.add_argument(
+        "--lora-adapter-name",
+        default="",
+        help="Optional custom LoRA adapter name cached in Modal /models_cache/loras",
+    )
+    parser.add_argument(
+        "--lora-scale",
+        default="0.75",
+        help="Optional LoRA adapter influence scale (0.0 to 1.0)",
+    )
+    parser.add_argument(
+        "--batch-id",
+        default="",
+        help="Optional multi-track batch queue identifier tag",
+    )
     parser.add_argument("--palettes-json-path", default="")
     parser.add_argument("--workload", default="drop_preview_16bar")
     parser.add_argument("--summary-path", default="SUMMARY.md")
@@ -3115,6 +3533,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     matchering_ok = _parse_bool(args.cluster_matchering_enabled)
     pre_clean_ok = _parse_bool(args.pre_clean_vocals)
     auto_hotcues_ok = _parse_bool(args.auto_serato_hotcues)
+    strict_neural_ok = _parse_bool(args.strict_neural)
     genre: TargetGenre = args.genre
     engine: SynthEngineChoice = args.engine
     workload: WorkloadType = args.workload
@@ -3148,6 +3567,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             save_palette_name=args.save_palette_name,
             load_palette_id=args.load_palette_id,
             auto_serato_hotcues=auto_hotcues_ok,
+            strict_neural=strict_neural_ok,
+            remix_strength=args.remix_strength,
+            lora_adapter_name=args.lora_adapter_name,
+            lora_scale=args.lora_scale,
+            batch_id=args.batch_id,
             require_live=bool(args.require_live),
         )
     except Exception as exc:

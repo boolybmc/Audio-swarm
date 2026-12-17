@@ -205,6 +205,132 @@
       cursor: not-allowed;
       box-shadow: none;
     }
+    .launch-row {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 10px;
+      align-items: stretch;
+    }
+    .launch-row .btn {
+      padding: 13px 14px;
+      font-size: 0.88rem;
+    }
+
+    /* Honest Neural Badges & Fallback Warning */
+    .neural-badge-real {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(16, 185, 129, 0.60);
+      background: rgba(16, 185, 129, 0.18);
+      color: #6ee7b7;
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      margin-bottom: 10px;
+      box-shadow: 0 0 18px rgba(16, 185, 129, 0.22);
+    }
+    .fallback-alert-banner {
+      margin-bottom: 10px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(245, 158, 11, 0.65);
+      background: rgba(245, 158, 11, 0.14);
+      color: #fde68a;
+      font-size: 0.79rem;
+    }
+    .fallback-alert-banner strong {
+      display: block;
+      font-family: var(--font-mono);
+      letter-spacing: 0.04em;
+      color: #fbbf24;
+      margin-bottom: 4px;
+    }
+
+    /* Batch Queue Card */
+    .batch-card {
+      margin-top: 14px;
+      padding: 13px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(6, 182, 212, 0.35);
+      background: linear-gradient(155deg, rgba(6, 182, 212, 0.07), rgba(9, 12, 18, 0.94));
+    }
+    .batch-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      margin: 8px 0 10px;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+    .batch-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      font-size: 0.78rem;
+    }
+    .batch-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    /* Free-Tier Telemetry Gauge */
+    .cache-pill-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 6px 0 10px;
+    }
+    .cache-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 0.71rem;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      color: var(--muted);
+    }
+    .cache-pill.cached {
+      border-color: rgba(16, 185, 129, 0.50);
+      background: var(--emerald-soft);
+      color: #6ee7b7;
+    }
+    .cache-pill.uncached {
+      border-color: rgba(245, 158, 11, 0.50);
+      background: var(--amber-soft);
+      color: #fcd34d;
+    }
+    .storage-guard-box {
+      padding: 9px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      font-size: 0.77rem;
+      color: var(--muted);
+    }
+    .storage-guard-box.warn {
+      border-color: rgba(245, 158, 11, 0.55);
+      background: rgba(245, 158, 11, 0.10);
+      color: #fde68a;
+    }
+    .storage-guard-box.r2 {
+      border-color: rgba(16, 185, 129, 0.45);
+      background: rgba(16, 185, 129, 0.08);
+      color: #a7f3d0;
+    }
 
     /* Collapsible Connection Drawer */
     .drawer {
@@ -1429,6 +1555,50 @@
           />
         </div>
 
+        <!-- Remix Transform Strength Slider (Remix / Neural Audio-to-Audio) -->
+        <div id="remixStrengthWrap" class="sub-box">
+          <div class="sub-box-title">
+            <span>Remix Transform Strength (<code>remix_strength</code>)</span>
+            <span id="remixStrengthVal" class="micro-badge cyan">0.65 · Balanced</span>
+          </div>
+          <div class="range-row" style="margin-top:2px;">
+            <span class="metric-sub" style="margin:0;">0.20 Subtle</span>
+            <input id="remixStrengthSlider" type="range" min="0.20" max="0.90" step="0.05" value="0.65" />
+            <span class="metric-sub" style="margin:0;">0.90 Radical</span>
+          </div>
+        </div>
+
+        <!-- Custom LoRA Adapter Selector (Modal /models_cache/loras) -->
+        <div id="customLoraWrap" class="sub-box emerald">
+          <div class="sub-box-title">
+            <span>Custom LoRA Adapter (<code>lora_adapter_name</code> · <code>lora_scale</code>)</span>
+            <a
+              id="trainLoraNotebookLink"
+              href="https://github.com/boolybmc/Audio-swarm/blob/main/notebooks/train_ace_step_lora_kaggle.ipynb"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-emerald"
+              style="padding:3px 9px;font-size:0.72rem;"
+            >Train Custom LoRA (Kaggle T4x2) ↗</a>
+          </div>
+          <input
+            id="loraAdapterInput"
+            type="text"
+            list="loraAdapterList"
+            placeholder="Optional — select or type cached LoRA adapter name from docs/model_cache_status.json"
+          />
+          <datalist id="loraAdapterList"></datalist>
+          <div class="field-label" style="margin-top:8px;">
+            <span>LoRA Strength (<code>lora_scale</code>)</span>
+            <span id="loraScaleVal" class="range-val">0.75</span>
+          </div>
+          <div class="range-row" style="margin-top:2px;">
+            <span class="metric-sub" style="margin:0;">0.00</span>
+            <input id="loraScaleSlider" type="range" min="0.00" max="1.00" step="0.05" value="0.75" />
+            <span class="metric-sub" style="margin:0;">1.00</span>
+          </div>
+        </div>
+
         <!-- Sound Cluster ("Mimic Palette") Emerald Card -->
         <div id="soundClusterCard" class="cluster-card">
           <div class="cluster-head">
@@ -1509,6 +1679,13 @@
         <!-- Governance & Privacy Toggles -->
         <div class="toggle-list">
           <label class="toggle-item">
+            <input id="strictNeuralToggle" type="checkbox" checked />
+            <span>
+              <strong>Strict Neural Mode (<code>strict_neural</code>)</strong>
+              <span class="toggle-hint">Fail loudly instead of silently falling back to DSP if model weights aren't warmed up</span>
+            </span>
+          </label>
+          <label class="toggle-item">
             <input id="autoHotcuesToggle" type="checkbox" checked />
             <span>
               <strong>Auto Serato Hotcues (Beat This!) (<code>auto_serato_hotcues</code>)</strong>
@@ -1531,7 +1708,36 @@
           </label>
         </div>
 
-        <button type="button" class="btn btn-cta" id="launchBtn">Launch Cloud Job</button>
+        <div class="launch-row">
+          <button type="button" class="btn btn-cta" id="launchBtn">Launch Cloud Job</button>
+          <button type="button" class="btn btn-cyan" id="addToBatchBtn">+ Add to Batch Queue</button>
+        </div>
+
+        <!-- Multi-Track Batch Queue Card (up to 10 jobs) -->
+        <div id="batchQueueCard" class="batch-card">
+          <div class="panel-head" style="margin-bottom:8px;">
+            <span class="cluster-title" style="color:#67e8f9;">Batch Queue (Up to 10 Cloud Jobs · <code>batch_id</code>)</span>
+            <span id="batchCountBadge" class="micro-badge cyan">0 / 10 queued</span>
+          </div>
+          <div id="batchProgressWrap" class="upload-progress-wrap hidden" style="margin:0 0 8px;">
+            <div class="upload-progress-meta">
+              <span id="batchProgressLabel">0 / 0 Dispatched</span>
+              <span id="batchProgressPct">0%</span>
+            </div>
+            <div class="bar-track" style="margin:0;">
+              <div id="batchProgressBar" class="bar-fill"></div>
+            </div>
+          </div>
+          <div id="batchQueueList" class="batch-list">
+            <div class="metric-sub" style="white-space:normal;">
+              Queue up to 10 tracks, engines, or Sound Palettes and dispatch sequentially with a shared <code>batch_id</code> tag.
+            </div>
+          </div>
+          <div class="batch-actions">
+            <button type="button" class="btn btn-emerald" id="runBatchBtn" disabled>Run Batch Queue</button>
+            <button type="button" class="btn" id="clearBatchBtn" disabled>Clear Queue</button>
+          </div>
+        </div>
       </section>
 
       <!-- RIGHT: Live Mission Control & Output -->
@@ -1541,6 +1747,24 @@
           <div class="panel-head">
             <h2 class="panel-title">Live Mission Control</h2>
             <span id="runStateBadge" class="micro-badge">Idle</span>
+          </div>
+          <div id="neuralRenderBadge" class="neural-badge-real hidden">
+            <span class="dot ok"></span>
+            <span id="neuralRenderBadgeText">REAL NEURAL RENDER</span>
+          </div>
+          <div id="dspFallbackAlertBanner" class="fallback-alert-banner hidden" role="alert">
+            <strong>WARNING: DSP FALLBACK (RUN WARMUP)</strong>
+            <div id="dspFallbackReasonText">Model weights were not cached in Modal /models_cache.</div>
+            <div style="margin-top:6px;">
+              <a
+                id="fallbackWarmupLink"
+                href="https://github.com/boolybmc/Audio-swarm/actions/workflows/warmup_modal_weights.yml"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn-cyan"
+                style="padding:4px 9px;font-size:0.73rem;"
+              >Open Warmup Modal Model Weights ↗</a>
+            </div>
           </div>
           <div class="stepper" id="pipelineStepper">
             <div class="step-node" data-step="0"><span class="step-num">01</span>Ingest</div>
@@ -1552,6 +1776,44 @@
           <div class="poll-meta">
             <span id="pollInfo">Waiting for repo telemetry...</span>
             <a id="activeRunLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden">View Action ↗</a>
+          </div>
+        </section>
+
+        <!-- Free-Tier Telemetry Gauge & Model Cache Status -->
+        <section class="panel" id="freeTierTelemetryCard">
+          <div class="panel-head">
+            <h2 class="panel-title">Free-Tier Telemetry Gauge</h2>
+            <span id="mtdRunsBadge" class="micro-badge">0 runs MTD</span>
+          </div>
+          <div class="poll-meta" style="margin-bottom:4px;">
+            <span>Modal Free Credits</span>
+            <span id="modalCreditsText" style="color:#6ee7b7;">$0.00 / $28.00</span>
+          </div>
+          <div class="bar-track" style="margin:0 0 12px;">
+            <div id="modalCreditsBar" class="bar-fill"></div>
+          </div>
+          <div class="field-label" style="margin:0 0 4px;">
+            <span>Cached Neural Weights (<code>docs/model_cache_status.json</code>)</span>
+            <span id="cacheTotalGbBadge" class="micro-badge">0.0 GB</span>
+          </div>
+          <div id="modelCachePills" class="cache-pill-grid">
+            <span class="cache-pill uncached" data-cache-key="roformer">BS-RoFormer</span>
+            <span class="cache-pill uncached" data-cache-key="ace_step_xl_turbo">ACE-Step XL Turbo</span>
+            <span class="cache-pill uncached" data-cache-key="ace_music_v1_flash">ACE Flash</span>
+            <span class="cache-pill uncached" data-cache-key="mrt3">MRT3</span>
+          </div>
+          <div id="warmupCtaWrap" style="margin-bottom:10px;">
+            <a
+              id="warmupWorkflowBtn"
+              href="https://github.com/boolybmc/Audio-swarm/actions/workflows/warmup_modal_weights.yml"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-cyan"
+              style="width:100%;font-size:0.78rem;padding:8px 10px;"
+            >Warmup Modal Model Weights (.github/workflows/warmup_modal_weights.yml) ↗</a>
+          </div>
+          <div id="stagingStorageGuard" class="storage-guard-box">
+            <strong>Staging Storage Guard:</strong> Backblaze B2 (3x average-storage daily egress free-tier rule)
           </div>
         </section>
 
@@ -1857,6 +2119,11 @@
         separationMode: "four_stem",
         mrt3Role: "drums",
         mrt3Mirror: 0.35,
+        remixStrength: 0.65,
+        loraScale: 0.75,
+        batchQueue: [],
+        batchRunning: false,
+        modelCacheStatus: null,
         mainDriveFileId: "",
         mainTrackName: "",
         clusterRefs: [],
@@ -1875,6 +2142,7 @@
       };
 
       const MAX_CLUSTER_REFS = 5;
+      const MAX_BATCH_QUEUE = 10;
       const DRIVE_API_BASE = "https://www.googleapis.com/drive/v3";
       const DRIVE_UPLOAD_BASE = "https://www.googleapis.com/upload/drive/v3";
       const AUDIO_EXT_RE = /\.(wav|mp3|aiff|aif|flac|m4a)$/i;
@@ -2448,6 +2716,16 @@
         const hasCreds = Boolean(getRepo() && getPat());
         $("connDot").className = hasCreds ? "dot ok" : "dot warn";
         $("settingsBtnLabel").textContent = hasCreds ? "Connected" : "Settings";
+        updateRepoActionLinks();
+      }
+
+      function updateRepoActionLinks() {
+        const repo = getRepo() || DEFAULT_REPO;
+        const warmupUrl = `https://github.com/${repo}/actions/workflows/warmup_modal_weights.yml`;
+        const notebookUrl = `https://github.com/${repo}/blob/main/notebooks/train_ace_step_lora_kaggle.ipynb`;
+        if ($("warmupWorkflowBtn")) $("warmupWorkflowBtn").href = warmupUrl;
+        if ($("fallbackWarmupLink")) $("fallbackWarmupLink").href = warmupUrl;
+        if ($("trainLoraNotebookLink")) $("trainLoraNotebookLink").href = notebookUrl;
       }
 
       function setMode(mode) {
@@ -2506,6 +2784,12 @@
           "hidden",
           !showPreClean || engine === "stem_lab_roformer" || engine === "dsp_master_only"
         );
+        const showRemixStrength =
+          ["remix", "flow"].includes(state.mode) &&
+          ["ace_music_v1_flash", "ace_step_15_xl", "magenta_rt3_layer"].includes(engine);
+        $("remixStrengthWrap").classList.toggle("hidden", !showRemixStrength);
+        const showLora = ["ace_music_v1_flash", "ace_step_15_xl"].includes(engine);
+        $("customLoraWrap").classList.toggle("hidden", !showLora);
         updateRetakeVisibility();
       }
 
@@ -2686,6 +2970,52 @@
         $("mPeak").textContent = dsp.true_peak_dbtp != null ? `${Number(dsp.true_peak_dbtp).toFixed(2)}` : "—";
         $("mSub").textContent =
           dsp.sub_mono_correlation_120hz != null ? Number(dsp.sub_mono_correlation_120hz).toFixed(4) : "—";
+
+        // Honest Neural Execution Status in Live Mission Control
+        const ne = doc.neural_execution || null;
+        const realBadge = $("neuralRenderBadge");
+        const fbBanner = $("dspFallbackAlertBanner");
+        if (ne && ne.mode === "neural" && !ne.is_fallback) {
+          realBadge.classList.remove("hidden");
+          $("neuralRenderBadgeText").textContent = ne.checkpoint
+            ? `REAL NEURAL RENDER · ${ne.checkpoint}`
+            : "REAL NEURAL RENDER";
+          fbBanner.classList.add("hidden");
+        } else if (ne && ne.is_fallback) {
+          realBadge.classList.add("hidden");
+          fbBanner.classList.remove("hidden");
+          $("dspFallbackReasonText").textContent =
+            ne.fallback_reason || "Weights missing or neural backend failed — run Warmup Modal Model Weights.";
+        } else {
+          realBadge.classList.add("hidden");
+          fbBanner.classList.add("hidden");
+        }
+
+        // Free-Tier Telemetry Gauge (Modal Free Credits + Staging Storage Guard)
+        const ftt = doc.free_tier_telemetry || null;
+        if (ftt && typeof ftt === "object") {
+          const usedUsd = Number(ftt.modal_est_spend_usd || 0);
+          const capUsd = Number(ftt.modal_soft_cap_usd || 28.0);
+          const pct = capUsd > 0 ? Math.max(0, Math.min(100, Math.round((usedUsd / capUsd) * 100))) : 0;
+          $("modalCreditsText").textContent = `$${usedUsd.toFixed(2)} / $${capUsd.toFixed(2)}`;
+          $("modalCreditsBar").style.width = `${pct}%`;
+          const runsMtd = Number(ftt.github_actions_runs_mtd || 0);
+          $("mtdRunsBadge").textContent = `${runsMtd} run${runsMtd === 1 ? "" : "s"} MTD`;
+
+          const guardEl = $("stagingStorageGuard");
+          const prov = String(ftt.staging_provider || doc.staging_provider || "backblaze_b2");
+          const stagedMb = Number(ftt.b2_staged_mb_mtd || 0).toFixed(1);
+          if (prov === "cloudflare_r2") {
+            guardEl.className = "storage-guard-box r2";
+            guardEl.innerHTML = `<strong>Staging Storage Guard:</strong> Cloudflare R2 ($0 egress) · ${stagedMb} MB staged MTD`;
+          } else if (ftt.b2_egress_warning) {
+            guardEl.className = "storage-guard-box warn";
+            guardEl.innerHTML = `<strong>Staging Storage Guard:</strong> Backblaze B2 — 3x egress warning active (${stagedMb} MB staged MTD). Tip: switch to Cloudflare R2 ($0 egress) or reduce re-downloads.`;
+          } else {
+            guardEl.className = "storage-guard-box";
+            guardEl.innerHTML = `<strong>Staging Storage Guard:</strong> Backblaze B2 (3x average-storage daily egress tip · ${stagedMb} MB staged MTD)`;
+          }
+        }
 
         // Neural Synthesis Strip
         const ns = doc.neural_synthesis || {};
@@ -2934,6 +3264,47 @@
         return await relRes.text();
       }
 
+      function renderModelCacheStatus(doc) {
+        if (!doc || typeof doc !== "object") return;
+        state.modelCacheStatus = doc;
+        const models = doc.models || {};
+        const pillsConfig = [
+          { key: "roformer", label: "BS-RoFormer" },
+          { key: "ace_step_xl_turbo", label: "ACE-Step XL Turbo" },
+          { key: "ace_music_v1_flash", label: "ACE Flash" },
+          { key: "mrt3", label: "MRT3" }
+        ];
+        const container = $("modelCachePills");
+        container.innerHTML = "";
+        let anyUncached = false;
+        pillsConfig.forEach(({ key, label }) => {
+          const info = models[key] || {};
+          const cached = Boolean(info.cached);
+          if (!cached) anyUncached = true;
+          const sizeGb = Number(info.size_gb || 0);
+          const pill = document.createElement("span");
+          pill.className = `cache-pill ${cached ? "cached" : "uncached"}`;
+          pill.textContent = cached ? `${label} (${sizeGb.toFixed(1)} GB)` : `${label} (Uncached)`;
+          container.appendChild(pill);
+        });
+
+        const totalGb = Number(doc.total_size_gb || 0);
+        $("cacheTotalGbBadge").textContent = `${totalGb.toFixed(2)} GB cached`;
+        $("warmupCtaWrap").classList.toggle("hidden", !anyUncached);
+
+        // Populate Custom LoRA Adapter datalist from cached `/models_cache/loras`
+        const dl = $("loraAdapterList");
+        dl.innerHTML = "";
+        const loras = Array.isArray(doc.loras) ? doc.loras : [];
+        loras.forEach((item) => {
+          const name = typeof item === "string" ? item : item && item.name;
+          if (!name) return;
+          const opt = document.createElement("option");
+          opt.value = name;
+          dl.appendChild(opt);
+        });
+      }
+
       async function loadTelemetryFiles() {
         try {
           const latestText = await fetchRepoFileRaw("docs/latest_status.json");
@@ -2953,6 +3324,12 @@
           renderSavedPalettes(JSON.parse(palText));
         } catch (_err) {
           // Optional if no saved palettes file exists yet
+        }
+        try {
+          const cacheText = await fetchRepoFileRaw("docs/model_cache_status.json");
+          renderModelCacheStatus(JSON.parse(cacheText));
+        } catch (_err) {
+          // Optional before first warmup run
         }
       }
 
@@ -3020,25 +3397,17 @@
         state.pollTimer = setInterval(pollWorkflowRunsOnce, 10000);
       }
 
-      async function launchCloudJob() {
-        hideToast();
-        const repo = getRepo();
-        const pat = getPat();
-        if (!repo || !pat) {
-          $("settingsDrawer").classList.add("open");
-          showToast("Open Settings and save your GitHub Repo & Fine-Grained PAT first.", "err");
-          return;
-        }
+      function buildValidatedJobFromForm(batchId = "") {
         if (!$("rightsToggle").checked) {
           showToast("Rights attestation must be confirmed before launching a cloud job.", "err");
-          return;
+          return null;
         }
 
         const cfg = MODE_CONFIG[state.mode] || MODE_CONFIG.remix;
         let filename = ($("filenameInput").value || "").trim();
         if (cfg.requireFilename && !filename) {
           showToast("Enter the filename inside Google Drive /Input before launching.", "err");
-          return;
+          return null;
         }
         if (!filename) {
           filename = `original_${state.genre}.wav`;
@@ -3051,7 +3420,7 @@
         if (state.engine === "stable_audio_3_inpaint" && inpaintStartVal && inpaintEndVal) {
           if (Number(inpaintStartVal) >= Number(inpaintEndVal)) {
             showToast("Inpaint Start (sec) must be less than Inpaint End (sec).", "err");
-            return;
+            return null;
           }
         }
         const job = {
@@ -3078,31 +3447,174 @@
           save_palette_name: ($("savePaletteNameInput").value || "").trim(),
           load_palette_id: state.loadedPaletteId || "",
           auto_serato_hotcues: Boolean($("autoHotcuesToggle").checked),
+          strict_neural: Boolean($("strictNeuralToggle").checked),
+          remix_strength: String(Number(state.remixStrength).toFixed(2)),
+          lora_adapter_name: ($("loraAdapterInput").value || "").trim(),
+          lora_scale: String(Number(state.loraScale).toFixed(2)),
+          batch_id: batchId || "",
           rights_attestation_confirmed: true,
           is_private_unreleased: Boolean($("privateToggle").checked),
           studio_mode: state.mode,
           source: "audio_swarm_studio"
         };
+        return job;
+      }
+
+      async function dispatchJobPayload(repo, job) {
+        const res = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
+          method: "POST",
+          headers: { ...buildHeaders(false), "Content-Type": "application/json" },
+          body: JSON.stringify({
+            event_type: "new_track_ingest",
+            client_payload: { job }
+          })
+        });
+        if (!res.ok) {
+          const errBody = await res.text();
+          throw new Error(`GitHub API ${res.status}: ${errBody || res.statusText}`);
+        }
+      }
+
+      function renderBatchQueue() {
+        const count = state.batchQueue.length;
+        $("batchCountBadge").textContent = `${count} / ${MAX_BATCH_QUEUE} queued`;
+        $("runBatchBtn").disabled = count === 0 || state.batchRunning;
+        $("clearBatchBtn").disabled = count === 0 || state.batchRunning;
+        const list = $("batchQueueList");
+        if (count === 0) {
+          list.innerHTML =
+            '<div class="metric-sub" style="white-space:normal;">Queue up to 10 tracks, engines, or Sound Palettes and dispatch sequentially with a shared <code>batch_id</code> tag.</div>';
+          return;
+        }
+        list.innerHTML = "";
+        state.batchQueue.forEach((queuedJob, idx) => {
+          const row = document.createElement("div");
+          row.className = "batch-item";
+          const info = document.createElement("div");
+          info.style.minWidth = "0";
+          const title = document.createElement("strong");
+          title.textContent = `${idx + 1}. ${queuedJob.original_filename}`;
+          const meta = document.createElement("div");
+          meta.className = "drive-file-meta";
+          const loraSuffix = queuedJob.lora_adapter_name ? ` · LoRA:${queuedJob.lora_adapter_name}` : "";
+          meta.textContent = `${queuedJob.target_genre} · ${queuedJob.engine}${loraSuffix}`;
+          info.appendChild(title);
+          info.appendChild(meta);
+          const rmBtn = document.createElement("button");
+          rmBtn.type = "button";
+          rmBtn.className = "btn-icon-remove";
+          rmBtn.title = "Remove from Batch Queue";
+          rmBtn.textContent = "×";
+          rmBtn.disabled = state.batchRunning;
+          rmBtn.addEventListener("click", () => {
+            state.batchQueue.splice(idx, 1);
+            renderBatchQueue();
+          });
+          row.appendChild(info);
+          row.appendChild(rmBtn);
+          list.appendChild(row);
+        });
+      }
+
+      function addCurrentJobToBatchQueue() {
+        hideToast();
+        if (state.batchQueue.length >= MAX_BATCH_QUEUE) {
+          showToast(`Batch Queue holds up to ${MAX_BATCH_QUEUE} jobs.`, "err");
+          return;
+        }
+        const job = buildValidatedJobFromForm("");
+        if (!job) return;
+        state.batchQueue.push(job);
+        renderBatchQueue();
+        showToast(
+          `Added ${job.original_filename} (${job.engine}) to Batch Queue (${state.batchQueue.length}/${MAX_BATCH_QUEUE}).`,
+          "ok"
+        );
+      }
+
+      function clearBatchQueue() {
+        if (state.batchRunning) return;
+        state.batchQueue = [];
+        $("batchProgressWrap").classList.add("hidden");
+        renderBatchQueue();
+        showToast("Cleared Batch Queue.", "info");
+      }
+
+      async function runBatchQueue() {
+        hideToast();
+        if (state.batchRunning || state.batchQueue.length === 0) return;
+        const repo = getRepo();
+        const pat = getPat();
+        if (!repo || !pat) {
+          $("settingsDrawer").classList.add("open");
+          showToast("Open Settings and save your GitHub Repo & Fine-Grained PAT first.", "err");
+          return;
+        }
+        state.batchRunning = true;
+        renderBatchQueue();
+        const total = state.batchQueue.length;
+        const batchId = `batch-${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}`;
+        const progWrap = $("batchProgressWrap");
+        progWrap.classList.remove("hidden");
+        let dispatched = 0;
+
+        try {
+          for (let i = 0; i < total; i += 1) {
+            const pct = Math.round((dispatched / total) * 100);
+            $("batchProgressLabel").textContent = `${dispatched} / ${total} Dispatched (${batchId})`;
+            $("batchProgressPct").textContent = `${pct}%`;
+            $("batchProgressBar").style.width = `${pct}%`;
+
+            const jobWithBatch = { ...state.batchQueue[i], batch_id: batchId };
+            await dispatchJobPayload(repo, jobWithBatch);
+            dispatched += 1;
+
+            const afterPct = Math.round((dispatched / total) * 100);
+            $("batchProgressLabel").textContent = `${dispatched} / ${total} Dispatched (${batchId})`;
+            $("batchProgressPct").textContent = `${afterPct}%`;
+            $("batchProgressBar").style.width = `${afterPct}%`;
+
+            if (i < total - 1) {
+              await new Promise((resolve) => setTimeout(resolve, 1500));
+            }
+          }
+          state.batchQueue = [];
+          showToast(
+            `Batch Queue dispatched ${dispatched} / ${total} jobs (${batchId}). Auto-polling pipeline.`,
+            "ok"
+          );
+          setTimeout(startPolling, 2500);
+        } catch (err) {
+          showToast(
+            `Batch Queue stopped after ${dispatched} / ${total} dispatched: ${err.message}`,
+            "err"
+          );
+        } finally {
+          state.batchRunning = false;
+          renderBatchQueue();
+        }
+      }
+
+      async function launchCloudJob() {
+        hideToast();
+        const repo = getRepo();
+        const pat = getPat();
+        if (!repo || !pat) {
+          $("settingsDrawer").classList.add("open");
+          showToast("Open Settings and save your GitHub Repo & Fine-Grained PAT first.", "err");
+          return;
+        }
+        const job = buildValidatedJobFromForm("");
+        if (!job) return;
 
         const btn = $("launchBtn");
         btn.disabled = true;
         btn.textContent = "Dispatching to GitHub Actions...";
 
         try {
-          const res = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
-            method: "POST",
-            headers: { ...buildHeaders(false), "Content-Type": "application/json" },
-            body: JSON.stringify({
-              event_type: "new_track_ingest",
-              client_payload: { job }
-            })
-          });
-          if (!res.ok) {
-            const errBody = await res.text();
-            throw new Error(`GitHub API ${res.status}: ${errBody || res.statusText}`);
-          }
+          await dispatchJobPayload(repo, job);
           showToast(
-            `Dispatched ${filename} (${state.genre} · ${state.engine}). Auto-polling pipeline every 10s.`,
+            `Dispatched ${job.original_filename} (${state.genre} · ${state.engine}). Auto-polling pipeline every 10s.`,
             "ok"
           );
           setTimeout(startPolling, 2500);
@@ -3280,6 +3792,20 @@
           state.mrt3Mirror = Number(e.target.value);
           $("mrt3MirrorVal").textContent = state.mrt3Mirror.toFixed(2);
         });
+        $("remixStrengthSlider").addEventListener("input", (e) => {
+          state.remixStrength = Number(e.target.value);
+          const lbl =
+            state.remixStrength <= 0.35
+              ? "Subtle"
+              : state.remixStrength >= 0.75
+                ? "Radical"
+                : "Balanced";
+          $("remixStrengthVal").textContent = `${state.remixStrength.toFixed(2)} · ${lbl}`;
+        });
+        $("loraScaleSlider").addEventListener("input", (e) => {
+          state.loraScale = Number(e.target.value);
+          $("loraScaleVal").textContent = state.loraScale.toFixed(2);
+        });
 
         $("copyLyriaPromptBtn").addEventListener("click", () => {
           copyText($("lyriaPromptOutput").textContent, "Lyria 4 Club Prompt");
@@ -3300,6 +3826,10 @@
         });
 
         $("launchBtn").addEventListener("click", launchCloudJob);
+        $("addToBatchBtn").addEventListener("click", addCurrentJobToBatchQueue);
+        $("runBatchBtn").addEventListener("click", runBatchQueue);
+        $("clearBatchBtn").addEventListener("click", clearBatchQueue);
+        renderBatchQueue();
         $("loadSummaryBtn").addEventListener("click", () => loadRawLog("SUMMARY.md"));
         $("loadBuildLogBtn").addEventListener("click", () => loadRawLog("BUILD_LOG.md"));
         $("loadRawRunsBtn").addEventListener("click", loadRawRuns);

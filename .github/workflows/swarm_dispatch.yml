@@ -133,6 +133,31 @@ on:
         required: false
         default: true
         type: boolean
+      strict_neural:
+        description: "Fail loudly instead of silently falling back to DSP if neural weights aren't cached"
+        required: false
+        default: true
+        type: boolean
+      remix_strength:
+        description: "Audio-to-audio remix transform strength (0.15 subtle to 0.95 radical)"
+        required: false
+        default: "0.65"
+        type: string
+      lora_adapter_name:
+        description: "Optional custom LoRA adapter name cached in Modal /models_cache/loras"
+        required: false
+        default: ""
+        type: string
+      lora_scale:
+        description: "Optional LoRA adapter influence scale (0.0 to 1.0)"
+        required: false
+        default: "0.75"
+        type: string
+      batch_id:
+        description: "Optional multi-track batch queue identifier tag"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -183,11 +208,20 @@ jobs:
           SWARM_SAVE_PALETTE_NAME: ${{ inputs.save_palette_name || github.event.client_payload.job.save_palette_name || github.event.client_payload.save_palette_name || '' }}
           SWARM_LOAD_PALETTE_ID: ${{ inputs.load_palette_id || github.event.client_payload.job.load_palette_id || github.event.client_payload.load_palette_id || '' }}
           SWARM_AUTO_SERATO_HOTCUES: ${{ format('{0}', inputs.auto_serato_hotcues) || format('{0}', github.event.client_payload.job.auto_serato_hotcues) || format('{0}', github.event.client_payload.auto_serato_hotcues) || 'true' }}
+          SWARM_STRICT_NEURAL: ${{ format('{0}', inputs.strict_neural) || format('{0}', github.event.client_payload.job.strict_neural) || format('{0}', github.event.client_payload.strict_neural) || 'true' }}
+          SWARM_REMIX_STRENGTH: ${{ format('{0}', inputs.remix_strength) || format('{0}', github.event.client_payload.job.remix_strength) || format('{0}', github.event.client_payload.remix_strength) || '0.65' }}
+          SWARM_LORA_ADAPTER_NAME: ${{ inputs.lora_adapter_name || github.event.client_payload.job.lora_adapter_name || github.event.client_payload.lora_adapter_name || '' }}
+          SWARM_LORA_SCALE: ${{ format('{0}', inputs.lora_scale) || format('{0}', github.event.client_payload.job.lora_scale) || format('{0}', github.event.client_payload.lora_scale) || '0.75' }}
+          SWARM_BATCH_ID: ${{ inputs.batch_id || github.event.client_payload.job.batch_id || github.event.client_payload.batch_id || '' }}
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           B2_BUCKET_NAME: ${{ secrets.B2_BUCKET_NAME }}
           B2_ENDPOINT_URL: ${{ secrets.B2_ENDPOINT_URL }}
           B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
           B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
           GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
@@ -215,6 +249,11 @@ jobs:
             --save-palette-name "$SWARM_SAVE_PALETTE_NAME" \
             --load-palette-id "$SWARM_LOAD_PALETTE_ID" \
             --auto-serato-hotcues "$SWARM_AUTO_SERATO_HOTCUES" \
+            --strict-neural "$SWARM_STRICT_NEURAL" \
+            --remix-strength "$SWARM_REMIX_STRENGTH" \
+            --lora-adapter-name "$SWARM_LORA_ADAPTER_NAME" \
+            --lora-scale "$SWARM_LORA_SCALE" \
+            --batch-id "$SWARM_BATCH_ID" \
             --require-live \
             --summary-path SUMMARY.md
 
