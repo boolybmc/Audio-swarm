@@ -2253,6 +2253,18 @@ def _build_modal_surgery_image() -> Any:
         modal.Image.debian_slim(python_version="3.12")
         .apt_install(*MODAL_SURGERY_APT_PACKAGES)
         .pip_install(*MODAL_SURGERY_PIP_PACKAGES)
+        .pip_install(
+            "audioread",
+            "pydub",
+            "resampy",
+            "librosa",
+            "einops",
+            "rotary-embedding-torch",
+            "ml-collections",
+        )
+        .run_commands(
+            "python -c 'from audio_separator.separator import Separator; print(Separator)'"
+        )
         .add_local_python_source("packages")
     )
     config_dir = DEFAULT_COMPUTE_POLICY_PATH.parent
