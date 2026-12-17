@@ -1,8 +1,179 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-17T02:09:21Z",
+  "updated_utc": "2026-12-17T04:13:50Z",
   "max_entries": 15,
   "runs": [
+    {
+      "schema_version": "1.0",
+      "started_utc": "2026-12-17T04:11:51Z",
+      "updated_utc": "2026-12-17T04:13:50Z",
+      "job_id": "869b6857-9ea6-4238-b412-43893317ba4a",
+      "track_id": "170e0abb-659f-43a3-8a73-bcbfd1d73397",
+      "status": "completed",
+      "execution_mode": "live",
+      "compute_tier": "modal_l4",
+      "retries": 0,
+      "estimated_cost_usd": 0.0,
+      "engine_requested": "stem_lab_roformer",
+      "engine_used": "stem_lab_roformer",
+      "target_genre": "uk_garage",
+      "original_filename": "test_track.mp3",
+      "rights_attestation_confirmed": true,
+      "is_private_unreleased": false,
+      "tutorial_youtube_url": null,
+      "flow_music_source_url": null,
+      "routing_reason": "Selected Modal Starter L4 (spend $0.00/$28.00, active 0/2).",
+      "live_readiness": {
+        "drive": true,
+        "b2": true,
+        "neon": true,
+        "gemini": true,
+        "modal": true,
+        "summary": "drive=set, b2=set, neon=set, gemini=set, modal=set"
+      },
+      "neural_synthesis": {
+        "status": "completed",
+        "engine": "stem_lab_roformer",
+        "model_mode": "dsp_midside_roformer_fallback",
+        "gpu_type": "L4",
+        "retake_at_sec": null,
+        "note": "completed (stem_lab_roformer:four_stem via dsp_midside_roformer_fallback)"
+      },
+      "retake_at_sec": null,
+      "sound_cluster": null,
+      "hotcues": [
+        {
+          "name": "Intro",
+          "position_ms": 224,
+          "bar_index": 0,
+          "color_hex": "#00CCFF"
+        },
+        {
+          "name": "Drop 1",
+          "position_ms": 58464,
+          "bar_index": 32,
+          "color_hex": "#FF2222"
+        },
+        {
+          "name": "Breakdown",
+          "position_ms": 116875,
+          "bar_index": 64,
+          "color_hex": "#AA44FF"
+        },
+        {
+          "name": "Drop 2",
+          "position_ms": 175285,
+          "bar_index": 96,
+          "color_hex": "#FF6600"
+        },
+        {
+          "name": "Outro",
+          "position_ms": 204373,
+          "bar_index": 112,
+          "color_hex": "#00CC66"
+        }
+      ],
+      "stems_artifacts": {
+        "separation_mode": "four_stem",
+        "model_mode": "dsp_midside_roformer_fallback",
+        "stems_zip_b2_key": "stems/170e0abb-659f-43a3-8a73-bcbfd1d73397/test_track/stems.zip",
+        "clean_instrumental_b2_key": "stems/170e0abb-659f-43a3-8a73-bcbfd1d73397/test_track/instrumental.wav",
+        "vocals_b2_key": "stems/170e0abb-659f-43a3-8a73-bcbfd1d73397/test_track/vocals.wav",
+        "stems_b2_keys": {
+          "bass": "stems/170e0abb-659f-43a3-8a73-bcbfd1d73397/test_track/bass.wav",
+          "drums": "stems/170e0abb-659f-43a3-8a73-bcbfd1d73397/test_track/drums.wav",
+          "instrumental": "stems/170e0abb-659f-43a3-8a73-bcbfd1d73397/test_track/instrumental.wav",
+          "other": "stems/170e0abb-659f-43a3-8a73-bcbfd1d73397/test_track/other.wav",
+          "vocals": "stems/170e0abb-659f-43a3-8a73-bcbfd1d73397/test_track/vocals.wav"
+        },
+        "stems_link": "https://drive.google.com/file/d/1eGKI7Tg2zrMei3JIZDtegbtUVPLR4V8X/view?usp=drivesdk",
+        "vocals_link": "https://drive.google.com/file/d/1Tae3fjnZY_SM6MMQnrxOIAMfmbwDwJnF/view?usp=drivesdk",
+        "instrumental_link": "https://drive.google.com/file/d/1szfGmeLtKVg0Fk9l0z3mzOIaUNUzAoRz/view?usp=drivesdk"
+      },
+      "inpaint_window": null,
+      "saved_palette": null,
+      "artifacts": {
+        "status": "uploaded",
+        "mp3_link": "https://drive.google.com/file/d/1a7mRjVJrGIKx7i4jahg69RIE6AfOfIza/view?usp=drivesdk",
+        "aiff_link": "https://drive.google.com/file/d/133NqKVsOtd2QZj8Eo7whxnpt96CDOsHG/view?usp=drivesdk",
+        "midi_link": null,
+        "stems_link": "https://drive.google.com/file/d/1eGKI7Tg2zrMei3JIZDtegbtUVPLR4V8X/view?usp=drivesdk",
+        "vocals_link": "https://drive.google.com/file/d/1Tae3fjnZY_SM6MMQnrxOIAMfmbwDwJnF/view?usp=drivesdk",
+        "instrumental_link": "https://drive.google.com/file/d/1szfGmeLtKVg0Fk9l0z3mzOIaUNUzAoRz/view?usp=drivesdk"
+      },
+      "b2_egress_guard": {
+        "staged_bytes_this_run": 384760459,
+        "egress_bytes_this_run": 381019863,
+        "staged_mb_this_run": 366.936,
+        "egress_mb_this_run": 363.369,
+        "egress_to_storage_ratio": 0.99,
+        "free_tier_rule": "3x_stored_data_daily_egress",
+        "status": "ok"
+      },
+      "dsp_physics": {
+        "bpm": 130.81,
+        "key_camelot": "3A",
+        "key_musical": "Bb minor",
+        "swing_ratio_pct": 49.99,
+        "sub_mono_correlation_120hz": 0.9999,
+        "integrated_lufs": -9.49,
+        "true_peak_dbtp": -1.04,
+        "crest_factor_db": 9.24
+      },
+      "critic_gates": {
+        "accepted": true,
+        "dsp_hard_pass": true,
+        "dsp_failures": [],
+        "clap2_anchor_sim": 0.997,
+        "clap2_text_sim": 0.9,
+        "gemini_structure_score": 0.85,
+        "gemini_fallback_note": null,
+        "composite_score": 0.9566,
+        "feedback": "Gemini audio critic: Strong UK garage groove with clean arrangement transitions and minimal vocal bleed, though watch out for occasional harmonic clashes in the mid-range during the busier drops."
+      },
+      "output_artifacts": {
+        "drive_output_status": "uploaded",
+        "drive_output_filename": "test_track_uk_garage_master.aiff",
+        "drive_output_file_id": "133NqKVsOtd2QZj8Eo7whxnpt96CDOsHG",
+        "drive_output_link": "https://drive.google.com/file/d/133NqKVsOtd2QZj8Eo7whxnpt96CDOsHG/view?usp=drivesdk",
+        "drive_output_mp3_filename": "test_track_uk_garage_master.mp3",
+        "drive_output_mp3_file_id": "1a7mRjVJrGIKx7i4jahg69RIE6AfOfIza",
+        "drive_output_mp3_link": "https://drive.google.com/file/d/1a7mRjVJrGIKx7i4jahg69RIE6AfOfIza/view?usp=drivesdk",
+        "midi_link": null,
+        "stems_link": "https://drive.google.com/file/d/1eGKI7Tg2zrMei3JIZDtegbtUVPLR4V8X/view?usp=drivesdk",
+        "vocals_link": "https://drive.google.com/file/d/1Tae3fjnZY_SM6MMQnrxOIAMfmbwDwJnF/view?usp=drivesdk",
+        "instrumental_link": "https://drive.google.com/file/d/1szfGmeLtKVg0Fk9l0z3mzOIaUNUzAoRz/view?usp=drivesdk",
+        "staging_b2_key": "staging/170e0abb-659f-43a3-8a73-bcbfd1d73397/test_track.mp3",
+        "version_hash": "v1-c822af7993ef",
+        "all": {
+          "dsp_bpm": "130.81",
+          "engine_used": "stem_lab_roformer",
+          "version_hash": "v1-c822af7993ef",
+          "staging_b2_key": "staging/170e0abb-659f-43a3-8a73-bcbfd1d73397/test_track.mp3",
+          "synth_gpu_type": "L4",
+          "dsp_key_camelot": "3A",
+          "separation_mode": "four_stem",
+          "stems_zip_b2_key": "stems/170e0abb-659f-43a3-8a73-bcbfd1d73397/test_track/stems.zip",
+          "synth_model_mode": "dsp_midside_roformer_fallback",
+          "drive_output_link": "https://drive.google.com/file/d/133NqKVsOtd2QZj8Eo7whxnpt96CDOsHG/view?usp=drivesdk",
+          "dsp_true_peak_dbtp": "-1.04 dBTP",
+          "drive_output_status": "uploaded",
+          "dsp_crest_factor_db": "9.24 dB",
+          "dsp_integrated_lufs": "-9.49 LUFS",
+          "drive_output_file_id": "133NqKVsOtd2QZj8Eo7whxnpt96CDOsHG",
+          "drive_output_filename": "test_track_uk_garage_master.aiff",
+          "drive_output_mp3_link": "https://drive.google.com/file/d/1a7mRjVJrGIKx7i4jahg69RIE6AfOfIza/view?usp=drivesdk",
+          "drive_output_stems_link": "https://drive.google.com/file/d/1eGKI7Tg2zrMei3JIZDtegbtUVPLR4V8X/view?usp=drivesdk",
+          "drive_output_mp3_file_id": "1a7mRjVJrGIKx7i4jahg69RIE6AfOfIza",
+          "drive_output_vocals_link": "https://drive.google.com/file/d/1Tae3fjnZY_SM6MMQnrxOIAMfmbwDwJnF/view?usp=drivesdk",
+          "clean_instrumental_b2_key": "stems/170e0abb-659f-43a3-8a73-bcbfd1d73397/test_track/instrumental.wav",
+          "drive_output_mp3_filename": "test_track_uk_garage_master.mp3",
+          "drive_output_instrumental_link": "https://drive.google.com/file/d/1szfGmeLtKVg0Fk9l0z3mzOIaUNUzAoRz/view?usp=drivesdk",
+          "dsp_sub_mono_correlation_120hz": "0.9999"
+        }
+      },
+      "error": null
+    },
     {
       "schema_version": "1.0",
       "started_utc": "2026-12-17T02:07:49Z",
