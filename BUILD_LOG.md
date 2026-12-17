@@ -334,3 +334,17 @@
   - `uv run --no-sync mypy packages/`: `Success: no issues found in 45 source files` (exit 0)
   - `uv run --no-sync pytest tests/unit tests/contracts -q`: `155 passed, 22 warnings in 35.47s` (exit 0)
 - **Next Task:** Redeploy `audio-swarm-synth` via `.github/workflows/deploy_modal.yml`, run `.github/workflows/warmup_modal_weights.yml` to cache neural weights, and trigger `swarm_dispatch.yml` via `workflow_dispatch` or `docs/index.html`.
+
+### Fix Modal `audio_separator` Missing `audioread` Dependency (`2026-12-17T05:06:30Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High)
+- **Branch:** `fix/roformer-audioread-dep`
+- **Files Modified:**
+  - `packages/workers/modal_worker.py` — preserved cached PyTorch/synth and base `surgery_image` `.pip_install(*MODAL_SURGERY_PIP_PACKAGES)` layers untouched; chained additive `.pip_install("audioread", "pydub", "resampy", "librosa", "einops", "rotary-embedding-torch", "ml-collections")` and build-time `.run_commands("python -c 'from audio_separator.separator import Separator; print(Separator)'")` on `surgery_image` (used by both `separate_stems_roformer` and `warmup_model_weights`) before local source/config mounts.
+  - `tests/unit/test_gpu_workers.py` — added regression assertions verifying `surgery_image` keeps its cached base pip layer, chains the additive `audioread` / `librosa` / `einops` / `rotary-embedding-torch` / `ml-collections` layer, verifies `from audio_separator.separator import Separator` at build time before local mounts, and binds `surgery_image` to both `separate_stems_roformer` and `warmup_model_weights`.
+  - `packages/contracts/` untouched.
+- **Verification Outputs:**
+  - `uv run --no-sync ruff check .`: `All checks passed!` (exit 0)
+  - `uv run --no-sync ruff format --check .`: `69 files already formatted` (exit 0)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 45 source files` (exit 0)
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `155 passed, 22 warnings in 32.57s` (exit 0)
+- **Next Task:** Redeploy `audio-swarm-synth` via `.github/workflows/deploy_modal.yml` (verifying `Separator` import at build time) and run `.github/workflows/warmup_modal_weights.yml` (`roformer`).

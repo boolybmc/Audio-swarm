@@ -931,6 +931,10 @@ def test_modal_audio_surgery_isolated_image_snapshots_and_offline_exec(
             recorded_ops.append(("pip_install", args, kwargs))
             return self
 
+        def run_commands(self, *args: Any, **kwargs: Any) -> _RecImg:
+            recorded_ops.append(("run_commands", args, kwargs))
+            return self
+
         def add_local_python_source(self, *args: Any, **kwargs: Any) -> _RecImg:
             recorded_ops.append(("add_local_python_source", args, kwargs))
             return self
@@ -955,26 +959,73 @@ def test_modal_audio_surgery_isolated_image_snapshots_and_offline_exec(
     monkeypatch.setattr(modal_worker_module, "modal", _FakeModal)
     _ = modal_worker_module._build_modal_surgery_image()
 
-    pip_pkgs = [p for op, args, _ in recorded_ops if op == "pip_install" for p in args]
+    pip_layers = [args for op, args, _ in recorded_ops if op == "pip_install"]
+    assert len(pip_layers) >= 2, (
+        "Expected cached base surgery pip layer plus additive audioread/librosa layer"
+    )
+    assert pip_layers[0] == modal_worker_module.MODAL_SURGERY_PIP_PACKAGES
+    for additive_pkg in (
+        "audioread",
+        "pydub",
+        "resampy",
+        "librosa",
+        "einops",
+        "rotary-embedding-torch",
+        "ml-collections",
+    ):
+        assert additive_pkg in pip_layers[1], (
+            f"surgery_image additive pip layer missing '{additive_pkg}'"
+        )
+
+    pip_pkgs = [p for layer in pip_layers for p in layer]
     for required_pkg in (
         "audio-separator",
         "diffusers",
         "transformers",
         "accelerate",
         "safetensors",
+        "audioread",
     ):
         assert any(str(p).lower().startswith(required_pkg) for p in pip_pkgs), (
             f"surgery_image missing required package '{required_pkg}'"
         )
+
     op_names = [op for op, _, _ in recorded_ops]
     last_pip = max(i for i, n in enumerate(op_names) if n == "pip_install")
+    run_cmd_indices = [
+        i
+        for i, (op, args, _) in enumerate(recorded_ops)
+        if op == "run_commands"
+        and any("from audio_separator.separator import Separator" in str(a) for a in args)
+    ]
+    assert run_cmd_indices, (
+        "surgery_image must verify `from audio_separator.separator import Separator` at build time"
+    )
+    assert run_cmd_indices[0] > last_pip
+    local_src_idx = op_names.index("add_local_python_source")
+    assert run_cmd_indices[0] < local_src_idx
     cfg_mounts = [
         i
         for i, (op, _a, kw) in enumerate(recorded_ops)
         if op in ("add_local_dir", "add_local_file")
         and str(kw.get("remote_path", "")).startswith("/root/config")
     ]
-    assert cfg_mounts and cfg_mounts[0] > last_pip
+    assert cfg_mounts and cfg_mounts[0] > run_cmd_indices[0]
+
+    # Confirm both separate_stems_roformer and warmup_model_weights bind surgery_image
+    worker_src = (
+        Path(__file__).resolve().parents[2] / "packages" / "workers" / "modal_worker.py"
+    ).read_text(encoding="utf-8")
+    assert re.search(
+        r"separate_stems_roformer\s*=\s*app\.function\([^)]*image=surgery_image",
+        worker_src,
+        flags=re.DOTALL,
+    )
+    assert re.search(
+        r"warmup_model_weights\s*=\s*app\.function\([^)]*image=surgery_image",
+        worker_src,
+        flags=re.DOTALL,
+    )
 
     # Offline execution of execute_modal_stem_separation and execute_modal_inpaint
     sr = 48000
