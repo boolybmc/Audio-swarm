@@ -1,6 +1,34 @@
 {
   "schema_version": "1.0",
   "max_palettes": 50,
-  "updated_utc": null,
-  "palettes": []
+  "updated_utc": "2026-12-17T04:19:03Z",
+  "palettes": [
+    {
+      "palette_id": "ukg-bounce-v1",
+      "name": "UKG Bounce v1",
+      "target_genre": "uk_garage",
+      "references": [
+        {
+          "filename": "Sammy Virji & Interplanetary Criminal - Damager (Quartz Edit) 140.mp3",
+          "drive_file_id": "1hC9dZANqwT9wSPvwzPZtWgWSOWSfElh7",
+          "weight": 1.0
+        }
+      ],
+      "cluster_dna": {
+        "target_bpm": 140.62,
+        "target_key_camelot": "8A",
+        "target_key_musical": "A minor",
+        "target_swing_ratio": 50.0,
+        "target_lufs": -8.19,
+        "spectral_band_profile": [
+          0.6022,
+          0.385,
+          0.0128
+        ],
+        "blueprint": "This 140.6 BPM A-minor UK Garage production centers on crisp, snappy drum transients paired with a heavily saturated, monolithic mono sub-bass anchored tightly below 120Hz. The rhythmic feel relies on a driving, straight-grid momentum with punchy, high-crest percussion that cuts cleanly through a dense, highly compressed -8.2 LUFS club mix. The harmonic mood is dark and urgent, characterized by stripped-back mid-range textures and an aggressive, modern sound-design polish designed for high-impact sound systems.",
+        "updated_utc": "2026-12-17T04:19:03Z"
+      },
+      "updated_utc": "2026-12-17T04:19:03Z"
+    }
+  ]
 }

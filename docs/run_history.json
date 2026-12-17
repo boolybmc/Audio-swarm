@@ -1,8 +1,221 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-17T04:15:45Z",
+  "updated_utc": "2026-12-17T04:20:04Z",
   "max_entries": 15,
   "runs": [
+    {
+      "schema_version": "1.0",
+      "started_utc": "2026-12-17T04:18:29Z",
+      "updated_utc": "2026-12-17T04:20:04Z",
+      "job_id": "23a7ee39-cee1-4c2a-a1b1-11888709a6b2",
+      "track_id": "d57f3d8f-e2d5-45f3-8fbb-8fb8ad0df677",
+      "status": "completed",
+      "execution_mode": "live",
+      "compute_tier": "modal_l4",
+      "retries": 0,
+      "estimated_cost_usd": 0.0,
+      "engine_requested": "stable_audio_3_inpaint",
+      "engine_used": "stable_audio_3_inpaint",
+      "target_genre": "uk_garage",
+      "original_filename": "test_track.mp3",
+      "rights_attestation_confirmed": true,
+      "is_private_unreleased": false,
+      "tutorial_youtube_url": null,
+      "flow_music_source_url": null,
+      "routing_reason": "Selected Modal Starter L4 (spend $0.00/$28.00, active 0/2).",
+      "live_readiness": {
+        "drive": true,
+        "b2": true,
+        "neon": true,
+        "gemini": true,
+        "modal": true,
+        "summary": "drive=set, b2=set, neon=set, gemini=set, modal=set"
+      },
+      "neural_synthesis": {
+        "status": "completed",
+        "engine": "stable_audio_3_inpaint",
+        "model_mode": "dsp_spectral_bridge_inpaint_fallback",
+        "gpu_type": "L4",
+        "retake_at_sec": null,
+        "note": "completed (stable_audio_3_inpaint [30s-44s] via dsp_spectral_bridge_inpaint_fallback)"
+      },
+      "retake_at_sec": null,
+      "sound_cluster": {
+        "references": [
+          {
+            "filename": "Sammy Virji & Interplanetary Criminal - Damager (Quartz Edit) 140.mp3",
+            "drive_file_id": "1hC9dZANqwT9wSPvwzPZtWgWSOWSfElh7",
+            "weight": 1.0,
+            "bpm": 140.62,
+            "key_camelot": "8A",
+            "key_musical": "A minor",
+            "swing_ratio_pct": 50.0,
+            "integrated_lufs": -8.19
+          }
+        ],
+        "target_bpm": 140.62,
+        "target_key_camelot": "8A",
+        "target_key_musical": "A minor",
+        "target_swing_ratio": 50.0,
+        "target_lufs": -8.19,
+        "target_crest_factor_db": 9.82,
+        "target_sub_mono_120hz": 0.9994,
+        "spectral_band_profile": [
+          0.842365,
+          0.538611,
+          0.01786
+        ],
+        "matchering_applied": true,
+        "matchering_note": "Applied Matchering 2.0 acoustic match against 'ref_0_Sammy Virji & Interplanetary Criminal - Damager (Quartz Edit) 140_48k.wav'.",
+        "blueprint": "This 140.6 BPM A-minor UK Garage production centers on crisp, snappy drum transients paired with a heavily saturated, monolithic mono sub-bass anchored tightly below 120Hz. The rhythmic feel relies on a driving, straight-grid momentum with punchy, high-crest percussion that cuts cleanly through a dense, highly compressed -8.2 LUFS club mix. The harmonic mood is dark and urgent, characterized by stripped-back mid-range textures and an aggressive, modern sound-design polish designed for high-impact sound systems.",
+        "blueprint_source": "gemini_3_5_flash_lite",
+        "cluster_match_score": 0.6412
+      },
+      "hotcues": [
+        {
+          "name": "Intro",
+          "position_ms": 53,
+          "bar_index": 0,
+          "color_hex": "#00CCFF"
+        },
+        {
+          "name": "Drop 1",
+          "position_ms": 28960,
+          "bar_index": 16,
+          "color_hex": "#FF2222"
+        },
+        {
+          "name": "Breakdown",
+          "position_ms": 116416,
+          "bar_index": 64,
+          "color_hex": "#AA44FF"
+        },
+        {
+          "name": "Drop 2",
+          "position_ms": 145739,
+          "bar_index": 80,
+          "color_hex": "#FF6600"
+        },
+        {
+          "name": "Outro",
+          "position_ms": 203915,
+          "bar_index": 112,
+          "color_hex": "#00CC66"
+        }
+      ],
+      "stems_artifacts": null,
+      "inpaint_window": {
+        "start_sec": 30.0,
+        "end_sec": 44.0,
+        "model_mode": "dsp_spectral_bridge_inpaint_fallback",
+        "b2_output_key": "synth/d57f3d8f-e2d5-45f3-8fbb-8fb8ad0df677/test_track_uk_garage_inpaint.wav"
+      },
+      "saved_palette": {
+        "palette_id": "ukg-bounce-v1",
+        "name": "UKG Bounce v1",
+        "target_genre": "uk_garage",
+        "references": [
+          {
+            "filename": "Sammy Virji & Interplanetary Criminal - Damager (Quartz Edit) 140.mp3",
+            "drive_file_id": "1hC9dZANqwT9wSPvwzPZtWgWSOWSfElh7",
+            "weight": 1.0
+          }
+        ],
+        "cluster_dna": {
+          "target_bpm": 140.62,
+          "target_key_camelot": "8A",
+          "target_key_musical": "A minor",
+          "target_swing_ratio": 50.0,
+          "target_lufs": -8.19,
+          "spectral_band_profile": [
+            0.6022,
+            0.385,
+            0.0128
+          ],
+          "blueprint": "This 140.6 BPM A-minor UK Garage production centers on crisp, snappy drum transients paired with a heavily saturated, monolithic mono sub-bass anchored tightly below 120Hz. The rhythmic feel relies on a driving, straight-grid momentum with punchy, high-crest percussion that cuts cleanly through a dense, highly compressed -8.2 LUFS club mix. The harmonic mood is dark and urgent, characterized by stripped-back mid-range textures and an aggressive, modern sound-design polish designed for high-impact sound systems.",
+          "updated_utc": "2026-12-17T04:19:03Z"
+        },
+        "updated_utc": "2026-12-17T04:19:03Z"
+      },
+      "artifacts": {
+        "status": "uploaded",
+        "mp3_link": "https://drive.google.com/file/d/1fcZSO82F7flHOdfkkVEjdxnYhN-8k6zO/view?usp=drivesdk",
+        "aiff_link": "https://drive.google.com/file/d/1E5pphVT2UR7vQNMLGpOuma8paTS_TQF9/view?usp=drivesdk",
+        "midi_link": null,
+        "stems_link": null,
+        "vocals_link": null,
+        "instrumental_link": null
+      },
+      "b2_egress_guard": {
+        "staged_bytes_this_run": 69404640,
+        "egress_bytes_this_run": 65664044,
+        "staged_mb_this_run": 66.189,
+        "egress_mb_this_run": 62.622,
+        "egress_to_storage_ratio": 0.946,
+        "free_tier_rule": "3x_stored_data_daily_egress",
+        "status": "ok"
+      },
+      "dsp_physics": {
+        "bpm": 130.81,
+        "key_camelot": "3A",
+        "key_musical": "Bb minor",
+        "swing_ratio_pct": 49.99,
+        "sub_mono_correlation_120hz": 0.9999,
+        "integrated_lufs": -8.97,
+        "true_peak_dbtp": -1.02,
+        "crest_factor_db": 9.73
+      },
+      "critic_gates": {
+        "accepted": true,
+        "dsp_hard_pass": true,
+        "dsp_failures": [],
+        "clap2_anchor_sim": 0.9997,
+        "clap2_text_sim": 0.9,
+        "gemini_structure_score": 0.85,
+        "gemini_fallback_note": null,
+        "composite_score": 0.9574,
+        "feedback": "Gemini audio critic: Solid UK garage arrangement flow with effective build-ups and drop timing; vocal elements sit cleanly in the mix without disruptive bleeding or harmonic clashes."
+      },
+      "output_artifacts": {
+        "drive_output_status": "uploaded",
+        "drive_output_filename": "test_track_uk_garage_master.aiff",
+        "drive_output_file_id": "1E5pphVT2UR7vQNMLGpOuma8paTS_TQF9",
+        "drive_output_link": "https://drive.google.com/file/d/1E5pphVT2UR7vQNMLGpOuma8paTS_TQF9/view?usp=drivesdk",
+        "drive_output_mp3_filename": "test_track_uk_garage_master.mp3",
+        "drive_output_mp3_file_id": "1fcZSO82F7flHOdfkkVEjdxnYhN-8k6zO",
+        "drive_output_mp3_link": "https://drive.google.com/file/d/1fcZSO82F7flHOdfkkVEjdxnYhN-8k6zO/view?usp=drivesdk",
+        "midi_link": null,
+        "stems_link": null,
+        "vocals_link": null,
+        "instrumental_link": null,
+        "staging_b2_key": "staging/d57f3d8f-e2d5-45f3-8fbb-8fb8ad0df677/test_track.mp3",
+        "version_hash": "v1-c822af7993ef",
+        "all": {
+          "dsp_bpm": "130.81",
+          "engine_used": "stable_audio_3_inpaint",
+          "synth_b2_key": "synth/d57f3d8f-e2d5-45f3-8fbb-8fb8ad0df677/test_track_uk_garage_inpaint.wav",
+          "version_hash": "v1-c822af7993ef",
+          "staging_b2_key": "staging/d57f3d8f-e2d5-45f3-8fbb-8fb8ad0df677/test_track.mp3",
+          "synth_gpu_type": "L4",
+          "dsp_key_camelot": "3A",
+          "inpaint_end_sec": "44",
+          "synth_model_mode": "dsp_spectral_bridge_inpaint_fallback",
+          "drive_output_link": "https://drive.google.com/file/d/1E5pphVT2UR7vQNMLGpOuma8paTS_TQF9/view?usp=drivesdk",
+          "inpaint_start_sec": "30",
+          "dsp_true_peak_dbtp": "-1.02 dBTP",
+          "drive_output_status": "uploaded",
+          "dsp_crest_factor_db": "9.73 dB",
+          "dsp_integrated_lufs": "-8.97 LUFS",
+          "drive_output_file_id": "1E5pphVT2UR7vQNMLGpOuma8paTS_TQF9",
+          "drive_output_filename": "test_track_uk_garage_master.aiff",
+          "drive_output_mp3_link": "https://drive.google.com/file/d/1fcZSO82F7flHOdfkkVEjdxnYhN-8k6zO/view?usp=drivesdk",
+          "drive_output_mp3_file_id": "1fcZSO82F7flHOdfkkVEjdxnYhN-8k6zO",
+          "drive_output_mp3_filename": "test_track_uk_garage_master.mp3",
+          "dsp_sub_mono_correlation_120hz": "0.9999"
+        }
+      },
+      "error": null
+    },
     {
       "schema_version": "1.0",
       "started_utc": "2026-12-17T04:15:40Z",
