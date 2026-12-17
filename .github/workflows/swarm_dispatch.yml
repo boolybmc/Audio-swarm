@@ -70,6 +70,26 @@ on:
         required: false
         default: ""
         type: string
+      creative_prompt:
+        description: "Optional producer creative prompt merged with Sound Cluster blueprint"
+        required: false
+        default: ""
+        type: string
+      mrt3_role:
+        description: "Optional Magenta RT3 target layer role (e.g. bass, drums, synth)"
+        required: false
+        default: ""
+        type: string
+      mrt3_mirror:
+        description: "Optional Magenta RT3 harmonic/rhythm mirror strength (0.0-1.0)"
+        required: false
+        default: ""
+        type: string
+      export_stems_and_midi:
+        description: "Export separated stems and MIDI for symbolic_music_skill"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -98,18 +118,21 @@ jobs:
 
       - name: Run Audio-swarm $0 orchestrator CLI and update SUMMARY.md
         env:
-          INPUT_FILENAME: ${{ github.event.client_payload.original_filename || inputs.original_filename }}
-          TARGET_GENRE: ${{ github.event.client_payload.target_genre || inputs.target_genre || 'uk_garage' }}
-          RIGHTS_CONFIRMED: ${{ format('{0}', github.event.client_payload.rights_attestation_confirmed) || format('{0}', inputs.rights_attestation_confirmed) || 'false' }}
-          PRIVATE_UNRELEASED: ${{ format('{0}', github.event.client_payload.is_private_unreleased) || format('{0}', inputs.is_private_unreleased) || 'true' }}
-          TUTORIAL_YOUTUBE_URL: ${{ github.event.client_payload.tutorial_youtube_url || inputs.tutorial_youtube_url || '' }}
-          SYNTH_ENGINE: ${{ github.event.client_payload.engine || inputs.engine || 'ace_music_v1_flash' }}
-          FLOW_MUSIC_URL: ${{ github.event.client_payload.flow_music_source_url || inputs.flow_music_source_url || '' }}
-          MAIN_DRIVE_FILE_ID: ${{ github.event.client_payload.main_drive_file_id || inputs.main_drive_file_id || '' }}
-          REFERENCE_CLUSTER_JSON: ${{ github.event.client_payload.reference_cluster_json || inputs.reference_cluster_json || '[]' }}
-          CLUSTER_MATCHERING_ENABLED: ${{ format('{0}', github.event.client_payload.cluster_matchering_enabled) || format('{0}', inputs.cluster_matchering_enabled) || 'true' }}
-          RETAKE_AT_SEC: ${{ github.event.client_payload.retake_at_sec || inputs.retake_at_sec || '' }}
-          CREATIVE_PROMPT: ${{ github.event.client_payload.creative_prompt || '' }}
+          SWARM_ORIGINAL_FILENAME: ${{ inputs.original_filename || github.event.client_payload.job.original_filename || github.event.client_payload.original_filename || '' }}
+          SWARM_MAIN_DRIVE_FILE_ID: ${{ inputs.main_drive_file_id || github.event.client_payload.job.main_drive_file_id || github.event.client_payload.main_drive_file_id || '' }}
+          SWARM_TARGET_GENRE: ${{ inputs.target_genre || github.event.client_payload.job.target_genre || github.event.client_payload.target_genre || 'uk_garage' }}
+          SWARM_ENGINE: ${{ inputs.engine || github.event.client_payload.job.engine || github.event.client_payload.engine || 'ace_music_v1_flash' }}
+          SWARM_MRT3_ROLE: ${{ inputs.mrt3_role || github.event.client_payload.job.mrt3_role || github.event.client_payload.mrt3_role || '' }}
+          SWARM_MRT3_MIRROR: ${{ format('{0}', inputs.mrt3_mirror) || format('{0}', github.event.client_payload.job.mrt3_mirror) || format('{0}', github.event.client_payload.mrt3_mirror) || '' }}
+          SWARM_CREATIVE_PROMPT: ${{ inputs.creative_prompt || github.event.client_payload.job.creative_prompt || github.event.client_payload.creative_prompt || '' }}
+          SWARM_FLOW_MUSIC_SOURCE_URL: ${{ inputs.flow_music_source_url || github.event.client_payload.job.flow_music_source_url || github.event.client_payload.flow_music_source_url || '' }}
+          SWARM_TUTORIAL_YOUTUBE_URL: ${{ inputs.tutorial_youtube_url || github.event.client_payload.job.tutorial_youtube_url || github.event.client_payload.tutorial_youtube_url || '' }}
+          SWARM_EXPORT_STEMS_AND_MIDI: ${{ format('{0}', inputs.export_stems_and_midi) || format('{0}', github.event.client_payload.job.export_stems_and_midi) || format('{0}', github.event.client_payload.export_stems_and_midi) || 'false' }}
+          SWARM_REFERENCE_CLUSTER_JSON: ${{ inputs.reference_cluster_json || github.event.client_payload.job.reference_cluster_json || github.event.client_payload.reference_cluster_json || '[]' }}
+          SWARM_CLUSTER_MATCHERING_ENABLED: ${{ format('{0}', inputs.cluster_matchering_enabled) || format('{0}', github.event.client_payload.job.cluster_matchering_enabled) || format('{0}', github.event.client_payload.cluster_matchering_enabled) || 'true' }}
+          SWARM_RETAKE_AT_SEC: ${{ format('{0}', inputs.retake_at_sec) || format('{0}', github.event.client_payload.job.retake_at_sec) || format('{0}', github.event.client_payload.retake_at_sec) || '' }}
+          SWARM_RIGHTS_ATTESTATION_CONFIRMED: ${{ format('{0}', inputs.rights_attestation_confirmed) || format('{0}', github.event.client_payload.job.rights_attestation_confirmed) || format('{0}', github.event.client_payload.rights_attestation_confirmed) || 'false' }}
+          SWARM_IS_PRIVATE_UNRELEASED: ${{ format('{0}', inputs.is_private_unreleased) || format('{0}', github.event.client_payload.job.is_private_unreleased) || format('{0}', github.event.client_payload.is_private_unreleased) || 'true' }}
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           B2_BUCKET_NAME: ${{ secrets.B2_BUCKET_NAME }}
           B2_ENDPOINT_URL: ${{ secrets.B2_ENDPOINT_URL }}
@@ -123,18 +146,18 @@ jobs:
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
         run: |
           uv run python -m packages.orchestrator.runner \
-            --filename "$INPUT_FILENAME" \
-            --genre "$TARGET_GENRE" \
-            --rights-confirmed "$RIGHTS_CONFIRMED" \
-            --private-unreleased "$PRIVATE_UNRELEASED" \
-            --tutorial-youtube-url "$TUTORIAL_YOUTUBE_URL" \
-            --engine "$SYNTH_ENGINE" \
-            --flow-music-url "$FLOW_MUSIC_URL" \
-            --main-drive-file-id "$MAIN_DRIVE_FILE_ID" \
-            --reference-cluster-json "$REFERENCE_CLUSTER_JSON" \
-            --cluster-matchering-enabled "$CLUSTER_MATCHERING_ENABLED" \
-            --retake-at-sec "$RETAKE_AT_SEC" \
-            --creative-prompt "$CREATIVE_PROMPT" \
+            --filename "$SWARM_ORIGINAL_FILENAME" \
+            --genre "$SWARM_TARGET_GENRE" \
+            --rights-confirmed "$SWARM_RIGHTS_ATTESTATION_CONFIRMED" \
+            --private-unreleased "$SWARM_IS_PRIVATE_UNRELEASED" \
+            --tutorial-youtube-url "$SWARM_TUTORIAL_YOUTUBE_URL" \
+            --engine "$SWARM_ENGINE" \
+            --flow-music-url "$SWARM_FLOW_MUSIC_SOURCE_URL" \
+            --main-drive-file-id "$SWARM_MAIN_DRIVE_FILE_ID" \
+            --reference-cluster-json "$SWARM_REFERENCE_CLUSTER_JSON" \
+            --cluster-matchering-enabled "$SWARM_CLUSTER_MATCHERING_ENABLED" \
+            --retake-at-sec "$SWARM_RETAKE_AT_SEC" \
+            --creative-prompt "$SWARM_CREATIVE_PROMPT" \
             --require-live \
             --summary-path SUMMARY.md
 
