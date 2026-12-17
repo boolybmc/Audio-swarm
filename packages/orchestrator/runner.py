@@ -47,7 +47,12 @@ from packages.contracts import (
 )
 from packages.hive_mind import HiveMindStore, load_seed_recipes
 from packages.mcp_dj_metadata_bridge import DJMetadataBridgeMCPServer, write_dj_metadata_tags
-from packages.mcp_dsp_analyzer import analyze_track, load_stereo_audio, to_mono
+from packages.mcp_dsp_analyzer import (
+    analyze_track,
+    extract_beatgrid_and_hotcues,
+    load_stereo_audio,
+    to_mono,
+)
 from packages.mcp_gdrive_byos import (
     B2Config,
     B2StagingClient,
@@ -76,6 +81,10 @@ from packages.orchestrator.cluster_analyzer import (
     parse_reference_cluster_json,
     score_cluster_match,
 )
+from packages.orchestrator.palette_store import (
+    DEFAULT_PALETTES_JSON_PATH,
+    SoundPaletteStore,
+)
 from packages.orchestrator.router import (
     ComputeQuotaState,
     RouteDecision,
@@ -85,6 +94,8 @@ from packages.orchestrator.router import (
 )
 from packages.workers import (
     MODAL_APP_NAME,
+    MODAL_INPAINT_FUNCTION_NAME,
+    MODAL_ROFORMER_FUNCTION_NAME,
     MODAL_SYNTH_FUNCTION_NAME,
     ModalWorkerConfig,
     build_manual_colab_bundle,
@@ -124,6 +135,8 @@ SynthEngineChoice = Literal[
     "symbolic_music_skill",
     "ace_step_15_xl",
     "dsp_master_only",
+    "stem_lab_roformer",
+    "stable_audio_3_inpaint",
 ]
 DEFAULT_SYNTH_ENGINE: SynthEngineChoice = "ace_music_v1_flash"
 SYNTH_ENGINE_CHOICES: tuple[SynthEngineChoice, ...] = (
@@ -132,12 +145,41 @@ SYNTH_ENGINE_CHOICES: tuple[SynthEngineChoice, ...] = (
     "symbolic_music_skill",
     "ace_step_15_xl",
     "dsp_master_only",
+    "stem_lab_roformer",
+    "stable_audio_3_inpaint",
 )
 DEFAULT_LATEST_STATUS_PATH = Path("docs/latest_status.json")
 DEFAULT_RUN_HISTORY_PATH = Path("docs/run_history.json")
 MAX_RUN_HISTORY_ENTRIES = 15
 _DSP_MASTER_ONLY_TARGET_LUFS = -8.9
 _DSP_MASTER_ONLY_CEILING_DBTP = -1.0
+
+
+def _parse_optional_nonneg_sec(raw: float | int | str | None, *, field_name: str) -> float | None:
+    """Parse optional non-negative timestamp in seconds (`inpaint_start_sec`/`inpaint_end_sec`)."""
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        cleaned = raw.strip()
+        if not cleaned:
+            return None
+        parsed = float(cleaned)
+    else:
+        parsed = float(raw)
+    if parsed < 0.0:
+        raise ValueError(f"{field_name} must be >= 0.0 seconds")
+    return round(parsed, 3)
+
+
+def _resolve_palettes_json_path(
+    summary_path: Path,
+    palettes_json_path: Path | None = None,
+) -> Path:
+    if palettes_json_path is not None:
+        return palettes_json_path
+    if summary_path == Path("SUMMARY.md"):
+        return DEFAULT_PALETTES_JSON_PATH
+    return summary_path.parent / "docs" / "sound_palettes.json"
 
 
 def _parse_optional_retake_sec(raw: float | int | str | None) -> float | None:
@@ -536,6 +578,8 @@ def _encode_tagged_mp3(
     mp3_output_path: Path,
     plan: DJMetadataPlan,
     report: DSPAnalysisReport,
+    *,
+    hotcues_summary: Sequence[Mapping[str, Any]] | None = None,
 ) -> Path | None:
     """Encode a 320 kbps stereo MP3 preview from the master and write Serato/ID3 tags."""
     ffmpeg_bin = shutil.which("ffmpeg")
@@ -575,6 +619,7 @@ def _encode_tagged_mp3(
         autogain_db=0.0,
         bpm_lock=True,
         key_musical=report.key_musical,
+        hotcues_summary=hotcues_summary,
     )
     return mp3_output_path
 
@@ -679,6 +724,10 @@ def render_summary_markdown(
     gemini_critic_fallback_note: str | None = None,
     sound_cluster: Mapping[str, Any] | None = None,
     retake_at_sec: float | None = None,
+    hotcues: Sequence[Mapping[str, Any]] | None = None,
+    stems_artifacts: Mapping[str, Any] | None = None,
+    inpaint_window: Mapping[str, Any] | None = None,
+    saved_palette: Mapping[str, Any] | None = None,
     error_message: str | None = None,
     timestamp_utc: str | None = None,
 ) -> str:
@@ -801,6 +850,60 @@ def render_summary_markdown(
         if blueprint_text:
             lines.append(f"- **Blueprint:** {blueprint_text}")
 
+    if saved_palette is not None:
+        lines.extend(
+            [
+                "",
+                "## Saved Sound Palette",
+                f"- **Palette Name:** `{saved_palette.get('name')}` "
+                f"(id: `{saved_palette.get('palette_id')}`)",
+                f"- **Genre:** `{saved_palette.get('target_genre')}`",
+            ]
+        )
+
+    if inpaint_window is not None:
+        lines.extend(
+            [
+                "",
+                "## Stable Audio 3 Inpaint",
+                f"- **Window:** `{inpaint_window.get('start_sec')}s` → "
+                f"`{inpaint_window.get('end_sec')}s`",
+                f"- **Model Mode:** `{inpaint_window.get('model_mode')}`",
+            ]
+        )
+
+    if stems_artifacts is not None:
+        lines.extend(
+            [
+                "",
+                "## Stem Lab (BS-RoFormer)",
+                f"- **Separation Mode:** `{stems_artifacts.get('separation_mode')}`",
+                f"- **Model Mode:** `{stems_artifacts.get('model_mode')}`",
+            ]
+        )
+        if stems_artifacts.get("stems_link"):
+            lines.append(f"- **Stems ZIP Link:** `{stems_artifacts['stems_link']}`")
+        if stems_artifacts.get("vocals_link"):
+            lines.append(f"- **Vocals Link:** `{stems_artifacts['vocals_link']}`")
+        if stems_artifacts.get("instrumental_link"):
+            lines.append(f"- **Clean Instrumental Link:** `{stems_artifacts['instrumental_link']}`")
+
+    if hotcues:
+        cue_strs = []
+        for cue in hotcues:
+            pos_s = int(cue.get("position_ms", 0)) // 1000
+            mm, ss = divmod(pos_s, 60)
+            cue_strs.append(
+                f"`{cue.get('name', 'Cue')} {mm}:{ss:02d}` (bar {cue.get('bar_index', 0)})"
+            )
+        lines.extend(
+            [
+                "",
+                "## Serato Auto Hotcues",
+                f"- **Cues ({len(hotcues)}):** " + ", ".join(cue_strs),
+            ]
+        )
+
     lines.extend(["", "## Output Artifacts"])
     if ticket.output_artifacts:
         for key, value in sorted(ticket.output_artifacts.items()):
@@ -879,6 +982,10 @@ def build_telemetry_payload(
     gemini_critic_fallback_note: str | None = None,
     sound_cluster: Mapping[str, Any] | None = None,
     retake_at_sec: float | None = None,
+    hotcues: Sequence[Mapping[str, Any]] | None = None,
+    stems_artifacts: Mapping[str, Any] | None = None,
+    inpaint_window: Mapping[str, Any] | None = None,
+    saved_palette: Mapping[str, Any] | None = None,
     b2_egress_guard: Mapping[str, Any] | None = None,
     error_message: str | None = None,
     started_utc: str | None = None,
@@ -931,6 +1038,15 @@ def build_telemetry_payload(
         }
 
     artifacts = dict(ticket.output_artifacts)
+    stems_link = (stems_artifacts or {}).get("stems_link") or artifacts.get(
+        "drive_output_stems_link"
+    )
+    vocals_link = (stems_artifacts or {}).get("vocals_link") or artifacts.get(
+        "drive_output_vocals_link"
+    )
+    instrumental_link = (stems_artifacts or {}).get("instrumental_link") or artifacts.get(
+        "drive_output_instrumental_link"
+    )
     output_obj: dict[str, Any] = {
         "drive_output_status": artifacts.get("drive_output_status"),
         "drive_output_filename": artifacts.get("drive_output_filename"),
@@ -939,6 +1055,10 @@ def build_telemetry_payload(
         "drive_output_mp3_filename": artifacts.get("drive_output_mp3_filename"),
         "drive_output_mp3_file_id": artifacts.get("drive_output_mp3_file_id"),
         "drive_output_mp3_link": artifacts.get("drive_output_mp3_link"),
+        "midi_link": artifacts.get("drive_output_midi_link"),
+        "stems_link": stems_link,
+        "vocals_link": vocals_link,
+        "instrumental_link": instrumental_link,
         "staging_b2_key": artifacts.get("staging_b2_key"),
         "version_hash": artifacts.get("version_hash"),
         "all": artifacts,
@@ -980,6 +1100,19 @@ def build_telemetry_payload(
         },
         "retake_at_sec": retake_at_sec,
         "sound_cluster": dict(sound_cluster) if sound_cluster is not None else None,
+        "hotcues": [dict(c) for c in hotcues] if hotcues else [],
+        "stems_artifacts": dict(stems_artifacts) if stems_artifacts is not None else None,
+        "inpaint_window": dict(inpaint_window) if inpaint_window is not None else None,
+        "saved_palette": dict(saved_palette) if saved_palette is not None else None,
+        "artifacts": {
+            "status": artifacts.get("drive_output_status"),
+            "mp3_link": artifacts.get("drive_output_mp3_link"),
+            "aiff_link": artifacts.get("drive_output_link"),
+            "midi_link": artifacts.get("drive_output_midi_link"),
+            "stems_link": stems_link,
+            "vocals_link": vocals_link,
+            "instrumental_link": instrumental_link,
+        },
         "b2_egress_guard": (
             dict(b2_egress_guard) if b2_egress_guard is not None else _build_b2_egress_guard()
         ),
@@ -1057,6 +1190,10 @@ def run_orchestrated_job(
     neural_synthesis_note: str | None = None,
     sound_cluster: Mapping[str, Any] | None = None,
     retake_at_sec: float | None = None,
+    hotcues: Sequence[Mapping[str, Any]] | None = None,
+    stems_artifacts: Mapping[str, Any] | None = None,
+    inpaint_window: Mapping[str, Any] | None = None,
+    saved_palette: Mapping[str, Any] | None = None,
     b2_egress_guard: Mapping[str, Any] | None = None,
     lease_owner: str = "github-actions-orchestrator",
     job_id: UUID | None = None,
@@ -1172,6 +1309,10 @@ def run_orchestrated_job(
         neural_synthesis_note=neural_synthesis_note,
         sound_cluster=sound_cluster,
         retake_at_sec=retake_at_sec,
+        hotcues=hotcues,
+        stems_artifacts=stems_artifacts,
+        inpaint_window=inpaint_window,
+        saved_palette=saved_palette,
         timestamp_utc=updated_utc,
     )
     written_path = (
@@ -1201,6 +1342,10 @@ def run_orchestrated_job(
             neural_synthesis_note=neural_synthesis_note,
             sound_cluster=sound_cluster,
             retake_at_sec=retake_at_sec,
+            hotcues=hotcues,
+            stems_artifacts=stems_artifacts,
+            inpaint_window=inpaint_window,
+            saved_palette=saved_palette,
             b2_egress_guard=b2_egress_guard,
             started_utc=started_utc,
             timestamp_utc=updated_utc,
@@ -1254,6 +1399,10 @@ def _write_failure_summary(
     gemini_critic_fallback_note: str | None = None,
     sound_cluster: Mapping[str, Any] | None = None,
     retake_at_sec: float | None = None,
+    hotcues: Sequence[Mapping[str, Any]] | None = None,
+    stems_artifacts: Mapping[str, Any] | None = None,
+    inpaint_window: Mapping[str, Any] | None = None,
+    saved_palette: Mapping[str, Any] | None = None,
     b2_egress_guard: Mapping[str, Any] | None = None,
     started_utc: str | None = None,
     injected_drive: bool = False,
@@ -1278,6 +1427,10 @@ def _write_failure_summary(
         gemini_critic_fallback_note=gemini_critic_fallback_note,
         sound_cluster=sound_cluster,
         retake_at_sec=retake_at_sec,
+        hotcues=hotcues,
+        stems_artifacts=stems_artifacts,
+        inpaint_window=inpaint_window,
+        saved_palette=saved_palette,
         error_message=error_message,
         timestamp_utc=updated_utc,
     )
@@ -1309,6 +1462,10 @@ def _write_failure_summary(
         gemini_critic_fallback_note=gemini_critic_fallback_note,
         sound_cluster=sound_cluster,
         retake_at_sec=retake_at_sec,
+        hotcues=hotcues,
+        stems_artifacts=stems_artifacts,
+        inpaint_window=inpaint_window,
+        saved_palette=saved_palette,
         b2_egress_guard=b2_egress_guard,
         error_message=error_message,
         started_utc=started_utc,
@@ -1337,24 +1494,14 @@ def _cancel_modal_call_best_effort(call: Any) -> None:
     threading.Thread(target=_do_cancel, name="modal-call-cancel", daemon=True).start()
 
 
-def _invoke_modal_synthesize_remix(
+def _invoke_modal_remote_function(
+    function_name: str,
+    call_kwargs: Mapping[str, Any],
     *,
-    synthesis_request: dict[str, Any],
-    b2_source_key: str,
-    b2_output_key: str,
-    b2_config: dict[str, str],
-    conditioning: dict[str, Any],
-    engine: str | None = None,
-    retake_at_sec: float | None = None,
     env: Mapping[str, str] | None = None,
     timeout_sec: float | None = None,
 ) -> Mapping[str, Any]:
-    """Invoke deployed Modal `audio-swarm-synth` -> `synthesize_remix` with hard bounded timeout.
-
-    Runs inside a daemon thread (never `with ThreadPoolExecutor`, which blocks on `__exit__`
-    and `atexit`) and cancels any spawned Modal `FunctionCall` on timeout so GitHub Actions
-    never hangs on Modal container startup failures.
-    """
+    """Invoke a deployed Modal `audio-swarm-synth` remote function with bounded daemon timeout."""
     import modal
 
     resolved_timeout = (
@@ -1376,25 +1523,14 @@ def _invoke_modal_synthesize_remix(
 
     def _call_remote() -> None:
         try:
-            remote_fn = modal.Function.from_name(MODAL_APP_NAME, MODAL_SYNTH_FUNCTION_NAME)
-            call_kwargs: dict[str, Any] = {
-                "synthesis_request": synthesis_request,
-                "b2_source_key": b2_source_key,
-                "b2_output_key": b2_output_key,
-                "b2_config": b2_config,
-                "conditioning": conditioning,
-            }
-            if engine:
-                call_kwargs["engine"] = engine
-            if retake_at_sec is not None:
-                call_kwargs["retake_at_sec"] = retake_at_sec
+            remote_fn = modal.Function.from_name(MODAL_APP_NAME, function_name)
             spawn_fn = getattr(remote_fn, "spawn", None)
             if callable(spawn_fn):
-                call = spawn_fn(**call_kwargs)
+                call = spawn_fn(**dict(call_kwargs))
                 spawned_call.append(call)
                 res: Mapping[str, Any] = call.get(timeout=bounded_timeout)
             else:
-                res = remote_fn.remote(**call_kwargs)
+                res = remote_fn.remote(**dict(call_kwargs))
             result_holder.append(res)
         except BaseException as exc:
             if spawned_call and isinstance(exc, TimeoutError):
@@ -1403,7 +1539,7 @@ def _invoke_modal_synthesize_remix(
         finally:
             done_event.set()
 
-    worker = threading.Thread(target=_call_remote, name="modal-synth-invoke", daemon=True)
+    worker = threading.Thread(target=_call_remote, name=f"modal-{function_name}", daemon=True)
     try:
         worker.start()
         finished = done_event.wait(timeout=bounded_timeout)
@@ -1411,15 +1547,14 @@ def _invoke_modal_synthesize_remix(
             if spawned_call:
                 _cancel_modal_call_best_effort(spawned_call[0])
             raise TimeoutError(
-                f"Modal remote call '{MODAL_APP_NAME}.{MODAL_SYNTH_FUNCTION_NAME}' "
+                f"Modal remote call '{MODAL_APP_NAME}.{function_name}' "
                 f"timed out after {bounded_timeout:g}s"
             )
         if error_holder:
             raise error_holder[0]
         if not result_holder:
             raise RuntimeError(
-                f"Modal remote call '{MODAL_APP_NAME}.{MODAL_SYNTH_FUNCTION_NAME}' "
-                "returned no result"
+                f"Modal remote call '{MODAL_APP_NAME}.{function_name}' returned no result"
             )
         return result_holder[0]
     finally:
@@ -1428,6 +1563,90 @@ def _invoke_modal_synthesize_remix(
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = old_val
+
+
+def _invoke_modal_synthesize_remix(
+    *,
+    synthesis_request: dict[str, Any],
+    b2_source_key: str,
+    b2_output_key: str,
+    b2_config: dict[str, str],
+    conditioning: dict[str, Any],
+    engine: str | None = None,
+    retake_at_sec: float | None = None,
+    env: Mapping[str, str] | None = None,
+    timeout_sec: float | None = None,
+) -> Mapping[str, Any]:
+    """Invoke deployed Modal `audio-swarm-synth` -> `synthesize_remix` with hard bounded timeout."""
+    call_kwargs: dict[str, Any] = {
+        "synthesis_request": synthesis_request,
+        "b2_source_key": b2_source_key,
+        "b2_output_key": b2_output_key,
+        "b2_config": b2_config,
+        "conditioning": conditioning,
+    }
+    if engine:
+        call_kwargs["engine"] = engine
+    if retake_at_sec is not None:
+        call_kwargs["retake_at_sec"] = retake_at_sec
+    return _invoke_modal_remote_function(
+        MODAL_SYNTH_FUNCTION_NAME,
+        call_kwargs,
+        env=env,
+        timeout_sec=timeout_sec,
+    )
+
+
+def _invoke_modal_separate_stems(
+    *,
+    b2_source_key: str,
+    b2_output_prefix: str,
+    separation_mode: str,
+    b2_config: dict[str, str],
+    env: Mapping[str, str] | None = None,
+    timeout_sec: float | None = None,
+) -> Mapping[str, Any]:
+    """Invoke deployed Modal `audio-swarm-synth` -> `separate_stems_roformer`."""
+    return _invoke_modal_remote_function(
+        MODAL_ROFORMER_FUNCTION_NAME,
+        {
+            "b2_source_key": b2_source_key,
+            "b2_output_prefix": b2_output_prefix,
+            "separation_mode": separation_mode,
+            "b2_config": b2_config,
+        },
+        env=env,
+        timeout_sec=timeout_sec,
+    )
+
+
+def _invoke_modal_inpaint_stable_audio(
+    *,
+    b2_source_key: str,
+    b2_output_key: str,
+    inpaint_start_sec: float,
+    inpaint_end_sec: float,
+    creative_prompt: str,
+    target_genre: str,
+    b2_config: dict[str, str],
+    env: Mapping[str, str] | None = None,
+    timeout_sec: float | None = None,
+) -> Mapping[str, Any]:
+    """Invoke deployed Modal `audio-swarm-synth` -> `inpaint_stable_audio`."""
+    return _invoke_modal_remote_function(
+        MODAL_INPAINT_FUNCTION_NAME,
+        {
+            "b2_source_key": b2_source_key,
+            "b2_output_key": b2_output_key,
+            "inpaint_start_sec": inpaint_start_sec,
+            "inpaint_end_sec": inpaint_end_sec,
+            "creative_prompt": creative_prompt,
+            "target_genre": target_genre,
+            "b2_config": b2_config,
+        },
+        env=env,
+        timeout_sec=timeout_sec,
+    )
 
 
 def _call_custom_modal_invoker(
@@ -1471,6 +1690,7 @@ def run_cli_orchestration(
     summary_path: Path = Path("SUMMARY.md"),
     latest_status_path: Path | None = None,
     run_history_path: Path | None = None,
+    palettes_json_path: Path | None = None,
     tutorial_youtube_url: str = "",
     flow_music_source_url: str = "",
     main_drive_file_id: str = "",
@@ -1478,6 +1698,13 @@ def run_cli_orchestration(
     cluster_matchering_enabled: bool = True,
     retake_at_sec: float | str | None = None,
     creative_prompt: str = "",
+    pre_clean_vocals: bool = False,
+    separation_mode: str = "four_stem",
+    inpaint_start_sec: float | str | None = None,
+    inpaint_end_sec: float | str | None = None,
+    save_palette_name: str = "",
+    load_palette_id: str = "",
+    auto_serato_hotcues: bool = True,
     require_live: bool = False,
     env: Mapping[str, str] | None = None,
     drive_client: GoogleDriveBYOSClient | None = None,
@@ -1487,6 +1714,8 @@ def run_cli_orchestration(
     gemini_critic: GeminiAudioCritic | None = None,
     cluster_gemini_client: Any = None,
     modal_synth_invoker: Callable[..., Mapping[str, Any]] | None = None,
+    modal_roformer_invoker: Callable[..., Mapping[str, Any]] | None = None,
+    modal_inpaint_invoker: Callable[..., Mapping[str, Any]] | None = None,
     modal_monthly_spend_usd: float = 0.0,
     modal_timeout_sec: float | None = None,
     swarm_deps: SwarmDependencies | None = None,
@@ -1508,10 +1737,34 @@ def run_cli_orchestration(
         latest_status_path=latest_status_path,
         run_history_path=run_history_path,
     )
+    resolved_palettes_path = _resolve_palettes_json_path(
+        summary_path,
+        palettes_json_path=palettes_json_path,
+    )
+    palette_store = SoundPaletteStore(json_path=resolved_palettes_path, env=source_env)
     cleaned_flow_url: str | None = flow_music_source_url.strip() or None
     cleaned_main_drive_id: str = main_drive_file_id.strip()
     parsed_retake_sec = _parse_optional_retake_sec(retake_at_sec)
+    parsed_inpaint_start = _parse_optional_nonneg_sec(
+        inpaint_start_sec, field_name="inpaint_start_sec"
+    )
+    parsed_inpaint_end = _parse_optional_nonneg_sec(inpaint_end_sec, field_name="inpaint_end_sec")
+    if (
+        parsed_inpaint_start is not None
+        and parsed_inpaint_end is not None
+        and parsed_inpaint_start >= parsed_inpaint_end
+    ):
+        raise ValueError(
+            f"inpaint_start_sec ({parsed_inpaint_start}) must be < "
+            f"inpaint_end_sec ({parsed_inpaint_end})"
+        )
     parsed_cluster_specs = parse_reference_cluster_json(reference_cluster_json)
+    loaded_palette_summary: dict[str, Any] | None = None
+    if not parsed_cluster_specs and load_palette_id.strip():
+        loaded_pal = palette_store.get_palette(load_palette_id.strip())
+        if loaded_pal is not None and loaded_pal.references:
+            parsed_cluster_specs = parse_reference_cluster_json(json.dumps(loaded_pal.references))
+            loaded_palette_summary = loaded_pal.to_dict()
     b2_staged_bytes = 0
     b2_egress_bytes = 0
 
@@ -1623,6 +1876,36 @@ def run_cli_orchestration(
                 "cluster_match_score": None,
             }
 
+        offline_inpaint_window: dict[str, Any] | None = None
+        if (
+            engine == "stable_audio_3_inpaint"
+            and parsed_inpaint_start is not None
+            and parsed_inpaint_end is not None
+        ):
+            offline_inpaint_window = {
+                "start_sec": parsed_inpaint_start,
+                "end_sec": parsed_inpaint_end,
+                "model_mode": "offline_dry_run",
+                "b2_output_key": None,
+            }
+
+        offline_saved_palette: dict[str, Any] | None = loaded_palette_summary
+        if save_palette_name.strip() and offline_sound_cluster is not None:
+            saved_pal = palette_store.upsert_palette(
+                name=save_palette_name.strip(),
+                target_genre=genre,
+                references=offline_sound_cluster["references"],
+                cluster_dna={
+                    "target_bpm": None,
+                    "target_key_camelot": None,
+                    "target_swing_ratio": None,
+                    "target_lufs": None,
+                    "spectral_band_profile": [0.3333, 0.3333, 0.3334],
+                },
+                blueprint=str(offline_sound_cluster.get("blueprint") or ""),
+            )
+            offline_saved_palette = saved_pal.to_dict()
+
         manifest = TrackManifest(
             track_id=track_id,
             source_drive_file_id=cleaned_main_drive_id or f"dispatch:{filename}",
@@ -1648,6 +1931,8 @@ def run_cli_orchestration(
             readiness_report=readiness,
             sound_cluster=offline_sound_cluster,
             retake_at_sec=parsed_retake_sec,
+            inpaint_window=offline_inpaint_window,
+            saved_palette=offline_saved_palette,
             b2_egress_guard=_build_b2_egress_guard(),
             job_id=job_id,
             env=source_env,
@@ -1664,6 +1949,10 @@ def run_cli_orchestration(
     dsp_report_for_summary: DSPAnalysisReport | None = None
     verdict_for_summary: CriticVerdict | None = None
     sound_cluster_for_summary: dict[str, Any] | None = None
+    hotcues_for_summary: list[dict[str, Any]] = []
+    stems_artifacts_for_summary: dict[str, Any] | None = None
+    inpaint_window_for_summary: dict[str, Any] | None = None
+    saved_palette_for_summary: dict[str, Any] | None = loaded_palette_summary
     neural_synth_note: str | None = None
     neural_synth_status: str | None = None
     neural_synth_mode: str | None = None
@@ -1871,25 +2160,294 @@ def run_cli_orchestration(
                     matchering_applied=False,
                     cluster_match_score=None,
                 )
+                if save_palette_name.strip():
+                    saved_pal = palette_store.upsert_palette(
+                        name=save_palette_name.strip(),
+                        target_genre=genre,
+                        references=cluster_analysis.references,
+                        cluster_dna=cluster_analysis.cluster_dna,
+                        blueprint=cluster_analysis.blueprint,
+                    )
+                    saved_palette_for_summary = saved_pal.to_dict()
 
             effective_creative_prompt = _merge_cluster_into_prompt(
                 creative_prompt,
                 cluster_analysis,
             )
 
-            # 7b. Synthesis (Symbolic CPU bridge OR Live Modal GPU; skipped for dsp_master_only)
+            # 7b. Pass 4 Audio Surgery & Synthesis (BS-RoFormer, Stable Audio 3 Inpaint,
+            #     Symbolic CPU bridge, Live Modal GPU; skipped for dsp_master_only)
             stem_name = Path(matched_name).stem
             master_input_wav = wav_path
+            active_b2_source_key = staging_b2_key
             synth_artifacts: dict[str, str] = {"engine_used": engine}
             symbolic_midi_path: Path | None = None
+            stem_drive_upload_files: dict[str, Path] = {}
             modal_policy = load_modal_policy()
-            should_invoke_modal = (
-                engine not in ("dsp_master_only", "symbolic_music_skill")
+            b2_worker_cfg = {
+                "endpoint_url": resolved_b2.config.endpoint_url,
+                "bucket_name": resolved_b2.config.bucket_name,
+                "access_key_id": resolved_b2.config.access_key_id,
+                "secret_access_key": resolved_b2.config.secret_access_key,
+                "region_name": resolved_b2.config.region_name,
+            }
+
+            def _run_roformer_pass(
+                *,
+                source_key: str,
+                output_prefix: str,
+                mode: str,
+            ) -> Mapping[str, Any]:
+                if modal_roformer_invoker is not None:
+                    return modal_roformer_invoker(
+                        b2_source_key=source_key,
+                        b2_output_prefix=output_prefix,
+                        separation_mode=mode,
+                        b2_config=b2_worker_cfg,
+                    )
+                return _invoke_modal_separate_stems(
+                    b2_source_key=source_key,
+                    b2_output_prefix=output_prefix,
+                    separation_mode=mode,
+                    b2_config=b2_worker_cfg,
+                    env=source_env,
+                    timeout_sec=resolved_modal_timeout_sec,
+                )
+
+            # Optional `--pre-clean-vocals` pass before remix/MRT3 engines
+            if (
+                pre_clean_vocals
+                and engine in ("ace_music_v1_flash", "magenta_rt3_layer", "ace_step_15_xl")
+                and (modal_roformer_invoker is not None or readiness.modal_ready)
+                and modal_monthly_spend_usd < modal_policy.soft_cap_usd
+            ):
+                try:
+                    pre_prefix = f"stems/{track_id}/pre_clean"
+                    pre_res = _run_roformer_pass(
+                        source_key=active_b2_source_key,
+                        output_prefix=pre_prefix,
+                        mode="dereverb_clean_inst",
+                    )
+                    clean_inst_key = str(pre_res.get("clean_instrumental_b2_key") or "")
+                    if clean_inst_key:
+                        active_b2_source_key = clean_inst_key
+                        local_clean = ws.path("stems", f"{stem_name}_pre_clean_inst.wav")
+                        resolved_b2.download_file(clean_inst_key, local_clean)
+                        if local_clean.is_file():
+                            sz = int(local_clean.stat().st_size)
+                            b2_staged_bytes += sz
+                            b2_egress_bytes += sz
+                            master_input_wav = local_clean
+                        synth_artifacts["pre_clean_vocals_b2_key"] = clean_inst_key
+                        synth_artifacts["pre_clean_model_mode"] = str(
+                            pre_res.get("model_mode", "bs_roformer_dereverb_gpu")
+                        )
+                except Exception as pre_exc:
+                    synth_artifacts["pre_clean_fallback"] = sanitize_error_message(
+                        pre_exc, source_env
+                    )
+
+            should_invoke_modal_synth = (
+                engine in ("ace_music_v1_flash", "magenta_rt3_layer", "ace_step_15_xl")
                 and (modal_synth_invoker is not None or readiness.modal_ready)
                 and decision.compute_tier in ("modal_l4", "modal_a10g", "modal_a100")
             )
 
-            if engine == "symbolic_music_skill":
+            if engine == "stem_lab_roformer":
+                if modal_roformer_invoker is None and not readiness.modal_ready:
+                    neural_synth_status = "deferred"
+                    neural_synth_note = (
+                        "deferred (Modal GPU credentials not set for stem_lab_roformer; "
+                        "continued with live DSP mastering and Serato DJ tagging)"
+                    )
+                elif modal_monthly_spend_usd >= modal_policy.soft_cap_usd:
+                    neural_synth_status = "skipped"
+                    neural_synth_note = (
+                        f"skipped (Modal spend ${modal_monthly_spend_usd:.2f} reached "
+                        f"${modal_policy.soft_cap_usd:.2f} soft cap)"
+                    )
+                else:
+                    ticket = resolved_store.upsert_job_ticket(
+                        ticket.model_copy(update={"status": "synthesizing"})
+                    )
+                    validate_modal_config(
+                        ModalWorkerConfig(
+                            gpu=modal_policy.default_gpu,
+                            monthly_spend_usd=modal_monthly_spend_usd,
+                        )
+                    )
+                    try:
+                        roformer_prefix = f"stems/{track_id}/{stem_name}"
+                        rof_res = _run_roformer_pass(
+                            source_key=active_b2_source_key,
+                            output_prefix=roformer_prefix,
+                            mode=separation_mode,
+                        )
+                        stems_zip_key = str(rof_res.get("stems_zip_b2_key") or "")
+                        clean_inst_key = str(rof_res.get("clean_instrumental_b2_key") or "")
+                        vocals_key = str(rof_res.get("vocals_b2_key") or "")
+                        stems_b2_keys = dict(rof_res.get("stems_b2_keys") or {})
+
+                        if stems_zip_key:
+                            zip_local = ws.path("stems", f"{stem_name}_stems.zip")
+                            resolved_b2.download_file(stems_zip_key, zip_local)
+                            if zip_local.is_file():
+                                sz = int(zip_local.stat().st_size)
+                                b2_staged_bytes += sz
+                                b2_egress_bytes += sz
+                                stem_drive_upload_files["stems_zip"] = zip_local
+                        if vocals_key:
+                            voc_local = ws.path("stems", f"{stem_name}_vocals.wav")
+                            resolved_b2.download_file(vocals_key, voc_local)
+                            if voc_local.is_file():
+                                sz = int(voc_local.stat().st_size)
+                                b2_staged_bytes += sz
+                                b2_egress_bytes += sz
+                                stem_drive_upload_files["vocals"] = voc_local
+                        if clean_inst_key:
+                            inst_local = ws.path("stems", f"{stem_name}_instrumental.wav")
+                            resolved_b2.download_file(clean_inst_key, inst_local)
+                            if inst_local.is_file():
+                                sz = int(inst_local.stat().st_size)
+                                b2_staged_bytes += sz
+                                b2_egress_bytes += sz
+                                stem_drive_upload_files["instrumental"] = inst_local
+                                inst_48k, _, _ = _decode_to_48k_stereo_wav(
+                                    inst_local,
+                                    ws.path("stems", f"{stem_name}_instrumental_48k.wav"),
+                                )
+                                master_input_wav = inst_48k
+
+                        engine_used = "stem_lab_roformer"
+                        neural_synth_gpu = str(rof_res.get("gpu_type", modal_policy.default_gpu))
+                        neural_synth_mode = str(rof_res.get("model_mode", "bs_roformer_gpu"))
+                        neural_synth_status = "completed"
+                        neural_synth_note = (
+                            f"completed (stem_lab_roformer:{separation_mode} "
+                            f"via {neural_synth_mode})"
+                        )
+                        stems_artifacts_for_summary = {
+                            "separation_mode": str(rof_res.get("separation_mode", separation_mode)),
+                            "model_mode": neural_synth_mode,
+                            "stems_zip_b2_key": stems_zip_key,
+                            "clean_instrumental_b2_key": clean_inst_key,
+                            "vocals_b2_key": vocals_key,
+                            "stems_b2_keys": stems_b2_keys,
+                        }
+                        synth_artifacts = {
+                            "engine_used": "stem_lab_roformer",
+                            "separation_mode": str(rof_res.get("separation_mode", separation_mode)),
+                            "synth_gpu_type": neural_synth_gpu,
+                            "synth_model_mode": neural_synth_mode,
+                            "stems_zip_b2_key": stems_zip_key,
+                            "clean_instrumental_b2_key": clean_inst_key,
+                        }
+                    except Exception as rof_exc:
+                        sanitized_err = sanitize_error_message(rof_exc, source_env)
+                        neural_synth_status = "fallback"
+                        neural_synth_note = (
+                            f"fallback (BS-RoFormer failed: {sanitized_err}; continued with "
+                            "live DSP mastering and Serato DJ tagging)"
+                        )
+            elif engine == "stable_audio_3_inpaint":
+                eff_start = parsed_inpaint_start if parsed_inpaint_start is not None else 0.0
+                eff_end = (
+                    parsed_inpaint_end
+                    if parsed_inpaint_end is not None
+                    else min(duration_sec, eff_start + 8.0)
+                )
+                if eff_end <= eff_start:
+                    eff_end = min(duration_sec, eff_start + max(0.5, duration_sec * 0.25))
+                if modal_inpaint_invoker is None and not readiness.modal_ready:
+                    neural_synth_status = "deferred"
+                    neural_synth_note = (
+                        "deferred (Modal GPU credentials not set for stable_audio_3_inpaint; "
+                        "continued with live DSP mastering and Serato DJ tagging)"
+                    )
+                elif modal_monthly_spend_usd >= modal_policy.soft_cap_usd:
+                    neural_synth_status = "skipped"
+                    neural_synth_note = (
+                        f"skipped (Modal spend ${modal_monthly_spend_usd:.2f} reached "
+                        f"${modal_policy.soft_cap_usd:.2f} soft cap)"
+                    )
+                else:
+                    ticket = resolved_store.upsert_job_ticket(
+                        ticket.model_copy(update={"status": "synthesizing"})
+                    )
+                    validate_modal_config(
+                        ModalWorkerConfig(
+                            gpu=modal_policy.default_gpu,
+                            monthly_spend_usd=modal_monthly_spend_usd,
+                        )
+                    )
+                    b2_inpaint_out_key = f"synth/{track_id}/{stem_name}_{genre}_inpaint.wav"
+                    try:
+                        if modal_inpaint_invoker is not None:
+                            inp_res = modal_inpaint_invoker(
+                                b2_source_key=active_b2_source_key,
+                                b2_output_key=b2_inpaint_out_key,
+                                inpaint_start_sec=eff_start,
+                                inpaint_end_sec=eff_end,
+                                creative_prompt=effective_creative_prompt,
+                                target_genre=genre,
+                                b2_config=b2_worker_cfg,
+                            )
+                        else:
+                            inp_res = _invoke_modal_inpaint_stable_audio(
+                                b2_source_key=active_b2_source_key,
+                                b2_output_key=b2_inpaint_out_key,
+                                inpaint_start_sec=eff_start,
+                                inpaint_end_sec=eff_end,
+                                creative_prompt=effective_creative_prompt,
+                                target_genre=genre,
+                                b2_config=b2_worker_cfg,
+                                env=source_env,
+                                timeout_sec=resolved_modal_timeout_sec,
+                            )
+                        returned_inp_key = str(inp_res.get("b2_output_key") or b2_inpaint_out_key)
+                        dl_inp = ws.path("synth", f"{stem_name}_{genre}_inpaint_raw.wav")
+                        resolved_b2.download_file(returned_inp_key, dl_inp)
+                        if dl_inp.is_file():
+                            sz = int(dl_inp.stat().st_size)
+                            b2_staged_bytes += sz
+                            b2_egress_bytes += sz
+                        inp_48k, _, _ = _decode_to_48k_stereo_wav(
+                            dl_inp,
+                            ws.path("synth", f"{stem_name}_{genre}_inpaint_48k.wav"),
+                        )
+                        master_input_wav = inp_48k
+                        engine_used = "stable_audio_3_inpaint"
+                        neural_synth_gpu = str(inp_res.get("gpu_type", modal_policy.default_gpu))
+                        neural_synth_mode = str(inp_res.get("model_mode", "stable_audio_3_gpu"))
+                        neural_synth_status = "completed"
+                        neural_synth_note = (
+                            f"completed (stable_audio_3_inpaint [{eff_start:g}s-{eff_end:g}s] "
+                            f"via {neural_synth_mode})"
+                        )
+                        inpaint_window_for_summary = {
+                            "start_sec": round(
+                                float(inp_res.get("inpaint_start_sec", eff_start)), 3
+                            ),
+                            "end_sec": round(float(inp_res.get("inpaint_end_sec", eff_end)), 3),
+                            "model_mode": neural_synth_mode,
+                            "b2_output_key": returned_inp_key,
+                        }
+                        synth_artifacts = {
+                            "engine_used": "stable_audio_3_inpaint",
+                            "synth_b2_key": returned_inp_key,
+                            "synth_gpu_type": neural_synth_gpu,
+                            "synth_model_mode": neural_synth_mode,
+                            "inpaint_start_sec": f"{eff_start:g}",
+                            "inpaint_end_sec": f"{eff_end:g}",
+                        }
+                    except Exception as inp_exc:
+                        sanitized_err = sanitize_error_message(inp_exc, source_env)
+                        neural_synth_status = "fallback"
+                        neural_synth_note = (
+                            f"fallback (Stable Audio 3 Inpaint failed: {sanitized_err}; "
+                            "continued with live DSP mastering and Serato DJ tagging)"
+                        )
+            elif engine == "symbolic_music_skill":
                 cluster_dna = cluster_analysis.cluster_dna if cluster_analysis is not None else {}
                 sym_result = render_symbolic_club_arrangement(
                     ws.root / "symbolic",
@@ -1921,7 +2479,7 @@ def run_cli_orchestration(
                 synth_artifacts["synth_model_mode"] = "symbolic_music_skill_cpu"
                 synth_artifacts["symbolic_bpm"] = f"{sym_result.groove.bpm:.2f}"
                 synth_artifacts["symbolic_key_camelot"] = sym_result.groove.key_camelot
-            elif should_invoke_modal:
+            elif should_invoke_modal_synth:
                 if modal_monthly_spend_usd >= modal_policy.soft_cap_usd:
                     neural_synth_status = "skipped"
                     neural_synth_note = (
@@ -1978,19 +2536,12 @@ def run_cli_orchestration(
                     if parsed_retake_sec is not None:
                         conditioning_dict["retake_at_sec"] = parsed_retake_sec
                     b2_synth_output_key = f"synth/{track_id}/{stem_name}_{genre}_synth.wav"
-                    b2_worker_cfg = {
-                        "endpoint_url": resolved_b2.config.endpoint_url,
-                        "bucket_name": resolved_b2.config.bucket_name,
-                        "access_key_id": resolved_b2.config.access_key_id,
-                        "secret_access_key": resolved_b2.config.secret_access_key,
-                        "region_name": resolved_b2.config.region_name,
-                    }
                     try:
                         if modal_synth_invoker is not None:
                             modal_result = _call_custom_modal_invoker(
                                 modal_synth_invoker,
                                 synthesis_request=conditioning.request.model_dump(mode="json"),
-                                b2_source_key=staging_b2_key,
+                                b2_source_key=active_b2_source_key,
                                 b2_output_key=b2_synth_output_key,
                                 b2_config=b2_worker_cfg,
                                 conditioning=conditioning_dict,
@@ -2000,7 +2551,7 @@ def run_cli_orchestration(
                         else:
                             modal_result = _invoke_modal_synthesize_remix(
                                 synthesis_request=conditioning.request.model_dump(mode="json"),
-                                b2_source_key=staging_b2_key,
+                                b2_source_key=active_b2_source_key,
                                 b2_output_key=b2_synth_output_key,
                                 b2_config=b2_worker_cfg,
                                 conditioning=conditioning_dict,
@@ -2181,18 +2732,29 @@ def run_cli_orchestration(
             )
             dj_server = DJMetadataBridgeMCPServer()
             version_hash = f"v{manifest.output_version}-{manifest.source_sha256[:12]}"
+            auto_hotcue_objs: list[Any] | None = None
+            if auto_serato_hotcues:
+                with contextlib.suppress(Exception):
+                    bg_analysis = extract_beatgrid_and_hotcues(
+                        master_result.output_path,
+                        fallback_bpm=master_result.dsp_report.bpm,
+                    )
+                    auto_hotcue_objs = list(bg_analysis.hotcues)
             metadata_plan = dj_server.build_metadata_plan_from_analysis(
                 master_result.dsp_report,
                 version_hash=version_hash,
                 export_formats=["aiff", "mp3"],
+                hotcues=auto_hotcue_objs,
             )
             tagged_aiff_path = ws.path("output", aiff_remote_name)
-            dj_server.sanitize_and_tag_audio(
+            tag_res = dj_server.sanitize_and_tag_audio(
                 master_result.output_path,
                 metadata_plan,
                 report=master_result.dsp_report,
                 output_path=tagged_aiff_path,
+                hotcues=auto_hotcue_objs,
             )
+            hotcues_for_summary = list(tag_res.get("hotcues") or [])
 
             # 10. Upload mastered & Serato-tagged deliverables to Google Drive Audio-swarm/Output
             published_aiff = gdrive_server.publish_output_to_drive(
@@ -2230,6 +2792,7 @@ def run_cli_orchestration(
                 ws.path("output", mp3_remote_name),
                 metadata_plan,
                 master_result.dsp_report,
+                hotcues_summary=hotcues_for_summary,
             )
             if tagged_mp3_path is not None:
                 published_mp3 = gdrive_server.publish_output_to_drive(
@@ -2266,6 +2829,44 @@ def run_cli_orchestration(
                 output_artifacts["drive_output_midi_file_id"] = midi_file_id
                 output_artifacts["drive_output_midi_link"] = midi_link
 
+            if stem_drive_upload_files:
+                stem_upload_map = (
+                    (
+                        "stems_zip",
+                        f"{stem_name}_stems.zip",
+                        "stems_link",
+                        "drive_output_stems_link",
+                    ),
+                    (
+                        "vocals",
+                        f"{stem_name}_vocals.wav",
+                        "vocals_link",
+                        "drive_output_vocals_link",
+                    ),
+                    (
+                        "instrumental",
+                        f"{stem_name}_instrumental.wav",
+                        "instrumental_link",
+                        "drive_output_instrumental_link",
+                    ),
+                )
+                for local_key, remote_name, summary_key, artifact_key in stem_upload_map:
+                    local_path = stem_drive_upload_files.get(local_key)
+                    if local_path is not None and local_path.is_file():
+                        published_stem = gdrive_server.publish_output_to_drive(
+                            manifest,
+                            local_path,
+                            remote_name=remote_name,
+                        )
+                        stem_fid = str(published_stem["file_id"])
+                        stem_link = str(
+                            published_stem.get("web_view_link")
+                            or f"https://drive.google.com/file/d/{stem_fid}/view"
+                        )
+                        output_artifacts[artifact_key] = stem_link
+                        if stems_artifacts_for_summary is not None:
+                            stems_artifacts_for_summary[summary_key] = stem_link
+
             # 11. Finalize JobTicket (status: tagging -> completed)
             ticket = resolved_store.upsert_job_ticket(
                 ticket.model_copy(
@@ -2296,6 +2897,10 @@ def run_cli_orchestration(
             gemini_critic_fallback_note=gemini_critic_fallback_note,
             sound_cluster=sound_cluster_for_summary,
             retake_at_sec=parsed_retake_sec,
+            hotcues=hotcues_for_summary,
+            stems_artifacts=stems_artifacts_for_summary,
+            inpaint_window=inpaint_window_for_summary,
+            saved_palette=saved_palette_for_summary,
             timestamp_utc=updated_utc,
         )
         written_path = write_summary_markdown(summary_path, summary_md)
@@ -2322,6 +2927,10 @@ def run_cli_orchestration(
             gemini_critic_fallback_note=gemini_critic_fallback_note,
             sound_cluster=sound_cluster_for_summary,
             retake_at_sec=parsed_retake_sec,
+            hotcues=hotcues_for_summary,
+            stems_artifacts=stems_artifacts_for_summary,
+            inpaint_window=inpaint_window_for_summary,
+            saved_palette=saved_palette_for_summary,
             b2_egress_guard=b2_egress_guard,
             started_utc=started_utc,
             timestamp_utc=updated_utc,
@@ -2376,6 +2985,10 @@ def run_cli_orchestration(
             gemini_critic_fallback_note=gemini_critic_fallback_note,
             sound_cluster=sound_cluster_for_summary,
             retake_at_sec=parsed_retake_sec,
+            hotcues=hotcues_for_summary,
+            stems_artifacts=stems_artifacts_for_summary,
+            inpaint_window=inpaint_window_for_summary,
+            saved_palette=saved_palette_for_summary,
             b2_egress_guard=_build_b2_egress_guard(
                 staged_bytes=b2_staged_bytes,
                 egress_bytes=b2_egress_bytes,
@@ -2449,6 +3062,43 @@ def main(argv: Sequence[str] | None = None) -> int:
         default="",
         help="Optional producer creative prompt merged with Sound Cluster blueprint",
     )
+    parser.add_argument(
+        "--pre-clean-vocals",
+        default="false",
+        help="Run BS-RoFormer dereverb_clean_inst pre-pass before remix/MRT3",
+    )
+    parser.add_argument(
+        "--separation-mode",
+        default="four_stem",
+        choices=["vocals_inst", "four_stem", "dereverb_clean_inst"],
+        help="BS-RoFormer separation mode (vocals_inst, four_stem, dereverb_clean_inst)",
+    )
+    parser.add_argument(
+        "--inpaint-start-sec",
+        default="",
+        help="Start timestamp in seconds for Stable Audio 3 masked inpainting",
+    )
+    parser.add_argument(
+        "--inpaint-end-sec",
+        default="",
+        help="End timestamp in seconds for Stable Audio 3 masked inpainting",
+    )
+    parser.add_argument(
+        "--save-palette-name",
+        default="",
+        help="Optional palette name to save Sound Cluster in Neon + docs/sound_palettes.json",
+    )
+    parser.add_argument(
+        "--load-palette-id",
+        default="",
+        help="Optional saved Sound Palette ID to load when reference_cluster_json is empty",
+    )
+    parser.add_argument(
+        "--auto-serato-hotcues",
+        default="true",
+        help="Auto-generate phrase-snapped Serato DJ hotcues via Beat This! / onset fallback",
+    )
+    parser.add_argument("--palettes-json-path", default="")
     parser.add_argument("--workload", default="drop_preview_16bar")
     parser.add_argument("--summary-path", default="SUMMARY.md")
     parser.add_argument("--latest-status-path", default="")
@@ -2463,11 +3113,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     rights_ok = _parse_bool(args.rights_confirmed)
     is_private = _parse_bool(args.private_unreleased)
     matchering_ok = _parse_bool(args.cluster_matchering_enabled)
+    pre_clean_ok = _parse_bool(args.pre_clean_vocals)
+    auto_hotcues_ok = _parse_bool(args.auto_serato_hotcues)
     genre: TargetGenre = args.genre
     engine: SynthEngineChoice = args.engine
     workload: WorkloadType = args.workload
     latest_path = Path(args.latest_status_path) if args.latest_status_path.strip() else None
     history_path = Path(args.run_history_path) if args.run_history_path.strip() else None
+    palettes_path = Path(args.palettes_json_path) if args.palettes_json_path.strip() else None
 
     try:
         result = run_cli_orchestration(
@@ -2480,6 +3133,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             summary_path=Path(args.summary_path),
             latest_status_path=latest_path,
             run_history_path=history_path,
+            palettes_json_path=palettes_path,
             tutorial_youtube_url=args.tutorial_youtube_url,
             flow_music_source_url=args.flow_music_url,
             main_drive_file_id=args.main_drive_file_id,
@@ -2487,6 +3141,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             cluster_matchering_enabled=matchering_ok,
             retake_at_sec=args.retake_at_sec,
             creative_prompt=args.creative_prompt,
+            pre_clean_vocals=pre_clean_ok,
+            separation_mode=args.separation_mode,
+            inpaint_start_sec=args.inpaint_start_sec,
+            inpaint_end_sec=args.inpaint_end_sec,
+            save_palette_name=args.save_palette_name,
+            load_palette_id=args.load_palette_id,
+            auto_serato_hotcues=auto_hotcues_ok,
             require_live=bool(args.require_live),
         )
     except Exception as exc:

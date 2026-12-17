@@ -197,8 +197,12 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
     assert inputs_cfg["engine"]["default"] == "ace_music_v1_flash"
     assert inputs_cfg["engine"]["options"] == [
         "ace_music_v1_flash",
+        "magenta_rt3_layer",
+        "symbolic_music_skill",
         "ace_step_15_xl",
         "dsp_master_only",
+        "stem_lab_roformer",
+        "stable_audio_3_inpaint",
     ]
     assert "flow_music_source_url" in inputs_cfg
     assert "main_drive_file_id" in inputs_cfg
@@ -206,6 +210,16 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
     assert "cluster_matchering_enabled" in inputs_cfg
     assert inputs_cfg["cluster_matchering_enabled"]["default"] is True
     assert "retake_at_sec" in inputs_cfg
+    assert "pre_clean_vocals" in inputs_cfg
+    assert inputs_cfg["pre_clean_vocals"]["default"] is False
+    assert "separation_mode" in inputs_cfg
+    assert inputs_cfg["separation_mode"]["default"] == "four_stem"
+    assert "inpaint_start_sec" in inputs_cfg
+    assert "inpaint_end_sec" in inputs_cfg
+    assert "save_palette_name" in inputs_cfg
+    assert "load_palette_id" in inputs_cfg
+    assert "auto_serato_hotcues" in inputs_cfg
+    assert inputs_cfg["auto_serato_hotcues"]["default"] is True
     assert "SWARM_ENGINE" in step_env
     assert "SWARM_FLOW_MUSIC_SOURCE_URL" in step_env
     assert "SWARM_MAIN_DRIVE_FILE_ID" in step_env
@@ -234,9 +248,16 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
     assert '--cluster-matchering-enabled "$SWARM_CLUSTER_MATCHERING_ENABLED"' in run_cmd
     assert '--retake-at-sec "$SWARM_RETAKE_AT_SEC"' in run_cmd
     assert '--creative-prompt "$SWARM_CREATIVE_PROMPT"' in run_cmd
+    assert '--pre-clean-vocals "$SWARM_PRE_CLEAN_VOCALS"' in run_cmd
+    assert '--separation-mode "$SWARM_SEPARATION_MODE"' in run_cmd
+    assert '--inpaint-start-sec "$SWARM_INPAINT_START_SEC"' in run_cmd
+    assert '--inpaint-end-sec "$SWARM_INPAINT_END_SEC"' in run_cmd
+    assert '--save-palette-name "$SWARM_SAVE_PALETTE_NAME"' in run_cmd
+    assert '--load-palette-id "$SWARM_LOAD_PALETTE_ID"' in run_cmd
+    assert '--auto-serato-hotcues "$SWARM_AUTO_SERATO_HOTCUES"' in run_cmd
     assert "--require-live" in run_cmd
 
-    # Ensure step summary & SUMMARY.md + JSON telemetry commit always run with [skip ci]
+    # Ensure step summary & SUMMARY.md + JSON telemetry + palettes commit always run with [skip ci]
     summary_step = next(s for s in steps if "GitHub Step Summary" in s.get("name", ""))
     assert summary_step.get("if") == "always()"
 
@@ -246,6 +267,7 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
     assert "SUMMARY.md" in commit_run
     assert "docs/latest_status.json" in commit_run
     assert "docs/run_history.json" in commit_run
+    assert "docs/sound_palettes.json" in commit_run
     assert "[skip ci]" in commit_run
     assert "git commit" in commit_run
     assert "git push" in commit_run
@@ -303,6 +325,13 @@ def test_dispatch_payload_10_prop_limit_and_shell_quoting_regression() -> None:
         "reference_cluster_json",
         "cluster_matchering_enabled",
         "retake_at_sec",
+        "pre_clean_vocals",
+        "separation_mode",
+        "inpaint_start_sec",
+        "inpaint_end_sec",
+        "save_palette_name",
+        "load_palette_id",
+        "auto_serato_hotcues",
         "rights_attestation_confirmed",
         "is_private_unreleased",
         "studio_mode",
@@ -346,12 +375,21 @@ def test_dispatch_payload_10_prop_limit_and_shell_quoting_regression() -> None:
         "reference_cluster_json": "SWARM_REFERENCE_CLUSTER_JSON",
         "cluster_matchering_enabled": "SWARM_CLUSTER_MATCHERING_ENABLED",
         "retake_at_sec": "SWARM_RETAKE_AT_SEC",
+        "pre_clean_vocals": "SWARM_PRE_CLEAN_VOCALS",
+        "separation_mode": "SWARM_SEPARATION_MODE",
+        "inpaint_start_sec": "SWARM_INPAINT_START_SEC",
+        "inpaint_end_sec": "SWARM_INPAINT_END_SEC",
+        "save_palette_name": "SWARM_SAVE_PALETTE_NAME",
+        "load_palette_id": "SWARM_LOAD_PALETTE_ID",
+        "auto_serato_hotcues": "SWARM_AUTO_SERATO_HOTCUES",
         "rights_attestation_confirmed": "SWARM_RIGHTS_ATTESTATION_CONFIRMED",
         "is_private_unreleased": "SWARM_IS_PRIVATE_UNRELEASED",
     }
     bool_fields = {
         "export_stems_and_midi",
         "cluster_matchering_enabled",
+        "pre_clean_vocals",
+        "auto_serato_hotcues",
         "rights_attestation_confirmed",
         "is_private_unreleased",
     }
@@ -477,16 +515,19 @@ def test_mobile_control_panel_html_obeys_zero_load_and_no_secret_guardrails() ->
     assert "strudel.cc" in html
     assert "docs/latest_status.json" in html
     assert "docs/run_history.json" in html
+    assert "docs/sound_palettes.json" in html
     assert "BUILD_LOG.md" in html
     assert "SUMMARY.md" in html
 
-    # All 5 selectable engines and their mode-specific controls
+    # All 7 selectable engines and their mode-specific controls
     for engine_id in (
         "ace_music_v1_flash",
         "magenta_rt3_layer",
         "symbolic_music_skill",
         "ace_step_15_xl",
         "dsp_master_only",
+        "stem_lab_roformer",
+        "stable_audio_3_inpaint",
     ):
         assert engine_id in html, f"Missing engine '{engine_id}' in docs/index.html"
 
@@ -501,6 +542,14 @@ def test_mobile_control_panel_html_obeys_zero_load_and_no_secret_guardrails() ->
         "cluster_matchering_enabled",
         "retake_at_sec",
         "main_drive_file_id",
+        "pre_clean_vocals",
+        "separation_mode",
+        "inpaint_start_sec",
+        "inpaint_end_sec",
+        "save_palette_name",
+        "load_palette_id",
+        "auto_serato_hotcues",
+        "SERATO HOTCUES",
         "Lyria 4",
     ):
         assert studio_field in html, f"Missing Studio control '{studio_field}' in docs/index.html"
