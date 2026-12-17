@@ -3403,8 +3403,49 @@ def run_cli_orchestration(
             resolved_store.close()
 
 
-def _parse_bool(raw: str) -> bool:
-    return raw.strip().lower() in ("1", "true", "yes", "on")
+def _parse_bool(raw: str | bool) -> bool:
+    if isinstance(raw, bool):
+        return raw
+    return str(raw).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _parse_extra_options_json(raw: str | Mapping[str, Any] | None) -> dict[str, Any]:
+    """Safely parse `--extra-options-json` into a dict without raising on empty/malformed input."""
+    if raw is None:
+        return {}
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    cleaned = str(raw).strip()
+    if not cleaned:
+        return {}
+    try:
+        parsed = json.loads(cleaned)
+    except json.JSONDecodeError:
+        return {}
+    return dict(parsed) if isinstance(parsed, dict) else {}
+
+
+def _resolve_str_override(explicit: str, extra: Mapping[str, Any], key: str) -> str:
+    if explicit.strip():
+        return explicit.strip()
+    val = extra.get(key)
+    if val is None:
+        return ""
+    return str(val).strip()
+
+
+def _resolve_bool_override(
+    explicit: str,
+    extra: Mapping[str, Any],
+    key: str,
+    *,
+    default: bool,
+) -> bool:
+    if explicit.strip():
+        return _parse_bool(explicit)
+    if key in extra and extra[key] is not None and str(extra[key]).strip() != "":
+        return _parse_bool(extra[key])
+    return default
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -3442,7 +3483,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--cluster-matchering-enabled",
-        default="true",
+        default="",
         help="Enable Matchering 2.0 weighted EQ & dynamics match before club mastering",
     )
     parser.add_argument(
@@ -3508,13 +3549,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--lora-scale",
-        default="0.75",
+        default="",
         help="Optional LoRA adapter influence scale (0.0 to 1.0)",
     )
     parser.add_argument(
         "--batch-id",
         default="",
         help="Optional multi-track batch queue identifier tag",
+    )
+    parser.add_argument(
+        "--extra-options-json",
+        default="{}",
+        help=(
+            "Optional JSON object overriding advanced flags when unset "
+            "(e.g. main_drive_file_id, retake_at_sec, lora_adapter_name, batch_id)"
+        ),
     )
     parser.add_argument("--palettes-json-path", default="")
     parser.add_argument("--workload", default="drop_preview_16bar")
@@ -3528,12 +3577,42 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(list(argv) if argv is not None else None)
 
+    extra_opts = _parse_extra_options_json(args.extra_options_json)
+
     rights_ok = _parse_bool(args.rights_confirmed)
     is_private = _parse_bool(args.private_unreleased)
-    matchering_ok = _parse_bool(args.cluster_matchering_enabled)
+    matchering_ok = _resolve_bool_override(
+        args.cluster_matchering_enabled,
+        extra_opts,
+        "cluster_matchering_enabled",
+        default=True,
+    )
     pre_clean_ok = _parse_bool(args.pre_clean_vocals)
     auto_hotcues_ok = _parse_bool(args.auto_serato_hotcues)
     strict_neural_ok = _parse_bool(args.strict_neural)
+
+    resolved_tutorial_url = _resolve_str_override(
+        args.tutorial_youtube_url, extra_opts, "tutorial_youtube_url"
+    )
+    resolved_flow_url = _resolve_str_override(
+        args.flow_music_url, extra_opts, "flow_music_source_url"
+    )
+    resolved_main_drive_id = _resolve_str_override(
+        args.main_drive_file_id, extra_opts, "main_drive_file_id"
+    )
+    resolved_retake_sec = _resolve_str_override(args.retake_at_sec, extra_opts, "retake_at_sec")
+    resolved_inpaint_start = _resolve_str_override(
+        args.inpaint_start_sec, extra_opts, "inpaint_start_sec"
+    )
+    resolved_inpaint_end = _resolve_str_override(
+        args.inpaint_end_sec, extra_opts, "inpaint_end_sec"
+    )
+    resolved_lora_adapter = _resolve_str_override(
+        args.lora_adapter_name, extra_opts, "lora_adapter_name"
+    )
+    resolved_lora_scale = _resolve_str_override(args.lora_scale, extra_opts, "lora_scale") or "0.75"
+    resolved_batch_id = _resolve_str_override(args.batch_id, extra_opts, "batch_id")
+
     genre: TargetGenre = args.genre
     engine: SynthEngineChoice = args.engine
     workload: WorkloadType = args.workload
@@ -3553,25 +3632,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             latest_status_path=latest_path,
             run_history_path=history_path,
             palettes_json_path=palettes_path,
-            tutorial_youtube_url=args.tutorial_youtube_url,
-            flow_music_source_url=args.flow_music_url,
-            main_drive_file_id=args.main_drive_file_id,
+            tutorial_youtube_url=resolved_tutorial_url,
+            flow_music_source_url=resolved_flow_url,
+            main_drive_file_id=resolved_main_drive_id,
             reference_cluster_json=args.reference_cluster_json,
             cluster_matchering_enabled=matchering_ok,
-            retake_at_sec=args.retake_at_sec,
+            retake_at_sec=resolved_retake_sec,
             creative_prompt=args.creative_prompt,
             pre_clean_vocals=pre_clean_ok,
             separation_mode=args.separation_mode,
-            inpaint_start_sec=args.inpaint_start_sec,
-            inpaint_end_sec=args.inpaint_end_sec,
+            inpaint_start_sec=resolved_inpaint_start,
+            inpaint_end_sec=resolved_inpaint_end,
             save_palette_name=args.save_palette_name,
             load_palette_id=args.load_palette_id,
             auto_serato_hotcues=auto_hotcues_ok,
             strict_neural=strict_neural_ok,
             remix_strength=args.remix_strength,
-            lora_adapter_name=args.lora_adapter_name,
-            lora_scale=args.lora_scale,
-            batch_id=args.batch_id,
+            lora_adapter_name=resolved_lora_adapter,
+            lora_scale=resolved_lora_scale,
+            batch_id=resolved_batch_id,
             require_live=bool(args.require_live),
         )
     except Exception as exc:

@@ -192,8 +192,30 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
     assert "github.event.client_payload.is_private_unreleased ||" not in private_expr
     assert "github.event.client_payload.job.is_private_unreleased ||" not in private_expr
 
-    # Ensure --tutorial-youtube-url, --engine, --flow-music-url, and --require-live are forwarded
+    # Strictly enforce GitHub Actions <= 25 workflow_dispatch.inputs limit (14 core + catch-all)
     inputs_cfg = triggers["workflow_dispatch"]["inputs"]
+    assert len(inputs_cfg) <= 25, (
+        f"GitHub Actions allows at most 25 workflow_dispatch.inputs; got {len(inputs_cfg)}"
+    )
+    assert len(inputs_cfg) <= 15
+    expected_core_inputs = {
+        "original_filename",
+        "target_genre",
+        "engine",
+        "creative_prompt",
+        "strict_neural",
+        "remix_strength",
+        "separation_mode",
+        "pre_clean_vocals",
+        "auto_serato_hotcues",
+        "load_palette_id",
+        "save_palette_name",
+        "reference_cluster_json",
+        "rights_attestation_confirmed",
+        "is_private_unreleased",
+        "extra_options_json",
+    }
+    assert set(inputs_cfg.keys()) == expected_core_inputs
     assert inputs_cfg["engine"]["default"] == "ace_music_v1_flash"
     assert inputs_cfg["engine"]["options"] == [
         "ace_music_v1_flash",
@@ -204,28 +226,29 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
         "stem_lab_roformer",
         "stable_audio_3_inpaint",
     ]
-    assert "flow_music_source_url" in inputs_cfg
-    assert "main_drive_file_id" in inputs_cfg
-    assert "reference_cluster_json" in inputs_cfg
-    assert "cluster_matchering_enabled" in inputs_cfg
-    assert inputs_cfg["cluster_matchering_enabled"]["default"] is True
-    assert "retake_at_sec" in inputs_cfg
-    assert "pre_clean_vocals" in inputs_cfg
     assert inputs_cfg["pre_clean_vocals"]["default"] is False
-    assert "separation_mode" in inputs_cfg
     assert inputs_cfg["separation_mode"]["default"] == "four_stem"
-    assert "inpaint_start_sec" in inputs_cfg
-    assert "inpaint_end_sec" in inputs_cfg
-    assert "save_palette_name" in inputs_cfg
-    assert "load_palette_id" in inputs_cfg
-    assert "auto_serato_hotcues" in inputs_cfg
     assert inputs_cfg["auto_serato_hotcues"]["default"] is True
-    assert "SWARM_ENGINE" in step_env
-    assert "SWARM_FLOW_MUSIC_SOURCE_URL" in step_env
-    assert "SWARM_MAIN_DRIVE_FILE_ID" in step_env
-    assert "SWARM_REFERENCE_CLUSTER_JSON" in step_env
-    assert "SWARM_CLUSTER_MATCHERING_ENABLED" in step_env
-    assert "SWARM_RETAKE_AT_SEC" in step_env
+    assert inputs_cfg["strict_neural"]["default"] is True
+    assert inputs_cfg["remix_strength"]["default"] == "0.65"
+    assert inputs_cfg["extra_options_json"]["default"] == "{}"
+
+    # Verify all step env vars wire both core inputs and advanced repository_dispatch fields
+    for env_key in (
+        "SWARM_ENGINE",
+        "SWARM_FLOW_MUSIC_SOURCE_URL",
+        "SWARM_MAIN_DRIVE_FILE_ID",
+        "SWARM_REFERENCE_CLUSTER_JSON",
+        "SWARM_CLUSTER_MATCHERING_ENABLED",
+        "SWARM_RETAKE_AT_SEC",
+        "SWARM_INPAINT_START_SEC",
+        "SWARM_INPAINT_END_SEC",
+        "SWARM_LORA_ADAPTER_NAME",
+        "SWARM_LORA_SCALE",
+        "SWARM_BATCH_ID",
+        "SWARM_EXTRA_OPTIONS_JSON",
+    ):
+        assert env_key in step_env, f"Missing step env mapping '{env_key}'"
     assert (
         "format('{0}', github.event.client_payload.job.cluster_matchering_enabled)"
         in step_env["SWARM_CLUSTER_MATCHERING_ENABLED"]
@@ -234,6 +257,16 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
         "format('{0}', github.event.client_payload.cluster_matchering_enabled)"
         in step_env["SWARM_CLUSTER_MATCHERING_ENABLED"]
     )
+
+    # Every `inputs.<name>` referenced in step env MUST exist in workflow_dispatch.inputs
+    import re
+
+    for env_key, expr in step_env.items():
+        for referenced_input in re.findall(r"\binputs\.([A-Za-z0-9_]+)", str(expr)):
+            assert referenced_input in inputs_cfg, (
+                f"{env_key} references undeclared workflow_dispatch input "
+                f"'inputs.{referenced_input}'"
+            )
 
     run_cmd = runner_step["run"]
     assert '--filename "$SWARM_ORIGINAL_FILENAME"' in run_cmd
@@ -255,6 +288,12 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
     assert '--save-palette-name "$SWARM_SAVE_PALETTE_NAME"' in run_cmd
     assert '--load-palette-id "$SWARM_LOAD_PALETTE_ID"' in run_cmd
     assert '--auto-serato-hotcues "$SWARM_AUTO_SERATO_HOTCUES"' in run_cmd
+    assert '--strict-neural "$SWARM_STRICT_NEURAL"' in run_cmd
+    assert '--remix-strength "$SWARM_REMIX_STRENGTH"' in run_cmd
+    assert '--lora-adapter-name "$SWARM_LORA_ADAPTER_NAME"' in run_cmd
+    assert '--lora-scale "$SWARM_LORA_SCALE"' in run_cmd
+    assert '--batch-id "$SWARM_BATCH_ID"' in run_cmd
+    assert '--extra-options-json "$SWARM_EXTRA_OPTIONS_JSON"' in run_cmd
     assert "--require-live" in run_cmd
 
     # Ensure step summary & SUMMARY.md + JSON telemetry + palettes commit always run with [skip ci]
@@ -405,22 +444,36 @@ def test_dispatch_payload_10_prop_limit_and_shell_quoting_regression() -> None:
         "is_private_unreleased",
     }
 
+    workflow_inputs = triggers["workflow_dispatch"]["inputs"]
+    assert len(workflow_inputs) <= 25
+
     for field_name, env_key in field_to_env.items():
         assert env_key in step_env, f"Missing env mapping {env_key} for field '{field_name}'"
         expr = step_env[env_key]
         idx_input = expr.find(f"inputs.{field_name}")
         idx_job = expr.find(f"github.event.client_payload.job.{field_name}")
         idx_flat = expr.find(f"github.event.client_payload.{field_name}")
-        assert idx_input != -1, f"{env_key} must check inputs.{field_name}"
         assert idx_job != -1, f"{env_key} must check github.event.client_payload.job.{field_name}"
         assert idx_flat != -1, (
             f"{env_key} must check legacy github.event.client_payload.{field_name}"
         )
-        assert idx_input < idx_job < idx_flat, (
-            f"{env_key} precedence must be inputs -> client_payload.job -> client_payload: {expr}"
-        )
+        if field_name in workflow_inputs:
+            assert idx_input != -1, f"{env_key} must check inputs.{field_name}"
+            assert idx_input < idx_job < idx_flat, (
+                f"{env_key} precedence must be inputs -> client_payload.job -> "
+                f"client_payload: {expr}"
+            )
+        else:
+            assert idx_input == -1, (
+                f"{env_key} must NOT reference removed workflow_dispatch input "
+                f"'inputs.{field_name}'"
+            )
+            assert idx_job < idx_flat, (
+                f"{env_key} precedence must be client_payload.job -> client_payload: {expr}"
+            )
         if field_name in bool_fields:
-            assert f"format('{{0}}', inputs.{field_name})" in expr
+            if field_name in workflow_inputs:
+                assert f"format('{{0}}', inputs.{field_name})" in expr
             assert f"format('{{0}}', github.event.client_payload.job.{field_name})" in expr
             assert f"format('{{0}}', github.event.client_payload.{field_name})" in expr
 
@@ -565,14 +618,18 @@ def test_mobile_control_panel_html_obeys_zero_load_and_no_secret_guardrails() ->
     ):
         assert studio_field in html, f"Missing Studio control '{studio_field}' in docs/index.html"
 
-    # Confirm every workflow_dispatch input name in swarm_dispatch.yml matches docs/index.html
+    # Confirm every core workflow_dispatch input in swarm_dispatch.yml matches docs/index.html
+    # (`extra_options_json` is a manual workflow_dispatch-only catch-all; Studio uses native fields)
     workflow_raw = (REPO_ROOT / ".github" / "workflows" / "swarm_dispatch.yml").read_text(
         encoding="utf-8"
     )
     workflow_parsed = yaml.safe_load(workflow_raw)
     triggers = workflow_parsed.get("on", workflow_parsed.get(True, {}))
     workflow_inputs = triggers["workflow_dispatch"]["inputs"]
+    assert len(workflow_inputs) <= 25
     for input_name in workflow_inputs:
+        if input_name == "extra_options_json":
+            continue
         assert input_name in html, (
             f"Workflow input '{input_name}' from swarm_dispatch.yml missing in docs/index.html"
         )
@@ -1965,3 +2022,138 @@ def test_runner_sound_cluster_matchering_retake_and_b2_egress_guard(
     assert cli_doc["retake_at_sec"] == pytest.approx(12.5)
     assert cli_doc["sound_cluster"] is not None
     assert len(cli_doc["sound_cluster"]["references"]) == 2
+
+
+def test_runner_extra_options_json_overrides_and_explicit_flag_precedence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify `--extra-options-json` overrides unset flags while explicit flags keep precedence."""
+    for key in (
+        "GDRIVE_CLIENT_ID",
+        "GDRIVE_CLIENT_SECRET",
+        "GDRIVE_REFRESH_TOKEN",
+        "B2_ENDPOINT_URL",
+        "B2_BUCKET_NAME",
+        "B2_KEY_ID",
+        "B2_APP_KEY",
+        "R2_ENDPOINT_URL",
+        "R2_BUCKET_NAME",
+        "R2_ACCESS_KEY_ID",
+        "R2_SECRET_ACCESS_KEY",
+        "NEON_DATABASE_URL",
+        "DATABASE_URL",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    extra_payload = json.dumps(
+        {
+            "tutorial_youtube_url": "https://youtu.be/dQw4w9WgXcQ",
+            "flow_music_source_url": "https://www.flowmusic.app/ShowSolar70/demo",
+            "main_drive_file_id": "drive-extra-123",
+            "cluster_matchering_enabled": False,
+            "retake_at_sec": 18.5,
+            "inpaint_start_sec": 8.0,
+            "inpaint_end_sec": 16.0,
+            "lora_adapter_name": "ukg_extra_lora",
+            "lora_scale": 0.9,
+            "batch_id": "batch-extra-99",
+        }
+    )
+
+    # 1. Unset advanced CLI flags fall back to `--extra-options-json`
+    s1 = tmp_path / "SUMMARY_extra.md"
+    l1 = tmp_path / "docs_extra" / "latest_status.json"
+    h1 = tmp_path / "docs_extra" / "run_history.json"
+    rc1 = runner_main(
+        [
+            "--filename",
+            "extra_test.wav",
+            "--genre",
+            "uk_garage",
+            "--engine",
+            "stable_audio_3_inpaint",
+            "--rights-confirmed",
+            "true",
+            "--private-unreleased",
+            "true",
+            "--reference-cluster-json",
+            json.dumps([{"filename": "ref.wav", "weight": 100}]),
+            "--extra-options-json",
+            extra_payload,
+            "--summary-path",
+            str(s1),
+            "--latest-status-path",
+            str(l1),
+            "--run-history-path",
+            str(h1),
+        ]
+    )
+    assert rc1 == 0
+    doc1 = json.loads(l1.read_text(encoding="utf-8"))
+    assert doc1["tutorial_youtube_url"] == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    assert doc1["flow_music_source_url"] == "https://www.flowmusic.app/ShowSolar70/demo"
+    assert doc1["retake_at_sec"] == pytest.approx(18.5)
+    assert doc1["inpaint_window"]["start_sec"] == pytest.approx(8.0)
+    assert doc1["inpaint_window"]["end_sec"] == pytest.approx(16.0)
+    assert doc1["neural_execution"]["lora_adapter_name"] == "ukg_extra_lora"
+    assert doc1["batch_id"] == "batch-extra-99"
+    assert doc1["sound_cluster"]["matchering_note"] == "disabled"
+
+    # 2. Explicit flags override `--extra-options-json`, and malformed JSON is safely ignored
+    s2 = tmp_path / "SUMMARY_explicit.md"
+    l2 = tmp_path / "docs_explicit" / "latest_status.json"
+    h2 = tmp_path / "docs_explicit" / "run_history.json"
+    rc2 = runner_main(
+        [
+            "--filename",
+            "explicit_test.wav",
+            "--genre",
+            "speed_garage",
+            "--rights-confirmed",
+            "true",
+            "--private-unreleased",
+            "true",
+            "--lora-adapter-name",
+            "explicit_lora",
+            "--batch-id",
+            "batch-explicit-01",
+            "--extra-options-json",
+            extra_payload,
+            "--summary-path",
+            str(s2),
+            "--latest-status-path",
+            str(l2),
+            "--run-history-path",
+            str(h2),
+        ]
+    )
+    assert rc2 == 0
+    doc2 = json.loads(l2.read_text(encoding="utf-8"))
+    assert doc2["neural_execution"]["lora_adapter_name"] == "explicit_lora"
+    assert doc2["batch_id"] == "batch-explicit-01"
+
+    s3 = tmp_path / "SUMMARY_badjson.md"
+    l3 = tmp_path / "docs_badjson" / "latest_status.json"
+    h3 = tmp_path / "docs_badjson" / "run_history.json"
+    rc3 = runner_main(
+        [
+            "--filename",
+            "badjson_test.wav",
+            "--genre",
+            "bassline",
+            "--rights-confirmed",
+            "true",
+            "--private-unreleased",
+            "true",
+            "--extra-options-json",
+            "{not valid json",
+            "--summary-path",
+            str(s3),
+            "--latest-status-path",
+            str(l3),
+            "--run-history-path",
+            str(h3),
+        ]
+    )
+    assert rc3 == 0

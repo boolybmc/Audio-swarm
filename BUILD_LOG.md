@@ -319,3 +319,18 @@
   - `uv run --no-sync mypy packages/`: `Success: no issues found in 45 source files` (exit 0)
   - `uv run --no-sync pytest tests/unit tests/contracts -q`: `154 passed, 22 warnings in 33.94s` (exit 0)
 - **Next Task:** Confirm and commit/push `feat/pass5-real-neural-batch-telemetry-lora`, merge into `main`, redeploy `audio-swarm-synth` via `.github/workflows/deploy_modal.yml`, run `.github/workflows/warmup_modal_weights.yml` (`roformer` / `ace_step_xl_turbo` / `all_core`) to cache real weights on Modal Volume `/models_cache`, and verify `REAL NEURAL RENDER` live in Audio-Swarm Studio (`docs/index.html`).
+
+### Fix GitHub Actions `workflow_dispatch` 25-Input Limit (`2026-12-17T04:51:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High)
+- **Branch:** `fix/workflow-dispatch-25-input-limit`
+- **Files Modified:**
+  - `.github/workflows/swarm_dispatch.yml` — trimmed `on.workflow_dispatch.inputs` from 27 down to **15** inputs (14 core manual inputs + catch-all `extra_options_json` default `"{}"`, strictly `<= 25` GitHub Actions hard limit; zero `schedule:` triggers, `runs-on: ubuntu-24.04`, all `${{ secrets.* }}` intact), kept all Studio `repository_dispatch` fields wired natively from `github.event.client_payload.job.<field>` / `github.event.client_payload.<field>` into `SWARM_*` step `env:` variables with zero undeclared `inputs.*` references and zero changes required in `docs/index.html`, and forwarded `--extra-options-json "$SWARM_EXTRA_OPTIONS_JSON"`.
+  - `packages/orchestrator/runner.py` — added `--extra-options-json` (default `"{}"`) with safe JSON dict parsing (`_parse_extra_options_json`) applying overrides for advanced parameters when explicit CLI flags are unset/default.
+  - `tests/unit/test_hub_and_dispatch.py` & `tests/unit/test_pass5_neural_batch_lora.py` — added strict `len(workflow["on"]["workflow_dispatch"]["inputs"]) <= 25` and undeclared `inputs.*` reference assertions, updated `workflow_dispatch.inputs` / `env:` checks, and added `test_runner_extra_options_json_overrides_and_explicit_flag_precedence`.
+  - `packages/contracts/` and `docs/index.html` untouched.
+- **Verification Outputs:**
+  - `uv run --no-sync ruff check .`: `All checks passed!` (exit 0)
+  - `uv run --no-sync ruff format --check .`: `69 files already formatted` (exit 0)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 45 source files` (exit 0)
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `155 passed, 22 warnings in 35.47s` (exit 0)
+- **Next Task:** Redeploy `audio-swarm-synth` via `.github/workflows/deploy_modal.yml`, run `.github/workflows/warmup_modal_weights.yml` to cache neural weights, and trigger `swarm_dispatch.yml` via `workflow_dispatch` or `docs/index.html`.

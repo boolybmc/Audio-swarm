@@ -317,21 +317,25 @@ def test_pass5_workflows_notebook_and_studio_html_guardrails() -> None:
     dispatch_triggers = dispatch_parsed.get("on", dispatch_parsed.get(True, {}))
     assert "schedule" not in dispatch_triggers
     wf_inputs = dispatch_triggers["workflow_dispatch"]["inputs"]
+    assert len(wf_inputs) <= 25
     assert wf_inputs["strict_neural"]["default"] is True
     assert wf_inputs["remix_strength"]["default"] == "0.65"
-    assert "lora_adapter_name" in wf_inputs
-    assert wf_inputs["lora_scale"]["default"] == "0.75"
-    assert "batch_id" in wf_inputs
+    assert wf_inputs["extra_options_json"]["default"] == "{}"
     steps = dispatch_parsed["jobs"]["run-swarm-orchestrator"]["steps"]
     for step in steps:
         assert "${{" not in step.get("run", "")
     cli_step = next(s for s in steps if "orchestrator CLI" in s.get("name", ""))
+    assert "SWARM_LORA_ADAPTER_NAME" in cli_step["env"]
+    assert "SWARM_LORA_SCALE" in cli_step["env"]
+    assert "SWARM_BATCH_ID" in cli_step["env"]
+    assert "SWARM_EXTRA_OPTIONS_JSON" in cli_step["env"]
     for flag in (
         '--strict-neural "$SWARM_STRICT_NEURAL"',
         '--remix-strength "$SWARM_REMIX_STRENGTH"',
         '--lora-adapter-name "$SWARM_LORA_ADAPTER_NAME"',
         '--lora-scale "$SWARM_LORA_SCALE"',
         '--batch-id "$SWARM_BATCH_ID"',
+        '--extra-options-json "$SWARM_EXTRA_OPTIONS_JSON"',
     ):
         assert flag in cli_step["run"]
 

@@ -1,6 +1,7 @@
 name: Audio Swarm Dispatch
 
 # Strictly event-driven ($0/month guardrail — NEVER add a `schedule:` cron trigger).
+# workflow_dispatch is capped at <= 15 inputs (GitHub Actions hard limit is 25).
 on:
   repository_dispatch:
     types:
@@ -21,21 +22,6 @@ on:
           - speed_garage
           - bassline
           - tech_house
-      rights_attestation_confirmed:
-        description: "Confirm track is owned/licensed/private DJ prep only"
-        required: true
-        default: false
-        type: boolean
-      is_private_unreleased:
-        description: "Keep private/unreleased (skips external Gemini audio critic)"
-        required: false
-        default: true
-        type: boolean
-      tutorial_youtube_url:
-        description: "Optional YouTube tutorial reference URL"
-        required: false
-        default: ""
-        type: string
       engine:
         description: "Synthesis / audio surgery engine (7 selectable engines)"
         required: false
@@ -49,90 +35,11 @@ on:
           - dsp_master_only
           - stem_lab_roformer
           - stable_audio_3_inpaint
-      flow_music_source_url:
-        description: "Optional Flow Music source/reference URL metadata"
-        required: false
-        default: ""
-        type: string
-      main_drive_file_id:
-        description: "Optional Google Drive file ID for main input track"
-        required: false
-        default: ""
-        type: string
-      reference_cluster_json:
-        description: "Optional JSON array of up to 5 reference tracks [{filename, drive_file_id, weight}]"
-        required: false
-        default: "[]"
-        type: string
-      cluster_matchering_enabled:
-        description: "Apply Matchering 2.0 weighted EQ & dynamics match before club mastering"
-        required: false
-        default: true
-        type: boolean
-      retake_at_sec:
-        description: "Optional timestamp in seconds for ACE Music V1 Flash partial-song retake"
-        required: false
-        default: ""
-        type: string
       creative_prompt:
         description: "Optional producer creative prompt merged with Sound Cluster blueprint"
         required: false
         default: ""
         type: string
-      mrt3_role:
-        description: "Optional Magenta RT3 target layer role (e.g. bass, drums, synth)"
-        required: false
-        default: ""
-        type: string
-      mrt3_mirror:
-        description: "Optional Magenta RT3 harmonic/rhythm mirror strength (0.0-1.0)"
-        required: false
-        default: ""
-        type: string
-      export_stems_and_midi:
-        description: "Export separated stems and MIDI for symbolic_music_skill"
-        required: false
-        default: false
-        type: boolean
-      pre_clean_vocals:
-        description: "Run BS-RoFormer dereverb_clean_inst pre-pass before remix/MRT3"
-        required: false
-        default: false
-        type: boolean
-      separation_mode:
-        description: "BS-RoFormer separation mode (vocals_inst, four_stem, dereverb_clean_inst)"
-        required: false
-        default: "four_stem"
-        type: choice
-        options:
-          - vocals_inst
-          - four_stem
-          - dereverb_clean_inst
-      inpaint_start_sec:
-        description: "Start timestamp in seconds for Stable Audio 3 masked inpainting"
-        required: false
-        default: ""
-        type: string
-      inpaint_end_sec:
-        description: "End timestamp in seconds for Stable Audio 3 masked inpainting"
-        required: false
-        default: ""
-        type: string
-      save_palette_name:
-        description: "Optional palette name to save/update Sound Cluster in Neon + docs/sound_palettes.json"
-        required: false
-        default: ""
-        type: string
-      load_palette_id:
-        description: "Optional saved Sound Palette ID to load when reference_cluster_json is empty"
-        required: false
-        default: ""
-        type: string
-      auto_serato_hotcues:
-        description: "Auto-generate phrase-snapped Serato DJ hotcues via Beat This! / onset fallback"
-        required: false
-        default: true
-        type: boolean
       strict_neural:
         description: "Fail loudly instead of silently falling back to DSP if neural weights aren't cached"
         required: false
@@ -143,20 +50,54 @@ on:
         required: false
         default: "0.65"
         type: string
-      lora_adapter_name:
-        description: "Optional custom LoRA adapter name cached in Modal /models_cache/loras"
+      separation_mode:
+        description: "BS-RoFormer separation mode (vocals_inst, four_stem, dereverb_clean_inst)"
+        required: false
+        default: "four_stem"
+        type: choice
+        options:
+          - vocals_inst
+          - four_stem
+          - dereverb_clean_inst
+      pre_clean_vocals:
+        description: "Run BS-RoFormer dereverb_clean_inst pre-pass before remix/MRT3"
+        required: false
+        default: false
+        type: boolean
+      auto_serato_hotcues:
+        description: "Auto-generate phrase-snapped Serato DJ hotcues via Beat This! / onset fallback"
+        required: false
+        default: true
+        type: boolean
+      load_palette_id:
+        description: "Optional saved Sound Palette ID to load when reference_cluster_json is empty"
         required: false
         default: ""
         type: string
-      lora_scale:
-        description: "Optional LoRA adapter influence scale (0.0 to 1.0)"
-        required: false
-        default: "0.75"
-        type: string
-      batch_id:
-        description: "Optional multi-track batch queue identifier tag"
+      save_palette_name:
+        description: "Optional palette name to save/update Sound Cluster in Neon + docs/sound_palettes.json"
         required: false
         default: ""
+        type: string
+      reference_cluster_json:
+        description: "Optional JSON array of up to 5 reference tracks [{filename, drive_file_id, weight}]"
+        required: false
+        default: "[]"
+        type: string
+      rights_attestation_confirmed:
+        description: "Confirm track is owned/licensed/private DJ prep only"
+        required: true
+        default: false
+        type: boolean
+      is_private_unreleased:
+        description: "Keep private/unreleased (skips external Gemini audio critic)"
+        required: false
+        default: true
+        type: boolean
+      extra_options_json:
+        description: "Optional JSON overrides for mrt3_role, mrt3_mirror, flow_music_source_url, export_stems_and_midi, main_drive_file_id, cluster_matchering_enabled, retake_at_sec, inpaint_start_sec, inpaint_end_sec, lora_adapter_name, lora_scale, batch_id, tutorial_youtube_url"
+        required: false
+        default: "{}"
         type: string
 
 permissions:
@@ -187,32 +128,33 @@ jobs:
       - name: Run Audio-swarm $0 orchestrator CLI and update SUMMARY.md
         env:
           SWARM_ORIGINAL_FILENAME: ${{ inputs.original_filename || github.event.client_payload.job.original_filename || github.event.client_payload.original_filename || '' }}
-          SWARM_MAIN_DRIVE_FILE_ID: ${{ inputs.main_drive_file_id || github.event.client_payload.job.main_drive_file_id || github.event.client_payload.main_drive_file_id || '' }}
+          SWARM_MAIN_DRIVE_FILE_ID: ${{ github.event.client_payload.job.main_drive_file_id || github.event.client_payload.main_drive_file_id || '' }}
           SWARM_TARGET_GENRE: ${{ inputs.target_genre || github.event.client_payload.job.target_genre || github.event.client_payload.target_genre || 'uk_garage' }}
           SWARM_ENGINE: ${{ inputs.engine || github.event.client_payload.job.engine || github.event.client_payload.engine || 'ace_music_v1_flash' }}
-          SWARM_MRT3_ROLE: ${{ inputs.mrt3_role || github.event.client_payload.job.mrt3_role || github.event.client_payload.mrt3_role || '' }}
-          SWARM_MRT3_MIRROR: ${{ format('{0}', inputs.mrt3_mirror) || format('{0}', github.event.client_payload.job.mrt3_mirror) || format('{0}', github.event.client_payload.mrt3_mirror) || '' }}
+          SWARM_MRT3_ROLE: ${{ github.event.client_payload.job.mrt3_role || github.event.client_payload.mrt3_role || '' }}
+          SWARM_MRT3_MIRROR: ${{ format('{0}', github.event.client_payload.job.mrt3_mirror) || format('{0}', github.event.client_payload.mrt3_mirror) || '' }}
           SWARM_CREATIVE_PROMPT: ${{ inputs.creative_prompt || github.event.client_payload.job.creative_prompt || github.event.client_payload.creative_prompt || '' }}
-          SWARM_FLOW_MUSIC_SOURCE_URL: ${{ inputs.flow_music_source_url || github.event.client_payload.job.flow_music_source_url || github.event.client_payload.flow_music_source_url || '' }}
-          SWARM_TUTORIAL_YOUTUBE_URL: ${{ inputs.tutorial_youtube_url || github.event.client_payload.job.tutorial_youtube_url || github.event.client_payload.tutorial_youtube_url || '' }}
-          SWARM_EXPORT_STEMS_AND_MIDI: ${{ format('{0}', inputs.export_stems_and_midi) || format('{0}', github.event.client_payload.job.export_stems_and_midi) || format('{0}', github.event.client_payload.export_stems_and_midi) || 'false' }}
+          SWARM_FLOW_MUSIC_SOURCE_URL: ${{ github.event.client_payload.job.flow_music_source_url || github.event.client_payload.flow_music_source_url || '' }}
+          SWARM_TUTORIAL_YOUTUBE_URL: ${{ github.event.client_payload.job.tutorial_youtube_url || github.event.client_payload.tutorial_youtube_url || '' }}
+          SWARM_EXPORT_STEMS_AND_MIDI: ${{ format('{0}', github.event.client_payload.job.export_stems_and_midi) || format('{0}', github.event.client_payload.export_stems_and_midi) || '' }}
           SWARM_REFERENCE_CLUSTER_JSON: ${{ inputs.reference_cluster_json || github.event.client_payload.job.reference_cluster_json || github.event.client_payload.reference_cluster_json || '[]' }}
-          SWARM_CLUSTER_MATCHERING_ENABLED: ${{ format('{0}', inputs.cluster_matchering_enabled) || format('{0}', github.event.client_payload.job.cluster_matchering_enabled) || format('{0}', github.event.client_payload.cluster_matchering_enabled) || 'true' }}
-          SWARM_RETAKE_AT_SEC: ${{ format('{0}', inputs.retake_at_sec) || format('{0}', github.event.client_payload.job.retake_at_sec) || format('{0}', github.event.client_payload.retake_at_sec) || '' }}
+          SWARM_CLUSTER_MATCHERING_ENABLED: ${{ format('{0}', github.event.client_payload.job.cluster_matchering_enabled) || format('{0}', github.event.client_payload.cluster_matchering_enabled) || '' }}
+          SWARM_RETAKE_AT_SEC: ${{ format('{0}', github.event.client_payload.job.retake_at_sec) || format('{0}', github.event.client_payload.retake_at_sec) || '' }}
           SWARM_RIGHTS_ATTESTATION_CONFIRMED: ${{ format('{0}', inputs.rights_attestation_confirmed) || format('{0}', github.event.client_payload.job.rights_attestation_confirmed) || format('{0}', github.event.client_payload.rights_attestation_confirmed) || 'false' }}
           SWARM_IS_PRIVATE_UNRELEASED: ${{ format('{0}', inputs.is_private_unreleased) || format('{0}', github.event.client_payload.job.is_private_unreleased) || format('{0}', github.event.client_payload.is_private_unreleased) || 'true' }}
           SWARM_PRE_CLEAN_VOCALS: ${{ format('{0}', inputs.pre_clean_vocals) || format('{0}', github.event.client_payload.job.pre_clean_vocals) || format('{0}', github.event.client_payload.pre_clean_vocals) || 'false' }}
           SWARM_SEPARATION_MODE: ${{ inputs.separation_mode || github.event.client_payload.job.separation_mode || github.event.client_payload.separation_mode || 'four_stem' }}
-          SWARM_INPAINT_START_SEC: ${{ format('{0}', inputs.inpaint_start_sec) || format('{0}', github.event.client_payload.job.inpaint_start_sec) || format('{0}', github.event.client_payload.inpaint_start_sec) || '' }}
-          SWARM_INPAINT_END_SEC: ${{ format('{0}', inputs.inpaint_end_sec) || format('{0}', github.event.client_payload.job.inpaint_end_sec) || format('{0}', github.event.client_payload.inpaint_end_sec) || '' }}
+          SWARM_INPAINT_START_SEC: ${{ format('{0}', github.event.client_payload.job.inpaint_start_sec) || format('{0}', github.event.client_payload.inpaint_start_sec) || '' }}
+          SWARM_INPAINT_END_SEC: ${{ format('{0}', github.event.client_payload.job.inpaint_end_sec) || format('{0}', github.event.client_payload.inpaint_end_sec) || '' }}
           SWARM_SAVE_PALETTE_NAME: ${{ inputs.save_palette_name || github.event.client_payload.job.save_palette_name || github.event.client_payload.save_palette_name || '' }}
           SWARM_LOAD_PALETTE_ID: ${{ inputs.load_palette_id || github.event.client_payload.job.load_palette_id || github.event.client_payload.load_palette_id || '' }}
           SWARM_AUTO_SERATO_HOTCUES: ${{ format('{0}', inputs.auto_serato_hotcues) || format('{0}', github.event.client_payload.job.auto_serato_hotcues) || format('{0}', github.event.client_payload.auto_serato_hotcues) || 'true' }}
           SWARM_STRICT_NEURAL: ${{ format('{0}', inputs.strict_neural) || format('{0}', github.event.client_payload.job.strict_neural) || format('{0}', github.event.client_payload.strict_neural) || 'true' }}
           SWARM_REMIX_STRENGTH: ${{ format('{0}', inputs.remix_strength) || format('{0}', github.event.client_payload.job.remix_strength) || format('{0}', github.event.client_payload.remix_strength) || '0.65' }}
-          SWARM_LORA_ADAPTER_NAME: ${{ inputs.lora_adapter_name || github.event.client_payload.job.lora_adapter_name || github.event.client_payload.lora_adapter_name || '' }}
-          SWARM_LORA_SCALE: ${{ format('{0}', inputs.lora_scale) || format('{0}', github.event.client_payload.job.lora_scale) || format('{0}', github.event.client_payload.lora_scale) || '0.75' }}
-          SWARM_BATCH_ID: ${{ inputs.batch_id || github.event.client_payload.job.batch_id || github.event.client_payload.batch_id || '' }}
+          SWARM_LORA_ADAPTER_NAME: ${{ github.event.client_payload.job.lora_adapter_name || github.event.client_payload.lora_adapter_name || '' }}
+          SWARM_LORA_SCALE: ${{ format('{0}', github.event.client_payload.job.lora_scale) || format('{0}', github.event.client_payload.lora_scale) || '' }}
+          SWARM_BATCH_ID: ${{ github.event.client_payload.job.batch_id || github.event.client_payload.batch_id || '' }}
+          SWARM_EXTRA_OPTIONS_JSON: ${{ inputs.extra_options_json || github.event.client_payload.job.extra_options_json || github.event.client_payload.extra_options_json || '{}' }}
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           B2_BUCKET_NAME: ${{ secrets.B2_BUCKET_NAME }}
           B2_ENDPOINT_URL: ${{ secrets.B2_ENDPOINT_URL }}
@@ -254,6 +196,7 @@ jobs:
             --lora-adapter-name "$SWARM_LORA_ADAPTER_NAME" \
             --lora-scale "$SWARM_LORA_SCALE" \
             --batch-id "$SWARM_BATCH_ID" \
+            --extra-options-json "$SWARM_EXTRA_OPTIONS_JSON" \
             --require-live \
             --summary-path SUMMARY.md
 
