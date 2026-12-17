@@ -185,10 +185,12 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
         assert step_env[secret_name] == f"${{{{ secrets.{secret_name} }}}}"
 
     # Ensure explicit false for is_private_unreleased is preserved (not clobbered by `|| 'true'`)
-    private_expr = step_env["PRIVATE_UNRELEASED"]
-    assert "format('{0}', github.event.client_payload.is_private_unreleased)" in private_expr
+    private_expr = step_env["SWARM_IS_PRIVATE_UNRELEASED"]
     assert "format('{0}', inputs.is_private_unreleased)" in private_expr
+    assert "format('{0}', github.event.client_payload.job.is_private_unreleased)" in private_expr
+    assert "format('{0}', github.event.client_payload.is_private_unreleased)" in private_expr
     assert "github.event.client_payload.is_private_unreleased ||" not in private_expr
+    assert "github.event.client_payload.job.is_private_unreleased ||" not in private_expr
 
     # Ensure --tutorial-youtube-url, --engine, --flow-music-url, and --require-live are forwarded
     inputs_cfg = triggers["workflow_dispatch"]["inputs"]
@@ -204,25 +206,34 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
     assert "cluster_matchering_enabled" in inputs_cfg
     assert inputs_cfg["cluster_matchering_enabled"]["default"] is True
     assert "retake_at_sec" in inputs_cfg
-    assert "SYNTH_ENGINE" in step_env
-    assert "FLOW_MUSIC_URL" in step_env
-    assert "MAIN_DRIVE_FILE_ID" in step_env
-    assert "REFERENCE_CLUSTER_JSON" in step_env
-    assert "CLUSTER_MATCHERING_ENABLED" in step_env
-    assert "RETAKE_AT_SEC" in step_env
+    assert "SWARM_ENGINE" in step_env
+    assert "SWARM_FLOW_MUSIC_SOURCE_URL" in step_env
+    assert "SWARM_MAIN_DRIVE_FILE_ID" in step_env
+    assert "SWARM_REFERENCE_CLUSTER_JSON" in step_env
+    assert "SWARM_CLUSTER_MATCHERING_ENABLED" in step_env
+    assert "SWARM_RETAKE_AT_SEC" in step_env
+    assert (
+        "format('{0}', github.event.client_payload.job.cluster_matchering_enabled)"
+        in step_env["SWARM_CLUSTER_MATCHERING_ENABLED"]
+    )
     assert (
         "format('{0}', github.event.client_payload.cluster_matchering_enabled)"
-        in (step_env["CLUSTER_MATCHERING_ENABLED"])
+        in step_env["SWARM_CLUSTER_MATCHERING_ENABLED"]
     )
 
     run_cmd = runner_step["run"]
-    assert '--tutorial-youtube-url "$TUTORIAL_YOUTUBE_URL"' in run_cmd
-    assert '--engine "$SYNTH_ENGINE"' in run_cmd
-    assert '--flow-music-url "$FLOW_MUSIC_URL"' in run_cmd
-    assert '--main-drive-file-id "$MAIN_DRIVE_FILE_ID"' in run_cmd
-    assert '--reference-cluster-json "$REFERENCE_CLUSTER_JSON"' in run_cmd
-    assert '--cluster-matchering-enabled "$CLUSTER_MATCHERING_ENABLED"' in run_cmd
-    assert '--retake-at-sec "$RETAKE_AT_SEC"' in run_cmd
+    assert '--filename "$SWARM_ORIGINAL_FILENAME"' in run_cmd
+    assert '--genre "$SWARM_TARGET_GENRE"' in run_cmd
+    assert '--rights-confirmed "$SWARM_RIGHTS_ATTESTATION_CONFIRMED"' in run_cmd
+    assert '--private-unreleased "$SWARM_IS_PRIVATE_UNRELEASED"' in run_cmd
+    assert '--tutorial-youtube-url "$SWARM_TUTORIAL_YOUTUBE_URL"' in run_cmd
+    assert '--engine "$SWARM_ENGINE"' in run_cmd
+    assert '--flow-music-url "$SWARM_FLOW_MUSIC_SOURCE_URL"' in run_cmd
+    assert '--main-drive-file-id "$SWARM_MAIN_DRIVE_FILE_ID"' in run_cmd
+    assert '--reference-cluster-json "$SWARM_REFERENCE_CLUSTER_JSON"' in run_cmd
+    assert '--cluster-matchering-enabled "$SWARM_CLUSTER_MATCHERING_ENABLED"' in run_cmd
+    assert '--retake-at-sec "$SWARM_RETAKE_AT_SEC"' in run_cmd
+    assert '--creative-prompt "$SWARM_CREATIVE_PROMPT"' in run_cmd
     assert "--require-live" in run_cmd
 
     # Ensure step summary & SUMMARY.md + JSON telemetry commit always run with [skip ci]
@@ -238,6 +249,146 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
     assert "[skip ci]" in commit_run
     assert "git commit" in commit_run
     assert "git push" in commit_run
+
+
+def test_dispatch_payload_10_prop_limit_and_shell_quoting_regression() -> None:
+    """Regression guard for GitHub 422 (<=10 client_payload keys) and shell-safe env quoting."""
+    import re
+    import shutil
+    import subprocess
+    import sys
+
+    # 1. Verify docs/index.html wraps all job fields inside `client_payload: { job }` (<= 10 keys)
+    html = (REPO_ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+    assert "https://api.github.com/repos/${repo}/dispatches" in html
+
+    dispatch_match = re.search(
+        r"event_type:\s*\"new_track_ingest\"\s*,\s*client_payload:\s*\{(?P<keys>[^}]*)\}",
+        html,
+        flags=re.DOTALL,
+    )
+    assert dispatch_match is not None, (
+        "docs/index.html must dispatch nested `client_payload: { job }` object"
+    )
+    top_level_tokens = [
+        tok.strip().split(":", 1)[0].strip().strip("\"'")
+        for tok in dispatch_match.group("keys").split(",")
+        if tok.strip()
+    ]
+    assert top_level_tokens == ["job"], (
+        f"Expected single top-level key 'job', got {top_level_tokens}"
+    )
+    assert len(top_level_tokens) <= 10
+
+    job_block_match = re.search(
+        r"const\s+job\s*=\s*\{(?P<body>.*?)\};",
+        html,
+        flags=re.DOTALL,
+    )
+    assert job_block_match is not None, (
+        "Missing `const job = { ... };` payload block in docs/index.html"
+    )
+    job_body = job_block_match.group("body")
+    for expected_job_field in (
+        "original_filename",
+        "main_drive_file_id",
+        "target_genre",
+        "engine",
+        "mrt3_role",
+        "mrt3_mirror",
+        "creative_prompt",
+        "flow_music_source_url",
+        "tutorial_youtube_url",
+        "export_stems_and_midi",
+        "reference_cluster_json",
+        "cluster_matchering_enabled",
+        "retake_at_sec",
+        "rights_attestation_confirmed",
+        "is_private_unreleased",
+        "studio_mode",
+        "source",
+    ):
+        assert re.search(rf"\b{re.escape(expected_job_field)}\s*:", job_body), (
+            f"Field '{expected_job_field}' missing inside `const job` in docs/index.html"
+        )
+
+    # 2. Verify swarm_dispatch.yml parses cleanly, has zero schedule:, reads client_payload.job.*,
+    #    enforces precedence (inputs -> client_payload.job -> client_payload), and avoids raw
+    #    `${{ ... }}` interpolation inside any `run:` block.
+    workflow_raw = (REPO_ROOT / ".github" / "workflows" / "swarm_dispatch.yml").read_text(
+        encoding="utf-8"
+    )
+    parsed = yaml.safe_load(workflow_raw)
+    triggers = parsed.get("on", parsed.get(True, {}))
+    assert "schedule" not in triggers
+
+    steps = parsed["jobs"]["run-swarm-orchestrator"]["steps"]
+    for step in steps:
+        run_script = step.get("run", "")
+        assert "${{" not in run_script, (
+            f"Step '{step.get('name')}' must not interpolate raw `${{{{ ... }}}}` inside `run:`"
+        )
+
+    runner_step = next(s for s in steps if "orchestrator CLI" in s.get("name", ""))
+    step_env: dict[str, str] = runner_step["env"]
+
+    field_to_env = {
+        "original_filename": "SWARM_ORIGINAL_FILENAME",
+        "main_drive_file_id": "SWARM_MAIN_DRIVE_FILE_ID",
+        "target_genre": "SWARM_TARGET_GENRE",
+        "engine": "SWARM_ENGINE",
+        "mrt3_role": "SWARM_MRT3_ROLE",
+        "mrt3_mirror": "SWARM_MRT3_MIRROR",
+        "creative_prompt": "SWARM_CREATIVE_PROMPT",
+        "flow_music_source_url": "SWARM_FLOW_MUSIC_SOURCE_URL",
+        "tutorial_youtube_url": "SWARM_TUTORIAL_YOUTUBE_URL",
+        "export_stems_and_midi": "SWARM_EXPORT_STEMS_AND_MIDI",
+        "reference_cluster_json": "SWARM_REFERENCE_CLUSTER_JSON",
+        "cluster_matchering_enabled": "SWARM_CLUSTER_MATCHERING_ENABLED",
+        "retake_at_sec": "SWARM_RETAKE_AT_SEC",
+        "rights_attestation_confirmed": "SWARM_RIGHTS_ATTESTATION_CONFIRMED",
+        "is_private_unreleased": "SWARM_IS_PRIVATE_UNRELEASED",
+    }
+    bool_fields = {
+        "export_stems_and_midi",
+        "cluster_matchering_enabled",
+        "rights_attestation_confirmed",
+        "is_private_unreleased",
+    }
+
+    for field_name, env_key in field_to_env.items():
+        assert env_key in step_env, f"Missing env mapping {env_key} for field '{field_name}'"
+        expr = step_env[env_key]
+        idx_input = expr.find(f"inputs.{field_name}")
+        idx_job = expr.find(f"github.event.client_payload.job.{field_name}")
+        idx_flat = expr.find(f"github.event.client_payload.{field_name}")
+        assert idx_input != -1, f"{env_key} must check inputs.{field_name}"
+        assert idx_job != -1, f"{env_key} must check github.event.client_payload.job.{field_name}"
+        assert idx_flat != -1, (
+            f"{env_key} must check legacy github.event.client_payload.{field_name}"
+        )
+        assert idx_input < idx_job < idx_flat, (
+            f"{env_key} precedence must be inputs -> client_payload.job -> client_payload: {expr}"
+        )
+        if field_name in bool_fields:
+            assert f"format('{{0}}', inputs.{field_name})" in expr
+            assert f"format('{{0}}', github.event.client_payload.job.{field_name})" in expr
+            assert f"format('{{0}}', github.event.client_payload.{field_name})" in expr
+
+    # 3. Verify bash double-quoted "$SWARM_ORIGINAL_FILENAME" preserves special characters safely
+    if shutil.which("bash") is not None:
+        tricky_name = "Chase & Status (VIP Remix) [2026] 'Dub' $0.mp3"
+        bash_cmd = (
+            f'"{sys.executable}" -c "import sys; print(sys.argv[1])" "$SWARM_ORIGINAL_FILENAME"'
+        )
+        proc = subprocess.run(
+            ["bash", "-c", bash_cmd],
+            env={"SWARM_ORIGINAL_FILENAME": tricky_name},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert proc.stdout.strip() == tricky_name
 
 
 def test_env_var_loaders_accept_all_eleven_github_secrets() -> None:

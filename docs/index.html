@@ -2750,30 +2750,28 @@
 
         const normalizedRefs = getNormalizedClusterRefs();
         const retakeVal = ($("retakeAtSecInput").value || "").trim();
-        const payload = {
+        const job = {
           original_filename: filename,
           main_drive_file_id: state.mainDriveFileId || "",
           target_genre: state.genre,
-          rights_attestation_confirmed: true,
-          is_private_unreleased: Boolean($("privateToggle").checked),
-          tutorial_youtube_url: ($("tutorialUrlInput").value || "").trim(),
           engine: state.engine,
-          flow_music_source_url: ($("flowUrlInput").value || "").trim(),
+          mrt3_role: state.engine === "magenta_rt3_layer" ? state.mrt3Role : "",
+          mrt3_mirror: state.engine === "magenta_rt3_layer" ? Number(state.mrt3Mirror) : "",
           creative_prompt: ($("creativePromptInput").value || "").trim(),
+          flow_music_source_url: ($("flowUrlInput").value || "").trim(),
+          tutorial_youtube_url: ($("tutorialUrlInput").value || "").trim(),
+          export_stems_and_midi:
+            state.engine === "symbolic_music_skill"
+              ? Boolean($("exportStemsMidiCheck").checked)
+              : false,
           reference_cluster_json: JSON.stringify(normalizedRefs),
           cluster_matchering_enabled: Boolean($("clusterMatcheringCheck").checked),
           retake_at_sec: state.engine === "ace_music_v1_flash" ? retakeVal : "",
+          rights_attestation_confirmed: true,
+          is_private_unreleased: Boolean($("privateToggle").checked),
           studio_mode: state.mode,
           source: "audio_swarm_studio"
         };
-
-        if (state.engine === "magenta_rt3_layer") {
-          payload.mrt3_role = state.mrt3Role;
-          payload.mrt3_mirror = Number(state.mrt3Mirror);
-        }
-        if (state.engine === "symbolic_music_skill") {
-          payload.export_stems_and_midi = Boolean($("exportStemsMidiCheck").checked);
-        }
 
         const btn = $("launchBtn");
         btn.disabled = true;
@@ -2785,7 +2783,7 @@
             headers: { ...buildHeaders(false), "Content-Type": "application/json" },
             body: JSON.stringify({
               event_type: "new_track_ingest",
-              client_payload: payload
+              client_payload: { job }
             })
           });
           if (!res.ok) {

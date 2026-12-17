@@ -266,3 +266,18 @@
   - `uv run --no-sync mypy packages/`: `Success: no issues found in 43 source files` (exit 0)
   - `uv run --no-sync pytest tests/unit tests/contracts -q`: `145 passed, 20 warnings in 43.75s` (exit 0)
 - **Next Task:** Confirm and commit/push `feat/pass3-upload-cluster-matchering-retake`, merge into `main`, redeploy `audio-swarm-synth` via `.github/workflows/deploy_modal.yml`, and test Direct Upload + Sound Cluster + Matchering 2.0 live from GitHub Pages (`docs/index.html`).
+
+### Fix GitHub `repository_dispatch` 422 10-Property Limit & Shell Quoting (`2026-12-17T01:49:30Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High)
+- **Branch:** `fix/dispatch-payload-10-prop-limit` (paused for confirmation before committing/merging)
+- **Files Modified / Deleted:**
+  - `docs/index.html` — wrapped all Studio `new_track_ingest` dispatch parameters inside a single top-level `client_payload: { job }` object (1 top-level key `<= 10`, preserving `POST /repos/{owner}/{repo}/dispatches` for Fine-Grained PAT compatibility and zero Web Audio/Canvas/WebGL/secrets).
+  - `.github/workflows/swarm_dispatch.yml` — kept strictly event-driven (zero `schedule:`, `runs-on: ubuntu-24.04`, all 11 `${{ secrets.* }}` intact), added `inputs.<field>` -> `github.event.client_payload.job.<field>` -> legacy flat `github.event.client_payload.<field>` -> safe default precedence for all 15 user parameters, wrapped boolean/numeric fields with `format('{0}', ...)` to safely preserve JSON/string `true`/`false` and `0`, and passed all user inputs solely through step `env:` (`SWARM_*`) with double-quoted `"$SWARM_..."` variables in `run:` (zero raw `${{ ... }}` inside `run:`, preserving `if: always()` `[skip ci]` commits of `SUMMARY.md`, `docs/latest_status.json`, and `docs/run_history.json`).
+  - `tests/unit/test_hub_and_dispatch.py` — updated workflow assertions and added `test_dispatch_payload_10_prop_limit_and_shell_quoting_regression` verifying nested `client_payload: { job }` (`<= 10` top-level keys), full precedence & boolean `format('{0}', ...)` safety, zero raw `${{ ... }}` in `run:`, and bash special-character (`&`, `(`, `)`, quotes, `$`) filename quoting.
+  - Deleted `fix_dispatch_422.txt`; `packages/contracts/` untouched (frozen).
+- **Verification Outputs:**
+  - `uv run --no-sync ruff check .`: `All checks passed!` (exit 0)
+  - `uv run --no-sync ruff format --check .`: `63 files already formatted` (exit 0)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 43 source files` (exit 0)
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `146 passed, 20 warnings in 30.55s` (exit 0)
+- **Next Task:** Confirm and commit/push `fix/dispatch-payload-10-prop-limit`, merge into `main`, and re-test launching a cloud job from GitHub Pages (`docs/index.html`) with filenames containing special characters (`&`, `(`, `)`).
