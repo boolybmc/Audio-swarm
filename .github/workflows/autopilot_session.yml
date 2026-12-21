@@ -1,0 +1,235 @@
+name: Audio Swarm Autopilot Session
+
+# Strictly event-driven ($0/month guardrail — NEVER add a `schedule:` cron trigger).
+# workflow_dispatch is capped at 12 inputs (GitHub Actions hard limit is 25).
+on:
+  repository_dispatch:
+    types:
+      - audio-swarm-autopilot
+      - audio-swarm-taste-feedback
+  workflow_dispatch:
+    inputs:
+      original_filename:
+        description: "Track filename(s) in Google Drive /Input (comma-separated, up to 3)"
+        required: true
+        type: string
+      target_genre:
+        description: "Target club genre"
+        required: true
+        default: "uk_garage"
+        type: choice
+        options:
+          - uk_garage
+          - speed_garage
+          - bassline
+          - tech_house
+      engine:
+        description: "Synthesis engine for autopilot iterations"
+        required: false
+        default: "ace_step_15_xl"
+        type: choice
+        options:
+          - ace_step_15_xl
+          - ace_music_v1_flash
+          - magenta_rt3_layer
+          - symbolic_music_skill
+          - dsp_master_only
+      target_tracks:
+        description: "Number of winning tracks to shortlist (1-3)"
+        required: false
+        default: "2"
+        type: string
+      max_attempts:
+        description: "Maximum critic-mutated attempts per track (1-5)"
+        required: false
+        default: "4"
+        type: string
+      pass_score_threshold:
+        description: "Harsh 5-axis critic pass score threshold (0.0-10.0)"
+        required: false
+        default: "8.5"
+        type: string
+      session_budget_cap_usd:
+        description: "Hard session Modal credit cap in USD"
+        required: false
+        default: "1.50"
+        type: string
+      creative_prompt:
+        description: "Optional producer creative prompt"
+        required: false
+        default: ""
+        type: string
+      strict_neural:
+        description: "Halt on Attempt 1 if neural weights are missing or DSP fallback occurs"
+        required: false
+        default: true
+        type: boolean
+      rights_attestation_confirmed:
+        description: "Confirm track is owned/licensed/private DJ prep only"
+        required: true
+        default: false
+        type: boolean
+      is_private_unreleased:
+        description: "Keep private/unreleased (skips external Gemini audio critic)"
+        required: false
+        default: false
+        type: boolean
+      extra_options_json:
+        description: "Optional JSON overrides (reference_cluster_json, load_palette_id, lora_adapter_name, lora_scale, pre_clean_vocals)"
+        required: false
+        default: "{}"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  record_taste_feedback:
+    if: github.event_name == 'repository_dispatch' && github.event.action == 'audio-swarm-taste-feedback'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12 and sync hub/dev dependencies
+        run: |
+          uv python install 3.12
+          uv sync --frozen --group dev --group hub
+
+      - name: Record Keep/Kill producer taste feedback
+        env:
+          TASTE_JOB_ID: ${{ github.event.client_payload.job.job_id || github.event.client_payload.job_id || 'manual' }}
+          TASTE_FILENAME: ${{ github.event.client_payload.job.track_filename || github.event.client_payload.job.original_filename || github.event.client_payload.track_filename || 'unknown.wav' }}
+          TASTE_VERDICT: ${{ github.event.client_payload.job.verdict || github.event.client_payload.verdict || 'kill' }}
+          TASTE_GENRE: ${{ github.event.client_payload.job.target_genre || github.event.client_payload.target_genre || 'uk_garage' }}
+          TASTE_CRITIC_SCORE: ${{ format('{0}', github.event.client_payload.job.critic_score) || format('{0}', github.event.client_payload.critic_score) || '' }}
+          TASTE_NOTES: ${{ github.event.client_payload.job.notes || github.event.client_payload.notes || '' }}
+          TASTE_ENGINE: ${{ github.event.client_payload.job.engine || github.event.client_payload.engine || '' }}
+          TASTE_REMIX_STRENGTH: ${{ format('{0}', github.event.client_payload.job.remix_strength) || format('{0}', github.event.client_payload.remix_strength) || '' }}
+          TASTE_CREATIVE_PROMPT: ${{ github.event.client_payload.job.creative_prompt || github.event.client_payload.creative_prompt || '' }}
+          TASTE_TAGS: ${{ github.event.client_payload.job.tags || github.event.client_payload.tags || '' }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          uv run python -m packages.orchestrator.taste_memory record \
+            --job-id "$TASTE_JOB_ID" \
+            --filename "$TASTE_FILENAME" \
+            --verdict "$TASTE_VERDICT" \
+            --genre "$TASTE_GENRE" \
+            --critic-score "$TASTE_CRITIC_SCORE" \
+            --notes "$TASTE_NOTES" \
+            --engine "$TASTE_ENGINE" \
+            --remix-strength "$TASTE_REMIX_STRENGTH" \
+            --creative-prompt "$TASTE_CREATIVE_PROMPT" \
+            --tags "$TASTE_TAGS" \
+            --json-path docs/taste_memory.json
+
+      - name: Commit and push docs/taste_memory.json to main
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain docs/taste_memory.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add docs/taste_memory.json
+            git commit -m "chore(taste): record Keep/Kill producer feedback [skip ci]"
+            git push origin HEAD:main
+          else
+            echo "docs/taste_memory.json unchanged; skipping commit."
+          fi
+
+  run_autopilot_session:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'repository_dispatch' && github.event.action == 'audio-swarm-autopilot')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system audio tools (ffmpeg, rubberband-cli, gpac/MP4Box)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg rubberband-cli gpac libsndfile1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12 and sync hub/dev dependencies
+        run: |
+          uv python install 3.12
+          uv sync --frozen --group dev --group hub
+
+      - name: Run Audio-swarm Bounded Autopilot Producer session
+        env:
+          AP_ORIGINAL_FILENAME: ${{ inputs.original_filename || github.event.client_payload.job.original_filename || github.event.client_payload.original_filename || '' }}
+          AP_TARGET_GENRE: ${{ inputs.target_genre || github.event.client_payload.job.target_genre || github.event.client_payload.target_genre || 'uk_garage' }}
+          AP_ENGINE: ${{ inputs.engine || github.event.client_payload.job.engine || github.event.client_payload.engine || 'ace_step_15_xl' }}
+          AP_TARGET_TRACKS: ${{ format('{0}', inputs.target_tracks) || format('{0}', github.event.client_payload.job.target_tracks) || format('{0}', github.event.client_payload.target_tracks) || '2' }}
+          AP_MAX_ATTEMPTS: ${{ format('{0}', inputs.max_attempts) || format('{0}', github.event.client_payload.job.max_attempts) || format('{0}', github.event.client_payload.max_attempts) || '4' }}
+          AP_PASS_SCORE_THRESHOLD: ${{ format('{0}', inputs.pass_score_threshold) || format('{0}', github.event.client_payload.job.pass_score_threshold) || format('{0}', github.event.client_payload.pass_score_threshold) || '8.5' }}
+          AP_SESSION_BUDGET_CAP_USD: ${{ format('{0}', inputs.session_budget_cap_usd) || format('{0}', github.event.client_payload.job.session_budget_cap_usd) || format('{0}', github.event.client_payload.session_budget_cap_usd) || '1.50' }}
+          AP_CREATIVE_PROMPT: ${{ inputs.creative_prompt || github.event.client_payload.job.creative_prompt || github.event.client_payload.creative_prompt || '' }}
+          AP_STRICT_NEURAL: ${{ format('{0}', inputs.strict_neural) || format('{0}', github.event.client_payload.job.strict_neural) || format('{0}', github.event.client_payload.strict_neural) || 'true' }}
+          AP_RIGHTS_ATTESTATION_CONFIRMED: ${{ format('{0}', inputs.rights_attestation_confirmed) || format('{0}', github.event.client_payload.job.rights_attestation_confirmed) || format('{0}', github.event.client_payload.rights_attestation_confirmed) || 'false' }}
+          AP_IS_PRIVATE_UNRELEASED: ${{ format('{0}', inputs.is_private_unreleased) || format('{0}', github.event.client_payload.job.is_private_unreleased) || format('{0}', github.event.client_payload.is_private_unreleased) || 'false' }}
+          AP_EXTRA_OPTIONS_JSON: ${{ inputs.extra_options_json || github.event.client_payload.job.extra_options_json || github.event.client_payload.extra_options_json || '{}' }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          B2_BUCKET_NAME: ${{ secrets.B2_BUCKET_NAME }}
+          B2_ENDPOINT_URL: ${{ secrets.B2_ENDPOINT_URL }}
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          uv run python -m packages.orchestrator.autopilot_producer \
+            --filename "$AP_ORIGINAL_FILENAME" \
+            --genre "$AP_TARGET_GENRE" \
+            --engine "$AP_ENGINE" \
+            --target-tracks "$AP_TARGET_TRACKS" \
+            --max-attempts "$AP_MAX_ATTEMPTS" \
+            --pass-score-threshold "$AP_PASS_SCORE_THRESHOLD" \
+            --session-budget-cap-usd "$AP_SESSION_BUDGET_CAP_USD" \
+            --creative-prompt "$AP_CREATIVE_PROMPT" \
+            --strict-neural "$AP_STRICT_NEURAL" \
+            --rights-confirmed "$AP_RIGHTS_ATTESTATION_CONFIRMED" \
+            --private-unreleased "$AP_IS_PRIVATE_UNRELEASED" \
+            --extra-options-json "$AP_EXTRA_OPTIONS_JSON" \
+            --digest-path docs/autopilot_digest.json \
+            --taste-memory-path docs/taste_memory.json \
+            --summary-path SUMMARY.md \
+            --latest-status-path docs/latest_status.json \
+            --run-history-path docs/run_history.json
+
+      - name: Publish Morning A&R Digest to GitHub Step Summary
+        if: always()
+        run: |
+          if [ -f SUMMARY.md ]; then
+            cat SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Commit and push autopilot digest, taste memory, and telemetry to main
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain docs/autopilot_digest.json docs/taste_memory.json SUMMARY.md docs/latest_status.json docs/run_history.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add docs/autopilot_digest.json docs/taste_memory.json SUMMARY.md docs/latest_status.json docs/run_history.json
+            git commit -m "chore(autopilot): update Morning A&R digest and taste memory [skip ci]"
+            git push origin HEAD:main
+          else
+            echo "Autopilot digest and telemetry unchanged; skipping commit."
+          fi

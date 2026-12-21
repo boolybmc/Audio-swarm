@@ -1,8 +1,18 @@
 name: Deploy Modal GPU Worker
 
-# Strictly manual deployment ($0/month guardrail — NEVER add `schedule:` or `push:` triggers).
+# Event-driven deployment on main worker changes + manual dispatch ($0/month guardrail — NEVER add `schedule:`).
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "packages/workers/modal_worker.py"
+      - "packages/workers/music_skill_bridge.py"
+
+concurrency:
+  group: deploy-modal-audio-swarm
+  cancel-in-progress: false
 
 permissions:
   contents: read

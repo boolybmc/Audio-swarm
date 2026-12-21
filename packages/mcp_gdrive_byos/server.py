@@ -156,3 +156,21 @@ class GDriveBYOSMCPServer:
             manifest=verified_manifest,
         )
         return asdict(entry)
+
+    def publish_shortlist_to_drive(
+        self,
+        manifest: TrackManifest,
+        local_output_path: Path,
+        *,
+        shortlist_folder_id: str | None = None,
+        remote_name: str | None = None,
+    ) -> dict[str, Any]:
+        """Upload a winning autopilot master to Google Drive `Audio-swarm/Shortlist`."""
+        verified_manifest = enforce_rights_attestation(manifest)
+        entry = self._drive.upload_shortlist(
+            local_output_path,
+            shortlist_folder_id=shortlist_folder_id,
+            remote_name=remote_name,
+            manifest=verified_manifest,
+        )
+        return asdict(entry)

@@ -1,0 +1,777 @@
+"""Bounded Autopilot Producer Loop (Pass 6): Generate -> Listen -> Critique -> Mutate.
+
+Runs up to 1..3 target tracks with 1..5 bounded attempts per track against the Harsh
+5-Axis Adversarial Critic (`adversarial_critic.py`), applying hard circuit breakers
+BEFORE every attempt:
+- Session budget cap (`session_budget_cap_usd`, default $1.50)
+- Modal monthly soft cap ($28.00 from `config/compute_policy.yaml`)
+- Immediate Attempt 1 halt if `strict_neural=True` encounters a DSP fallback or missing weights
+
+Uploads winning masters (AIFF + MP3) to `Audio-swarm/Shortlist` and writes the
+secret-free Morning A&R Digest to `docs/autopilot_digest.json` plus `SUMMARY.md`,
+`docs/latest_status.json`, and `docs/run_history.json`.
+
+CLI:
+    python -m packages.orchestrator.autopilot_producer --filename track.mp3 --genre uk_garage ...
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import os
+import sys
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+from uuid import uuid4
+
+from packages.contracts import TargetGenre
+from packages.mcp_gdrive_byos import GoogleDriveBYOSClient
+from packages.orchestrator.adversarial_critic import (
+    AdversarialCritique,
+    clamp_remix_strength,
+    evaluate_adversarial_critic,
+)
+from packages.orchestrator.runner import (
+    DEFAULT_LATEST_STATUS_PATH,
+    DEFAULT_RUN_HISTORY_PATH,
+    SYNTH_ENGINE_CHOICES,
+    SynthEngineChoice,
+    compute_free_tier_telemetry,
+    run_cli_orchestration,
+    sanitize_error_message,
+)
+from packages.orchestrator.taste_memory import (
+    DEFAULT_TASTE_MEMORY_JSON_PATH,
+    ProducerTasteProfile,
+    TasteMemoryStore,
+    load_producer_taste_profile,
+)
+from packages.workers import StrictNeuralExecutionError, load_modal_policy
+
+DEFAULT_AUTOPILOT_DIGEST_PATH = Path("docs/autopilot_digest.json")
+MAX_AUTOPILOT_TRACKS = 3
+MAX_AUTOPILOT_ATTEMPTS = 5
+NOMINAL_ATTEMPT_GPU_COST_USD = 0.08  # ~6 min L4 @ $0.80/hr against $30/mo Starter credit
+
+AutopilotStatus = Literal[
+    "completed",
+    "partial",
+    "halted_budget",
+    "halted_modal_cap",
+    "halted_strict_neural",
+    "failed",
+]
+
+
+@dataclass(frozen=True)
+class AttemptRunOutcome:
+    """Result returned by a single autopilot attempt execution before harsh critique."""
+
+    job_id: str
+    audio_path: Path | None
+    aiff_path: Path | None = None
+    mp3_path: Path | None = None
+    drive_aiff_link: str | None = None
+    drive_mp3_link: str | None = None
+    is_fallback: bool = False
+    fallback_reason: str | None = None
+    estimated_cost_usd: float = NOMINAL_ATTEMPT_GPU_COST_USD
+    clap2_anchor_sim: float | None = None
+    engine_used: str = ""
+    model_mode: str = ""
+
+
+AttemptExecutor = Callable[[dict[str, Any]], AttemptRunOutcome]
+CriticEvaluator = Callable[[AttemptRunOutcome, dict[str, Any]], AdversarialCritique]
+
+
+@dataclass(frozen=True)
+class AutopilotSessionConfig:
+    """Bounded configuration for an Autopilot Producer session."""
+
+    filenames: tuple[str, ...]
+    target_genre: TargetGenre = "uk_garage"
+    engine: SynthEngineChoice = "ace_step_15_xl"
+    target_tracks: int = 2
+    max_attempts: int = 4
+    pass_score_threshold: float = 8.5
+    session_budget_cap_usd: float = 1.50
+    strict_neural: bool = True
+    rights_attestation_confirmed: bool = False
+    is_private_unreleased: bool = False
+    creative_prompt: str = ""
+    initial_remix_strength: float = 0.65
+    reference_cluster_json: str = "[]"
+    load_palette_id: str = ""
+    lora_adapter_name: str = ""
+    lora_scale: float = 0.75
+    auto_serato_hotcues: bool = True
+    pre_clean_vocals: bool = False
+    summary_path: Path = Path("SUMMARY.md")
+    digest_path: Path = DEFAULT_AUTOPILOT_DIGEST_PATH
+    latest_status_path: Path = DEFAULT_LATEST_STATUS_PATH
+    run_history_path: Path = DEFAULT_RUN_HISTORY_PATH
+    taste_memory_path: Path = DEFAULT_TASTE_MEMORY_JSON_PATH
+
+
+@dataclass(frozen=True)
+class AutopilotSessionResult:
+    """Structured output + Morning A&R Digest from an Autopilot session."""
+
+    session_id: str
+    status: AutopilotStatus
+    halt_reason: str | None
+    digest: dict[str, Any]
+    digest_path: Path
+    summary_path: Path
+    shortlist_winners: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _load_mtd_modal_spend_usd(
+    run_history_path: Path,
+    *,
+    modal_soft_cap_usd: float,
+    override_spend_usd: float | None = None,
+) -> float:
+    if override_spend_usd is not None:
+        return max(0.0, float(override_spend_usd))
+    if not run_history_path.is_file():
+        return 0.0
+    try:
+        raw = json.loads(run_history_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0.0
+    runs = raw.get("runs", []) if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+    mtd = compute_free_tier_telemetry(runs, modal_soft_cap_usd=modal_soft_cap_usd)
+    return max(0.0, float(mtd.get("modal_est_spend_usd", 0.0)))
+
+
+def _upload_winner_to_shortlist(
+    drive_client: GoogleDriveBYOSClient | None,
+    *,
+    aiff_path: Path | None,
+    mp3_path: Path | None,
+    track_stem: str,
+    genre: str,
+    attempt_num: int,
+    rights_confirmed: bool,
+) -> dict[str, str]:
+    """Upload winning AIFF + MP3 masters into `Audio-swarm/Shortlist` when Drive is active."""
+    if drive_client is None or not rights_confirmed:
+        return {}
+    links: dict[str, str] = {}
+    shortlist_folder_id = drive_client.resolve_shortlist_folder_id(create_if_missing=True)
+    links["shortlist_folder_id"] = shortlist_folder_id
+
+    if aiff_path is not None and aiff_path.is_file():
+        aiff_entry = drive_client.upload_shortlist(
+            aiff_path,
+            shortlist_folder_id=shortlist_folder_id,
+            remote_name=f"{track_stem}_{genre}_shortlist_a{attempt_num}.aiff",
+        )
+        links["shortlist_aiff_file_id"] = aiff_entry.file_id
+        links["shortlist_aiff_link"] = (
+            aiff_entry.web_view_link or f"https://drive.google.com/file/d/{aiff_entry.file_id}/view"
+        )
+    if mp3_path is not None and mp3_path.is_file():
+        mp3_entry = drive_client.upload_shortlist(
+            mp3_path,
+            shortlist_folder_id=shortlist_folder_id,
+            remote_name=f"{track_stem}_{genre}_shortlist_a{attempt_num}.mp3",
+        )
+        links["shortlist_mp3_file_id"] = mp3_entry.file_id
+        links["shortlist_mp3_link"] = (
+            mp3_entry.web_view_link or f"https://drive.google.com/file/d/{mp3_entry.file_id}/view"
+        )
+    return links
+
+
+def _render_autopilot_summary_markdown(digest: Mapping[str, Any]) -> str:
+    """Render concise secret-free Morning A&R Digest into `SUMMARY.md`."""
+    winners = list(digest.get("shortlist_winners") or [])
+    tracks = list(digest.get("tracks") or [])
+    lines = [
+        "# Audio-Swarm Autopilot — Morning A&R Digest",
+        "",
+        f"- **Session ID:** `{digest['session_id']}`",
+        f"- **Status:** `{digest['status']}`"
+        + (f" (`{digest['halt_reason']}`)" if digest.get("halt_reason") else ""),
+        f"- **Genre / Engine:** `{digest['target_genre']}` / `{digest['engine']}`",
+        f"- **Pass Bar:** `{digest['pass_score_threshold']:.1f} / 10.0` (zero hard red flags)",
+        f"- **Winners Shortlisted:** `{len(winners)} / {digest['target_tracks']}`",
+        f"- **Session Budget Used:** `${digest['session_spend_usd']:.2f} / "
+        f"${digest['session_budget_cap_usd']:.2f}` "
+        f"(Modal MTD `${digest['modal_monthly_spend_usd']:.2f} / "
+        f"${digest['modal_soft_cap_usd']:.2f}`)",
+        f"- **Updated UTC:** `{digest['updated_utc']}`",
+        "",
+        "## Shortlist Winners (`Audio-swarm/Shortlist`)",
+    ]
+    if not winners:
+        lines.append("- _No tracks cleared the harsh A&R pass bar during this session._")
+    else:
+        for w in winners:
+            lines.append(
+                f"- **{w['filename']}** (Attempt #{w['attempt']}) — "
+                f"**{w['overall_score']:.2f}/10** | "
+                f"Groove `{w['axes']['groove_pocket']:.1f}`, "
+                f"Orig `{w['axes']['transformation_originality']:.1f}`, "
+                f"Mix `{w['axes']['mix_artifact_audit']:.1f}`, "
+                f"Arc `{w['axes']['arrangement_energy_arc']:.1f}`, "
+                f"DJ `{w['axes']['dj_playability']:.1f}` — {w['harsh_verdict']}"
+            )
+    lines.extend(["", "## Track Attempt Ledger"])
+    for tr in tracks:
+        lines.append(
+            f"- `{tr['filename']}`: status=`{tr['status']}`, "
+            f"attempts=`{len(tr['attempts'])}`, best_score=`{tr['best_score']}`"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _update_studio_telemetry_files(
+    *,
+    digest: Mapping[str, Any],
+    summary_path: Path,
+    latest_status_path: Path,
+    run_history_path: Path,
+) -> None:
+    """Persist secret-free SUMMARY.md, docs/latest_status.json & docs/run_history.json."""
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    summary_path.write_text(_render_autopilot_summary_markdown(digest), encoding="utf-8")
+
+    winners = list(digest.get("shortlist_winners") or [])
+    first_winner = winners[0] if winners else None
+    latest_payload: dict[str, Any] = {
+        "schema_version": "1.0",
+        "started_utc": digest["started_utc"],
+        "updated_utc": digest["updated_utc"],
+        "job_id": digest["session_id"],
+        "status": "completed" if digest["status"] in ("completed", "partial") else "failed",
+        "execution_mode": "autopilot",
+        "compute_tier": "modal_l4",
+        "engine_requested": digest["engine"],
+        "engine_used": digest["engine"],
+        "target_genre": digest["target_genre"],
+        "original_filename": (
+            first_winner["filename"]
+            if first_winner
+            else (digest["tracks"][0]["filename"] if digest.get("tracks") else "")
+        ),
+        "estimated_cost_usd": digest["session_spend_usd"],
+        "autopilot_session": {
+            "session_id": digest["session_id"],
+            "status": digest["status"],
+            "halt_reason": digest.get("halt_reason"),
+            "winners_count": len(winners),
+            "target_tracks": digest["target_tracks"],
+            "session_spend_usd": digest["session_spend_usd"],
+            "session_budget_cap_usd": digest["session_budget_cap_usd"],
+        },
+        "artifacts": {
+            "status": "uploaded" if first_winner else "none",
+            "aiff_link": (
+                (first_winner.get("shortlist_aiff_link") or first_winner.get("drive_aiff_link"))
+                if first_winner
+                else None
+            ),
+            "mp3_link": (
+                (first_winner.get("shortlist_mp3_link") or first_winner.get("drive_mp3_link"))
+                if first_winner
+                else None
+            ),
+        },
+        "error": digest.get("halt_reason"),
+    }
+
+    latest_status_path.parent.mkdir(parents=True, exist_ok=True)
+    latest_status_path.write_text(json.dumps(latest_payload, indent=2) + "\n", encoding="utf-8")
+
+    existing_runs: list[dict[str, Any]] = []
+    if run_history_path.is_file():
+        with contextlib.suppress(OSError, ValueError):
+            parsed = json.loads(run_history_path.read_text(encoding="utf-8"))
+            if isinstance(parsed, dict) and isinstance(parsed.get("runs"), list):
+                existing_runs = [r for r in parsed["runs"] if isinstance(r, dict)]
+            elif isinstance(parsed, list):
+                existing_runs = [r for r in parsed if isinstance(r, dict)]
+
+    updated_runs = [latest_payload, *existing_runs][:15]
+    run_history_path.parent.mkdir(parents=True, exist_ok=True)
+    run_history_path.write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0",
+                "max_entries": 15,
+                "updated_utc": digest["updated_utc"],
+                "runs": updated_runs,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+
+def run_autopilot_session(
+    config: AutopilotSessionConfig,
+    *,
+    profile: ProducerTasteProfile | None = None,
+    taste_store: TasteMemoryStore | None = None,
+    drive_client: GoogleDriveBYOSClient | None = None,
+    attempt_executor: AttemptExecutor | None = None,
+    critic_evaluator: CriticEvaluator | None = None,
+    modal_monthly_spend_usd: float | None = None,
+    env: Mapping[str, str] | None = None,
+    gemini_client: Any = None,
+) -> AutopilotSessionResult:
+    """Execute the bounded Generate -> Listen -> Critique -> Mutate Autopilot loop."""
+    source_env = env if env is not None else os.environ
+    resolved_profile = profile if profile is not None else load_producer_taste_profile()
+    modal_policy = load_modal_policy()
+    modal_soft_cap = float(modal_policy.soft_cap_usd)
+
+    target_tracks = max(
+        1,
+        min(
+            MAX_AUTOPILOT_TRACKS,
+            resolved_profile.clamp_target_tracks(config.target_tracks),
+        ),
+    )
+    max_attempts = max(
+        1,
+        min(
+            MAX_AUTOPILOT_ATTEMPTS,
+            resolved_profile.clamp_max_attempts(config.max_attempts),
+        ),
+    )
+    pass_threshold = max(0.0, min(10.0, float(config.pass_score_threshold)))
+    budget_cap = max(0.0, float(config.session_budget_cap_usd))
+
+    resolved_taste_store = (
+        taste_store
+        if taste_store is not None
+        else TasteMemoryStore(json_path=config.taste_memory_path, env=source_env)
+    )
+    taste_context = resolved_taste_store.summarize_taste_context(limit=20)
+
+    mtd_modal_spend = _load_mtd_modal_spend_usd(
+        config.run_history_path,
+        modal_soft_cap_usd=modal_soft_cap,
+        override_spend_usd=modal_monthly_spend_usd,
+    )
+
+    session_id = f"ap-{uuid4().hex[:12]}"
+    started_utc = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    session_spend_usd = 0.0
+    halt_reason: str | None = None
+    session_status: AutopilotStatus = "completed"
+    shortlist_winners: list[dict[str, Any]] = []
+    tracks_report: list[dict[str, Any]] = []
+
+    input_tracks = list(config.filenames)[:target_tracks]
+    if not input_tracks:
+        raise ValueError("Autopilot session requires at least one input filename")
+
+    def _default_attempt_executor(params: dict[str, Any]) -> AttemptRunOutcome:
+        res = run_cli_orchestration(
+            filename=str(params["filename"]),
+            genre=params["target_genre"],
+            rights_confirmed=bool(params["rights_attestation_confirmed"]),
+            private_unreleased=bool(params["is_private_unreleased"]),
+            engine=params["engine"],
+            creative_prompt=str(params["creative_prompt"]),
+            pre_clean_vocals=bool(params["pre_clean_vocals"]),
+            retake_at_sec=params.get("retake_at_sec"),
+            reference_cluster_json=str(params["reference_cluster_json"]),
+            load_palette_id=str(params["load_palette_id"]),
+            auto_serato_hotcues=bool(params["auto_serato_hotcues"]),
+            strict_neural=bool(params["strict_neural"]),
+            remix_strength=float(params["remix_strength"]),
+            lora_adapter_name=str(params["lora_adapter_name"]),
+            lora_scale=float(params["lora_scale"]),
+            summary_path=config.summary_path,
+            latest_status_path=config.latest_status_path,
+            run_history_path=config.run_history_path,
+            drive_client=drive_client,
+            env=source_env,
+        )
+        artifacts = dict(res.ticket.output_artifacts or {})
+        model_mode = str(artifacts.get("synth_model_mode") or "")
+        is_fb = "fallback" in model_mode.lower()
+        return AttemptRunOutcome(
+            job_id=str(res.ticket.job_id),
+            audio_path=None,
+            drive_aiff_link=artifacts.get("drive_output_link"),
+            drive_mp3_link=artifacts.get("drive_output_mp3_link"),
+            is_fallback=is_fb,
+            fallback_reason=model_mode if is_fb else None,
+            estimated_cost_usd=(
+                0.0
+                if params["engine"] in ("dsp_master_only", "symbolic_music_skill")
+                else NOMINAL_ATTEMPT_GPU_COST_USD
+            ),
+            clap2_anchor_sim=(
+                float(res.verdict.clap2_anchor_sim) if res.verdict is not None else None
+            ),
+            engine_used=str(artifacts.get("engine_used") or params["engine"]),
+            model_mode=model_mode,
+        )
+
+    def _default_critic_evaluator(
+        outcome: AttemptRunOutcome,
+        params: dict[str, Any],
+    ) -> AdversarialCritique:
+        if outcome.audio_path is None or not outcome.audio_path.is_file():
+            raise FileNotFoundError(
+                "Candidate audio path unavailable for adversarial critic evaluation"
+            )
+        return evaluate_adversarial_critic(
+            outcome.audio_path,
+            target_genre=str(params["target_genre"]),
+            is_private_unreleased=bool(params["is_private_unreleased"]),
+            clap2_anchor_sim=outcome.clap2_anchor_sim,
+            current_remix_strength=float(params["remix_strength"]),
+            taste_context=taste_context,
+            profile=resolved_profile,
+            pass_threshold=pass_threshold,
+            env=source_env,
+            gemini_client=gemini_client,
+        )
+
+    exec_fn = attempt_executor if attempt_executor is not None else _default_attempt_executor
+    crit_fn = critic_evaluator if critic_evaluator is not None else _default_critic_evaluator
+
+    for track_idx, filename in enumerate(input_tracks):
+        if halt_reason is not None or len(shortlist_winners) >= target_tracks:
+            break
+
+        remix_strength = clamp_remix_strength(config.initial_remix_strength)
+        pre_clean = bool(config.pre_clean_vocals)
+        retake_at_sec: float | None = None
+        chain_mrt3_role: str | None = None
+        prompt_parts = [config.creative_prompt.strip()] if config.creative_prompt.strip() else []
+        if taste_context.strip():
+            prompt_parts.append(f"Taste Context: {taste_context}")
+
+        attempts_log: list[dict[str, Any]] = []
+        best_score = 0.0
+        track_status = "killed"
+
+        for attempt_num in range(1, max_attempts + 1):
+            # HARD CIRCUIT BREAKER 1: Session budget cap BEFORE every attempt
+            if session_spend_usd >= budget_cap:
+                halt_reason = (
+                    f"session_budget_cap_reached: ${session_spend_usd:.2f} >= ${budget_cap:.2f}"
+                )
+                session_status = "halted_budget"
+                break
+
+            # HARD CIRCUIT BREAKER 2: Modal $28.00 monthly soft cap BEFORE every attempt
+            if (mtd_modal_spend + session_spend_usd) >= modal_soft_cap:
+                halt_reason = (
+                    f"modal_monthly_soft_cap_reached: "
+                    f"${mtd_modal_spend + session_spend_usd:.2f} >= ${modal_soft_cap:.2f}"
+                )
+                session_status = "halted_modal_cap"
+                break
+
+            attempt_params: dict[str, Any] = {
+                "session_id": session_id,
+                "track_index": track_idx,
+                "attempt": attempt_num,
+                "filename": filename,
+                "target_genre": config.target_genre,
+                "engine": config.engine,
+                "strict_neural": config.strict_neural,
+                "rights_attestation_confirmed": config.rights_attestation_confirmed,
+                "is_private_unreleased": config.is_private_unreleased,
+                "remix_strength": remix_strength,
+                "pre_clean_vocals": pre_clean,
+                "retake_at_sec": retake_at_sec,
+                "chain_mrt3_role": chain_mrt3_role,
+                "creative_prompt": " | ".join(p for p in prompt_parts if p),
+                "reference_cluster_json": config.reference_cluster_json,
+                "load_palette_id": config.load_palette_id,
+                "lora_adapter_name": config.lora_adapter_name,
+                "lora_scale": config.lora_scale,
+                "auto_serato_hotcues": config.auto_serato_hotcues,
+            }
+
+            try:
+                outcome = exec_fn(attempt_params)
+            except StrictNeuralExecutionError as strict_exc:
+                err_txt = sanitize_error_message(strict_exc, source_env)
+                attempts_log.append(
+                    {
+                        "attempt": attempt_num,
+                        "status": "halted_strict_neural",
+                        "remix_strength": remix_strength,
+                        "pre_clean_vocals": pre_clean,
+                        "retake_at_sec": retake_at_sec,
+                        "error": err_txt,
+                    }
+                )
+                halt_reason = f"strict_neural_fallback_halt: {err_txt}"
+                session_status = "halted_strict_neural"
+                track_status = "halted_strict_neural"
+                break
+
+            session_spend_usd = round(
+                session_spend_usd + max(0.0, float(outcome.estimated_cost_usd)),
+                4,
+            )
+
+            # HARD CIRCUIT BREAKER 3: Halt immediately on Attempt 1 if strict_neural hit fallback
+            if attempt_num == 1 and config.strict_neural and outcome.is_fallback:
+                fb_detail = outcome.fallback_reason or outcome.model_mode or "dsp_fallback"
+                attempts_log.append(
+                    {
+                        "attempt": attempt_num,
+                        "job_id": outcome.job_id,
+                        "status": "halted_strict_neural",
+                        "is_fallback": True,
+                        "fallback_reason": fb_detail,
+                        "remix_strength": remix_strength,
+                    }
+                )
+                halt_reason = f"strict_neural_fallback_halt: attempt_1_dsp_fallback ({fb_detail})"
+                session_status = "halted_strict_neural"
+                track_status = "halted_strict_neural"
+                break
+
+            # Listen + Harsh 5-Axis Adversarial Critique
+            critique = crit_fn(outcome, attempt_params)
+            best_score = max(best_score, critique.overall_score)
+
+            attempt_record: dict[str, Any] = {
+                "attempt": attempt_num,
+                "job_id": outcome.job_id,
+                "engine_used": outcome.engine_used or config.engine,
+                "model_mode": outcome.model_mode,
+                "is_fallback": outcome.is_fallback,
+                "remix_strength": remix_strength,
+                "pre_clean_vocals": pre_clean,
+                "retake_at_sec": retake_at_sec,
+                "chain_mrt3_role": chain_mrt3_role,
+                "estimated_cost_usd": round(max(0.0, float(outcome.estimated_cost_usd)), 4),
+                "overall_score": critique.overall_score,
+                "passed": critique.passed,
+                "hard_red_flags": list(critique.hard_red_flags),
+                "harsh_verdict": critique.harsh_verdict,
+                "axes": {
+                    "groove_pocket": critique.groove_pocket,
+                    "transformation_originality": critique.transformation_originality,
+                    "mix_artifact_audit": critique.mix_artifact_audit,
+                    "arrangement_energy_arc": critique.arrangement_energy_arc,
+                    "dj_playability": critique.dj_playability,
+                },
+                "weak_section_start_sec": critique.weak_section_start_sec,
+                "mutations_next": critique.mutations.to_dict(),
+                "scorer_source": critique.scorer_source,
+            }
+            attempts_log.append(attempt_record)
+
+            if critique.passed:
+                track_status = "shortlisted"
+                shortlist_links = _upload_winner_to_shortlist(
+                    drive_client,
+                    aiff_path=outcome.aiff_path,
+                    mp3_path=outcome.mp3_path,
+                    track_stem=Path(filename).stem,
+                    genre=config.target_genre,
+                    attempt_num=attempt_num,
+                    rights_confirmed=config.rights_attestation_confirmed,
+                )
+                shortlist_winners.append(
+                    {
+                        "job_id": outcome.job_id,
+                        "filename": filename,
+                        "target_genre": config.target_genre,
+                        "engine": outcome.engine_used or config.engine,
+                        "attempt": attempt_num,
+                        "overall_score": critique.overall_score,
+                        "axes": attempt_record["axes"],
+                        "harsh_verdict": critique.harsh_verdict,
+                        "remix_strength": remix_strength,
+                        "drive_aiff_link": outcome.drive_aiff_link,
+                        "drive_mp3_link": outcome.drive_mp3_link,
+                        **shortlist_links,
+                    }
+                )
+                break
+
+            # Mutate parameters for the next bounded attempt
+            mut = critique.mutations
+            pre_clean = pre_clean or mut.pre_clean_vocals
+            remix_strength = clamp_remix_strength(mut.remix_strength)
+            retake_at_sec = mut.retake_at_sec
+            chain_mrt3_role = mut.chain_mrt3_role
+            if mut.prompt_addendum.strip():
+                prompt_parts.append(mut.prompt_addendum.strip())
+
+        tracks_report.append(
+            {
+                "filename": filename,
+                "target_genre": config.target_genre,
+                "status": track_status,
+                "best_score": round(best_score, 2),
+                "attempts": attempts_log,
+            }
+        )
+
+    if halt_reason is None and len(shortlist_winners) < len(input_tracks):
+        session_status = "partial" if shortlist_winners else "completed"
+
+    updated_utc = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    digest: dict[str, Any] = {
+        "schema_version": "1.0",
+        "session_id": session_id,
+        "started_utc": started_utc,
+        "updated_utc": updated_utc,
+        "status": session_status,
+        "halt_reason": halt_reason,
+        "target_genre": config.target_genre,
+        "engine": config.engine,
+        "strict_neural": bool(config.strict_neural),
+        "pass_score_threshold": round(pass_threshold, 2),
+        "target_tracks": target_tracks,
+        "max_attempts": max_attempts,
+        "session_budget_cap_usd": round(budget_cap, 2),
+        "session_spend_usd": round(session_spend_usd, 4),
+        "modal_monthly_spend_usd": round(mtd_modal_spend + session_spend_usd, 4),
+        "modal_soft_cap_usd": round(modal_soft_cap, 2),
+        "taste_context_summary": taste_context,
+        "shortlist_winners": shortlist_winners,
+        "tracks": tracks_report,
+    }
+
+    config.digest_path.parent.mkdir(parents=True, exist_ok=True)
+    config.digest_path.write_text(json.dumps(digest, indent=2) + "\n", encoding="utf-8")
+
+    _update_studio_telemetry_files(
+        digest=digest,
+        summary_path=config.summary_path,
+        latest_status_path=config.latest_status_path,
+        run_history_path=config.run_history_path,
+    )
+
+    return AutopilotSessionResult(
+        session_id=session_id,
+        status=session_status,
+        halt_reason=halt_reason,
+        digest=digest,
+        digest_path=config.digest_path,
+        summary_path=config.summary_path,
+        shortlist_winners=shortlist_winners,
+    )
+
+
+def _parse_bool(raw: str | bool) -> bool:
+    if isinstance(raw, bool):
+        return raw
+    return str(raw).strip().lower() in ("1", "true", "yes", "on")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entrypoint: `python -m packages.orchestrator.autopilot_producer ...`."""
+    profile = load_producer_taste_profile()
+    parser = argparse.ArgumentParser(description="Audio-swarm Bounded Autopilot Producer CLI")
+    parser.add_argument(
+        "--filename",
+        required=True,
+        help="Input track filename(s) in Drive /Input (comma-separated for up to 3 tracks)",
+    )
+    parser.add_argument(
+        "--genre",
+        default="uk_garage",
+        choices=["uk_garage", "speed_garage", "bassline", "tech_house"],
+    )
+    parser.add_argument(
+        "--engine",
+        default="ace_step_15_xl",
+        choices=list(SYNTH_ENGINE_CHOICES),
+    )
+    parser.add_argument("--target-tracks", type=int, default=profile.default_target_tracks)
+    parser.add_argument("--max-attempts", type=int, default=profile.default_max_attempts)
+    parser.add_argument("--pass-score-threshold", type=float, default=profile.pass_score_threshold)
+    parser.add_argument(
+        "--session-budget-cap-usd",
+        type=float,
+        default=profile.default_session_budget_cap_usd,
+    )
+    parser.add_argument("--creative-prompt", default="")
+    parser.add_argument("--strict-neural", default="true")
+    parser.add_argument("--rights-confirmed", default="false")
+    parser.add_argument("--private-unreleased", default="false")
+    parser.add_argument("--reference-cluster-json", default="[]")
+    parser.add_argument("--load-palette-id", default="")
+    parser.add_argument("--lora-adapter-name", default="")
+    parser.add_argument("--lora-scale", type=float, default=0.75)
+    parser.add_argument("--extra-options-json", default="{}")
+    parser.add_argument("--digest-path", default=str(DEFAULT_AUTOPILOT_DIGEST_PATH))
+    parser.add_argument("--summary-path", default="SUMMARY.md")
+    parser.add_argument("--latest-status-path", default=str(DEFAULT_LATEST_STATUS_PATH))
+    parser.add_argument("--run-history-path", default=str(DEFAULT_RUN_HISTORY_PATH))
+    parser.add_argument("--taste-memory-path", default=str(DEFAULT_TASTE_MEMORY_JSON_PATH))
+
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    filenames = tuple(tok.strip() for tok in str(args.filename).split(",") if tok.strip())
+    if not filenames:
+        print("At least one input filename is required.", file=sys.stderr)
+        return 1
+
+    extra: dict[str, Any] = {}
+    with contextlib.suppress(ValueError):
+        parsed_extra = json.loads(str(args.extra_options_json or "{}"))
+        if isinstance(parsed_extra, dict):
+            extra = parsed_extra
+
+    cfg = AutopilotSessionConfig(
+        filenames=filenames,
+        target_genre=args.genre,
+        engine=args.engine,
+        target_tracks=int(args.target_tracks),
+        max_attempts=int(args.max_attempts),
+        pass_score_threshold=float(args.pass_score_threshold),
+        session_budget_cap_usd=float(args.session_budget_cap_usd),
+        strict_neural=_parse_bool(args.strict_neural),
+        rights_attestation_confirmed=_parse_bool(args.rights_confirmed),
+        is_private_unreleased=_parse_bool(args.private_unreleased),
+        creative_prompt=str(args.creative_prompt),
+        reference_cluster_json=str(
+            extra.get("reference_cluster_json", args.reference_cluster_json)
+        ),
+        load_palette_id=str(extra.get("load_palette_id", args.load_palette_id)),
+        lora_adapter_name=str(extra.get("lora_adapter_name", args.lora_adapter_name)),
+        lora_scale=float(extra.get("lora_scale", args.lora_scale)),
+        pre_clean_vocals=_parse_bool(extra.get("pre_clean_vocals", False)),
+        summary_path=Path(str(args.summary_path)),
+        digest_path=Path(str(args.digest_path)),
+        latest_status_path=Path(str(args.latest_status_path)),
+        run_history_path=Path(str(args.run_history_path)),
+        taste_memory_path=Path(str(args.taste_memory_path)),
+    )
+
+    try:
+        result = run_autopilot_session(cfg, profile=profile)
+    except Exception as exc:
+        print(f"Autopilot session failed: {sanitize_error_message(exc)}", file=sys.stderr)
+        return 1
+
+    print(
+        f"Autopilot session {result.session_id}: status={result.status} "
+        f"winners={len(result.shortlist_winners)}/{result.digest['target_tracks']} "
+        f"spend=${result.digest['session_spend_usd']:.2f}"
+    )
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main(sys.argv[1:]))

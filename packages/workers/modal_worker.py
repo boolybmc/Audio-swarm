@@ -37,8 +37,11 @@ def _resolve_config_path(filename: str, *, anchor_file: str | Path = __file__) -
     resolved = Path(anchor_file).resolve()
     for base in (resolved.parent, *resolved.parents):
         candidate = base / "config" / filename
-        if candidate.is_file():
-            return candidate
+        try:
+            if candidate.is_file():
+                return candidate
+        except OSError:
+            continue
     return Path("/root/config") / filename
 
 
