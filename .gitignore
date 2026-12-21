@@ -54,3 +54,8 @@ scratch/
 .DS_Store
 .vscode/
 .idea/
+
+# Node / Cloudflare Workers
+node_modules/
+.wrangler/
+

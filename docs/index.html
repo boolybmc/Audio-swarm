@@ -726,32 +726,47 @@
     .micro-badge.warn { border-color: rgba(245, 158, 11, 0.4); color: #fcd34d; background: var(--amber-soft); }
     .micro-badge.err { border-color: rgba(244, 63, 94, 0.4); color: #fda4af; background: var(--rose-soft); }
 
-    /* Mode Tabs */
+    /* Mode Tabs — single-row scrollable tablist with aria-selected border indicator */
     .mode-tabs {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scroll-snap-type: inline proximity;
+      scrollbar-width: thin;
       gap: 8px;
       margin-bottom: 16px;
+      padding-bottom: 4px;
     }
 
     .mode-tab {
-      padding: 10px 8px;
+      position: relative;
+      flex: 1 0 auto;
+      scroll-snap-align: start;
+      padding: 10px 11px;
       border-radius: var(--radius-sm);
       border: 1px solid var(--border);
       background: var(--bg-input);
       color: var(--muted);
-      font-size: 0.80rem;
+      font-size: 0.79rem;
       font-weight: 600;
       cursor: pointer;
       text-align: center;
-      transition: all 0.15s ease;
+      white-space: nowrap;
+      transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
     }
     .mode-tab:hover { border-color: var(--border-strong); color: var(--text); }
-    .mode-tab.active {
+    .mode-tab.active,
+    .mode-tab[aria-selected="true"] {
       border-color: var(--emerald);
       background: linear-gradient(180deg, rgba(16, 185, 129, 0.16), rgba(6, 182, 212, 0.08));
       color: #fff;
-      box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.25);
+    }
+    .mode-tab[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 10px 0 10px;
+      border-block-end: 3px solid var(--emerald);
+      border-radius: 2px;
     }
 
     /* Section labels & inputs */
@@ -1209,13 +1224,269 @@
       margin: 6px 0 0;
     }
 
+    /* Pass 6 Autopilot, Digest & Taste Feedback */
+    .autopilot-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .digest-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .digest-item {
+      padding: 10px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(16, 185, 129, 0.30);
+      background: var(--bg-input);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.78rem;
+    }
+    .taste-btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 4px;
+    }
+    .btn-keep {
+      border-color: rgba(16, 185, 129, 0.48);
+      background: rgba(16, 185, 129, 0.14);
+      color: #6ee7b7;
+      padding: 5px 10px;
+      font-size: 0.75rem;
+    }
+    .btn-kill {
+      border-color: rgba(244, 63, 94, 0.48);
+      background: rgba(244, 63, 94, 0.14);
+      color: #fda4af;
+      padding: 5px 10px;
+      font-size: 0.75rem;
+    }
+
+    /* Pass 7 Non-Commercial Quarantine Badge */
+    .nc-warn-box {
+      margin-top: 8px;
+      padding: 10px 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(245, 158, 11, 0.55);
+      background: rgba(245, 158, 11, 0.09);
+    }
+    .nc-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(245, 158, 11, 0.55);
+      background: rgba(245, 158, 11, 0.18);
+      color: #fcd34d;
+      font-family: var(--font-mono);
+      font-size: 0.69rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+    }
+
+    /* Silent Radar & Research Panel (Full-Width) */
+    .radar-panel {
+      margin-top: 18px;
+      background: var(--bg-card);
+      border: 1px solid rgba(6, 182, 212, 0.34);
+      border-radius: var(--radius);
+      padding: 18px;
+      backdrop-filter: blur(10px);
+    }
+    .radar-split {
+      display: grid;
+      grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+      gap: 16px;
+      margin-top: 14px;
+      align-items: start;
+    }
+    .radar-table-wrap {
+      overflow: auto;
+      max-inline-size: 100%;
+      max-block-size: min(460px, 70vh);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-input);
+      container-type: inline-size;
+    }
+    .radar-table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 0.78rem;
+      --label-1: "Model";
+      --label-2: "Category";
+      --label-3: "Rank";
+      --label-4: "Composite";
+      --label-5: "Status / License";
+      --label-6: "L4 / SR";
+      --label-7: "Action";
+    }
+    .radar-table caption {
+      text-align: left;
+      padding: 8px 11px;
+      font-size: 0.73rem;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      border-bottom: 1px solid var(--border);
+      background: #0d121d;
+    }
+    .radar-table thead {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 2;
+      background: #111827;
+    }
+    .radar-table th,
+    .radar-table td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: middle;
+    }
+    .radar-table thead th {
+      font-size: 0.70rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .radar-table tbody th {
+      position: sticky;
+      inset-inline-start: 0;
+      z-index: 1;
+      background: #0b0f18;
+      font-weight: 700;
+      color: #f8fafc;
+      min-width: 160px;
+    }
+    .radar-badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .radar-delta-up {
+      color: #34d399;
+      font-family: var(--font-mono);
+      font-weight: 700;
+    }
+    .radar-diff-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      max-height: 250px;
+      overflow-y: auto;
+      margin-top: 8px;
+    }
+    .radar-diff-item {
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      font-size: 0.76rem;
+    }
+    .radar-chat-log {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 240px;
+      overflow-y: auto;
+      padding: 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-input);
+      margin: 8px 0;
+      font-size: 0.79rem;
+    }
+    .radar-chat-msg {
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .radar-chat-msg.user {
+      border-color: rgba(6, 182, 212, 0.35);
+      background: rgba(6, 182, 212, 0.09);
+      color: #cffafe;
+    }
+    .radar-chat-msg.assistant {
+      border-color: rgba(16, 185, 129, 0.30);
+      background: rgba(16, 185, 129, 0.06);
+      color: #e2e8f0;
+    }
+    .radar-audit-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px;
+      align-items: center;
+      margin-top: 8px;
+    }
+    .drawer-grid-radar {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: 1.2fr 1.2fr auto;
+      gap: 10px;
+      align-items: end;
+    }
+
+    @container (width < 640px) {
+      .radar-table,
+      .radar-table thead,
+      .radar-table tbody,
+      .radar-table tr,
+      .radar-table th,
+      .radar-table td {
+        display: block;
+      }
+      .radar-table thead {
+        display: none;
+      }
+      .radar-table tr {
+        margin: 8px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        overflow: hidden;
+      }
+      .radar-table tbody th {
+        position: sticky;
+        inset-block-start: 0;
+        z-index: 2;
+        background: #131b2c;
+        border-bottom: 1px solid var(--border);
+      }
+      .radar-table td::before {
+        font-family: var(--font-mono);
+        font-size: 0.69rem;
+        color: var(--dim);
+        text-transform: uppercase;
+        margin-right: 6px;
+      }
+      .radar-table td:nth-child(2)::before { content: var(--label-2) ": "; }
+      .radar-table td:nth-child(3)::before { content: var(--label-3) ": "; }
+      .radar-table td:nth-child(4)::before { content: var(--label-4) ": "; }
+      .radar-table td:nth-child(5)::before { content: var(--label-5) ": "; }
+      .radar-table td:nth-child(6)::before { content: var(--label-6) ": "; }
+      .radar-table td:nth-child(7)::before { content: var(--label-7) ": "; }
+    }
+
     .hidden { display: none !important; }
 
     @media (max-width: 960px) {
       .studio-grid { grid-template-columns: 1fr; }
+      .radar-split { grid-template-columns: 1fr; }
       .drawer-grid { grid-template-columns: 1fr; }
-      .mode-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .drawer-grid-radar { grid-template-columns: 1fr; }
       .engine-grid { grid-template-columns: 1fr; }
+      .autopilot-grid { grid-template-columns: 1fr; }
       .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .output-actions { grid-template-columns: 1fr; }
       .topbar { position: static; }
@@ -1287,6 +1558,33 @@
         <button type="button" class="btn btn-emerald" id="saveCredsBtn">Save Connection</button>
         <button type="button" class="btn" id="clearCredsBtn">Clear</button>
       </div>
+      <div class="drawer-grid-radar">
+        <div>
+          <label class="field-label" for="radarUrlInput">
+            <span>Silent Radar Worker URL (Cloudflare Edge)</span>
+            <span class="micro-badge cyan">D1 Hot Cache</span>
+          </label>
+          <input
+            id="radarUrlInput"
+            type="url"
+            placeholder="https://audio-swarm-radar-edge.your-subdomain.workers.dev"
+            autocomplete="off"
+          />
+        </div>
+        <div>
+          <label class="field-label" for="radarPassInput">
+            <span>Radar Passphrase (PBKDF2 → 7-Day JWT)</span>
+            <span class="micro-badge">localStorage only</span>
+          </label>
+          <input
+            id="radarPassInput"
+            type="password"
+            placeholder="Enter Radar passphrase"
+            autocomplete="off"
+          />
+        </div>
+        <button type="button" class="btn btn-cyan" id="connectRadarBtn">Connect Radar</button>
+      </div>
     </section>
 
     <!-- Notification Toast / Banner -->
@@ -1304,12 +1602,53 @@
           <span id="activeModeBadge" class="micro-badge cyan">Mode: Remix Drive Track</span>
         </div>
 
-        <!-- 4 Mode Tabs -->
+        <!-- 5 Mode Tabs (Single-row accessible tablist) -->
         <div class="mode-tabs" role="tablist" aria-label="Studio Mode Tabs">
-          <button type="button" class="mode-tab active" data-mode="remix" role="tab">Remix Drive Track</button>
-          <button type="button" class="mode-tab" data-mode="create" role="tab">Create Original</button>
-          <button type="button" class="mode-tab" data-mode="flow" role="tab">From Flow Music</button>
-          <button type="button" class="mode-tab" data-mode="master" role="tab">Club Master Only</button>
+          <button type="button" class="mode-tab active" data-mode="remix" role="tab" aria-selected="true">Remix Drive Track</button>
+          <button type="button" class="mode-tab" data-mode="create" role="tab" aria-selected="false">Create Original</button>
+          <button type="button" class="mode-tab" data-mode="flow" role="tab" aria-selected="false">From Flow Music</button>
+          <button type="button" class="mode-tab" data-mode="master" role="tab" aria-selected="false">Club Master Only</button>
+          <button type="button" class="mode-tab" data-mode="autopilot" role="tab" aria-selected="false">Autopilot Session</button>
+        </div>
+
+        <!-- Autopilot Session Bounded Producer Controls (visible in Autopilot Session mode) -->
+        <div id="autopilotControlsBox" class="sub-box emerald hidden">
+          <div class="sub-box-title">
+            <span>Bounded Autopilot Producer Loop (Pass 6 · Generate → Listen → Critique → Mutate)</span>
+            <span class="micro-badge ok">Shortlist Auto-Upload</span>
+          </div>
+          <div class="autopilot-grid">
+            <div>
+              <label class="field-label" for="autopilotTargetTracksInput" style="margin-top:0;">
+                <span>Target Tracks (1–3)</span>
+              </label>
+              <input id="autopilotTargetTracksInput" type="number" min="1" max="3" step="1" value="2" />
+            </div>
+            <div>
+              <label class="field-label" for="autopilotMaxAttemptsInput" style="margin-top:0;">
+                <span>Max Attempts / Track (1–5)</span>
+              </label>
+              <input id="autopilotMaxAttemptsInput" type="number" min="1" max="5" step="1" value="4" />
+            </div>
+            <div>
+              <label class="field-label" for="autopilotPassScoreInput" style="margin-top:0;">
+                <span>Harsh Critic Pass Score (0–10)</span>
+              </label>
+              <input id="autopilotPassScoreInput" type="number" min="5.0" max="10.0" step="0.1" value="8.5" />
+            </div>
+            <div>
+              <label class="field-label" for="autopilotBudgetCapInput" style="margin-top:0;">
+                <span>Session Budget Cap (USD)</span>
+              </label>
+              <input id="autopilotBudgetCapInput" type="number" min="0.25" max="5.00" step="0.25" value="1.50" />
+            </div>
+          </div>
+          <div class="metric-sub" style="white-space:normal;margin-top:8px;">
+            Runs <code>.github/workflows/autopilot_session.yml</code> (<code>audio-swarm-autopilot</code>), halts on Attempt 1 if <code>strict_neural=True</code> hits a DSP fallback, stops at Session Cap or Modal $28.00/mo cap, uploads winning AIFF + MP3 masters to <code>Audio-swarm/Shortlist</code>, and writes <code>docs/autopilot_digest.json</code>.
+          </div>
+          <div style="margin-top:10px;">
+            <button type="button" class="btn btn-cta" id="launchAutopilotBtn">Launch Autopilot Session</button>
+          </div>
         </div>
 
         <!-- Clickable Genre Preset Chips -->
@@ -1369,10 +1708,10 @@
 
           <button type="button" class="engine-card" data-engine="stem_lab_roformer">
             <div class="engine-name">
-              <span>Stem Lab (BS-RoFormer)</span>
+              <span>Stem Lab (BS-RoFormer / SubRoformer 48k)</span>
               <span class="engine-tag">Modal L4</span>
             </div>
-            <div class="engine-sub"><code>stem_lab_roformer</code> · 4-Stem Split, Vocals/Inst &amp; Dereverb Clean Inst</div>
+            <div class="engine-sub"><code>stem_lab_roformer</code> · 4-Stem Split, SubRoformer 48k, Vocals/Inst &amp; Dereverb Clean Inst</div>
           </button>
 
           <button type="button" class="engine-card" data-engine="stable_audio_3_inpaint">
@@ -1396,7 +1735,7 @@
               <span>ace_step_15_xl</span>
               <span class="engine-tag">Modal L4</span>
             </div>
-            <div class="engine-sub">Audio-to-Audio Remix · Modal L4 (LoKr/cover)</div>
+            <div class="engine-sub">Audio-to-Audio Remix · Modal L4 (LoKr/cover + SCAPs)</div>
           </button>
 
           <button type="button" class="engine-card" data-engine="dsp_master_only" style="grid-column: 1 / -1;">
@@ -1408,16 +1747,20 @@
           </button>
         </div>
 
-        <!-- Stem Lab (BS-RoFormer) Controls -->
+        <!-- Stem Lab (BS-RoFormer / SubRoformer 48k) Controls -->
         <div id="stemLabControls" class="sub-box hidden">
           <div class="sub-box-title">
-            <span>Stem Lab (BS-RoFormer) Separation Mode (<code>separation_mode</code>)</span>
+            <span>Stem Lab Separation Mode (<code>separation_mode</code>)</span>
             <span class="micro-badge cyan">Modal L4 Snapshot</span>
           </div>
           <div class="chip-row" id="separationModeChips">
             <button type="button" class="chip active" data-sep-mode="four_stem">4-Stem Split</button>
+            <button type="button" class="chip" data-sep-mode="subroformer_4stem_48k">SubRoformer 48k (Single-Pass)</button>
             <button type="button" class="chip" data-sep-mode="vocals_inst">Vocals + Inst</button>
             <button type="button" class="chip" data-sep-mode="dereverb_clean_inst">Dereverb Clean Inst</button>
+          </div>
+          <div id="subroformerNotice" class="metric-sub hidden" style="white-space:normal;margin-top:8px;color:#fcd34d;">
+            <strong>Dataset License Notice:</strong> <code>archimickey/SubRoformer</code> runs native single-pass 48 kHz 4-stem separation; review upstream MUSDB18-HQ research dataset terms before commercial release.
           </div>
         </div>
 
@@ -1649,6 +1992,33 @@
               <span class="toggle-hint">Applies weighted cluster frequency &amp; RMS matching immediately before Club Mid/Side Mastering (-1.0 dBTP &amp; &lt;120 Hz mono).</span>
             </span>
           </label>
+          <label class="toggle-item" style="margin:8px 0 0;">
+            <input id="stemfxTransferCheck" type="checkbox" />
+            <span>
+              <strong>StemFX + MultiAFx Per-Stem Mixing FX Transfer (<code>stemfx_transfer</code>)</strong>
+              <span class="toggle-hint">Extracts 4-stem mixing style embeddings (<code>barry-mir/stemfx</code>, Apache-2.0) and applies auditable FX chains across drums, bass (mono), vocals, and other before Matchering 2.0.</span>
+            </span>
+          </label>
+          <label class="toggle-item" style="margin:8px 0 0;">
+            <input id="lavasrVocalCheck" type="checkbox" />
+            <span>
+              <strong>LavaSR v2 Vocal-Only 48 kHz Restoration (<code>lavasr_vocal_restore</code>)</strong>
+              <span class="toggle-hint">Wired EXCLUSIVELY to isolated vocal stems (<code>ysharma3501/LavaSR</code>, Apache-2.0, &lt;500 MB VRAM) — strictly blocked from full club mixes.</span>
+            </span>
+          </label>
+          <div class="nc-warn-box">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+              <span class="nc-badge">PRIVATE DJ PREP ONLY · CC-BY-NC 4.0 QUARANTINE</span>
+              <span class="micro-badge warn">Default: OFF</span>
+            </div>
+            <label class="toggle-item" style="margin:0;border-color:rgba(245,158,11,0.35);">
+              <input id="noncommercialPrepCheck" type="checkbox" />
+              <span>
+                <strong>Enable Non-Commercial Experimental Tools (<code>allow_noncommercial_private_prep</code>)</strong>
+                <span class="toggle-hint">Refused by default. Strictly for private DJ prep ONLY (never commercial release): unlocks <code>facebook/DeFormer</code> 12-stem &amp; <code>MuScriptor</code> Audio-to-MIDI and stamps outputs <code>NON_COMMERCIAL_PRIVATE_PREP_ONLY</code>.</span>
+              </span>
+            </label>
+          </div>
         </div>
 
         <div id="flowUrlFieldWrap" class="hidden">
@@ -1798,6 +2168,7 @@
           </div>
           <div id="modelCachePills" class="cache-pill-grid">
             <span class="cache-pill uncached" data-cache-key="roformer">BS-RoFormer</span>
+            <span class="cache-pill uncached" data-cache-key="subroformer">SubRoformer 48k</span>
             <span class="cache-pill uncached" data-cache-key="ace_step_xl_turbo">ACE-Step XL Turbo</span>
             <span class="cache-pill uncached" data-cache-key="ace_music_v1_flash">ACE Flash</span>
             <span class="cache-pill uncached" data-cache-key="mrt3">MRT3</span>
@@ -1946,6 +2317,42 @@
           <div id="outputEmptyNote" class="metric-sub" style="margin-top:6px;">Connect your repo or complete a run to unlock Google Drive links.</div>
         </section>
 
+        <!-- Morning A&R Digest & Producer Taste Memory (Pass 6) -->
+        <section class="panel" id="morningDigestCard" style="border-color:rgba(16,185,129,0.34);">
+          <div class="panel-head">
+            <h2 class="panel-title" style="color:#6ee7b7;">Morning A&amp;R Digest (autopilot_digest.json)</h2>
+            <span id="digestStatusBadge" class="micro-badge">Ready</span>
+          </div>
+          <div class="poll-meta" style="margin-bottom:6px;">
+            <span id="digestBudgetLine">Session: $0.00 / $1.50 · Threshold 8.5/10</span>
+            <span id="tasteCountBadge" class="micro-badge">0 Keep/Kill</span>
+          </div>
+          <div id="digestWinnersList" class="digest-list">
+            <div class="metric-sub" style="white-space:normal;">
+              No Autopilot Shortlist winners yet. Launch an Autopilot Session to auto-critique &amp; shortlist winning masters to <code>Audio-swarm/Shortlist</code>.
+            </div>
+          </div>
+          <div style="margin-top:10px;padding-top:9px;border-top:1px solid var(--border);">
+            <div class="field-label" style="margin:0 0 6px;">
+              <span>Rate Latest Studio Master → <code>docs/taste_memory.json</code></span>
+              <span class="micro-badge cyan">audio-swarm-taste-feedback</span>
+            </div>
+            <input
+              id="tasteQuickNoteInput"
+              type="text"
+              placeholder="Optional producer note (e.g. tight 2-step pocket, clean sub, vocal crisp)"
+              style="margin-bottom:7px;padding:7px 10px;font-size:0.78rem;"
+            />
+            <div class="taste-btn-row">
+              <button type="button" class="btn btn-keep" id="quickKeepBtn">👍 Keep Latest Master</button>
+              <button type="button" class="btn btn-kill" id="quickKillBtn">👎 Kill Latest Master</button>
+            </div>
+            <div id="tasteMemoryList" class="digest-list" style="margin-top:8px;">
+              <div class="metric-sub">No producer Keep/Kill memory recorded yet.</div>
+            </div>
+          </div>
+        </section>
+
         <!-- Recent Jobs List (run_history.json) -->
         <section class="panel">
           <div class="panel-head">
@@ -1972,6 +2379,113 @@
         </details>
       </aside>
     </main>
+
+    <!-- FULL-WIDTH: Silent Radar & Research Panel (5-Minute Edge Radar + SSE Gemini 4 Neon Chat) -->
+    <section id="silentRadarPanel" class="radar-panel" aria-label="Silent Radar and Research Panel">
+      <div class="panel-head" style="flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;flex-wrap:wrap;gap:10px;">
+          <h2 class="panel-title" style="color:#67e8f9;">Silent Radar &amp; Research (5-Min Cloudflare D1 Edge)</h2>
+          <span id="radarStatusBadge" class="micro-badge cyan">Baseline Preview · Configure Worker in Settings</span>
+          <span id="radarBudgetBadge" class="micro-badge ok">Flex Budget: $0.00 / $2.00/day</span>
+        </div>
+        <div class="header-actions">
+          <span id="radarRefreshInfo" class="micro-badge">Auto-refresh 5m</span>
+          <button type="button" class="btn btn-cyan" id="refreshRadarBtn">Refresh Radar</button>
+        </div>
+      </div>
+
+      <!-- 7-Category Filter Chips -->
+      <div class="chip-row" id="radarCategoryChips" role="group" aria-label="Radar Category Filter">
+        <button type="button" class="chip active" data-radar-cat="ALL">All 7 Categories</button>
+        <button type="button" class="chip" data-radar-cat="Full-Song Gen">Full-Song Gen</button>
+        <button type="button" class="chip" data-radar-cat="Stem Sep">Stem Sep</button>
+        <button type="button" class="chip" data-radar-cat="Live / Layer">Live / Layer</button>
+        <button type="button" class="chip" data-radar-cat="Inpaint / Edit">Inpaint / Edit</button>
+        <button type="button" class="chip" data-radar-cat="Mix / Master">Mix / Master</button>
+        <button type="button" class="chip" data-radar-cat="MIR / Critic">MIR / Critic</button>
+        <button type="button" class="chip" data-radar-cat="Symbolic / MIDI">Symbolic / MIDI</button>
+      </div>
+
+      <div class="radar-split">
+        <!-- LEFT: Responsive 7-Category Leaderboard + 5-Min Diff Ledger -->
+        <div class="stack" style="gap:14px;">
+          <div tabindex="0" role="region" aria-labelledby="radarLeaderboardCaption" class="radar-table-wrap">
+            <table class="radar-table">
+              <caption id="radarLeaderboardCaption">
+                Live 7-Category Audio AI Leaderboard (Composite = 0.40 Q + 0.25 L4 + 0.20 Lic + 0.15 Vel · D1 Hot Read · 0 Neon Wakeups)
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Model</th>
+                  <th scope="col">Category</th>
+                  <th scope="col">Rank</th>
+                  <th scope="col">Composite</th>
+                  <th scope="col">Status / License</th>
+                  <th scope="col">L4 / SR</th>
+                  <th scope="col">Action</th>
+                </tr>
+              </thead>
+              <tbody id="radarLeaderboardBody"></tbody>
+            </table>
+          </div>
+
+          <div class="sub-box" style="margin-top:0;">
+            <div class="sub-box-title">
+              <span>Auto-Refreshing 5-Min Diff Ledger (<code>GET /api/radar/diffs</code>)</span>
+              <span id="radarDiffCountBadge" class="micro-badge cyan">0 events</span>
+            </div>
+            <div id="radarDiffList" class="radar-diff-list">
+              <div class="metric-sub">No 5-minute diff events yet. Connect your Radar Worker URL in Settings for live cron diffs.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: Paste-URL-to-Audit + SSE Research Chat (High vs Extra High) -->
+        <div class="stack" style="gap:14px;">
+          <div class="sub-box emerald" style="margin-top:0;">
+            <div class="sub-box-title">
+              <span>Paste-URL-to-Audit (<code>POST /api/radar/dive</code> · Gemini 4 Neon Flex xhigh)</span>
+              <span class="micro-badge ok">JWT Auth</span>
+            </div>
+            <div class="metric-sub" style="white-space:normal;">
+              Paste a Hugging Face model, GitHub repo, arXiv paper, or X link to trigger a durable Cloudflare Workflow audit (direct <code>reddit.com</code> URLs blocked).
+            </div>
+            <div class="radar-audit-row">
+              <input
+                id="radarAuditUrlInput"
+                type="text"
+                placeholder="https://huggingface.co/archimickey/SubRoformer or org/repo"
+              />
+              <button type="button" class="btn btn-emerald" id="radarAuditBtn">Audit URL</button>
+            </div>
+            <div id="radarAuditStatus" class="metric-sub" style="margin-top:6px;"></div>
+          </div>
+
+          <div class="sub-box" style="margin-top:0;">
+            <div class="sub-box-title">
+              <span>SSE Research Chat (<code>POST /api/radar/chat/stream</code>)</span>
+              <div class="chip-row" style="gap:5px;">
+                <button type="button" class="chip active" id="radarModeHighBtn" data-chat-mode="high" style="padding:3px 9px;font-size:0.72rem;">High</button>
+                <button type="button" class="chip" id="radarModeXhighBtn" data-chat-mode="xhigh" style="padding:3px 9px;font-size:0.72rem;">Extra High</button>
+              </div>
+            </div>
+            <div id="radarChatLog" class="radar-chat-log" aria-live="polite">
+              <div class="radar-chat-msg assistant">
+                Ready for Audio-swarm research queries. Choose <strong>High</strong> for interactive Gemini 4 Neon SSE streaming (with Neon <code>previous_interaction_id</code> continuity) or <strong>Extra High</strong> to launch a background Flex Workflow audit.
+              </div>
+            </div>
+            <div class="radar-audit-row">
+              <input
+                id="radarChatInput"
+                type="text"
+                placeholder="Compare SubRoformer 48k vs BS-RoFormer on UKG vocal bleed..."
+              />
+              <button type="button" class="btn btn-cyan" id="radarChatSendBtn">Stream</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   </div>
 
   <!-- Strudel Sketchpad Modal -->
@@ -2109,8 +2623,36 @@
           showFilename: true,
           showFlow: true,
           showTutorial: false
+        },
+        autopilot: {
+          label: "Autopilot Session",
+          defaultEngine: "ace_step_15_xl",
+          preferredEngines: [
+            "ace_step_15_xl",
+            "ace_music_v1_flash",
+            "magenta_rt3_layer",
+            "symbolic_music_skill",
+            "dsp_master_only"
+          ],
+          requireFilename: true,
+          showFilename: true,
+          showFlow: false,
+          showTutorial: false
         }
       };
+
+      const RADAR_BASELINE_PREVIEW = [
+        { entity_id: "hf:ACE-Music/acestep-v15-xl-turbo", category: "Full-Song Gen", rank_current: 1, rank_delta: 0, model_name: "ACE-Step 1.5 XL Turbo", org_or_author: "ACE-Music", source_url: "https://huggingface.co/ACE-Music/acestep-v15-xl-turbo", license: "MIT", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "INCUMBENT", composite_score: 93.7, l4_fit_score: 94, vram_gb: 11.5, sample_rate_hz: 48000 },
+        { entity_id: "hf:m-a-p/YuE2", category: "Full-Song Gen", rank_current: 3, rank_delta: 0, model_name: "YuE2", org_or_author: "M-A-P", source_url: "https://huggingface.co/m-a-p/YuE2", license: "CC-BY-NC-4.0", is_noncommercial: 1, commercial_allowed: 0, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "PRIVATE_DJ_PREP_ONLY", composite_score: 74.55, l4_fit_score: 74, vram_gb: 22.0, sample_rate_hz: 44100 },
+        { entity_id: "hf:archimickey/SubRoformer", category: "Stem Sep", rank_current: 1, rank_delta: 3, model_name: "SubRoformer 48k", org_or_author: "archimickey", source_url: "https://huggingface.co/archimickey/SubRoformer", license: "MIT", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 91.65, l4_fit_score: 93, vram_gb: 7.5, sample_rate_hz: 48000 },
+        { entity_id: "hf:facebook/DeFormer-M", category: "Stem Sep", rank_current: 3, rank_delta: 0, model_name: "Meta DeFormer-M", org_or_author: "Meta FAIR", source_url: "https://huggingface.co/facebook/DeFormer", license: "CC-BY-NC-4.0", is_noncommercial: 1, commercial_allowed: 0, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "PRIVATE_DJ_PREP_ONLY", composite_score: 77.1, l4_fit_score: 84, vram_gb: 14.0, sample_rate_hz: 48000 },
+        { entity_id: "hf:google/magenta-realtime-3", category: "Live / Layer", rank_current: 1, rank_delta: 0, model_name: "Magenta RT3", org_or_author: "Google DeepMind", source_url: "https://huggingface.co/google/magenta-realtime", license: "Apache-2.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "INCUMBENT", composite_score: 92.05, l4_fit_score: 91, vram_gb: 12.0, sample_rate_hz: 48000 },
+        { entity_id: "hf:ysharma3501/LavaSR", category: "Inpaint / Edit", rank_current: 1, rank_delta: 2, model_name: "LavaSR v2 (Vocal Restore)", org_or_author: "ysharma3501", source_url: "https://huggingface.co/ysharma3501/LavaSR", license: "Apache-2.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 93.7, l4_fit_score: 99, vram_gb: 0.45, sample_rate_hz: 48000 },
+        { entity_id: "hf:barry-mir/stemfx", category: "Mix / Master", rank_current: 1, rank_delta: 3, model_name: "StemFX + MultiAFx", org_or_author: "barry-mir", source_url: "https://huggingface.co/barry-mir/stemfx", license: "Apache-2.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 93.85, l4_fit_score: 95, vram_gb: 3.2, sample_rate_hz: 48000 },
+        { entity_id: "hf:laion/CLAP2-L", category: "MIR / Critic", rank_current: 1, rank_delta: 3, model_name: "CLAP2-L", org_or_author: "LAION", source_url: "https://projects.laion.ai/clap2", license: "Apache-2.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 94.9, l4_fit_score: 95, vram_gb: 2.8, sample_rate_hz: 48000 },
+        { entity_id: "gh:boolybmc/music-skill-cpu", category: "Symbolic / MIDI", rank_current: 1, rank_delta: 0, model_name: "Symbolic Music Skill (CPU)", org_or_author: "Audio-swarm", source_url: "https://github.com/boolybmc/Audio-swarm", license: "MIT", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "INCUMBENT", composite_score: 90.2, l4_fit_score: 100, vram_gb: 0, sample_rate_hz: 48000 },
+        { entity_id: "hf:muscriptor/MuScriptor", category: "Symbolic / MIDI", rank_current: 2, rank_delta: 0, model_name: "MuScriptor", org_or_author: "MuScriptor Team", source_url: "https://huggingface.co/muscriptor/MuScriptor", license: "CC-BY-NC-4.0", is_noncommercial: 1, commercial_allowed: 0, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "PRIVATE_DJ_PREP_ONLY", composite_score: 76.15, l4_fit_score: 86, vram_gb: 6.0, sample_rate_hz: 48000 }
+      ];
 
       const state = {
         mode: "remix",
@@ -2124,6 +2666,9 @@
         batchQueue: [],
         batchRunning: false,
         modelCacheStatus: null,
+        latestStatusDoc: null,
+        autopilotDigest: null,
+        tasteMemoryDoc: null,
         mainDriveFileId: "",
         mainTrackName: "",
         clusterRefs: [],
@@ -2138,7 +2683,14 @@
         driveModalFiles: [],
         driveModalMultiSelected: new Map(),
         pollTimer: null,
-        pollingActive: false
+        pollingActive: false,
+        radarJwt: "",
+        radarCategory: "ALL",
+        radarChatMode: "high",
+        radarSessionId: "studio-main",
+        radarModels: RADAR_BASELINE_PREVIEW.slice(),
+        radarDiffs: [],
+        radarTimer: null
       };
 
       const MAX_CLUSTER_REFS = 5;
@@ -2734,9 +3286,15 @@
         $("activeModeBadge").textContent = `Mode: ${cfg.label}`;
 
         document.querySelectorAll(".mode-tab").forEach((btn) => {
-          btn.classList.toggle("active", btn.dataset.mode === mode);
+          const isSelected = btn.dataset.mode === mode;
+          btn.classList.toggle("active", isSelected);
+          btn.setAttribute("aria-selected", isSelected ? "true" : "false");
+          if (isSelected && typeof btn.scrollIntoView === "function") {
+            btn.scrollIntoView({ block: "nearest", inline: "nearest" });
+          }
         });
 
+        $("autopilotControlsBox").classList.toggle("hidden", mode !== "autopilot");
         $("filenameFieldWrap").classList.toggle("hidden", !cfg.showFilename);
         $("filenameReqBadge").textContent = cfg.requireFilename ? "Required" : "Optional";
         $("flowBuilderBox").classList.toggle("hidden", mode !== "flow");
@@ -2744,7 +3302,7 @@
         $("tutorialUrlFieldWrap").classList.toggle("hidden", !cfg.showTutorial);
         $("soundClusterCard").classList.toggle(
           "hidden",
-          !["create", "remix", "flow"].includes(mode)
+          !["create", "remix", "flow", "autopilot"].includes(mode)
         );
 
         document.querySelectorAll(".engine-card").forEach((card) => {
@@ -2779,13 +3337,14 @@
         $("inpaintControls").classList.toggle("hidden", engine !== "stable_audio_3_inpaint");
         const showPreClean =
           state.mode === "remix" ||
+          state.mode === "autopilot" ||
           ["ace_music_v1_flash", "magenta_rt3_layer", "ace_step_15_xl"].includes(engine);
         $("preCleanWrap").classList.toggle(
           "hidden",
           !showPreClean || engine === "stem_lab_roformer" || engine === "dsp_master_only"
         );
         const showRemixStrength =
-          ["remix", "flow"].includes(state.mode) &&
+          ["remix", "flow", "autopilot"].includes(state.mode) &&
           ["ace_music_v1_flash", "ace_step_15_xl", "magenta_rt3_layer"].includes(engine);
         $("remixStrengthWrap").classList.toggle("hidden", !showRemixStrength);
         const showLora = ["ace_music_v1_flash", "ace_step_15_xl"].includes(engine);
@@ -2798,6 +3357,9 @@
         document.querySelectorAll("#separationModeChips .chip").forEach((chip) => {
           chip.classList.toggle("active", chip.dataset.sepMode === mode);
         });
+        if ($("subroformerNotice")) {
+          $("subroformerNotice").classList.toggle("hidden", mode !== "subroformer_4stem_48k");
+        }
       }
 
       function renderSavedPalettes(doc) {
@@ -3270,6 +3832,7 @@
         const models = doc.models || {};
         const pillsConfig = [
           { key: "roformer", label: "BS-RoFormer" },
+          { key: "subroformer", label: "SubRoformer 48k" },
           { key: "ace_step_xl_turbo", label: "ACE-Step XL Turbo" },
           { key: "ace_music_v1_flash", label: "ACE Flash" },
           { key: "mrt3", label: "MRT3" }
@@ -3308,7 +3871,9 @@
       async function loadTelemetryFiles() {
         try {
           const latestText = await fetchRepoFileRaw("docs/latest_status.json");
-          renderLatestStatus(JSON.parse(latestText));
+          const parsedLatest = JSON.parse(latestText);
+          state.latestStatusDoc = parsedLatest;
+          renderLatestStatus(parsedLatest);
         } catch (err) {
           $("liveStatusText").textContent = "$0/mo Guardrail · Connect PAT in Settings";
           $("pollInfo").textContent = err.message;
@@ -3330,6 +3895,18 @@
           renderModelCacheStatus(JSON.parse(cacheText));
         } catch (_err) {
           // Optional before first warmup run
+        }
+        try {
+          const digestText = await fetchRepoFileRaw("docs/autopilot_digest.json");
+          renderAutopilotDigest(JSON.parse(digestText));
+        } catch (_err) {
+          // Optional before first autopilot session
+        }
+        try {
+          const tasteText = await fetchRepoFileRaw("docs/taste_memory.json");
+          renderTasteMemory(JSON.parse(tasteText));
+        } catch (_err) {
+          // Optional before first Keep/Kill rating
         }
       }
 
@@ -3439,6 +4016,9 @@
               : false,
           reference_cluster_json: JSON.stringify(normalizedRefs),
           cluster_matchering_enabled: Boolean($("clusterMatcheringCheck").checked),
+          stemfx_transfer: Boolean($("stemfxTransferCheck").checked),
+          lavasr_vocal_restore: Boolean($("lavasrVocalCheck").checked),
+          allow_noncommercial_private_prep: Boolean($("noncommercialPrepCheck").checked),
           retake_at_sec: state.engine === "ace_music_v1_flash" ? retakeVal : "",
           pre_clean_vocals: Boolean($("preCleanVocalsCheck").checked),
           separation_mode: state.separationMode || "four_stem",
@@ -3659,14 +4239,621 @@
         }
       }
 
+      // --- Pass 6: Autopilot Session, Morning A&R Digest & Keep/Kill Taste Feedback ---
+      function renderAutopilotDigest(doc) {
+        if (!doc || typeof doc !== "object") return;
+        state.autopilotDigest = doc;
+        const badge = $("digestStatusBadge");
+        const st = String(doc.status || "ready");
+        badge.textContent = st;
+        badge.className = `micro-badge ${st === "completed" ? "ok" : st.startsWith("halted") || st === "failed" ? "warn" : "cyan"}`;
+
+        const spend = Number(doc.session_spend_usd || 0).toFixed(2);
+        const cap = Number(doc.session_budget_cap_usd || 1.5).toFixed(2);
+        const thresh = Number(doc.pass_score_threshold || 8.5).toFixed(1);
+        $("digestBudgetLine").textContent = `Session: $${spend} / $${cap} · Threshold ${thresh}/10`;
+
+        const list = $("digestWinnersList");
+        const winners = Array.isArray(doc.shortlist_winners) ? doc.shortlist_winners : [];
+        if (!winners.length) {
+          list.innerHTML =
+            '<div class="metric-sub" style="white-space:normal;">No Autopilot Shortlist winners recorded yet. Launch an Autopilot Session to generate &amp; shortlist club masters.</div>';
+          return;
+        }
+        list.innerHTML = "";
+        winners.forEach((w) => {
+          const item = document.createElement("div");
+          item.className = "digest-item";
+          const head = document.createElement("div");
+          head.className = "history-top";
+          const nameEl = document.createElement("strong");
+          nameEl.textContent = `${w.track_filename || w.filename || "winner"} (${Number(w.overall_score || 0).toFixed(2)}/10)`;
+          const genreBadge = document.createElement("span");
+          genreBadge.className = "micro-badge ok";
+          genreBadge.textContent = w.target_genre || doc.target_genre || "uk_garage";
+          head.appendChild(nameEl);
+          head.appendChild(genreBadge);
+          item.appendChild(head);
+
+          if (w.harsh_verdict) {
+            const note = document.createElement("div");
+            note.className = "metric-sub";
+            note.style.whiteSpace = "normal";
+            note.textContent = w.harsh_verdict;
+            item.appendChild(note);
+          }
+
+          const linksRow = document.createElement("div");
+          linksRow.className = "history-links";
+          if (w.shortlist_mp3_link) {
+            const a = document.createElement("a");
+            a.href = w.shortlist_mp3_link;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.textContent = "Shortlist MP3 ↗";
+            linksRow.appendChild(a);
+          }
+          if (w.shortlist_aiff_link) {
+            const a = document.createElement("a");
+            a.href = w.shortlist_aiff_link;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.textContent = "Shortlist AIFF ↗";
+            linksRow.appendChild(a);
+          }
+          if (linksRow.childElementCount > 0) item.appendChild(linksRow);
+
+          const btnRow = document.createElement("div");
+          btnRow.className = "taste-btn-row";
+          const keepBtn = document.createElement("button");
+          keepBtn.type = "button";
+          keepBtn.className = "btn btn-keep";
+          keepBtn.textContent = "👍 Keep";
+          keepBtn.addEventListener("click", () =>
+            dispatchTasteFeedback({
+              job_id: w.job_id || doc.session_id || "autopilot",
+              track_filename: w.track_filename || w.filename || "winner.wav",
+              verdict: "keep",
+              target_genre: w.target_genre || doc.target_genre || state.genre,
+              critic_score: w.overall_score != null ? String(w.overall_score) : "",
+              engine: w.engine || doc.engine || state.engine
+            })
+          );
+          const killBtn = document.createElement("button");
+          killBtn.type = "button";
+          killBtn.className = "btn btn-kill";
+          killBtn.textContent = "👎 Kill";
+          killBtn.addEventListener("click", () =>
+            dispatchTasteFeedback({
+              job_id: w.job_id || doc.session_id || "autopilot",
+              track_filename: w.track_filename || w.filename || "winner.wav",
+              verdict: "kill",
+              target_genre: w.target_genre || doc.target_genre || state.genre,
+              critic_score: w.overall_score != null ? String(w.overall_score) : "",
+              engine: w.engine || doc.engine || state.engine
+            })
+          );
+          btnRow.appendChild(keepBtn);
+          btnRow.appendChild(killBtn);
+          item.appendChild(btnRow);
+          list.appendChild(item);
+        });
+      }
+
+      function renderTasteMemory(doc) {
+        if (!doc || typeof doc !== "object") return;
+        state.tasteMemoryDoc = doc;
+        const entries = Array.isArray(doc.entries) ? doc.entries : [];
+        $("tasteCountBadge").textContent = `${entries.length} Keep/Kill`;
+        const list = $("tasteMemoryList");
+        if (!entries.length) {
+          list.innerHTML = '<div class="metric-sub">No producer Keep/Kill memory recorded yet.</div>';
+          return;
+        }
+        list.innerHTML = "";
+        entries.slice(0, 6).forEach((entry) => {
+          const row = document.createElement("div");
+          row.className = "history-item";
+          const top = document.createElement("div");
+          top.className = "history-top";
+          const title = document.createElement("strong");
+          title.textContent = `${entry.verdict === "keep" ? "👍 KEEP" : "👎 KILL"} · ${entry.track_filename || "track"}`;
+          const badge = document.createElement("span");
+          badge.className = `micro-badge ${entry.verdict === "keep" ? "ok" : "err"}`;
+          badge.textContent = entry.target_genre || "—";
+          top.appendChild(title);
+          top.appendChild(badge);
+          row.appendChild(top);
+          if (entry.notes) {
+            const n = document.createElement("div");
+            n.className = "metric-sub";
+            n.textContent = entry.notes;
+            row.appendChild(n);
+          }
+          list.appendChild(row);
+        });
+      }
+
+      async function dispatchTasteFeedback(payload) {
+        const repo = getRepo();
+        const pat = getPat();
+        if (!repo || !pat) {
+          $("settingsDrawer").classList.add("open");
+          showToast("Save your GitHub Repo & Fine-Grained PAT in Settings to record Keep/Kill taste feedback.", "err");
+          return;
+        }
+        const notes = ($("tasteQuickNoteInput").value || "").trim();
+        const tasteJob = {
+          job_id: payload.job_id || "manual",
+          track_filename: payload.track_filename || "unknown.wav",
+          verdict: payload.verdict,
+          target_genre: payload.target_genre || state.genre,
+          critic_score: payload.critic_score || "",
+          notes,
+          engine: payload.engine || state.engine,
+          remix_strength: String(Number(state.remixStrength).toFixed(2)),
+          creative_prompt: ($("creativePromptInput").value || "").trim(),
+          tags: ""
+        };
+        try {
+          const res = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
+            method: "POST",
+            headers: { ...buildHeaders(false), "Content-Type": "application/json" },
+            body: JSON.stringify({
+              event_type: "audio-swarm-taste-feedback",
+              client_payload: { job: tasteJob }
+            })
+          });
+          if (!res.ok) throw new Error(`GitHub API ${res.status}`);
+          showToast(
+            `Recorded ${tasteJob.verdict === "keep" ? "👍 Keep" : "👎 Kill"} for ${tasteJob.track_filename} via audio-swarm-taste-feedback.`,
+            "ok"
+          );
+          $("tasteQuickNoteInput").value = "";
+        } catch (err) {
+          showToast(`Taste feedback dispatch failed: ${err.message}`, "err");
+        }
+      }
+
+      async function launchAutopilotSession() {
+        hideToast();
+        const repo = getRepo();
+        const pat = getPat();
+        if (!repo || !pat) {
+          $("settingsDrawer").classList.add("open");
+          showToast("Open Settings and save your GitHub Repo & Fine-Grained PAT first.", "err");
+          return;
+        }
+        if (!$("rightsToggle").checked) {
+          showToast("Rights attestation must be confirmed before launching an Autopilot Session.", "err");
+          return;
+        }
+        const filename = ($("filenameInput").value || "").trim();
+        if (!filename) {
+          showToast("Select or enter a main track filename in Google Drive /Input first.", "err");
+          return;
+        }
+        const autopilotJob = {
+          original_filename: filename,
+          target_genre: state.genre,
+          engine: state.engine === "stem_lab_roformer" || state.engine === "stable_audio_3_inpaint"
+            ? "ace_step_15_xl"
+            : state.engine,
+          target_tracks: String(Math.max(1, Math.min(3, Number($("autopilotTargetTracksInput").value || 2)))),
+          max_attempts: String(Math.max(1, Math.min(5, Number($("autopilotMaxAttemptsInput").value || 4)))),
+          pass_score_threshold: String(Number($("autopilotPassScoreInput").value || 8.5).toFixed(1)),
+          session_budget_cap_usd: String(Number($("autopilotBudgetCapInput").value || 1.5).toFixed(2)),
+          creative_prompt: ($("creativePromptInput").value || "").trim(),
+          strict_neural: Boolean($("strictNeuralToggle").checked),
+          rights_attestation_confirmed: true,
+          is_private_unreleased: Boolean($("privateToggle").checked),
+          extra_options_json: JSON.stringify({
+            reference_cluster_json: JSON.stringify(getNormalizedClusterRefs()),
+            load_palette_id: state.loadedPaletteId || "",
+            lora_adapter_name: ($("loraAdapterInput").value || "").trim(),
+            lora_scale: Number(state.loraScale),
+            pre_clean_vocals: Boolean($("preCleanVocalsCheck").checked),
+            stemfx_transfer: Boolean($("stemfxTransferCheck").checked),
+            lavasr_vocal_restore: Boolean($("lavasrVocalCheck").checked),
+            allow_noncommercial_private_prep: Boolean($("noncommercialPrepCheck").checked)
+          })
+        };
+
+        const btn = $("launchAutopilotBtn");
+        btn.disabled = true;
+        btn.textContent = "Dispatching Autopilot Session...";
+        try {
+          const res = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
+            method: "POST",
+            headers: { ...buildHeaders(false), "Content-Type": "application/json" },
+            body: JSON.stringify({
+              event_type: "audio-swarm-autopilot",
+              client_payload: { job: autopilotJob }
+            })
+          });
+          if (!res.ok) throw new Error(`GitHub API ${res.status}`);
+          showToast(
+            `Dispatched Autopilot Session (${autopilotJob.target_tracks} tracks · ${autopilotJob.max_attempts} attempts · cap $${autopilotJob.session_budget_cap_usd}).`,
+            "ok"
+          );
+        } catch (err) {
+          showToast(`Autopilot dispatch failed: ${err.message}`, "err");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "Launch Autopilot Session";
+        }
+      }
+
+      // --- Milestone 3: Silent Radar & Research (5-Min Cloudflare D1 Edge + SSE Chat) ---
+      function getRadarUrl() {
+        return ($("radarUrlInput").value || "").trim().replace(/\/+$/, "");
+      }
+
+      function getRadarPassphrase() {
+        return ($("radarPassInput").value || "").trim();
+      }
+
+      async function authenticateRadarWorker() {
+        const baseUrl = getRadarUrl();
+        const passphrase = getRadarPassphrase();
+        if (!baseUrl) {
+          $("settingsDrawer").classList.add("open");
+          showToast("Enter your Silent Radar Worker URL in Settings first.", "err");
+          return false;
+        }
+        localStorage.setItem("cas_radar_url", baseUrl);
+        if (passphrase) {
+          localStorage.setItem("cas_radar_pass", passphrase);
+        }
+        if (!passphrase) {
+          await loadRadarTelemetry();
+          showToast("Saved Radar Worker URL (read-only D1 mode). Enter passphrase for Chat & Audit.", "info");
+          return false;
+        }
+        try {
+          const res = await fetch(`${baseUrl}/api/radar/auth`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ passphrase })
+          });
+          if (!res.ok) {
+            const errTxt = await res.text();
+            throw new Error(`Auth HTTP ${res.status}: ${errTxt}`);
+          }
+          const data = await res.json();
+          state.radarJwt = data.token || "";
+          if (state.radarJwt) {
+            sessionStorage.setItem("cas_radar_jwt", state.radarJwt);
+          }
+          showToast("Connected to Silent Radar Worker (7-day HS256 JWT active).", "ok");
+          await loadRadarTelemetry();
+          return true;
+        } catch (err) {
+          showToast(`Radar auth failed: ${err.message}`, "err");
+          return false;
+        }
+      }
+
+      function renderRadarLeaderboard() {
+        const tbody = $("radarLeaderboardBody");
+        if (!tbody) return;
+        const filtered = state.radarModels.filter(
+          (m) => state.radarCategory === "ALL" || m.category === state.radarCategory
+        );
+        tbody.innerHTML = "";
+        if (!filtered.length) {
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+          td.colSpan = 7;
+          td.textContent = "No models tracked in this category yet.";
+          tr.appendChild(td);
+          tbody.appendChild(tr);
+          return;
+        }
+
+        filtered.forEach((m) => {
+          const tr = document.createElement("tr");
+
+          const th = document.createElement("th");
+          th.scope = "row";
+          const link = document.createElement("a");
+          link.href = m.source_url || "#";
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = m.model_name || m.entity_id;
+          const orgSub = document.createElement("div");
+          orgSub.className = "drive-file-meta";
+          orgSub.textContent = m.org_or_author || "";
+          th.appendChild(link);
+          th.appendChild(orgSub);
+          tr.appendChild(th);
+
+          const tdCat = document.createElement("td");
+          tdCat.textContent = m.category || "—";
+          tr.appendChild(tdCat);
+
+          const tdRank = document.createElement("td");
+          const rankDelta = Number(m.rank_delta || 0);
+          tdRank.innerHTML = `#${Number(m.rank_current || 1)}${rankDelta > 0 ? ` <span class="radar-delta-up">▲ +${rankDelta}</span>` : ""}`;
+          tr.appendChild(tdRank);
+
+          const tdScore = document.createElement("td");
+          tdScore.style.fontFamily = "var(--font-mono)";
+          tdScore.style.fontWeight = "700";
+          tdScore.textContent = Number(m.composite_score || 0).toFixed(2);
+          tr.appendChild(tdScore);
+
+          const tdStatus = document.createElement("td");
+          const badgeRow = document.createElement("div");
+          badgeRow.className = "radar-badge-row";
+          if (m.upgrade_triggered || m.status_badge === "UPGRADE_TRIGGER") {
+            const b = document.createElement("span");
+            b.className = "micro-badge ok";
+            b.textContent = "UPGRADE TRIGGER";
+            badgeRow.appendChild(b);
+          }
+          if (m.is_silent_weight) {
+            const b = document.createElement("span");
+            b.className = "micro-badge cyan";
+            b.textContent = "NEW SILENT";
+            badgeRow.appendChild(b);
+          }
+          if (m.is_noncommercial || String(m.license || "").toLowerCase().includes("cc-by-nc")) {
+            const b = document.createElement("span");
+            b.className = "micro-badge warn";
+            b.textContent = "CC-BY-NC · PRIVATE PREP";
+            badgeRow.appendChild(b);
+          } else {
+            const b = document.createElement("span");
+            b.className = "micro-badge";
+            b.textContent = m.license || "Unknown";
+            badgeRow.appendChild(b);
+          }
+          tdStatus.appendChild(badgeRow);
+          tr.appendChild(tdStatus);
+
+          const tdFit = document.createElement("td");
+          tdFit.style.fontFamily = "var(--font-mono)";
+          const srKhz = m.sample_rate_hz ? `${(Number(m.sample_rate_hz) / 1000).toFixed(1)}k` : "—";
+          tdFit.textContent = `L4:${Number(m.l4_fit_score || 0)} · ${srKhz}`;
+          tr.appendChild(tdFit);
+
+          const tdAct = document.createElement("td");
+          const auditBtn = document.createElement("button");
+          auditBtn.type = "button";
+          auditBtn.className = "btn";
+          auditBtn.style.padding = "4px 8px";
+          auditBtn.style.fontSize = "0.72rem";
+          auditBtn.textContent = "Audit";
+          auditBtn.addEventListener("click", () => {
+            $("radarAuditUrlInput").value = m.source_url || m.entity_id;
+            runRadarPasteAudit();
+          });
+          tdAct.appendChild(auditBtn);
+          tr.appendChild(tdAct);
+
+          tbody.appendChild(tr);
+        });
+      }
+
+      function renderRadarDiffs() {
+        const list = $("radarDiffList");
+        if (!list) return;
+        const events = Array.isArray(state.radarDiffs) ? state.radarDiffs : [];
+        $("radarDiffCountBadge").textContent = `${events.length} event${events.length === 1 ? "" : "s"}`;
+        if (!events.length) {
+          list.innerHTML =
+            '<div class="metric-sub">No 5-minute diff events recorded yet. Configure Radar Worker URL in Settings for live cron diffs.</div>';
+          return;
+        }
+        list.innerHTML = "";
+        events.slice(0, 25).forEach((ev) => {
+          const row = document.createElement("div");
+          row.className = "radar-diff-item";
+          const top = document.createElement("div");
+          top.className = "history-top";
+          const sevCls =
+            ev.severity === "S3_UPGRADE_TRIGGER"
+              ? "ok"
+              : ev.severity === "S2_ALERT"
+                ? "warn"
+                : "cyan";
+          const left = document.createElement("span");
+          left.innerHTML = `<span class="micro-badge ${sevCls}">${ev.severity || "S0_SIGNAL"}</span> <strong>${ev.category || "—"}</strong>`;
+          const ts = document.createElement("span");
+          ts.className = "drive-file-meta";
+          ts.textContent = ev.tick_utc || "";
+          top.appendChild(left);
+          top.appendChild(ts);
+          const body = document.createElement("div");
+          body.className = "metric-sub";
+          body.style.whiteSpace = "normal";
+          body.style.marginTop = "4px";
+          body.textContent = ev.summary || ev.model_name || "";
+          row.appendChild(top);
+          row.appendChild(body);
+          list.appendChild(row);
+        });
+      }
+
+      async function loadRadarTelemetry() {
+        const baseUrl = getRadarUrl();
+        if (!baseUrl) {
+          state.radarModels = RADAR_BASELINE_PREVIEW.slice();
+          renderRadarLeaderboard();
+          renderRadarDiffs();
+          return;
+        }
+        try {
+          const [healthRes, lbRes, diffRes] = await Promise.all([
+            fetch(`${baseUrl}/api/radar/health`, { cache: "no-store" }),
+            fetch(`${baseUrl}/api/radar/leaderboard`, { cache: "no-store" }),
+            fetch(`${baseUrl}/api/radar/diffs?limit=30`, { cache: "no-store" })
+          ]);
+          if (healthRes.ok) {
+            const h = await healthRes.json();
+            const b = h.daily_budget || {};
+            $("radarStatusBadge").textContent = "Live D1 Edge · 0 Neon Read Wakeups";
+            $("radarStatusBadge").className = "micro-badge ok";
+            $("radarBudgetBadge").textContent =
+              `Flex Budget: $${Number(b.spent_usd || 0).toFixed(3)} / $${Number(b.hard_cap_usd || 2).toFixed(2)}/day`;
+          }
+          if (lbRes.ok) {
+            const lb = await lbRes.json();
+            if (Array.isArray(lb.models) && lb.models.length > 0) {
+              state.radarModels = lb.models;
+            }
+          }
+          if (diffRes.ok) {
+            const df = await diffRes.json();
+            state.radarDiffs = Array.isArray(df.events) ? df.events : [];
+          }
+          $("radarRefreshInfo").textContent = `Synced ${new Date().toISOString().slice(11, 16)}Z`;
+          renderRadarLeaderboard();
+          renderRadarDiffs();
+        } catch (err) {
+          $("radarStatusBadge").textContent = `Radar offline (${err.message})`;
+          $("radarStatusBadge").className = "micro-badge warn";
+          renderRadarLeaderboard();
+        }
+      }
+
+      async function ensureRadarJwt() {
+        if (state.radarJwt) return state.radarJwt;
+        const stored = sessionStorage.getItem("cas_radar_jwt") || "";
+        if (stored) {
+          state.radarJwt = stored;
+          return stored;
+        }
+        const ok = await authenticateRadarWorker();
+        return ok ? state.radarJwt : "";
+      }
+
+      async function runRadarPasteAudit() {
+        const baseUrl = getRadarUrl();
+        const target = ($("radarAuditUrlInput").value || "").trim();
+        if (!target) {
+          showToast("Paste a Hugging Face, GitHub, arXiv, or X URL to audit.", "err");
+          return;
+        }
+        if (!baseUrl) {
+          $("settingsDrawer").classList.add("open");
+          showToast("Configure your Silent Radar Worker URL & Passphrase in Settings first.", "err");
+          return;
+        }
+        const jwt = await ensureRadarJwt();
+        if (!jwt) return;
+
+        $("radarAuditStatus").textContent = `Queuing Gemini 4 Neon Flex xhigh audit for ${target}...`;
+        try {
+          const res = await fetch(`${baseUrl}/api/radar/dive`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${jwt}`
+            },
+            body: JSON.stringify({ target })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+          $("radarAuditStatus").textContent = `Queued Workflow ${data.workflow_id} (${data.entity_id}).`;
+          showToast(`Queued Extra High audit for ${data.entity_id}.`, "ok");
+          loadRadarTelemetry();
+        } catch (err) {
+          $("radarAuditStatus").textContent = `Audit error: ${err.message}`;
+          showToast(`Audit failed: ${err.message}`, "err");
+        }
+      }
+
+      function appendRadarChatBubble(role, text) {
+        const log = $("radarChatLog");
+        const div = document.createElement("div");
+        div.className = `radar-chat-msg ${role}`;
+        div.textContent = text;
+        log.appendChild(div);
+        log.scrollTop = log.scrollHeight;
+        return div;
+      }
+
+      async function sendRadarResearchChat() {
+        const baseUrl = getRadarUrl();
+        const message = ($("radarChatInput").value || "").trim();
+        if (!message) return;
+        if (!baseUrl) {
+          $("settingsDrawer").classList.add("open");
+          showToast("Configure Silent Radar Worker URL & Passphrase in Settings first.", "err");
+          return;
+        }
+        const jwt = await ensureRadarJwt();
+        if (!jwt) return;
+
+        $("radarChatInput").value = "";
+        appendRadarChatBubble("user", `[${state.radarChatMode === "xhigh" ? "Extra High" : "High"}] ${message}`);
+        const replyEl = appendRadarChatBubble("assistant", "Streaming Gemini 4 Neon response...");
+
+        try {
+          const res = await fetch(`${baseUrl}/api/radar/chat/stream`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${jwt}`
+            },
+            body: JSON.stringify({
+              message,
+              session_id: state.radarSessionId,
+              mode: state.radarChatMode
+            })
+          });
+          if (!res.ok || !res.body) {
+            const errTxt = await res.text();
+            throw new Error(`HTTP ${res.status}: ${errTxt}`);
+          }
+
+          replyEl.textContent = "";
+          const reader = res.body.getReader();
+          const dec = new TextDecoder();
+          let buffer = "";
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += dec.decode(value, { stream: true });
+            const blocks = buffer.split("\n\n");
+            buffer = blocks.pop() || "";
+            blocks.forEach((blk) => {
+              const dataLine = blk.split("\n").find((ln) => ln.startsWith("data:"));
+              if (!dataLine) return;
+              try {
+                const payload = JSON.parse(dataLine.slice(5).trim());
+                if (payload.text) {
+                  replyEl.textContent += payload.text;
+                  $("radarChatLog").scrollTop = $("radarChatLog").scrollHeight;
+                }
+              } catch (_err) {
+                // Ignore non-JSON SSE control frames
+              }
+            });
+          }
+          if (!replyEl.textContent) {
+            replyEl.textContent = "Completed.";
+          }
+        } catch (err) {
+          replyEl.textContent = `Research chat error: ${err.message}`;
+        }
+      }
+
       window.addEventListener("DOMContentLoaded", () => {
         $("repoInput").value = localStorage.getItem("cas_repo") || DEFAULT_REPO;
         $("patInput").value = localStorage.getItem("cas_pat") || "";
         $("gdriveClientIdInput").value = localStorage.getItem("cas_gdrive_client_id") || "";
+        $("radarUrlInput").value = localStorage.getItem("cas_radar_url") || "";
+        $("radarPassInput").value = localStorage.getItem("cas_radar_pass") || "";
+        state.radarJwt = sessionStorage.getItem("cas_radar_jwt") || "";
         updateConnectionBadge();
         updateDrivePill();
         renderStrudelModal();
         renderClusterRefChips();
+        renderRadarLeaderboard();
+        renderRadarDiffs();
         setMode("remix");
         setGenre("uk_garage");
 
@@ -3677,24 +4864,32 @@
           localStorage.setItem("cas_repo", getRepo());
           localStorage.setItem("cas_pat", getPat());
           localStorage.setItem("cas_gdrive_client_id", getGdriveClientId());
+          localStorage.setItem("cas_radar_url", getRadarUrl());
+          localStorage.setItem("cas_radar_pass", getRadarPassphrase());
           updateConnectionBadge();
           $("settingsDrawer").classList.remove("open");
-          showToast("Connection & Google OAuth Client ID saved in browser localStorage only.", "ok");
+          showToast("Connection, Google OAuth Client ID & Radar settings saved in localStorage only.", "ok");
           loadTelemetryFiles();
+          loadRadarTelemetry();
           pollWorkflowRunsOnce();
         });
         $("clearCredsBtn").addEventListener("click", () => {
           localStorage.removeItem("cas_pat");
           localStorage.removeItem("cas_gdrive_client_id");
+          localStorage.removeItem("cas_radar_pass");
+          sessionStorage.removeItem("cas_radar_jwt");
           $("patInput").value = "";
           $("gdriveClientIdInput").value = "";
+          $("radarPassInput").value = "";
           state.driveAccessToken = "";
           state.driveTokenExpiresAt = 0;
+          state.radarJwt = "";
           updateConnectionBadge();
           updateDrivePill();
-          showToast("Cleared saved PAT and Google OAuth Client ID from this browser.", "info");
+          showToast("Cleared saved credentials from this browser.", "info");
         });
         $("connectDriveBtn").addEventListener("click", () => connectGoogleDrive());
+        $("connectRadarBtn").addEventListener("click", authenticateRadarWorker);
 
         // Main Track Upload & Dropzone
         const dropzone = $("mainDropzone");
@@ -3769,8 +4964,9 @@
         $("toastCloseBtn").addEventListener("click", hideToast);
         $("refreshBtn").addEventListener("click", () => {
           loadTelemetryFiles();
+          loadRadarTelemetry();
           pollWorkflowRunsOnce();
-          showToast("Synced latest Studio telemetry.", "info");
+          showToast("Synced latest Studio & Radar telemetry.", "info");
         });
 
         document.querySelectorAll(".mode-tab").forEach((btn) => {
@@ -3826,6 +5022,7 @@
         });
 
         $("launchBtn").addEventListener("click", launchCloudJob);
+        $("launchAutopilotBtn").addEventListener("click", launchAutopilotSession);
         $("addToBatchBtn").addEventListener("click", addCurrentJobToBatchQueue);
         $("runBatchBtn").addEventListener("click", runBatchQueue);
         $("clearBatchBtn").addEventListener("click", clearBatchQueue);
@@ -3834,7 +5031,54 @@
         $("loadBuildLogBtn").addEventListener("click", () => loadRawLog("BUILD_LOG.md"));
         $("loadRawRunsBtn").addEventListener("click", loadRawRuns);
 
+        // Quick Keep / Kill taste buttons for latest Studio master
+        const rateLatest = (verdict) => {
+          const doc = state.latestStatusDoc || {};
+          dispatchTasteFeedback({
+            job_id: doc.job_id || "latest",
+            track_filename: doc.original_filename || ($("filenameInput").value || "").trim() || "latest_master.wav",
+            verdict,
+            target_genre: doc.target_genre || state.genre,
+            critic_score:
+              doc.critic_gates && doc.critic_gates.composite_score != null
+                ? String((Number(doc.critic_gates.composite_score) * 10).toFixed(2))
+                : "",
+            engine: doc.engine_used || doc.engine_requested || state.engine
+          });
+        };
+        $("quickKeepBtn").addEventListener("click", () => rateLatest("keep"));
+        $("quickKillBtn").addEventListener("click", () => rateLatest("kill"));
+
+        // Silent Radar & Research interactions
+        document.querySelectorAll("#radarCategoryChips .chip").forEach((chip) => {
+          chip.addEventListener("click", () => {
+            state.radarCategory = chip.dataset.radarCat || "ALL";
+            document.querySelectorAll("#radarCategoryChips .chip").forEach((c) => {
+              c.classList.toggle("active", c.dataset.radarCat === state.radarCategory);
+            });
+            renderRadarLeaderboard();
+          });
+        });
+        $("refreshRadarBtn").addEventListener("click", loadRadarTelemetry);
+        $("radarAuditBtn").addEventListener("click", runRadarPasteAudit);
+        $("radarChatSendBtn").addEventListener("click", sendRadarResearchChat);
+        $("radarChatInput").addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            sendRadarResearchChat();
+          }
+        });
+        const setRadarChatMode = (mode) => {
+          state.radarChatMode = mode;
+          $("radarModeHighBtn").classList.toggle("active", mode === "high");
+          $("radarModeXhighBtn").classList.toggle("active", mode === "xhigh");
+        };
+        $("radarModeHighBtn").addEventListener("click", () => setRadarChatMode("high"));
+        $("radarModeXhighBtn").addEventListener("click", () => setRadarChatMode("xhigh"));
+
         loadTelemetryFiles();
+        loadRadarTelemetry();
+        state.radarTimer = setInterval(loadRadarTelemetry, 5 * 60 * 1000);
         if (getPat()) {
           pollWorkflowRunsOnce();
         }
