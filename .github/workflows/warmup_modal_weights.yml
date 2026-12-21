@@ -11,6 +11,7 @@ on:
         type: choice
         options:
           - roformer
+          - subroformer
           - ace_step_xl_turbo
           - ace_music_v1_flash
           - mrt3

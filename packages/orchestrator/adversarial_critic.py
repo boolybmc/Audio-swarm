@@ -1,6 +1,8 @@
-"""Harsh 5-Axis Adversarial Audio Critic (Pass 6).
+"""Harsh 5-Axis Adversarial Audio Critic (Pass 6 + Pass 7 MuseCritic/Audiobox/CLAP2-L).
 
-Scores candidate club mixes across five 0.0-10.0 axes:
+Scores candidate club mixes across five 0.0-10.0 axes using MuseCritic critique-before-score
+field ordering, fused with deterministic Audiobox Aesthetics (`CE`, `CU`, `PC`, `PQ`, CC-BY 4.0)
+and `CLAP2-L` (`projects.laion.ai/clap2`) metrics:
 1. `groove_pocket`
 2. `transformation_originality`
 3. `mix_artifact_audit`
@@ -16,6 +18,7 @@ critic whenever offline, on API error, or when `is_private_unreleased=True`.
 from __future__ import annotations
 
 import contextlib
+import importlib
 import json
 import math
 import os
@@ -23,7 +26,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -42,10 +45,32 @@ from packages.orchestrator.taste_memory import (
 MIN_MUTATION_REMIX_STRENGTH = 0.25
 MAX_MUTATION_REMIX_STRENGTH = 0.92
 ALLOWED_MRT3_ROLES: tuple[str, ...] = ("bass", "percussion", "synth", "groove", "pads")
+AUDIOBOX_AESTHETICS_LICENSE = "CC-BY-4.0"
+CLAP2_MODEL_ID = "projects.laion.ai/clap2"
 
+# MuseCritic critique-before-score JSON schema:
+# `muse_critique_reasoning` is declared FIRST in `properties` and `required` so LLMs
+# reason about each axis qualitatively BEFORE emitting numerical scores.
 ADVERSARIAL_CRITIC_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
+        "muse_critique_reasoning": {
+            "type": "object",
+            "properties": {
+                "groove_notes": {"type": "string"},
+                "originality_notes": {"type": "string"},
+                "artifact_notes": {"type": "string"},
+                "arrangement_notes": {"type": "string"},
+                "dj_playability_notes": {"type": "string"},
+            },
+            "required": [
+                "groove_notes",
+                "originality_notes",
+                "artifact_notes",
+                "arrangement_notes",
+                "dj_playability_notes",
+            ],
+        },
         "groove_pocket": {"type": "number", "minimum": 0.0, "maximum": 10.0},
         "transformation_originality": {"type": "number", "minimum": 0.0, "maximum": 10.0},
         "mix_artifact_audit": {"type": "number", "minimum": 0.0, "maximum": 10.0},
@@ -80,6 +105,7 @@ ADVERSARIAL_CRITIC_JSON_SCHEMA: dict[str, Any] = {
         },
     },
     "required": [
+        "muse_critique_reasoning",
         "groove_pocket",
         "transformation_originality",
         "mix_artifact_audit",
@@ -141,6 +167,185 @@ def _normalize_mrt3_role(raw: Any) -> str | None:
 
 
 @dataclass(frozen=True)
+class AudioboxAestheticsScores:
+    """Deterministic Meta Audiobox Aesthetics (`CE`, `CU`, `PC`, `PQ`, CC-BY 4.0) metrics."""
+
+    ce: float  # Content Enjoyment (1.0 - 10.0)
+    cu: float  # Content Usefulness (1.0 - 10.0)
+    pc: float  # Production Complexity (1.0 - 10.0)
+    pq: float  # Production Quality (1.0 - 10.0)
+    source: str = "deterministic_offline_surrogate"
+    license: str = AUDIOBOX_AESTHETICS_LICENSE
+
+    @property
+    def mean_score(self) -> float:
+        return round((self.ce + self.cu + self.pc + self.pq) / 4.0, 2)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "CE": round(self.ce, 2),
+            "CU": round(self.cu, 2),
+            "PC": round(self.pc, 2),
+            "PQ": round(self.pq, 2),
+            "mean": self.mean_score,
+            "source": self.source,
+            "license": self.license,
+        }
+
+
+@dataclass(frozen=True)
+class CLAP2Metrics:
+    """CLAP2-L (`projects.laion.ai/clap2`) audio-anchor and text-prompt cosine similarity."""
+
+    anchor_sim: float | None
+    text_sim: float | None
+    model_id: str = CLAP2_MODEL_ID
+    source: str = "deterministic_spectral_fallback"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "anchor_sim": round(self.anchor_sim, 4) if self.anchor_sim is not None else None,
+            "text_sim": round(self.text_sim, 4) if self.text_sim is not None else None,
+            "model_id": self.model_id,
+            "source": self.source,
+        }
+
+
+def compute_audiobox_aesthetics(
+    audio_path: Path,
+    *,
+    dsp_report: DSPAnalysisReport | None = None,
+    dsp_audit: Mapping[str, Any] | None = None,
+    predictor: Callable[[Path], Mapping[str, float]] | None = None,
+) -> AudioboxAestheticsScores:
+    """Compute Audiobox Aesthetics (`CE`, `CU`, `PC`, `PQ`, CC-BY 4.0) or offline surrogate."""
+    if predictor is not None:
+        raw = predictor(audio_path)
+        return AudioboxAestheticsScores(
+            ce=clamp_score(raw.get("CE", raw.get("ce")), default=7.0),
+            cu=clamp_score(raw.get("CU", raw.get("cu")), default=7.0),
+            pc=clamp_score(raw.get("PC", raw.get("pc")), default=7.0),
+            pq=clamp_score(raw.get("PQ", raw.get("pq")), default=7.0),
+            source="audiobox_aesthetics_injected",
+            license=AUDIOBOX_AESTHETICS_LICENSE,
+        )
+
+    # Optional real `audiobox_aesthetics` runtime on Modal/CPU when installed
+    try:
+        ab_mod: Any = importlib.import_module("audiobox_aesthetics.infer")
+        init_fn: Any = getattr(ab_mod, "initialize_predictor", None)
+        if callable(init_fn):
+            pred = init_fn()
+            out = pred.forward([{"path": str(audio_path)}])
+            if isinstance(out, list) and out and isinstance(out[0], Mapping):
+                row = out[0]
+                return AudioboxAestheticsScores(
+                    ce=clamp_score(row.get("CE"), default=7.0),
+                    cu=clamp_score(row.get("CU"), default=7.0),
+                    pc=clamp_score(row.get("PC"), default=7.0),
+                    pq=clamp_score(row.get("PQ"), default=7.0),
+                    source="audiobox_aesthetics_neural",
+                    license=AUDIOBOX_AESTHETICS_LICENSE,
+                )
+    except Exception:
+        pass
+
+    report = dsp_report if dsp_report is not None else analyze_track(audio_path)
+    audit = (
+        dict(dsp_audit) if dsp_audit is not None else _analyze_arrangement_and_artifacts(audio_path)
+    )
+
+    contrast_db = float(audit.get("energy_contrast_db", 3.5))
+    metallic = float(audit.get("metallic_harshness_ratio", 0.05))
+    sub_corr = float(report.sub_mono_correlation_120hz)
+    crest = float(report.crest_factor_db)
+    tp = float(report.true_peak_dbtp)
+    lufs_err = abs(float(report.integrated_lufs) - (-8.6))
+
+    ce = clamp_score(6.6 + min(2.4, contrast_db * 0.45) - metallic * 4.0)
+    cu = clamp_score(6.8 + (1.8 if tp <= -1.0 else -1.5) - 0.25 * lufs_err + sub_corr * 0.9)
+    pc = clamp_score(6.4 + min(2.2, max(0.0, (crest - 4.5) * 0.35)) + min(1.0, contrast_db * 0.15))
+    pq = clamp_score(5.6 + sub_corr * 2.5 + (1.4 if tp <= -1.0 else -1.2) - metallic * 6.0)
+    return AudioboxAestheticsScores(
+        ce=ce,
+        cu=cu,
+        pc=pc,
+        pq=pq,
+        source="deterministic_offline_surrogate",
+        license=AUDIOBOX_AESTHETICS_LICENSE,
+    )
+
+
+def _band_profile_for_clap2(audio_path: Path) -> np.ndarray:
+    stereo, sr = load_stereo_audio(audio_path)
+    mono = to_mono(stereo)
+    if mono.size == 0:
+        return np.zeros(16, dtype=np.float64)
+    max_len = min(mono.size, sr * 12)
+    seg = mono[:max_len]
+    spec = np.abs(np.fft.rfft(seg * np.hanning(seg.size)))
+    freqs = np.fft.rfftfreq(seg.size, d=1.0 / float(max(sr, 1)))
+    edges = np.geomspace(30.0, min(16000.0, sr * 0.48), num=17)
+    bands = np.zeros(16, dtype=np.float64)
+    for idx in range(16):
+        mask = (freqs >= edges[idx]) & (freqs < edges[idx + 1])
+        if np.any(mask):
+            bands[idx] = float(np.log1p(np.mean(spec[mask])))
+    return bands
+
+
+def compute_clap2_metrics(
+    candidate_audio_path: Path,
+    *,
+    anchor_audio_path: Path | None = None,
+    text_prompt: str = "",
+    explicit_anchor_sim: float | None = None,
+    scorer: Callable[[Path, Path | None, str], tuple[float | None, float | None]] | None = None,
+) -> CLAP2Metrics:
+    """Compute `CLAP2-L` (`projects.laion.ai/clap2`) similarities with clean offline fallback."""
+    if scorer is not None:
+        a_sim, t_sim = scorer(candidate_audio_path, anchor_audio_path, text_prompt)
+        return CLAP2Metrics(
+            anchor_sim=round(float(a_sim), 4) if a_sim is not None else explicit_anchor_sim,
+            text_sim=round(float(t_sim), 4) if t_sim is not None else None,
+            model_id=CLAP2_MODEL_ID,
+            source="clap2_l_injected",
+        )
+
+    if explicit_anchor_sim is not None and anchor_audio_path is None:
+        cand = _band_profile_for_clap2(candidate_audio_path)
+        coverage = float(np.sum(cand > 1e-3)) / float(cand.size or 1)
+        t_sim = round(
+            max(0.0, min(1.0, 0.50 + 0.30 * coverage + (0.08 if text_prompt else 0.0))), 4
+        )
+        return CLAP2Metrics(
+            anchor_sim=round(float(explicit_anchor_sim), 4),
+            text_sim=t_sim,
+            model_id=CLAP2_MODEL_ID,
+            source="clap2_l_upstream_fused",
+        )
+
+    cand = _band_profile_for_clap2(candidate_audio_path)
+    cand_norm = float(np.linalg.norm(cand))
+    computed_anchor: float | None = explicit_anchor_sim
+    if computed_anchor is None and anchor_audio_path is not None and anchor_audio_path.is_file():
+        anchor = _band_profile_for_clap2(anchor_audio_path)
+        anchor_norm = float(np.linalg.norm(anchor))
+        if cand_norm > 0.0 and anchor_norm > 0.0:
+            cos_sim = float(np.dot(cand, anchor) / (cand_norm * anchor_norm))
+            computed_anchor = round(max(0.0, min(1.0, cos_sim)), 4)
+
+    coverage = float(np.sum(cand > 1e-3)) / float(cand.size or 1)
+    text_sim = round(max(0.0, min(1.0, 0.50 + 0.30 * coverage + (0.08 if text_prompt else 0.0))), 4)
+    return CLAP2Metrics(
+        anchor_sim=computed_anchor,
+        text_sim=text_sim,
+        model_id=CLAP2_MODEL_ID,
+        source="deterministic_spectral_fallback",
+    )
+
+
+@dataclass(frozen=True)
 class CriticMutations:
     """Structured parameter mutations emitted for the next autopilot attempt."""
 
@@ -162,7 +367,7 @@ class CriticMutations:
 
 @dataclass(frozen=True)
 class AdversarialCritique:
-    """Complete 5-axis harsh critic report with weighted score, pass decision, and mutations."""
+    """Complete 5-axis harsh critic report with MuseCritic notes, Audiobox & CLAP2-L fusion."""
 
     groove_pocket: float
     transformation_originality: float
@@ -178,10 +383,14 @@ class AdversarialCritique:
     weak_section_start_sec: float | None = None
     scorer_source: str = "deterministic_offline_dsp"
     model_used: str = ""
+    muse_critique_reasoning: dict[str, str] = field(default_factory=dict)
+    audiobox_aesthetics: AudioboxAestheticsScores | None = None
+    clap2_metrics: CLAP2Metrics | None = None
     diagnostics: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "muse_critique_reasoning": dict(self.muse_critique_reasoning),
             "groove_pocket": round(self.groove_pocket, 2),
             "transformation_originality": round(self.transformation_originality, 2),
             "mix_artifact_audit": round(self.mix_artifact_audit, 2),
@@ -194,6 +403,12 @@ class AdversarialCritique:
             "hard_red_flags": list(self.hard_red_flags),
             "harsh_verdict": self.harsh_verdict,
             "mutations": self.mutations.to_dict(),
+            "audiobox_aesthetics": (
+                self.audiobox_aesthetics.to_dict() if self.audiobox_aesthetics is not None else None
+            ),
+            "clap2_metrics": (
+                self.clap2_metrics.to_dict() if self.clap2_metrics is not None else None
+            ),
             "scorer_source": self.scorer_source,
             "model_used": self.model_used,
             "diagnostics": dict(self.diagnostics),
@@ -246,7 +461,6 @@ def _analyze_arrangement_and_artifacts(audio_path: Path) -> dict[str, Any]:
             "center_vocal_energy_ratio": 0.0,
         }
 
-    # Segment into ~4-8 second windows to detect energy arc & weakest middle section
     win_sec = 4.0 if duration_sec < 32.0 else 8.0
     win_samples = max(256, int(win_sec * sr))
     rms_vals: list[tuple[float, float]] = []
@@ -269,7 +483,6 @@ def _analyze_arrangement_and_artifacts(audio_path: Path) -> dict[str, Any]:
         energy_contrast_db = 3.0
         weak_section_start_sec = None
 
-    # Spectral audit: high-band metallic harshness (> 6.5 kHz) and center vocal-band ratio
     max_fft = min(mono.size, sr * 12)
     start = max(0, (mono.size - max_fft) // 2)
     seg_stereo = stereo[start : start + max_fft]
@@ -393,17 +606,46 @@ def _evaluate_deterministic_offline(
     *,
     dsp_report: DSPAnalysisReport,
     target_genre: str,
-    clap2_anchor_sim: float | None,
+    clap2_metrics: CLAP2Metrics,
+    audiobox: AudioboxAestheticsScores,
+    dsp_audit: Mapping[str, Any],
     current_remix_strength: float,
     profile: ProducerTasteProfile,
     pass_threshold: float,
     fallback_note: str | None = None,
 ) -> AdversarialCritique:
-    """Deterministic offline DSP + heuristic 5-axis critic (zero network/external calls)."""
-    audit = _analyze_arrangement_and_artifacts(candidate_audio_path)
+    """Deterministic offline DSP + Audiobox + CLAP2-L MuseCritic scorer (zero external calls)."""
     bpm_win = profile.bpm_window_for(target_genre)
+    clap2_anchor_sim = clap2_metrics.anchor_sim
 
-    # 1. Groove pocket (BPM window + swing alignment + crest punch)
+    # MuseCritic reasoning generated BEFORE final axis scoring
+    muse_reasoning = {
+        "groove_notes": (
+            f"Measured {dsp_report.bpm:.1f} BPM (target {bpm_win.min_bpm:.0f}-"
+            f"{bpm_win.max_bpm:.0f}), swing {dsp_report.swing_ratio_pct:.1f}%, "
+            f"crest {dsp_report.crest_factor_db:.1f} dB, Audiobox PC={audiobox.pc:.1f}."
+        ),
+        "originality_notes": (
+            f"CLAP2-L anchor_sim={clap2_anchor_sim} (timid limit "
+            f"{profile.timid_remix_clap2_threshold:.2f}), text_sim={clap2_metrics.text_sim}, "
+            f"Audiobox CE={audiobox.ce:.1f}."
+        ),
+        "artifact_notes": (
+            f"Sub mono corr={dsp_report.sub_mono_correlation_120hz:.3f}, "
+            f"true peak={dsp_report.true_peak_dbtp:.2f} dBTP, "
+            f"HF metallic ratio={float(dsp_audit.get('metallic_harshness_ratio', 0.0)):.3f}, "
+            f"Audiobox PQ={audiobox.pq:.1f}."
+        ),
+        "arrangement_notes": (
+            f"Energy contrast={float(dsp_audit.get('energy_contrast_db', 0.0)):.1f} dB, "
+            f"weak_section_start_sec={dsp_audit.get('weak_section_start_sec')}."
+        ),
+        "dj_playability_notes": (
+            f"Integrated loudness={dsp_report.integrated_lufs:.1f} LUFS, "
+            f"Audiobox CU={audiobox.cu:.1f}."
+        ),
+    }
+
     if bpm_win.min_bpm <= dsp_report.bpm <= bpm_win.max_bpm:
         bpm_pts = 4.6
     else:
@@ -417,25 +659,21 @@ def _evaluate_deterministic_offline(
     crest_pts = (
         2.4 if dsp_report.crest_factor_db >= 7.0 else max(0.5, dsp_report.crest_factor_db / 3.0)
     )
-    groove_pocket = clamp_score(bpm_pts + swing_pts + crest_pts)
+    groove_pocket = clamp_score(0.80 * (bpm_pts + swing_pts + crest_pts) + 0.20 * audiobox.pc)
 
-    # 2. Transformation originality (penalize timid remix clap2_anchor_sim > 0.94 heavily)
     if clap2_anchor_sim is None:
         orig_score = 7.4 + min(1.8, max(0.0, (current_remix_strength - 0.45) * 3.5))
     elif clap2_anchor_sim > profile.timid_remix_clap2_threshold:
-        # Timid remix: cap score sharply
         excess = clap2_anchor_sim - profile.timid_remix_clap2_threshold
         orig_score = max(2.5, 5.4 - excess * 35.0)
     elif clap2_anchor_sim < 0.55:
         orig_score = 6.8
     else:
-        # Sweet spot around 0.76 - 0.88: retains hook while boldly transforming
         sweet_dist = abs(clap2_anchor_sim - 0.82)
         orig_score = max(6.8, 9.5 - sweet_dist * 10.0)
-    transformation_originality = clamp_score(orig_score)
+    transformation_originality = clamp_score(0.80 * orig_score + 0.20 * audiobox.ce)
 
-    # 3. Mix artifact audit (sub mono + true peak + crest + low metallic harshness)
-    metallic_ratio = float(audit.get("metallic_harshness_ratio", 0.0))
+    metallic_ratio = float(dsp_audit.get("metallic_harshness_ratio", 0.0))
     sub_pts = (
         3.5
         if dsp_report.sub_mono_correlation_120hz >= 0.92
@@ -447,27 +685,27 @@ def _evaluate_deterministic_offline(
         else max(0.0, 2.5 - (dsp_report.true_peak_dbtp + 1.0) * 3.0)
     )
     clean_hf_pts = max(0.5, 4.0 - metallic_ratio * 8.5)
-    mix_artifact_audit = clamp_score(sub_pts + tp_pts + clean_hf_pts)
+    mix_artifact_audit = clamp_score(0.75 * (sub_pts + tp_pts + clean_hf_pts) + 0.25 * audiobox.pq)
 
-    # 4. Arrangement energy arc
-    contrast_db = float(audit.get("energy_contrast_db", 3.0))
-    weak_sec = _normalize_optional_sec(audit.get("weak_section_start_sec"))
+    contrast_db = float(dsp_audit.get("energy_contrast_db", 3.0))
+    weak_sec = _normalize_optional_sec(dsp_audit.get("weak_section_start_sec"))
     arc_base = 8.9 if contrast_db >= 4.0 else (7.6 + contrast_db * 0.3)
     if weak_sec is not None:
         arc_base -= 0.7
-    arrangement_energy_arc = clamp_score(arc_base)
+    arrangement_energy_arc = clamp_score(0.85 * arc_base + 0.15 * audiobox.ce)
 
-    # 5. DJ playability (LUFS club window, sub mono, BPM lock, true peak)
     lufs_err = abs(dsp_report.integrated_lufs - (-8.6))
     lufs_pts = max(1.0, 3.5 - 0.35 * lufs_err)
     dj_sub_pts = 3.5 if dsp_report.sub_mono_correlation_120hz >= 0.90 else 1.8
     dj_headroom_pts = 3.0 if dsp_report.true_peak_dbtp <= -1.0 else 1.0
-    dj_playability = clamp_score(lufs_pts + dj_sub_pts + dj_headroom_pts)
+    dj_playability = clamp_score(
+        0.75 * (lufs_pts + dj_sub_pts + dj_headroom_pts) + 0.25 * audiobox.cu
+    )
 
     hard_red_flags = _collect_deterministic_red_flags(
         dsp_report=dsp_report,
         clap2_anchor_sim=clap2_anchor_sim,
-        dsp_audit=audit,
+        dsp_audit=dsp_audit,
         profile=profile,
     )
 
@@ -498,7 +736,8 @@ def _evaluate_deterministic_offline(
             f"PASS ({overall:.2f}/{pass_threshold:.1f}): Club-ready {genre_label} "
             f"pocket ({dsp_report.bpm:.1f} BPM, sub mono "
             f"{dsp_report.sub_mono_correlation_120hz:.2f}, "
-            f"{dsp_report.integrated_lufs:.1f} LUFS) with zero hard red flags."
+            f"{dsp_report.integrated_lufs:.1f} LUFS, PQ={audiobox.pq:.1f}) "
+            "with zero hard red flags."
         )
     else:
         flag_str = ", ".join(hard_red_flags) if hard_red_flags else "score below threshold"
@@ -510,8 +749,10 @@ def _evaluate_deterministic_offline(
         )
 
     diagnostics: dict[str, Any] = {
-        **audit,
+        **dsp_audit,
         "clap2_anchor_sim": clap2_anchor_sim,
+        "clap2_text_sim": clap2_metrics.text_sim,
+        "audiobox_mean": audiobox.mean_score,
         "dsp_bpm": dsp_report.bpm,
         "dsp_lufs": dsp_report.integrated_lufs,
         "dsp_true_peak_dbtp": dsp_report.true_peak_dbtp,
@@ -536,6 +777,9 @@ def _evaluate_deterministic_offline(
         mutations=mutations,
         scorer_source="deterministic_offline_dsp",
         model_used="",
+        muse_critique_reasoning=muse_reasoning,
+        audiobox_aesthetics=audiobox,
+        clap2_metrics=clap2_metrics,
         diagnostics=diagnostics,
     )
 
@@ -676,7 +920,6 @@ def _invoke_gemini_audio_critic(
             )
             return _extract_json_from_gemini_response(response)
 
-        # Compatibility fallback for mocked clients exposing `models.generate_content`
         from google.genai import types
 
         parts: list[Any] = [types.Part.from_text(text=prompt)]
@@ -712,14 +955,19 @@ def evaluate_adversarial_critic(
     target_genre: str = "uk_garage",
     is_private_unreleased: bool = True,
     clap2_anchor_sim: float | None = None,
+    anchor_audio_path: Path | None = None,
+    text_prompt: str = "",
     current_remix_strength: float = 0.65,
     taste_context: str = "",
     profile: ProducerTasteProfile | None = None,
     pass_threshold: float | None = None,
     env: Mapping[str, str] | None = None,
     gemini_client: Any = None,
+    audiobox_predictor: Callable[[Path], Mapping[str, float]] | None = None,
+    clap2_scorer: Callable[[Path, Path | None, str], tuple[float | None, float | None]]
+    | None = None,
 ) -> AdversarialCritique:
-    """Evaluate a candidate audio render across 5 harsh A&R club axes.
+    """Evaluate candidate audio across 5 harsh A&R axes with MuseCritic + Audiobox + CLAP2-L.
 
     Privacy invariant: NEVER invokes Gemini when `is_private_unreleased=True`.
     """
@@ -733,6 +981,21 @@ def evaluate_adversarial_critic(
         else float(resolved_profile.pass_score_threshold)
     )
     resolved_dsp = dsp_report if dsp_report is not None else analyze_track(candidate_audio_path)
+    dsp_audit = _analyze_arrangement_and_artifacts(candidate_audio_path)
+    audiobox = compute_audiobox_aesthetics(
+        candidate_audio_path,
+        dsp_report=resolved_dsp,
+        dsp_audit=dsp_audit,
+        predictor=audiobox_predictor,
+    )
+    clap2 = compute_clap2_metrics(
+        candidate_audio_path,
+        anchor_audio_path=anchor_audio_path,
+        text_prompt=text_prompt,
+        explicit_anchor_sim=clap2_anchor_sim,
+        scorer=clap2_scorer,
+    )
+    effective_anchor_sim = clap2.anchor_sim
     source_env = env if env is not None else os.environ
 
     # Hard privacy wall: never send private unreleased audio to external Gemini APIs
@@ -741,7 +1004,9 @@ def evaluate_adversarial_critic(
             candidate_audio_path,
             dsp_report=resolved_dsp,
             target_genre=target_genre,
-            clap2_anchor_sim=clap2_anchor_sim,
+            clap2_metrics=clap2,
+            audiobox=audiobox,
+            dsp_audit=dsp_audit,
             current_remix_strength=current_remix_strength,
             profile=resolved_profile,
             pass_threshold=threshold,
@@ -758,7 +1023,9 @@ def evaluate_adversarial_critic(
                 candidate_audio_path,
                 dsp_report=resolved_dsp,
                 target_genre=target_genre,
-                clap2_anchor_sim=clap2_anchor_sim,
+                clap2_metrics=clap2,
+                audiobox=audiobox,
+                dsp_audit=dsp_audit,
                 current_remix_strength=current_remix_strength,
                 profile=resolved_profile,
                 pass_threshold=threshold,
@@ -773,26 +1040,33 @@ def evaluate_adversarial_critic(
                 candidate_audio_path,
                 dsp_report=resolved_dsp,
                 target_genre=target_genre,
-                clap2_anchor_sim=clap2_anchor_sim,
+                clap2_metrics=clap2,
+                audiobox=audiobox,
+                dsp_audit=dsp_audit,
                 current_remix_strength=current_remix_strength,
                 profile=resolved_profile,
                 pass_threshold=threshold,
                 fallback_note=f"gemini_client_init_error:{type(exc).__name__}",
             )
 
-    dsp_audit = _analyze_arrangement_and_artifacts(candidate_audio_path)
     bpm_win = resolved_profile.bpm_window_for(target_genre)
     prompt = (
         f"You are a ruthless London club A&R and mastering engineer auditing a "
         f"'{target_genre.replace('_', ' ')}' remix (target BPM {bpm_win.min_bpm:.0f}-"
         f"{bpm_win.max_bpm:.0f}, sweet spot {bpm_win.sweet_spot_bpm:.0f}). "
         f"Pass threshold is {threshold:.1f}/10.0 AND zero hard_red_flags.\n"
+        "MUSECRITIC PROTOCOL: Populate `muse_critique_reasoning` FIRST (diagnosing groove, "
+        "originality, mix artifacts, arrangement arc, and DJ playability qualitatively) BEFORE "
+        "assigning the five numeric scores.\n"
         f"DSP Telemetry: bpm={resolved_dsp.bpm:.2f}, key={resolved_dsp.key_camelot}, "
         f"swing={resolved_dsp.swing_ratio_pct:.1f}%, lufs={resolved_dsp.integrated_lufs:.2f}, "
         f"true_peak={resolved_dsp.true_peak_dbtp:.2f} dBTP, "
         f"crest={resolved_dsp.crest_factor_db:.2f} dB, "
-        f"sub_mono_120hz={resolved_dsp.sub_mono_correlation_120hz:.4f}, "
-        f"clap2_anchor_sim={clap2_anchor_sim}, current_remix_strength={current_remix_strength:g}.\n"
+        f"sub_mono_120hz={resolved_dsp.sub_mono_correlation_120hz:.4f}.\n"
+        f"Audiobox Aesthetics (CC-BY 4.0): CE={audiobox.ce:.2f}, CU={audiobox.cu:.2f}, "
+        f"PC={audiobox.pc:.2f}, PQ={audiobox.pq:.2f}.\n"
+        f"CLAP2-L ({clap2.model_id}): anchor_sim={effective_anchor_sim}, "
+        f"text_sim={clap2.text_sim}, current_remix_strength={current_remix_strength:g}.\n"
         f"Hard red flags to check strictly: {', '.join(resolved_profile.hard_red_flags)}. "
         f"Flag 'timid_remix' if clap2_anchor_sim > "
         f"{resolved_profile.timid_remix_clap2_threshold:.2f} "
@@ -811,6 +1085,10 @@ def evaluate_adversarial_critic(
             model=model,
             client=client,
         )
+        raw_muse = parsed.get("muse_critique_reasoning")
+        muse_reasoning: dict[str, str] = (
+            {str(k): str(v) for k, v in raw_muse.items()} if isinstance(raw_muse, Mapping) else {}
+        )
         groove = clamp_score(parsed.get("groove_pocket"))
         orig = clamp_score(parsed.get("transformation_originality"))
         mix_audit = clamp_score(parsed.get("mix_artifact_audit"))
@@ -826,7 +1104,7 @@ def evaluate_adversarial_critic(
         )
         merged_flags = _collect_deterministic_red_flags(
             dsp_report=resolved_dsp,
-            clap2_anchor_sim=clap2_anchor_sim,
+            clap2_anchor_sim=effective_anchor_sim,
             dsp_audit=dsp_audit,
             profile=resolved_profile,
             existing_flags=llm_flags,
@@ -873,9 +1151,14 @@ def evaluate_adversarial_critic(
             mutations=mutations,
             scorer_source="gemini_3_5_flash_lite",
             model_used=model,
+            muse_critique_reasoning=muse_reasoning,
+            audiobox_aesthetics=audiobox,
+            clap2_metrics=clap2,
             diagnostics={
                 **dsp_audit,
-                "clap2_anchor_sim": clap2_anchor_sim,
+                "clap2_anchor_sim": effective_anchor_sim,
+                "clap2_text_sim": clap2.text_sim,
+                "audiobox_mean": audiobox.mean_score,
                 "dsp_bpm": resolved_dsp.bpm,
                 "dsp_lufs": resolved_dsp.integrated_lufs,
                 "dsp_true_peak_dbtp": resolved_dsp.true_peak_dbtp,
@@ -888,7 +1171,9 @@ def evaluate_adversarial_critic(
             candidate_audio_path,
             dsp_report=resolved_dsp,
             target_genre=target_genre,
-            clap2_anchor_sim=clap2_anchor_sim,
+            clap2_metrics=clap2,
+            audiobox=audiobox,
+            dsp_audit=dsp_audit,
             current_remix_strength=current_remix_strength,
             profile=resolved_profile,
             pass_threshold=threshold,

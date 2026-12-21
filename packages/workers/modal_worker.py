@@ -57,24 +57,48 @@ MODAL_DEFAULT_TIMEOUT_SEC = 600
 MODAL_STARTUP_TIMEOUT_SEC = 300
 MODAL_COLD_WEIGHT_INIT_BUDGET_SEC = 90.0
 MODAL_FFMPEG_TIMEOUT_SEC = 60
+MODAL_STEMFX_FUNCTION_NAME = "apply_stemfx_transfer"
+MODAL_LAVASR_FUNCTION_NAME = "restore_vocal_stem_lavasr"
 MODAL_SEPARATION_MODES: tuple[str, ...] = (
     "vocals_inst",
     "four_stem",
     "dereverb_clean_inst",
+    "subroformer_4stem_48k",
 )
 MODAL_ROFORMER_VOCAL_CKPT = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
 MODAL_ROFORMER_DEREVERB_CKPT = "deverb_bs_roformer_8_384dim_10depth.ckpt"
 MODAL_HTDEMUCS_FT_CKPT = "htdemucs_ft.yaml"
+MODAL_SUBROFORMER_REPO = "archimickey/SubRoformer"
+MODAL_SUBROFORMER_LICENSE_NOTICE = (
+    "archimickey/SubRoformer weights were trained on MUSDB18-HQ (upstream research dataset "
+    "terms); review upstream dataset license terms before commercial release."
+)
 MODAL_ACE_STEP_XL_TURBO_REPO = "ACE-Music/acestep-v15-xl-turbo"
 MODAL_ACE_MUSIC_FLASH_REPO = "ACE-Music/ACE-Music-V1-Flash"
 MODAL_MRT3_REPO = "google/magenta-realtime"
 MODAL_WARMUP_TARGETS: tuple[str, ...] = (
     "roformer",
+    "subroformer",
     "ace_step_xl_turbo",
     "ace_music_v1_flash",
     "mrt3",
     "all_core",
 )
+NONCOMMERCIAL_PRIVATE_PREP_STAMP = "NON_COMMERCIAL_PRIVATE_PREP_ONLY"
+NONCOMMERCIAL_EXPERIMENTAL_TOOLS: dict[str, dict[str, str]] = {
+    "deformer_12stem": {
+        "repo_id": "facebook/DeFormer",
+        "license": "CC-BY-NC-4.0",
+        "task": "12-stem separation",
+        "stamp": NONCOMMERCIAL_PRIVATE_PREP_STAMP,
+    },
+    "muscriptor_audio_to_midi": {
+        "repo_id": "MuScriptor",
+        "license": "CC-BY-NC-4.0",
+        "task": "Audio-to-MIDI transcription",
+        "stamp": NONCOMMERCIAL_PRIVATE_PREP_STAMP,
+    },
+}
 MODAL_SUPPORTED_ENGINES: tuple[str, ...] = (
     "ace_music_v1_flash",
     "magenta_rt3_layer",
@@ -140,6 +164,32 @@ class ModalPolicyViolationError(ValueError):
 
 class StrictNeuralExecutionError(RuntimeError):
     """Raised when `strict_neural=True` and real neural weights or inference fail."""
+
+
+class NonCommercialLicenseQuarantineError(PermissionError):
+    """Raised when a CC-BY-NC 4.0 tool is invoked without explicit private DJ prep opt-in."""
+
+
+def enforce_noncommercial_private_prep_guard(
+    tool_id: str,
+    *,
+    allow_noncommercial_private_prep: bool = False,
+) -> dict[str, str]:
+    """Refuse execution of CC-BY-NC 4.0 tools unless explicitly enabled for private DJ prep."""
+    cleaned = (tool_id or "").strip().lower()
+    if cleaned not in NONCOMMERCIAL_EXPERIMENTAL_TOOLS:
+        raise ValueError(
+            f"Unknown experimental tool '{tool_id}'; expected one of "
+            f"{tuple(sorted(NONCOMMERCIAL_EXPERIMENTAL_TOOLS))}"
+        )
+    spec = NONCOMMERCIAL_EXPERIMENTAL_TOOLS[cleaned]
+    if allow_noncommercial_private_prep is not True:
+        raise NonCommercialLicenseQuarantineError(
+            f"Blocked non-commercial tool '{cleaned}' ({spec['repo_id']}, {spec['license']}): "
+            "commercial use is forbidden. Pass allow_noncommercial_private_prep=True ONLY for "
+            "private DJ prep."
+        )
+    return dict(spec)
 
 
 @dataclass(frozen=True)
@@ -1486,7 +1536,7 @@ def _dsp_midside_stem_separation_fallback(
     stem_paths["vocals"] = vocals_path
     stem_paths["instrumental"] = inst_path
 
-    if separation_mode == "four_stem":
+    if separation_mode in ("four_stem", "subroformer_4stem_48k"):
         bass_cut = min(0.90, max(0.002, 160.0 / nyquist))
         sos_bass = signal.butter(2, bass_cut, btype="lowpass", output="sos")
         bass_mono = signal.sosfiltfilt(sos_bass, inst_mid)
@@ -1631,6 +1681,90 @@ def _try_run_roformer_separator(
         return None, f"roformer_error:{type(exc).__name__}"
 
 
+def _try_run_subroformer_separator(
+    source_wav_path: Path,
+    *,
+    out_dir: Path,
+    cache_dir: Path,
+) -> tuple[dict[str, Path] | None, str | None]:
+    """Run single-pass 48 kHz 4-stem separation via cached `archimickey/SubRoformer`."""
+    sub_dir = cache_dir / "subroformer"
+    if not sub_dir.is_dir() or not any(sub_dir.iterdir()):
+        return None, f"subroformer_weights_not_cached:{sub_dir}"
+
+    try:
+        sep_mod: Any = importlib.import_module("audio_separator.separator")
+        separator_cls: Any = getattr(sep_mod, "Separator", None)
+        if separator_cls is None:
+            return None, "audio_separator_class_missing"
+    except Exception:
+        return None, "audio_separator_not_installed"
+
+    raw_out = out_dir / "subroformer_raw"
+    raw_out.mkdir(parents=True, exist_ok=True)
+    ckpt_candidates = sorted(
+        [
+            p
+            for p in sub_dir.iterdir()
+            if p.is_file() and p.suffix.lower() in (".ckpt", ".pth", ".onnx", ".safetensors")
+        ],
+        key=lambda p: p.name.lower(),
+    )
+    if not ckpt_candidates:
+        return None, f"subroformer_checkpoint_missing:{sub_dir}"
+
+    try:
+        sep = separator_cls(
+            model_file_dir=str(sub_dir),
+            output_dir=str(raw_out),
+            output_format="WAV",
+            sample_rate=48000,
+        )
+        sep.load_model(model_filename=ckpt_candidates[0].name)
+        outputs = sep.separate(str(source_wav_path))
+        stem_files: dict[str, Path] = {}
+        for item in outputs or []:
+            candidate = Path(str(item))
+            if not candidate.is_absolute():
+                candidate = raw_out / candidate
+            if not candidate.is_file():
+                continue
+            lower_name = candidate.name.lower()
+            for stem_key in ("vocals", "drums", "bass", "other"):
+                if stem_key in lower_name:
+                    dest = out_dir / f"{stem_key}.wav"
+                    shutil.copy2(candidate, dest)
+                    stem_files[stem_key] = dest
+                    break
+
+        missing = [k for k in ("vocals", "drums", "bass", "other") if k not in stem_files]
+        if missing:
+            return None, f"subroformer_incomplete_outputs:{','.join(missing)}"
+
+        # Sum drums + bass + other into clean 48 kHz instrumental stem
+        inst_mix: np.ndarray | None = None
+        inst_sr = 48000
+        for part_key in ("drums", "bass", "other"):
+            arr, sr = sf.read(str(stem_files[part_key]), dtype="float64", always_2d=True)
+            inst_sr = int(sr)
+            if inst_mix is None:
+                inst_mix = arr.copy()
+            else:
+                n = min(inst_mix.shape[0], arr.shape[0])
+                inst_mix = inst_mix[:n] + arr[:n]
+        if inst_mix is not None:
+            inst_path = out_dir / "instrumental.wav"
+            sf.write(str(inst_path), inst_mix, inst_sr, subtype="PCM_24", format="WAV")
+            stem_files["instrumental"] = inst_path
+        return stem_files, None
+    except Exception as exc:
+        _log_progress(
+            "subroformer",
+            f"SubRoformer 48k separation failed ({type(exc).__name__}: {exc}).",
+        )
+        return None, f"subroformer_error:{type(exc).__name__}"
+
+
 def execute_modal_stem_separation(
     *,
     b2_source_key: str,
@@ -1644,7 +1778,7 @@ def execute_modal_stem_separation(
     separator_runner: Callable[[Path, str, Path, Path], tuple[dict[str, Path] | None, str | None]]
     | None = None,
 ) -> dict[str, Any]:
-    """Download track from B2, run BS-RoFormer/HTDemucs (strict or fallback), upload stems + ZIP."""
+    """Download track from B2, run BS-RoFormer/SubRoformer (strict or fallback), upload stems."""
     total_start = time.monotonic()
     mode = _normalize_separation_mode(separation_mode)
     resolved_b2_cfg = _resolve_b2_config_for_worker(b2_config)
@@ -1652,6 +1786,9 @@ def execute_modal_stem_separation(
     resolved_cache_dir = cache_dir if cache_dir is not None else Path(MODAL_MODELS_CACHE_MOUNT)
     clean_prefix = b2_output_prefix.strip().strip("/") or "stems/output"
     gpu_type, compute_tier = _detect_gpu_runtime()
+    dataset_license_notice = (
+        MODAL_SUBROFORMER_LICENSE_NOTICE if mode == "subroformer_4stem_48k" else None
+    )
 
     _log_progress(
         "roformer_start",
@@ -1678,6 +1815,12 @@ def execute_modal_stem_separation(
             neural_stems, fallback_reason = separator_runner(
                 decoded_wav, mode, stems_dir, resolved_cache_dir
             )
+        elif mode == "subroformer_4stem_48k":
+            neural_stems, fallback_reason = _try_run_subroformer_separator(
+                decoded_wav,
+                out_dir=stems_dir,
+                cache_dir=resolved_cache_dir,
+            )
         else:
             neural_stems, fallback_reason = _try_run_roformer_separator(
                 decoded_wav,
@@ -1691,7 +1834,10 @@ def execute_modal_stem_separation(
         is_fallback = False
         if neural_stems and "instrumental" in neural_stems:
             stem_files = neural_stems
-            if mode == "four_stem":
+            if mode == "subroformer_4stem_48k":
+                model_mode = "subroformer_4stem_48k_gpu"
+                checkpoint_label = MODAL_SUBROFORMER_REPO
+            elif mode == "four_stem":
                 model_mode = "bs_roformer_htdemucs_gpu"
                 checkpoint_label = f"{MODAL_ROFORMER_VOCAL_CKPT} + {MODAL_HTDEMUCS_FT_CKPT}"
             elif mode == "dereverb_clean_inst":
@@ -1703,30 +1849,34 @@ def execute_modal_stem_separation(
             fallback_reason = None
         else:
             reason = fallback_reason or "roformer_unavailable"
-            roformer_cache = resolved_cache_dir / "roformer"
+            expected_cache = (
+                resolved_cache_dir / "subroformer"
+                if mode == "subroformer_4stem_48k"
+                else resolved_cache_dir / "roformer"
+            )
             if strict_neural:
                 raise StrictNeuralExecutionError(
                     f"Strict Neural Mode blocked Mid/Side stem fallback for mode='{mode}' "
-                    f"(reason={reason}). Expected cached checkpoints in '{roformer_cache}' "
-                    f"({MODAL_ROFORMER_VOCAL_CKPT} / {MODAL_HTDEMUCS_FT_CKPT}). "
+                    f"(reason={reason}). Expected cached checkpoints in '{expected_cache}'. "
                     "Run GitHub Actions workflow 'Warmup Modal Model Weights' "
                     "(.github/workflows/warmup_modal_weights.yml) or disable Strict Neural Mode."
                 )
 
             is_fallback = True
             fallback_reason = reason
-            checkpoint_label = ""
+            checkpoint_label = MODAL_SUBROFORMER_REPO if mode == "subroformer_4stem_48k" else ""
             stem_files = _dsp_midside_stem_separation_fallback(
                 stereo,
                 sample_rate,
                 separation_mode=mode,
                 out_dir=stems_dir,
             )
-            model_mode = (
-                "dsp_midside_dereverb_fallback"
-                if mode == "dereverb_clean_inst"
-                else "dsp_midside_roformer_fallback"
-            )
+            if mode == "subroformer_4stem_48k":
+                model_mode = "dsp_midside_subroformer_fallback"
+            elif mode == "dereverb_clean_inst":
+                model_mode = "dsp_midside_dereverb_fallback"
+            else:
+                model_mode = "dsp_midside_roformer_fallback"
 
         # Bundle all separated stems into stems.zip
         zip_path = tmp_dir / "stems.zip"
@@ -1734,6 +1884,15 @@ def execute_modal_stem_separation(
             for stem_label, stem_path in sorted(stem_files.items()):
                 if stem_path.is_file():
                     zf.write(stem_path, arcname=f"{stem_label}.wav")
+
+        base_meta: dict[str, str] = {
+            "engine_used": "stem_lab_roformer",
+            "separation_mode": mode,
+            "model_mode": model_mode,
+            "is_fallback": str(is_fallback).lower(),
+        }
+        if dataset_license_notice:
+            base_meta["dataset_license_notice"] = dataset_license_notice
 
         stems_b2_keys: dict[str, str] = {}
         for stem_label, stem_path in sorted(stem_files.items()):
@@ -1743,13 +1902,7 @@ def execute_modal_stem_separation(
                     stem_path,
                     key,
                     content_type="audio/wav",
-                    metadata={
-                        "engine_used": "stem_lab_roformer",
-                        "separation_mode": mode,
-                        "stem": stem_label,
-                        "model_mode": model_mode,
-                        "is_fallback": str(is_fallback).lower(),
-                    },
+                    metadata={**base_meta, "stem": stem_label},
                 )
                 stems_b2_keys[stem_label] = uploaded
 
@@ -1757,12 +1910,7 @@ def execute_modal_stem_separation(
             zip_path,
             f"{clean_prefix}/stems.zip",
             content_type="application/zip",
-            metadata={
-                "engine_used": "stem_lab_roformer",
-                "separation_mode": mode,
-                "model_mode": model_mode,
-                "is_fallback": str(is_fallback).lower(),
-            },
+            metadata=base_meta,
         )
         elapsed_sec = round(time.monotonic() - total_start, 3)
         _log_progress(
@@ -1770,7 +1918,7 @@ def execute_modal_stem_separation(
             f"mode={model_mode} is_fallback={is_fallback} stems={sorted(stems_b2_keys)} "
             f"elapsed={elapsed_sec:.2f}s",
         )
-        return {
+        result_payload: dict[str, Any] = {
             "engine_used": "stem_lab_roformer",
             "separation_mode": mode,
             "stems_b2_keys": stems_b2_keys,
@@ -1789,6 +1937,9 @@ def execute_modal_stem_separation(
             "volume_committed": volume_committed,
             "elapsed_sec": elapsed_sec,
         }
+        if dataset_license_notice:
+            result_payload["dataset_license_notice"] = dataset_license_notice
+        return result_payload
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
@@ -2089,6 +2240,12 @@ def inspect_model_cache_inventory(
                 MODAL_HTDEMUCS_FT_CKPT,
             ],
         },
+        "subroformer": {
+            "label": "SubRoformer 48kHz 4-Stem",
+            "path": root / "subroformer",
+            "repo_id": MODAL_SUBROFORMER_REPO,
+            "dataset_license_notice": MODAL_SUBROFORMER_LICENSE_NOTICE,
+        },
         "ace_step_xl_turbo": {
             "label": "ACE-Step 1.5 XL Turbo",
             "path": root / "acestep-v15-xl-turbo",
@@ -2124,6 +2281,8 @@ def inspect_model_cache_inventory(
             models_inventory[key]["repo_id"] = spec["repo_id"]
         if "checkpoints" in spec:
             models_inventory[key]["checkpoints"] = spec["checkpoints"]
+        if "dataset_license_notice" in spec:
+            models_inventory[key]["dataset_license_notice"] = spec["dataset_license_notice"]
 
     loras_dir = root / "loras"
     loras: list[dict[str, Any]] = []
@@ -2173,7 +2332,7 @@ def execute_modal_warmup_weights(
     token = (hf_token or os.environ.get("HF_TOKEN") or "").strip() or None
 
     targets_to_run = (
-        ("roformer", "ace_step_xl_turbo", "ace_music_v1_flash", "mrt3")
+        ("roformer", "subroformer", "ace_step_xl_turbo", "ace_music_v1_flash", "mrt3")
         if cleaned_target == "all_core"
         else (cleaned_target,)
     )
@@ -2211,6 +2370,11 @@ def execute_modal_warmup_weights(
                 _log_progress("warmup_roformer", f"Loading checkpoint '{ckpt}' into {roformer_dir}")
                 rof_fn(roformer_dir, ckpt)
             results["roformer"] = "cached"
+        elif item == "subroformer":
+            dest = resolved_cache_dir / "subroformer"
+            _log_progress("warmup_hf", f"Downloading {MODAL_SUBROFORMER_REPO} -> {dest}")
+            dl_fn(MODAL_SUBROFORMER_REPO, dest, token)
+            results["subroformer"] = "cached"
         elif item == "ace_step_xl_turbo":
             dest = resolved_cache_dir / "acestep-v15-xl-turbo"
             _log_progress("warmup_hf", f"Downloading {MODAL_ACE_STEP_XL_TURBO_REPO} -> {dest}")
@@ -2241,6 +2405,162 @@ def execute_modal_warmup_weights(
     inventory["warmup_results"] = results
     inventory["volume_committed"] = volume_committed
     return inventory
+
+
+def execute_noncommercial_experimental_tool(
+    tool_id: str,
+    audio_path: Path,
+    output_dir: Path,
+    *,
+    allow_noncommercial_private_prep: bool = False,
+) -> dict[str, Any]:
+    """Quarantined runner for CC-BY-NC 4.0 tools (`facebook/DeFormer`, `MuScriptor`).
+
+    ALWAYS refuses execution unless `allow_noncommercial_private_prep=True` is explicitly
+    provided for private DJ prep only, and stamps every output `NON_COMMERCIAL_PRIVATE_PREP_ONLY`.
+    """
+    spec = enforce_noncommercial_private_prep_guard(
+        tool_id,
+        allow_noncommercial_private_prep=allow_noncommercial_private_prep,
+    )
+    if not audio_path.is_file():
+        raise FileNotFoundError(f"Source audio not found: {audio_path}")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    stamp_file = output_dir / f"{audio_path.stem}.{NONCOMMERCIAL_PRIVATE_PREP_STAMP}.txt"
+    stamp_file.write_text(
+        f"STAMP={NONCOMMERCIAL_PRIVATE_PREP_STAMP}\n"
+        f"TOOL={tool_id}\n"
+        f"REPO={spec['repo_id']}\n"
+        f"LICENSE={spec['license']}\n"
+        "COMMERCIAL_RELEASE_ALLOWED=false\n",
+        encoding="utf-8",
+    )
+    return {
+        "tool_id": tool_id.strip().lower(),
+        "repo_id": spec["repo_id"],
+        "task": spec["task"],
+        "upstream_license": spec["license"],
+        "license_stamp": NONCOMMERCIAL_PRIVATE_PREP_STAMP,
+        "commercial_release_allowed": False,
+        "output_dir": str(output_dir),
+        "license_stamp_file": str(stamp_file),
+    }
+
+
+def execute_modal_stemfx_transfer(
+    *,
+    stem_b2_keys: Mapping[str, str],
+    ref_b2_keys: Sequence[str],
+    b2_output_key: str,
+    weights: Sequence[float] | None = None,
+    target_genre: str = "uk_garage",
+    b2_config: Mapping[str, str] | None = None,
+    cache_dir: Path | None = None,
+    s3_client: Any = None,
+    passthrough: bool = False,
+) -> dict[str, Any]:
+    """Download 4 stems + refs from B2, run StemFX + MultiAFx transfer, upload mix to B2."""
+    from packages.workers.stemfx_bridge import apply_stemfx_transfer
+
+    total_start = time.monotonic()
+    resolved_b2_cfg = _resolve_b2_config_for_worker(b2_config)
+    b2_client = B2StagingClient(resolved_b2_cfg, s3_client=s3_client)
+    resolved_cache_dir = cache_dir if cache_dir is not None else Path(MODAL_MODELS_CACHE_MOUNT)
+    tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-stemfx-"))
+    try:
+        local_stems: dict[str, Path] = {}
+        for role, key in stem_b2_keys.items():
+            dest = tmp_dir / "stems" / f"{role}.wav"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            b2_client.download_file(key, dest)
+            local_stems[role] = dest
+
+        local_refs: list[Path] = []
+        for idx, ref_key in enumerate(ref_b2_keys):
+            dest = tmp_dir / "refs" / f"ref_{idx}_{Path(ref_key).name}"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            b2_client.download_file(ref_key, dest)
+            local_refs.append(dest)
+
+        out_wav = tmp_dir / "stemfx_mix.wav"
+        res = apply_stemfx_transfer(
+            local_stems,
+            local_refs,
+            weights,
+            out_wav,
+            target_genre=target_genre,
+            cache_dir=resolved_cache_dir,
+            passthrough=passthrough,
+        )
+        uploaded_key = ""
+        if res.applied and out_wav.is_file():
+            uploaded_key = b2_client.upload_file(
+                out_wav,
+                b2_output_key,
+                content_type="audio/wav",
+                metadata={
+                    "stage": "stemfx_transfer",
+                    "mode": res.mode,
+                    "checkpoint": res.checkpoint,
+                },
+            )
+        payload = res.to_dict()
+        payload["b2_output_key"] = uploaded_key
+        payload["elapsed_sec"] = round(time.monotonic() - total_start, 3)
+        return payload
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def execute_modal_lavasr_vocal_restore(
+    *,
+    b2_vocal_key: str,
+    b2_output_key: str,
+    stem_role: str = "vocals",
+    b2_config: Mapping[str, str] | None = None,
+    cache_dir: Path | None = None,
+    s3_client: Any = None,
+) -> dict[str, Any]:
+    """Download isolated vocal stem from B2, run LavaSR v2 restoration, upload 48 kHz WAV."""
+    from packages.workers.stemfx_bridge import (
+        enforce_lavasr_vocal_stem_only,
+        restore_vocal_stem_lavasr,
+    )
+
+    verified_role = enforce_lavasr_vocal_stem_only(stem_role)
+    total_start = time.monotonic()
+    resolved_b2_cfg = _resolve_b2_config_for_worker(b2_config)
+    b2_client = B2StagingClient(resolved_b2_cfg, s3_client=s3_client)
+    resolved_cache_dir = cache_dir if cache_dir is not None else Path(MODAL_MODELS_CACHE_MOUNT)
+    tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-lavasr-"))
+    try:
+        local_vocal = tmp_dir / (Path(b2_vocal_key).name or "vocals.wav")
+        b2_client.download_file(b2_vocal_key, local_vocal)
+        out_wav = tmp_dir / "vocals_lavasr_48k.wav"
+        res = restore_vocal_stem_lavasr(
+            local_vocal,
+            out_wav,
+            stem_role=verified_role,
+            cache_dir=resolved_cache_dir,
+        )
+        uploaded_key = b2_client.upload_file(
+            out_wav,
+            b2_output_key,
+            content_type="audio/wav",
+            metadata={
+                "stage": "lavasr_vocal_restore",
+                "stem_role": verified_role,
+                "mode": res.mode,
+                "license": res.license,
+            },
+        )
+        payload = res.to_dict()
+        payload["b2_output_key"] = uploaded_key
+        payload["elapsed_sec"] = round(time.monotonic() - total_start, 3)
+        return payload
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 _DEPLOY_SPEC = build_modal_deploy_spec()
@@ -2447,10 +2767,50 @@ app: Any
 models_volume: Any
 modal_image: Any
 surgery_image: Any
+
+
+def _apply_stemfx_transfer_entrypoint(
+    stem_b2_keys: dict[str, str],
+    ref_b2_keys: list[str],
+    b2_output_key: str,
+    weights: list[float] | None = None,
+    target_genre: str = "uk_garage",
+    b2_config: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Global-scope Modal GPU entrypoint for Pass 7 StemFX + MultiAFx per-stem FX transfer."""
+    return execute_modal_stemfx_transfer(
+        stem_b2_keys=stem_b2_keys,
+        ref_b2_keys=ref_b2_keys,
+        b2_output_key=b2_output_key,
+        weights=weights,
+        target_genre=target_genre,
+        b2_config=b2_config,
+        cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
+    )
+
+
+def _restore_vocal_stem_lavasr_entrypoint(
+    b2_vocal_key: str,
+    b2_output_key: str,
+    stem_role: str = "vocals",
+    b2_config: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Global-scope Modal GPU entrypoint for LavaSR v2 isolated vocal stem restoration."""
+    return execute_modal_lavasr_vocal_restore(
+        b2_vocal_key=b2_vocal_key,
+        b2_output_key=b2_output_key,
+        stem_role=stem_role,
+        b2_config=b2_config,
+        cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
+    )
+
+
 synthesize_remix: Any
 separate_stems_roformer: Any
 inpaint_stable_audio: Any
 warmup_model_weights: Any
+apply_stemfx_transfer_modal: Any
+restore_vocal_stem_lavasr_modal: Any
 AudioSurgeryWorker: Any
 
 app, models_volume, modal_image = _build_modal_runtime_objects()
@@ -2511,6 +2871,28 @@ if (
         startup_timeout=_SURGERY_DEPLOY_SPEC["startup_timeout"],
     )(_warmup_model_weights_entrypoint)
 
+    apply_stemfx_transfer_modal = app.function(
+        name=MODAL_STEMFX_FUNCTION_NAME,
+        image=surgery_image,
+        gpu=_SURGERY_DEPLOY_SPEC["gpu"],
+        scaledown_window=_SURGERY_DEPLOY_SPEC["scaledown_window"],
+        max_containers=_SURGERY_DEPLOY_SPEC["max_containers"],
+        volumes={_SURGERY_DEPLOY_SPEC["volume_mount"]: models_volume},
+        timeout=_SURGERY_DEPLOY_SPEC["timeout"],
+        startup_timeout=_SURGERY_DEPLOY_SPEC["startup_timeout"],
+    )(_apply_stemfx_transfer_entrypoint)
+
+    restore_vocal_stem_lavasr_modal = app.function(
+        name=MODAL_LAVASR_FUNCTION_NAME,
+        image=surgery_image,
+        gpu=_SURGERY_DEPLOY_SPEC["gpu"],
+        scaledown_window=_SURGERY_DEPLOY_SPEC["scaledown_window"],
+        max_containers=_SURGERY_DEPLOY_SPEC["max_containers"],
+        volumes={_SURGERY_DEPLOY_SPEC["volume_mount"]: models_volume},
+        timeout=_SURGERY_DEPLOY_SPEC["timeout"],
+        startup_timeout=_SURGERY_DEPLOY_SPEC["startup_timeout"],
+    )(_restore_vocal_stem_lavasr_entrypoint)
+
     @app.cls(
         image=surgery_image,
         gpu=_SURGERY_DEPLOY_SPEC["gpu"],
@@ -2569,6 +2951,8 @@ else:  # pragma: no cover - CPU/hub fallback when `modal` SDK is absent
     separate_stems_roformer = _separate_stems_roformer_entrypoint
     inpaint_stable_audio = _inpaint_stable_audio_entrypoint
     warmup_model_weights = _warmup_model_weights_entrypoint
+    apply_stemfx_transfer_modal = _apply_stemfx_transfer_entrypoint
+    restore_vocal_stem_lavasr_modal = _restore_vocal_stem_lavasr_entrypoint
     AudioSurgeryWorker = _AudioSurgerySnapshotWorkerImpl
 
 

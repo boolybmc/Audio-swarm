@@ -3504,8 +3504,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--separation-mode",
         default="four_stem",
-        choices=["vocals_inst", "four_stem", "dereverb_clean_inst"],
-        help="BS-RoFormer separation mode (vocals_inst, four_stem, dereverb_clean_inst)",
+        choices=["vocals_inst", "four_stem", "dereverb_clean_inst", "subroformer_4stem_48k"],
+        help=(
+            "Stem separation mode "
+            "(vocals_inst, four_stem, dereverb_clean_inst, subroformer_4stem_48k)"
+        ),
     )
     parser.add_argument(
         "--inpaint-start-sec",
