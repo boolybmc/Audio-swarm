@@ -379,3 +379,29 @@
   - `uv run --no-sync pytest tests/unit tests/contracts -q`: `168 passed, 22 warnings in 45.15s` (exit 0)
 - **Next Task:** Merge PR into `main` (triggering automatic Modal redeploy via `deploy_modal.yml`), run `warmup_modal_weights.yml` (`subroformer`), provision Cloudflare D1 + `wrangler deploy` in `workers/radar_edge/`, apply `packages/radar_agent/schema_neon.sql` to the dedicated `audio-swarm-radar` Neon project, and connect the Radar Worker URL + Passphrase in `docs/index.html` Settings.
 
+
+### Standalone Live Studio & Hands-Free Voice Director (`gemjam`) (`2026-12-23T19:51:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High)
+- **Branch:** `feat/live-studio-gemjam` (branched from updated `main` `eda3dfd` after merging PR #20)
+- **Files Created / Modified:**
+  - `apps/live-studio/` (`package.json`, `package-lock.json`, `vite.config.ts`, `tsconfig.json`, `vitest.config.ts`, `index.html`): standalone Vite + TypeScript static app (`base: "./"`, `build.outDir: "../../docs/live"`), zero backend, BYO `GEMINI_API_KEY` stored only in `localStorage`.
+  - `apps/live-studio/src/theory/musicTheory.ts`: integer MIDI pitch + beat-based timing, key-aware enharmonic pitch spelling (`spellPitch`, `pitchLabel`, `noteNameToMidi`), Krumhansl-Schmuckler `detectKey`, Camelot wheel mapping, and swung 16th-note beat math following Google Creative Lab `gemjam` `symbolic-midi-and-theory`.
+  - `apps/live-studio/src/state/loopState.ts` & `src/state/sessionController.ts`: 4-track symbolic loop state (`drums`, `bass`, `chords`, `lead` + Master FX bus), 5 built-in deterministic club presets (`ukg_2step`, `ukg_4x4`, `speed_garage`, `tech_house`, `bassline_niche`), 20-state Undo/Redo stack, and 4 persistent Scene Slots (`A`/`B`/`C`/`D`).
+  - `apps/live-studio/src/audio/synthEngine.ts` & `src/audio/transport.ts`: zero-dependency Web Audio synth & drum rack (909/UKG drums, mono-locked sub/Reese bass with glide & drive, M1 organ / EP stab / dub chord stabs, modulated lead/arp, tempo-synced stereo delay send, procedural reverb send, global LPF/HPF, soft limiter) + sample-accurate lookahead `LiveTransport` (`AudioContext.currentTime`, `requestAnimationFrame` playhead, bar-quantized hot-swapping on `bar % loopBars === 0`, zero stop/restart drift) following `gemjam` `web-audio-synth-transport`.
+  - `apps/live-studio/src/voice/voiceDirector.ts` & `src/ai/patchEngine.ts`: hands-free silent voice director (`Hands-Free Continuous`, `Space` Push-to-Talk, Quick Text Command; zero TTS/pauses/modals) + strict `zod`-validated `LiveLoopPatchSchema` partial-state merger, deterministic offline groove parser, and Gemini Interactions API client (`gemini-3.5-flash-lite` default, optional `gemini-4-neon` with `thinking_level: "low"`, zero `temperature`/`top_p`, strict `steps` parsing) following `gemjam` `llm-symbolic-music-generation`.
+  - `apps/live-studio/src/export/swarmBridge.ts` & `src/midi/webMidi.ts`: 48 kHz stereo PCM WAV bounce (`OfflineAudioContext` + `encodeWavStereo16`), pure Standard MIDI File (`.mid` SMF Format 1, 480 PPQ) exporter, Pass-7 3-block SCAPs blueprint generator (`[GLOBAL_METADATA]`, `[VOCAL_DETAILS]`, `[SECTION_ARRANGEMENT_EVOLUTION]`), and optional non-blocking Web MIDI CC/mute listener (`0x90 vel=0` normalized to `noteoff`) following `gemjam` `midi-capture-and-assessment`.
+  - `apps/live-studio/src/styles/studio.css`, `src/ui/liveStudioApp.ts`, `src/main.ts`, `docs/live/`: performance-first dark UI with crisp DOM 16-step visualizer (zero `<canvas>`), HUD ticker, bar-quantized Scene Pads, and built static assets in `docs/live/`.
+  - `apps/live-studio/test/live_studio.test.ts`: 14 Vitest unit tests covering schema validation, partial-state preservation, bar-quantized timing, Undo/Redo & Scenes A–D, 48 kHz WAV & SMF MIDI & SCAPs export, offline club directives, Gemini contract, Web MIDI, and built-output secret hygiene.
+  - `docs/index.html`: added a single plain `<a href="./live/" target="_blank" rel="noopener" class="btn btn-emerald">Live Studio</a>` navigation link in `.header-actions` (zero scripts, Web Audio, `<canvas`, WebGL, or secrets).
+  - `packages/contracts/` and `.github/workflows/` strictly untouched (0 diff vs `main`).
+- **Verification Outputs:**
+  - `npm --prefix apps/live-studio run typecheck`: exit 0 (`tsc --noEmit`)
+  - `npm --prefix apps/live-studio run build`: exit 0 (`docs/live/index.html` 0.50 kB, `docs/live/assets/index-DDNoDWMc.css` 11.30 kB, `docs/live/assets/index-BNLVeQVm.js` 142.35 kB)
+  - `npm --prefix apps/live-studio test`: `Test Files 1 passed (1), Tests 14 passed (14)` (exit 0)
+  - `npm --prefix workers/radar_edge run typecheck && npm --prefix workers/radar_edge test`: `Test Files 1 passed (1), Tests 10 passed (10)` (exit 0)
+  - `uv run --no-sync ruff check .`: `All checks passed!` (exit 0)
+  - `uv run --no-sync ruff format --check .`: `79 files already formatted` (exit 0)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 51 source files` (exit 0)
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `168 passed, 22 warnings in 51.87s` (exit 0)
+  - `git diff main -- packages/contracts/`: empty (exit 0)
+- **Next Task:** Merge PR for `feat/live-studio-gemjam` into `main` so GitHub Pages publishes `https://boolybmc.github.io/Audio-swarm/live/` alongside `docs/index.html`.

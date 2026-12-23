@@ -1,0 +1,24 @@
+{
+  "name": "audio-swarm-live-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone $0/month browser Live Studio & Hands-Free Voice Director for Audio-swarm (built on Google Creative Lab gemjam agent-skills)",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.8"
+  }
+}
