@@ -1,0 +1,57 @@
+# Audio-swarm 5-Minute Silent-Release Radar Edge Worker
+# Strictly decoupled Hot/Cold architecture:
+# - Hot plane: Cloudflare Workers + D1 (`RADAR_DB`) + Cloudflare Workflows (`DEEP_DIVE_WORKFLOW`)
+# - Cold plane: Separate Neon Free Postgres project (`audio-swarm-radar`) — NEVER queried on read routes
+# - NEVER use Cloudflare KV Free (1,000 writes/day limit would blow up on 5-minute crons).
+
+name = "audio-swarm-radar-edge"
+main = "src/index.ts"
+compatibility_date = "2026-12-21"
+compatibility_flags = ["nodejs_compat"]
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[[d1_databases]]
+binding = "RADAR_DB"
+database_name = "audio-swarm-radar-hot"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[workflows]]
+name = "radar-deep-dive"
+binding = "DEEP_DIVE_WORKFLOW"
+class_name = "RadarDeepDiveWorkflow"
+
+[[ratelimits]]
+name = "RADAR_RATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 30, period = 60 }
+
+[vars]
+ALLOWED_ORIGIN = "https://boolybmc.github.io"
+DAILY_BUDGET_CAP_USD = "2.00"
+GITHUB_REPO = "boolybmc/Audio-swarm"
+RADAR_COOLDOWN_DAYS = "7"
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+# Configure runtime secrets via `wrangler secret put`:
+# - RADAR_PASSPHRASE_SALT (hex/utf8 salt for PBKDF2 passphrase verification)
+# - RADAR_PASSPHRASE_HASH (hex PBKDF2-SHA256 derived key of Studio passphrase)
+# - RADAR_JWT_SECRET (random 32+ byte HMAC-HS256 signing key)
+# - GEMINI_API_KEY (Google AI Studio key for Tier 1 Flash-Lite + Tier 2 Gemini 4 Neon Flex xhigh)
+# - RADAR_NEON_DATABASE_URL (dedicated cold Neon Free project `audio-swarm-radar`)
+# - HF_TOKEN (Hugging Face read token)
+# - HF_WEBHOOK_SECRET (Hugging Face webhook verification secret)
+# - GITHUB_TOKEN (optional PAT for conditional polling + creating Upgrade Issues from Telegram `pr:<id>`)
+# - TELEGRAM_BOT_TOKEN (Telegram Bot API token)
+# - TELEGRAM_WEBHOOK_SECRET (X-Telegram-Bot-Api-Secret-Token verification secret)
+# - TELEGRAM_ALLOWED_CHAT_IDS (comma-separated allowed Telegram chat IDs)

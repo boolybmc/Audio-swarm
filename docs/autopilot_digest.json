@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "session_id": "ap-initial",
+  "started_utc": "2026-12-20T00:00:00Z",
+  "updated_utc": "2026-12-20T00:00:00Z",
+  "status": "completed",
+  "halt_reason": null,
+  "target_genre": "uk_garage",
+  "engine": "ace_step_15_xl",
+  "strict_neural": true,
+  "pass_score_threshold": 8.5,
+  "target_tracks": 2,
+  "max_attempts": 4,
+  "session_budget_cap_usd": 1.5,
+  "session_spend_usd": 0.0,
+  "modal_monthly_spend_usd": 0.0,
+  "modal_soft_cap_usd": 28.0,
+  "taste_context_summary": "No prior Keep/Kill producer feedback recorded yet.",
+  "shortlist_winners": [],
+  "tracks": []
+}

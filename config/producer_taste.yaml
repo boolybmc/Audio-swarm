@@ -1,0 +1,65 @@
+# Producer Taste Profile & Autopilot Critic Policy (Pass 6)
+profile_version: "2026.12"
+pass_score_threshold: 8.5
+default_max_attempts: 4
+max_attempts_cap: 5
+default_target_tracks: 2
+max_target_tracks_cap: 3
+default_session_budget_cap_usd: 1.50
+timid_remix_clap2_threshold: 0.94
+
+preferred_genres:
+  - uk_garage
+  - speed_garage
+  - bassline
+  - tech_house
+
+bpm_windows:
+  uk_garage:
+    min_bpm: 130.0
+    max_bpm: 136.0
+    sweet_spot_bpm: 132.0
+    target_swing_pct: 58.0
+  speed_garage:
+    min_bpm: 134.0
+    max_bpm: 142.0
+    sweet_spot_bpm: 136.0
+    target_swing_pct: 56.0
+  bassline:
+    min_bpm: 136.0
+    max_bpm: 142.0
+    sweet_spot_bpm: 138.0
+    target_swing_pct: 54.0
+  tech_house:
+    min_bpm: 126.0
+    max_bpm: 130.0
+    sweet_spot_bpm: 128.0
+    target_swing_pct: 52.0
+
+axis_weights:
+  groove_pocket: 0.25
+  transformation_originality: 0.25
+  mix_artifact_audit: 0.20
+  arrangement_energy_arc: 0.15
+  dj_playability: 0.15
+
+club_priorities:
+  - "Tight mono sub-bass below 120 Hz (correlation >= 0.90) with zero low-end phase smear"
+  - "Skippy, danceable club groove pocket with crisp transient snap (crest factor >= 6.5 dB)"
+  - "Bold artistic transformation away from the source track without losing hook identity"
+  - "Clean DJ-friendly 16-bar intro/outro phrasing, unmistakable Drop 1 / Breakdown / Drop 2 energy arc"
+  - "Club-ready loudness (-9.5 to -7.8 LUFS) with strict <= -1.0 dBTP true-peak ceiling"
+  - "Zero vocal bleed on instrumentals and zero metallic/phasey neural vocoder ringing"
+
+hard_red_flags:
+  - id: vocal_bleed
+    description: "Audible vocal ghosting, bleed, or clashing vocal residues in instrumental passages"
+  - id: metallic_artifacts
+    description: "Harsh metallic ringing, phasey AI vocoder shimmer, or digital aliasing artifacts"
+  - id: timid_remix
+    description: "Remix barely transforms the source track (clap2_anchor_sim > 0.94)"
+    clap2_anchor_sim_gt: 0.94
+  - id: sub_phase_collapse
+    description: "Stereo phase cancellation below 120 Hz (sub_mono_correlation_120hz < 0.85)"
+  - id: clipping_or_squashed
+    description: "True peak above -1.0 dBTP or crushed dynamics (crest_factor_db < 5.5)"

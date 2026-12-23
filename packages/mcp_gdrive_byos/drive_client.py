@@ -190,6 +190,7 @@ class GoogleDriveBYOSClient:
         input_folder_id: str | None = None,
         output_folder_id: str | None = None,
         references_folder_id: str | None = None,
+        shortlist_folder_id: str | None = None,
         root_folder_name: str = DEFAULT_ROOT_FOLDER_NAME,
         root_folder_id: str | None = None,
         http_client: httpx.Client | None = None,
@@ -200,6 +201,7 @@ class GoogleDriveBYOSClient:
         self._input_folder_id = (input_folder_id or "").strip() or None
         self._output_folder_id = (output_folder_id or "").strip() or None
         self._references_folder_id = (references_folder_id or "").strip() or None
+        self._shortlist_folder_id = (shortlist_folder_id or "").strip() or None
         self._root_folder_name = root_folder_name.strip() or DEFAULT_ROOT_FOLDER_NAME
         self._root_folder_id = (root_folder_id or "").strip() or None
         self._owns_client = http_client is None
@@ -219,6 +221,7 @@ class GoogleDriveBYOSClient:
         input_folder_id = (source.get("GDRIVE_INPUT_FOLDER_ID") or "").strip() or None
         output_folder_id = (source.get("GDRIVE_OUTPUT_FOLDER_ID") or "").strip() or None
         references_folder_id = (source.get("GDRIVE_REFERENCES_FOLDER_ID") or "").strip() or None
+        shortlist_folder_id = (source.get("GDRIVE_SHORTLIST_FOLDER_ID") or "").strip() or None
         root_folder_name = (
             source.get("GDRIVE_ROOT_FOLDER_NAME") or DEFAULT_ROOT_FOLDER_NAME
         ).strip()
@@ -227,6 +230,7 @@ class GoogleDriveBYOSClient:
             input_folder_id=input_folder_id,
             output_folder_id=output_folder_id,
             references_folder_id=references_folder_id,
+            shortlist_folder_id=shortlist_folder_id,
             root_folder_name=root_folder_name or DEFAULT_ROOT_FOLDER_NAME,
             http_client=http_client,
             timeout_sec=timeout_sec,
@@ -357,6 +361,18 @@ class GoogleDriveBYOSClient:
                     raise
                 self._references_folder_id = self.create_folder("References", parent_id=root_id)
         return self._references_folder_id
+
+    def resolve_shortlist_folder_id(self, *, create_if_missing: bool = True) -> str:
+        """Resolve and cache `Audio-swarm/Shortlist`, auto-creating it if absent."""
+        if self._shortlist_folder_id is None:
+            root_id = self.resolve_root_folder_id()
+            try:
+                self._shortlist_folder_id = self.resolve_folder_id("Shortlist", parent_id=root_id)
+            except FileNotFoundError:
+                if not create_if_missing:
+                    raise
+                self._shortlist_folder_id = self.create_folder("Shortlist", parent_id=root_id)
+        return self._shortlist_folder_id
 
     def resolve_workspace_folders(self) -> tuple[str, str]:
         """Resolve and return `(input_folder_id, output_folder_id)` under `Audio-swarm`."""
@@ -558,4 +574,25 @@ class GoogleDriveBYOSClient:
                 str(item["modifiedTime"]) if item.get("modifiedTime") is not None else None
             ),
             web_view_link=web_view_link,
+        )
+
+    def upload_shortlist(
+        self,
+        local_path: Path,
+        *,
+        shortlist_folder_id: str | None = None,
+        remote_name: str | None = None,
+        mime_type: str | None = None,
+        manifest: TrackManifest | Mapping[str, Any] | None = None,
+    ) -> DriveFileEntry:
+        """Upload a winning autopilot master (AIFF/MP3) to `Audio-swarm/Shortlist`."""
+        target_folder_id = shortlist_folder_id or self.resolve_shortlist_folder_id(
+            create_if_missing=True
+        )
+        return self.upload_output(
+            local_path,
+            output_folder_id=target_folder_id,
+            remote_name=remote_name,
+            mime_type=mime_type,
+            manifest=manifest,
         )

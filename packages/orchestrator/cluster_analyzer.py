@@ -354,13 +354,34 @@ def compute_cluster_dna(analyzed_refs: Sequence[AnalyzedReference]) -> dict[str,
     }
 
 
+SCAPS_REQUIRED_BLOCKS: tuple[str, ...] = (
+    "[GLOBAL_METADATA]",
+    "[VOCAL_DETAILS]",
+    "[SECTION_ARRANGEMENT_EVOLUTION]",
+)
+
+
+def format_scaps_blueprint(
+    *,
+    global_metadata: str,
+    vocal_details: str,
+    section_arrangement_evolution: str,
+) -> str:
+    """Format a 3-block SCAPs structured caption for ACE-Step 1.5 XL Turbo structure control."""
+    return (
+        f"[GLOBAL_METADATA] {' '.join(global_metadata.split())}\n"
+        f"[VOCAL_DETAILS] {' '.join(vocal_details.split())}\n"
+        f"[SECTION_ARRANGEMENT_EVOLUTION] {' '.join(section_arrangement_evolution.split())}"
+    )
+
+
 def build_deterministic_cluster_blueprint(
     cluster_dna: Mapping[str, Any],
     references: Sequence[Mapping[str, Any]],
     *,
     target_genre: str = "uk_garage",
 ) -> str:
-    """Synthesize a deterministic, copyright-clean DSP-derived Cluster Production Blueprint."""
+    """Synthesize a deterministic, copyright-clean 3-block SCAPs Cluster Production Blueprint."""
     bpm = float(cluster_dna.get("target_bpm", 132.0))
     key_camelot = str(cluster_dna.get("target_key_camelot", "8A"))
     key_musical = str(cluster_dna.get("target_key_musical") or key_camelot)
@@ -401,12 +422,26 @@ def build_deterministic_cluster_blueprint(
         f"{r.get('filename', 'ref')} ({round(float(r.get('weight', 0.0)) * 100.0)}%)"
         for r in references[:MAX_CLUSTER_REFERENCES]
     )
-    return (
+    global_block = (
         f"Original {genre_label} club palette informed by {len(references)} weighted reference(s) "
         f"[{ref_summary}]: target {bpm:.1f} BPM in {key_musical} ({key_camelot}) with {swing:.1f}% "
-        f"swing ({groove_desc}). Shape {transient_desc}, {tonal_desc}, mono sub correlation "
-        f"{sub_mono:.2f} below 120 Hz, and {lufs:.1f} LUFS club energy (crest ~{crest:.1f} dB). "
+        f"swing ({groove_desc}); {transient_desc}; {tonal_desc}; mono sub correlation "
+        f"{sub_mono:.2f} below 120 Hz; {lufs:.1f} LUFS club energy (crest ~{crest:.1f} dB)."
+    )
+    vocal_block = (
+        "Clean rhythmic vocal chops or dry foreground acapella pockets carved cleanly above "
+        "220 Hz with zero reverb wash or ghost bleed into instrumental sub/drum lanes."
+    )
+    arrangement_block = (
+        "16-bar DJ-friendly rhythmic intro -> tight 8-bar tension build -> high-impact Drop 1 "
+        "with locked mono sub & skippy percussion -> stripped 16-bar mid-track breakdown -> "
+        "elevated Drop 2 switch-up -> clean 16-bar mix-out outro. "
         "Compose strictly original melodies, chords, and phrasing without copying reference motifs."
+    )
+    return format_scaps_blueprint(
+        global_metadata=global_block,
+        vocal_details=vocal_block,
+        section_arrangement_evolution=arrangement_block,
     )
 
 
@@ -419,7 +454,7 @@ def generate_cluster_blueprint(
     env: Mapping[str, str] | None = None,
     gemini_client: Any = None,
 ) -> tuple[str, str]:
-    """Synthesize a copyright-clean Cluster Production Blueprint via Gemini 3.5 or DSP fallback.
+    """Synthesize a copyright-clean 3-block SCAPs Cluster Production Blueprint ($0 extra GPU).
 
     Returns `(blueprint_text, blueprint_source)` where `blueprint_source` is
     `"gemini_3_5_flash_lite"` or `"deterministic_dsp_fallback"`.
@@ -453,10 +488,12 @@ def generate_cluster_blueprint(
         for r in references
     ]
     prompt = (
-        "You are a club mastering & sound-design director. Synthesize a concise 2-3 sentence "
-        "Cluster Production Blueprint describing the shared drum transient texture, bass timbre, "
-        "groove feel, harmonic mood, and mix character across these weighted references for a "
-        f"{target_genre.replace('_', ' ')} production.\n"
+        "You are a club mastering & sound-design director. Emit a concise 3-block SCAPs "
+        "structured caption for ACE-Step 1.5 XL Turbo using these EXACT section headers:\n"
+        "[GLOBAL_METADATA] <BPM, key, genre, drum transient texture, bass timbre, mix character>\n"
+        "[VOCAL_DETAILS] <vocal placement, dryness, chop style, zero-bleed treatment>\n"
+        "[SECTION_ARRANGEMENT_EVOLUTION] <16-bar intro -> Drop 1 -> breakdown -> Drop 2 -> outro>\n"
+        f"Target genre: {target_genre.replace('_', ' ')}.\n"
         "STRICT COPYRIGHT RULE: Do NOT copy, quote, or imitate any specific melodies, chord "
         "progressions, vocal hooks, or lyrics from the references — describe only general "
         "acoustic texture, rhythmic feel, tonal balance, and mix engineering traits.\n"
@@ -471,7 +508,22 @@ def generate_cluster_blueprint(
         )
         raw_text = str(getattr(response, "text", "") or "").strip()
         if raw_text:
-            return " ".join(raw_text.split()), "gemini_3_5_flash_lite"
+            if all(tag in raw_text for tag in SCAPS_REQUIRED_BLOCKS):
+                return raw_text, "gemini_3_5_flash_lite"
+            # Wrap concise freeform Gemini output into guaranteed 3-block SCAPs structure
+            return (
+                format_scaps_blueprint(
+                    global_metadata=" ".join(raw_text.split()),
+                    vocal_details=(
+                        "Dry, phase-clean vocal foreground or rhythmic chops without ghost bleed."
+                    ),
+                    section_arrangement_evolution=(
+                        "16-bar DJ intro -> Drop 1 groove lock -> 16-bar tension breakdown -> "
+                        "Drop 2 peak switch-up -> clean 16-bar club outro."
+                    ),
+                ),
+                "gemini_3_5_flash_lite",
+            )
     except Exception:
         pass
     return fallback, "deterministic_dsp_fallback"

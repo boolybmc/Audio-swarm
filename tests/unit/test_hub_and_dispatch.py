@@ -1254,10 +1254,16 @@ def test_deploy_modal_workflow_is_manual_only_and_uses_ubuntu_2404() -> None:
     parsed = yaml.safe_load(raw_text)
 
     triggers = parsed.get("on", parsed.get(True, {}))
-    assert list(triggers.keys()) == ["workflow_dispatch"]
+    assert set(triggers.keys()) == {"workflow_dispatch", "push"}
     assert "schedule" not in triggers
-    assert "push" not in triggers
     assert "pull_request" not in triggers
+    push_cfg = triggers["push"]
+    assert push_cfg["branches"] == ["main"]
+    assert set(push_cfg["paths"]) == {
+        "packages/workers/modal_worker.py",
+        "packages/workers/music_skill_bridge.py",
+    }
+    assert parsed["concurrency"]["cancel-in-progress"] is False
 
     job = parsed["jobs"]["deploy-modal-synth"]
     assert job["runs-on"] == "ubuntu-24.04"
