@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-24T17:12:39Z",
+  "updated_utc": "2026-12-24T17:13:33Z",
   "cache_mount": "/models_cache",
-  "last_warmup_target": "ace_music_v1_flash",
-  "total_size_gb": 46.9437,
+  "last_warmup_target": "sheetsage2",
+  "total_size_gb": 49.5177,
   "models": {
     "roformer": {
       "label": "BS-RoFormer + HTDemucs FT",
@@ -54,16 +54,16 @@
     "sheetsage2": {
       "label": "SheetSage2 + MERT-v2-FullSong (Audio-to-ABC)",
       "cache_dir": "/models_cache/sheetsage2",
-      "cached": false,
-      "file_count": 0,
-      "size_gb": 0.0,
+      "cached": true,
+      "file_count": 468,
+      "size_gb": 2.574,
       "repo_id": "m-a-p/SheetSage2",
       "license_notice": "m-a-p/SheetSage2 and m-a-p/MERT-v2-FullSong weights are CC-BY-NC-4.0 (non-commercial / private DJ prep only)."
     }
   },
   "loras": [],
   "warmup_results": {
-    "ace_music_v1_flash": "cached"
+    "sheetsage2": "cached"
   },
   "volume_committed": true
 }
