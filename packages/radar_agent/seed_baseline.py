@@ -182,15 +182,24 @@ BASELINE_MODELS: tuple[RadarBaselineModel, ...] = (
         model_name="ACE-Music V1 Flash",
         org_or_author="ACE-Music",
         source_url="https://huggingface.co/ACE-Music/ACE-Music-V1-Flash",
-        repo_url="https://github.com/ace-step/ACE-Step-1.5",
-        license="Apache-2.0",
-        quality_score=87.5,
+        repo_url="https://github.com/ACE-Music/ACE-Music-V1-Flash",
+        license="Apache-2.0-Code / ACE-Music-Community-500K",
+        quality_score=95.0,
         l4_fit_score=96.0,
-        license_score=98.0,
-        velocity_score=89.0,
+        license_score=84.0,
+        velocity_score=96.0,
         vram_gb=8.0,
         sample_rate_hz=48000,
-        summary="Low-latency 48 kHz partial-song retake & rapid remix model on Modal L4.",
+        dataset_license_notice=(
+            "Code Apache-2.0; weights under ACE Music v1 Flash Community License Agreement "
+            "(commercial use allowed under $500,000/yr gross revenue; client outputs permitted; "
+            "hosted music-gen SaaS/API and AI distillation prohibited; --sheetsage2 and "
+            "--audio-encoder extras are non-commercial/personal only)."
+        ),
+        summary=(
+            "Looped Qwen3.5 2B + DSpark + 2B DiT 48 kHz full-song generator "
+            "(#1 open-weight WildSongBench 6.582, beats YuE2)."
+        ),
     ),
     RadarBaselineModel(
         entity_id="hf:m-a-p/YuE2",

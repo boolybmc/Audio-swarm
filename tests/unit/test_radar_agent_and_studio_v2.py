@@ -89,6 +89,14 @@ def test_radar_baseline_seed_7_categories_composite_math_and_cc_by_nc_quarantine
         assert by_name[winner]["commercial_allowed"] is True
         assert by_name[winner]["upgrade_triggered"] is True
 
+    # Verified ACE-Music V1 Flash upstream repo URL, Community License notice, & WildSongBench score
+    flash_row = by_name["ACE-Music V1 Flash"]
+    assert flash_row["repo_url"] == "https://github.com/ACE-Music/ACE-Music-V1-Flash"
+    assert "ACE-Music-Community-500K" in flash_row["license"]
+    assert "$500,000" in flash_row["dataset_license_notice"]
+    assert flash_row["commercial_allowed"] is True
+    assert flash_row["composite_score"] == pytest.approx(93.2)
+
     # Verified CC-BY-NC PRIVATE_DJ_PREP_ONLY quarantined candidates
     for nc_model in ("Meta DeFormer-M", "MuScriptor", "YuE2"):
         assert by_name[nc_model]["is_noncommercial"] is True

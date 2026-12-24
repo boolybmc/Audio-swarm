@@ -401,6 +401,10 @@ def test_modal_worker_image_installs_httpx_and_all_transitive_third_party_import
             recorded_ops.append(("pip_install", args, kwargs))
             return self
 
+        def run_commands(self, *args: Any, **kwargs: Any) -> _RecordingImage:
+            recorded_ops.append(("run_commands", args, kwargs))
+            return self
+
         def add_local_python_source(self, *args: Any, **kwargs: Any) -> _RecordingImage:
             recorded_ops.append(("add_local_python_source", args, kwargs))
             return self
@@ -1004,13 +1008,24 @@ def test_modal_audio_surgery_isolated_image_snapshots_and_offline_exec(
     assert run_cmd_indices[0] > last_pip
     local_src_idx = op_names.index("add_local_python_source")
     assert run_cmd_indices[0] < local_src_idx
+    sub_cmd_indices = [
+        i
+        for i, (op, args, _) in enumerate(recorded_ops)
+        if op == "run_commands" and any("archimickey/SubRoformer.git" in str(a) for a in args)
+    ]
+    assert sub_cmd_indices, "surgery_image must chain additive SubRoformer runtime layer"
+    assert run_cmd_indices[0] < sub_cmd_indices[0] < local_src_idx
+    sub_joined = " ".join(str(a) for a in recorded_ops[sub_cmd_indices[0]][1])
+    assert "--no-deps" in sub_joined
+    assert "omegaconf" in sub_joined
+    assert "from subroformer.inference.engine import separate_file" in sub_joined
     cfg_mounts = [
         i
         for i, (op, _a, kw) in enumerate(recorded_ops)
         if op in ("add_local_dir", "add_local_file")
         and str(kw.get("remote_path", "")).startswith("/root/config")
     ]
-    assert cfg_mounts and cfg_mounts[0] > run_cmd_indices[0]
+    assert cfg_mounts and cfg_mounts[0] > sub_cmd_indices[0]
 
     # Confirm both separate_stems_roformer and warmup_model_weights bind surgery_image
     worker_src = (
@@ -1116,3 +1131,183 @@ def test_modal_audio_surgery_isolated_image_snapshots_and_offline_exec(
     assert inp_meta["inpaint_end_sec"] == pytest.approx(2.0)
     assert inp_meta["model_mode"] == "dsp_spectral_bridge_inpaint_fallback"
     assert ("audio-swarm-test", "synth/p4/inpainted.wav") in fake_s3.objects
+
+
+def test_modal_synth_image_acemusic_layer_and_cli_workflow(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Verify synth_image additive acemusic v0.4.0 layer & upstream CLI run/retake lifecycle."""
+    import types
+
+    recorded_ops: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+
+    class _RecImg:
+        def apt_install(self, *args: Any, **kwargs: Any) -> _RecImg:
+            recorded_ops.append(("apt_install", args, kwargs))
+            return self
+
+        def pip_install(self, *args: Any, **kwargs: Any) -> _RecImg:
+            recorded_ops.append(("pip_install", args, kwargs))
+            return self
+
+        def run_commands(self, *args: Any, **kwargs: Any) -> _RecImg:
+            recorded_ops.append(("run_commands", args, kwargs))
+            return self
+
+        def add_local_python_source(self, *args: Any, **kwargs: Any) -> _RecImg:
+            recorded_ops.append(("add_local_python_source", args, kwargs))
+            return self
+
+        def add_local_dir(self, *args: Any, **kwargs: Any) -> _RecImg:
+            recorded_ops.append(("add_local_dir", args, kwargs))
+            return self
+
+        def add_local_file(self, *args: Any, **kwargs: Any) -> _RecImg:
+            recorded_ops.append(("add_local_file", args, kwargs))
+            return self
+
+    class _FakeImgCls:
+        @staticmethod
+        def debian_slim(**kwargs: Any) -> _RecImg:
+            recorded_ops.append(("debian_slim", (), kwargs))
+            return _RecImg()
+
+    class _FakeVolume:
+        @staticmethod
+        def from_name(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            return {"args": args, "kwargs": kwargs}
+
+    class _FakeModal:
+        App = staticmethod(lambda name: {"app_name": name})
+        Volume = _FakeVolume
+        Image = _FakeImgCls
+
+    monkeypatch.setattr(modal_worker_module, "modal", _FakeModal)
+    _app, _vol, _img = modal_worker_module._build_modal_runtime_objects()
+
+    # 1. Existing 4 cached layers preserved verbatim in exact order
+    apt_layers = [args for op, args, _ in recorded_ops if op == "apt_install"]
+    assert apt_layers[0] == ("ffmpeg", "rubberband-cli", "libsndfile1")
+    pip_layers = [args for op, args, _ in recorded_ops if op == "pip_install"]
+    assert pip_layers == [
+        modal_worker_module.MODAL_BASE_PIP_PACKAGES,
+        modal_worker_module.MODAL_EXTRA_PIP_PACKAGES,
+        modal_worker_module.MODAL_NEURAL_PIP_PACKAGES,
+    ]
+    op_names = [op for op, _, _ in recorded_ops]
+    last_pip = max(i for i, n in enumerate(op_names) if n == "pip_install")
+    run_idx = op_names.index("run_commands")
+    local_src_idx = op_names.index("add_local_python_source")
+    assert last_pip < run_idx < local_src_idx
+
+    run_cmds_joined = " ".join(str(a) for a in recorded_ops[run_idx][1])
+    assert "acemusic-linux-x86_64.tar.gz" in run_cmds_joined
+    assert "ACE-Music-V1-Flash.git@v0.4.0" in run_cmds_joined
+    assert "acemusic --version" in run_cmds_joined
+    assert "--sheetsage2" not in run_cmds_joined
+    assert "--audio-encoder" not in run_cmds_joined
+
+    # 2. Model cache inventory surfaces ACE-Music V1 Flash Community License notice
+    cache_root = tmp_path / "models_cache"
+    flash_dir = cache_root / "ace-music-v1-flash"
+    flash_dir.mkdir(parents=True)
+    (flash_dir / "config.json").write_text("{}", encoding="utf-8")
+    inv = modal_worker_module.inspect_model_cache_inventory(cache_root)
+    assert "$500,000" in inv["models"]["ace_music_v1_flash"]["license_notice"]
+
+    # 3. _try_run_ace_step_15_xl_gpu calls real `acemusic` CLI commands & stops service in finally
+    monkeypatch.setattr(modal_worker_module.shutil, "which", lambda name: "/usr/local/bin/acemusic")
+    fake_torch = types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: True))
+    orig_import = modal_worker_module.importlib.import_module
+    monkeypatch.setattr(
+        modal_worker_module.importlib,
+        "import_module",
+        lambda name, package=None: fake_torch if name == "torch" else orig_import(name, package),
+    )
+
+    recorded_cmds: list[list[str]] = []
+
+    def _fake_subprocess_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert kwargs.get("env", {}).get("ACEMUSIC_PYTHON") == sys.executable
+        recorded_cmds.append(list(cmd))
+        sub = cmd[1]
+        if sub == "upload":
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout=json.dumps({"id": "song-abc123"}), stderr=""
+            )
+        if sub in ("run", "retake"):
+            out_idx = cmd.index("-o") + 1
+            Path(cmd[out_idx]).write_bytes(b"RIFF....WAVEfmt ")
+        return subprocess.CompletedProcess(cmd, 0, stdout='{"ok": true}', stderr="")
+
+    monkeypatch.setattr(modal_worker_module.subprocess, "run", _fake_subprocess_run)
+
+    req = SynthesisRequest(
+        engine="ace_step_15_xl_sft",
+        mode="cover",
+        cover_strength=0.65,
+        duration_sec=24.0,
+        stage="drop_preview_16bar",
+    )
+
+    # 3a. Prompt + ABC score generation path (`service start` -> `run` -> `service stop`)
+    missing_src = tmp_path / "no_source.wav"
+    out_run = tmp_path / "out_run" / "flash.wav"
+    out_run.parent.mkdir(parents=True)
+    ok, reason, mode, ckpt = modal_worker_module._try_run_ace_step_15_xl_gpu(
+        req,
+        source_wav_path=missing_src,
+        output_wav_path=out_run,
+        conditioning={"text_prompt": "UK garage 132 BPM", "abc_score": "X:1\nK:Fm\nF G A B|"},
+        cache_dir=cache_root,
+        resolved_engine="ace_music_v1_flash",
+    )
+    assert ok is True
+    assert reason is None
+    assert mode == "ace_music_v1_flash_gpu"
+    assert ckpt == modal_worker_module.MODAL_ACE_MUSIC_FLASH_REPO
+    assert [c[1] for c in recorded_cmds] == ["service", "run", "service"]
+    assert recorded_cmds[0][2] == "start"
+    assert "--backend" in recorded_cmds[0] and "pytorch" in recorded_cmds[0]
+    assert "--lm-backend" in recorded_cmds[0] and "transformers" in recorded_cmds[0]
+    assert "--model" in recorded_cmds[0] and "flash" in recorded_cmds[0]
+    assert "--score" in recorded_cmds[1]
+    assert "--format" in recorded_cmds[1] and "wav" in recorded_cmds[1]
+    assert recorded_cmds[2][2] == "stop"
+    assert not (out_run.parent / "acemusic_lib").exists()
+
+    # 3b. Retake path (service start -> upload -> edit -> encode -> retake -> service stop)
+    recorded_cmds.clear()
+    src_wav = tmp_path / "input.wav"
+    src_wav.write_bytes(b"RIFF....WAVEfmt ")
+    out_retake = tmp_path / "out_retake" / "flash_retake.wav"
+    out_retake.parent.mkdir(parents=True)
+    ok_r, reason_r, mode_r, _ = modal_worker_module._try_run_ace_step_15_xl_gpu(
+        req,
+        source_wav_path=src_wav,
+        output_wav_path=out_retake,
+        conditioning={"text_prompt": "Speed garage drop switch-up"},
+        cache_dir=cache_root,
+        resolved_engine="ace_music_v1_flash",
+        retake_at_sec=16.0,
+    )
+    assert ok_r is True
+    assert reason_r is None
+    assert mode_r == "ace_music_v1_flash_gpu"
+    assert [c[1] for c in recorded_cmds] == [
+        "service",
+        "upload",
+        "edit",
+        "encode",
+        "retake",
+        "service",
+    ]
+    retake_cmd = recorded_cmds[4]
+    assert retake_cmd[2] == "song-abc123"
+    assert "--at" in retake_cmd and "16" in retake_cmd
+    assert recorded_cmds[-1][2] == "stop"
+    for cmd in recorded_cmds:
+        joined = " ".join(cmd)
+        assert "--sheetsage2" not in joined
+        assert "--audio-encoder" not in joined

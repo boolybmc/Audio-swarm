@@ -455,3 +455,115 @@ def test_scaps_three_block_blueprint_and_musecritic_audiobox_clap2_fusion(tmp_pa
     assert serialized["clap2_metrics"]["model_id"] == "projects.laion.ai/clap2"
     assert json.dumps(serialized)
     _ = io
+
+
+def test_subroformer_nested_checkpoint_discovery_and_native_inference(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Verify nested SubRoformer checkpoint/config discovery (skip coreml) and native inference."""
+    import types
+
+    cache_root = tmp_path / "models_cache"
+    sub_dir = cache_root / "subroformer"
+    # Mirror real archimickey/SubRoformer repo layout including CoreML assets to ignore
+    (sub_dir / "coreml" / "base-4stem-fp16-v1").mkdir(parents=True)
+    (sub_dir / "coreml" / "base-4stem-fp16-v1" / "dsp.safetensors").write_bytes(b"coreml-dsp")
+    (sub_dir / "coreml" / "base-4stem-fp16-v1" / "config.yaml").write_text(
+        "backend: coreml\n", encoding="utf-8"
+    )
+    (sub_dir / "checkpoints").mkdir(parents=True)
+    base_ckpt = sub_dir / "checkpoints" / "subroformer_base_4stem_1400000_ema.safetensors"
+    fp16_ckpt = (
+        sub_dir
+        / "checkpoints"
+        / "subroformer_base_4stem_1400000_ema_perceptual_finetuned_200000_fp16.safetensors"
+    )
+    perceptual_ckpt = (
+        sub_dir
+        / "checkpoints"
+        / "subroformer_base_4stem_1400000_ema_perceptual_finetuned_200000.safetensors"
+    )
+    base_ckpt.write_bytes(b"base")
+    fp16_ckpt.write_bytes(b"fp16")
+    perceptual_ckpt.write_bytes(b"perceptual-full")
+    (sub_dir / "configs").mkdir(parents=True)
+    base_cfg = sub_dir / "configs" / "sbroformer_base_4stem.yaml"
+    silu_cfg = sub_dir / "configs" / "sbroformer_base_4stem_silu.yaml"
+    base_cfg.write_text("audio:\n  sample_rate: 48000\n", encoding="utf-8")
+    silu_cfg.write_text("audio:\n  sample_rate: 48000\n", encoding="utf-8")
+
+    found_ckpt, found_cfg = modal_worker_module._find_subroformer_checkpoint_and_config(sub_dir)
+    assert found_ckpt == perceptual_ckpt
+    assert found_cfg == base_cfg
+
+    # Pre-create stale raw_out file to prove _try_run_subroformer_separator clears it for mode='x'
+    src_wav = _make_wav(tmp_path / "mix.wav", duration_sec=1.0, freq_hz=220.0)
+    out_dir = tmp_path / "out_stems"
+    stale_raw = out_dir / "subroformer_raw"
+    stale_raw.mkdir(parents=True)
+    (stale_raw / "vocals.wav").write_bytes(b"stale")
+
+    called_args: dict[str, Any] = {}
+
+    def _fake_separate_file(
+        config_path: str | None,
+        checkpoint_path: str | None,
+        input_path: str,
+        output_dir: str,
+        *,
+        device: str = "auto",
+        precision: str = "auto",
+        hop_ratio: int = 4,
+        batch_size: int = 1,
+        local_files_only: bool = False,
+        backend: str = "torch",
+    ) -> list[Path]:
+        out_p = Path(output_dir)
+        assert not (out_p / "vocals.wav").exists(), "raw_out must be cleared before mode='x' write"
+        out_p.mkdir(parents=True, exist_ok=True)
+        called_args.update(
+            {
+                "config_path": config_path,
+                "checkpoint_path": checkpoint_path,
+                "input_path": input_path,
+                "device": device,
+                "precision": precision,
+                "hop_ratio": hop_ratio,
+                "batch_size": batch_size,
+                "local_files_only": local_files_only,
+                "backend": backend,
+            }
+        )
+        written: list[Path] = []
+        for idx, stem in enumerate(("vocals", "drums", "bass", "other")):
+            p = _make_wav(out_p / f"{stem}.wav", duration_sec=1.0, freq_hz=110.0 * (idx + 1))
+            written.append(p)
+        return written
+
+    fake_engine = types.SimpleNamespace(separate_file=_fake_separate_file)
+    orig_import = modal_worker_module.importlib.import_module
+
+    def _mock_import(name: str, package: str | None = None) -> Any:
+        if name == "subroformer.inference.engine":
+            return fake_engine
+        return orig_import(name, package)
+
+    monkeypatch.setattr(modal_worker_module.importlib, "import_module", _mock_import)
+
+    stems, err = modal_worker_module._try_run_subroformer_separator(
+        src_wav,
+        out_dir=out_dir,
+        cache_dir=cache_root,
+    )
+    assert err is None
+    assert stems is not None
+    assert set(stems.keys()) == {"vocals", "drums", "bass", "other", "instrumental"}
+    assert called_args["checkpoint_path"] == str(perceptual_ckpt)
+    assert called_args["config_path"] == str(base_cfg)
+    assert called_args["local_files_only"] is True
+    assert called_args["backend"] == "torch"
+    inst_data, inst_sr = sf.read(str(stems["instrumental"]), dtype="float64", always_2d=True)
+    assert inst_sr == 48000
+    assert inst_data.shape[0] > 0
+    assert float(np.max(np.abs(inst_data))) > 0.05
