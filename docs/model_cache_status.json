@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-24T05:26:40Z",
+  "updated_utc": "2026-12-24T17:12:39Z",
   "cache_mount": "/models_cache",
   "last_warmup_target": "ace_music_v1_flash",
   "total_size_gb": 46.9437,
@@ -40,7 +40,8 @@
       "cached": true,
       "file_count": 258,
       "size_gb": 24.8583,
-      "repo_id": "ACE-Music/ACE-Music-V1-Flash"
+      "repo_id": "ACE-Music/ACE-Music-V1-Flash",
+      "license_notice": "Code under Apache-2.0; weights under ACE Music v1 Flash Community License Agreement (commercial use allowed under $500,000/yr gross revenue; client outputs permitted; hosted music-gen SaaS/API and AI distillation prohibited; --sheetsage2 and --audio-encoder extras are non-commercial/personal only)."
     },
     "mrt3": {
       "label": "Magenta RT3",
@@ -49,6 +50,15 @@
       "file_count": 0,
       "size_gb": 0.0,
       "repo_id": "google/magenta-realtime"
+    },
+    "sheetsage2": {
+      "label": "SheetSage2 + MERT-v2-FullSong (Audio-to-ABC)",
+      "cache_dir": "/models_cache/sheetsage2",
+      "cached": false,
+      "file_count": 0,
+      "size_gb": 0.0,
+      "repo_id": "m-a-p/SheetSage2",
+      "license_notice": "m-a-p/SheetSage2 and m-a-p/MERT-v2-FullSong weights are CC-BY-NC-4.0 (non-commercial / private DJ prep only)."
     }
   },
   "loras": [],
