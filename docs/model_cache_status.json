@@ -1,8 +1,8 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-24T03:18:20Z",
+  "updated_utc": "2026-12-24T03:20:05Z",
   "cache_mount": "/models_cache",
-  "last_warmup_target": "subroformer",
+  "last_warmup_target": "roformer",
   "total_size_gb": 22.0854,
   "models": {
     "roformer": {
@@ -53,7 +53,7 @@
   },
   "loras": [],
   "warmup_results": {
-    "subroformer": "cached"
+    "roformer": "cached"
   },
   "volume_committed": true
 }
