@@ -1,21 +1,30 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-17T04:59:30Z",
+  "updated_utc": "2026-12-24T03:18:20Z",
   "cache_mount": "/models_cache",
-  "last_warmup_target": "ace_step_xl_turbo",
-  "total_size_gb": 18.583,
+  "last_warmup_target": "subroformer",
+  "total_size_gb": 22.0854,
   "models": {
     "roformer": {
       "label": "BS-RoFormer + HTDemucs FT",
       "cache_dir": "/models_cache/roformer",
-      "cached": false,
-      "file_count": 0,
-      "size_gb": 0.0,
+      "cached": true,
+      "file_count": 10,
+      "size_gb": 1.2456,
       "checkpoints": [
         "model_bs_roformer_ep_317_sdr_12.9755.ckpt",
         "deverb_bs_roformer_8_384dim_10depth.ckpt",
         "htdemucs_ft.yaml"
       ]
+    },
+    "subroformer": {
+      "label": "SubRoformer 48kHz 4-Stem",
+      "cache_dir": "/models_cache/subroformer",
+      "cached": true,
+      "file_count": 99,
+      "size_gb": 2.2568,
+      "repo_id": "archimickey/SubRoformer",
+      "dataset_license_notice": "archimickey/SubRoformer weights were trained on MUSDB18-HQ (upstream research dataset terms); review upstream dataset license terms before commercial release."
     },
     "ace_step_xl_turbo": {
       "label": "ACE-Step 1.5 XL Turbo",
@@ -44,7 +53,7 @@
   },
   "loras": [],
   "warmup_results": {
-    "ace_step_xl_turbo": "cached"
+    "subroformer": "cached"
   },
   "volume_committed": true
 }
