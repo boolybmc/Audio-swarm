@@ -405,3 +405,18 @@
   - `uv run --no-sync pytest tests/unit tests/contracts -q`: `168 passed, 22 warnings in 51.87s` (exit 0)
   - `git diff main -- packages/contracts/`: empty (exit 0)
 - **Next Task:** Merge PR for `feat/live-studio-gemjam` into `main` so GitHub Pages publishes `https://boolybmc.github.io/Audio-swarm/live/` alongside `docs/index.html`.
+
+### Live Cloud Provisioning — Modal Warmups + Cloudflare Radar Hot Plane (`2026-12-24T03:23:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High)
+- **Branch:** `main`
+- **Cloud Provisioning Completed:**
+  - Modal GPU Weight Warmups: `warmup_modal_weights.yml` succeeded for both `subroformer` (run `51499019745`, `2.2568 GB`, `99` files) and `roformer` (run `51499331661`, `1.2456 GB`, `10` files); `docs/model_cache_status.json` now reports `22.0854 GB` cached across `roformer`, `subroformer`, and `ace_step_xl_turbo`.
+  - Cloudflare Account (`7d899e08d71c533c5ea23c6fd935e915`): claimed `boolybmc.workers.dev`, created D1 `audio-swarm-radar-hot` (`e83197b9-eca2-429b-bc23-bbbce99b9254`), applied `migrations/001_radar_hot.sql`, seeded all `17` Dec 2026 baseline models across `7` categories, registered `radar-deep-dive` Workflow (`RadarDeepDiveWorkflow`), attached `*/5 * * * *` Cron Trigger, and deployed hot-plane bootstrap Worker live at `https://audio-swarm-radar-edge.boolybmc.workers.dev` (verified HTTP 200 on `/api/radar/health` and `/api/radar/leaderboard` with `Access-Control-Allow-Origin: https://boolybmc.github.io`).
+  - Live Studio Browser Smoke Test (`https://boolybmc.github.io/Audio-swarm/live/`): verified render, 0 JS/page runtime errors, `"4x4 traditional UKG"` directive (`132 -> 134 BPM`, `Bb minor · 3A`), and Web Audio Start/Stop cycle.
+- **Files Modified:**
+  - `workers/radar_edge/wrangler.toml`: updated `database_id` to live Cloudflare D1 UUID `e83197b9-eca2-429b-bc23-bbbce99b9254`.
+  - `BUILD_LOG.md`: appended live provisioning ledger.
+- **Verification Outputs:**
+  - `npm --prefix workers/radar_edge run typecheck && npm --prefix workers/radar_edge test`: `10 passed (10)` (exit 0)
+  - `uv run --no-sync pytest tests/unit/test_radar_agent_and_studio_v2.py -q`: `3 passed` (exit 0)
+- **Next Task (Mac Finish):** Create cold Neon Free project `audio-swarm-radar`, apply `packages/radar_agent/schema_neon.sql`, set Cloudflare Worker runtime secrets (`npx wrangler secret put ...`), run `npx wrangler deploy` in `workers/radar_edge/`, and connect `https://audio-swarm-radar-edge.boolybmc.workers.dev` in Studio Settings.

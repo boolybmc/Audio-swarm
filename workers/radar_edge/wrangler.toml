@@ -15,7 +15,7 @@ crons = ["*/5 * * * *"]
 [[d1_databases]]
 binding = "RADAR_DB"
 database_name = "audio-swarm-radar-hot"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "e83197b9-eca2-429b-bc23-bbbce99b9254"
 migrations_dir = "migrations"
 
 [[workflows]]
