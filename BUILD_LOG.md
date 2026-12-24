@@ -438,3 +438,23 @@
   - `npm --prefix apps/live-studio run typecheck && npm --prefix apps/live-studio run build && npm --prefix apps/live-studio test`: `14 passed (14)` (exit 0)
   - `npm --prefix workers/radar_edge run typecheck && npm --prefix workers/radar_edge test`: `10 passed (10)` (exit 0)
 - **Next Task:** Merge PR for `fix/acemusic-subroformer-radar-studio` into `main` to auto-deploy patched `synth_image` (`acemusic`) + `surgery_image` (`subroformer`) via `deploy_modal.yml` and republish `docs/live/` on GitHub Pages.
+
+### Pure-Python ABC Melody Remixer + ACE Music V1 Flash & SheetSage2 Hook (`2026-12-24T16:51:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High / Execution)
+- **Branch:** `feat/abc-melody-remixer-ace-flash` (branched from `main` `051a618`)
+- **Files Created / Modified:**
+  - `packages/orchestrator/abc_remixer.py` — clean-room pure-Python zero-VRAM symbolic ABC melody/harmony remixer (`<30 ms` CPU on 32-bar dual-track scores, zero third-party deps) supporting `V: Vocal`/`V: Ins` and single-track ABC scores, strict 1:1 vocal note-attack/syllable preservation, `compute_recommended_max_duration`, all 5 `contour_strategy` modes (`core_preserving`, `auto_contrast` with Pearson `r <= 0.45` retry gating, `arch_climax`, `invert_contour`, `shift_peak`), bar-duration-preserving `rhythm_jitter` (`0.00-0.50`), all 4 `reharmonize_mode` options (`keep_chords`, `color_substitute`, `functional_reharm`, `strip_chords_melody_only`), all 3 `ins_track_mode` options (`clear_to_rests`, `keep_original`, `recompose_riff`), structured `ABCRemixResult`/`ABCSimilarityReport`, and CLI `python -m packages.orchestrator.abc_remixer`.
+  - `packages/orchestrator/__init__.py` — exported public `abc_remixer` API.
+  - `packages/orchestrator/runner.py` — wired CPU `remix_abc_score` before `ACE Music V1 Flash` (`--score`), passing remixed `<abc>...</abc>` and `recommended_max_duration` plus CLI `--abc-score-file` & `extra_options_json` overrides.
+  - `packages/orchestrator/autopilot_producer.py` — wired `$0`-GPU ABC mutation into Pass 6 Autopilot Critic loop: when `adversarial_critic.py` flags `"timid_remix"` (`clap2_anchor_sim > 0.94`), advances `abc_seed`, drops `abc_core_similarity`, switches to `functional_reharm` (and `auto_contrast` at low similarity), and logs `extra_gpu_cost_usd: 0.0`.
+  - `packages/workers/modal_worker.py` & `packages/workers/__init__.py` — updated `_run_acemusic_flash_cli` to strip `<abc>...</abc>` tags, honor `recommended_max_duration`, and optionally remix Flash `--abc` plan outputs without touching any cached Modal base image layers; added optional `transcribe_audio_to_abc` (`SheetSage2`, `mode="full"|"melody"`, `/models_cache/sheetsage2`, deterministic offline DSP fallback) and `"sheetsage2"` warmup target (`m-a-p/SheetSage2` + `m-a-p/MERT-v2-FullSong`, `CC-BY-NC-4.0` notice, excluded from commercial `all_core`).
+  - `.github/workflows/warmup_modal_weights.yml` — added `sheetsage2` choice under `workflow_dispatch.inputs.target` (`1` input <= 25, zero `schedule:`).
+  - `tests/unit/test_abc_remixer.py` & `tests/unit/test_pass5_neural_batch_lora.py` — added 20 deterministic offline unit tests covering all 5 contour strategies, `rhythm_jitter`, monotonic `core_similarity`, `auto_contrast` determinism/overlap, reharmonization & `ins_track_mode`, `<30 ms` 32-bar CPU benchmark, `runner.py` ACE Flash wiring, `autopilot_producer.py` `timid_remix` mutation, `warmup_modal_weights.yml`, and `SheetSage2` offline fallback.
+  - `packages/contracts/` strictly untouched (0 diff vs `main`).
+- **Verification Outputs:**
+  - `uv run --no-sync ruff check .`: `All checks passed!` (exit 0)
+  - `uv run --no-sync ruff format --check .`: `81 files already formatted` (exit 0)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 52 source files` (exit 0)
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `190 passed, 22 warnings in 44.83s` (exit 0)
+  - `git diff main -- packages/contracts/`: empty (`CONTRACTS_UNTOUCHED_OK`)
+- **Next Task:** Merge PR for `feat/abc-melody-remixer-ace-flash` into `main` to auto-deploy `transcribe_audio_to_abc` and the patched `acemusic` `--score` handler via `deploy_modal.yml`, and optionally run `Warmup Modal Model Weights` (`target: sheetsage2`) for private DJ prep Audio-to-ABC transcription.

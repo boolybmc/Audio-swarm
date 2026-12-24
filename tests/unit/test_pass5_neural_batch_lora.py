@@ -299,6 +299,7 @@ def test_pass5_workflows_notebook_and_studio_html_guardrails() -> None:
         "ace_step_xl_turbo",
         "ace_music_v1_flash",
         "mrt3",
+        "sheetsage2",
         "all_core",
     ]
     warmup_job = warmup_parsed["jobs"]["warmup-modal-weights"]

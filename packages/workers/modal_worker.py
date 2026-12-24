@@ -9,8 +9,10 @@ from __future__ import annotations
 import argparse
 import contextlib
 import importlib
+import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,7 +24,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import soundfile as sf  # type: ignore[import-untyped]
@@ -60,6 +62,7 @@ MODAL_COLD_WEIGHT_INIT_BUDGET_SEC = 90.0
 MODAL_FFMPEG_TIMEOUT_SEC = 60
 MODAL_STEMFX_FUNCTION_NAME = "apply_stemfx_transfer"
 MODAL_LAVASR_FUNCTION_NAME = "restore_vocal_stem_lavasr"
+MODAL_SHEETSAGE2_FUNCTION_NAME = "transcribe_audio_to_abc"
 MODAL_SEPARATION_MODES: tuple[str, ...] = (
     "vocals_inst",
     "four_stem",
@@ -84,12 +87,19 @@ MODAL_ACE_MUSIC_FLASH_LICENSE_NOTICE = (
     "--audio-encoder extras are non-commercial/personal only)."
 )
 MODAL_MRT3_REPO = "google/magenta-realtime"
+MODAL_SHEETSAGE2_REPO = "m-a-p/SheetSage2"
+MODAL_SHEETSAGE2_MERT_REPO = "m-a-p/MERT-v2-FullSong"
+MODAL_SHEETSAGE2_LICENSE_NOTICE = (
+    "m-a-p/SheetSage2 and m-a-p/MERT-v2-FullSong weights are CC-BY-NC-4.0 "
+    "(non-commercial / private DJ prep only)."
+)
 MODAL_WARMUP_TARGETS: tuple[str, ...] = (
     "roformer",
     "subroformer",
     "ace_step_xl_turbo",
     "ace_music_v1_flash",
     "mrt3",
+    "sheetsage2",
     "all_core",
 )
 NONCOMMERCIAL_PRIVATE_PREP_STAMP = "NON_COMMERCIAL_PRIVATE_PREP_ONLY"
@@ -931,22 +941,72 @@ def _run_acemusic_flash_cli(
                 ]
             )
         else:
+            effective_duration = float(duration_sec)
+            rec_dur = conditioning.get("recommended_max_duration")
+            if rec_dur is not None:
+                with contextlib.suppress(TypeError, ValueError):
+                    parsed_rec = float(rec_dur)
+                    if parsed_rec > 0.0:
+                        effective_duration = min(parsed_rec, 600.0)
+
+            abc_score = str(conditioning.get("abc_score") or "").strip()
+            if not abc_score and bool(conditioning.get("abc_plan_first")):
+                plan_proc = _invoke([acemusic_bin, "run", prompt, "--abc", "--json"])
+                plan_stdout = str(getattr(plan_proc, "stdout", "") or "")
+                remixer_path: Path | None = None
+                for base in Path(__file__).resolve().parents:
+                    for rel in (
+                        Path("orchestrator") / "abc_remixer.py",
+                        Path("packages") / "orchestrator" / "abc_remixer.py",
+                    ):
+                        candidate_path = base / rel
+                        if candidate_path.is_file():
+                            remixer_path = candidate_path
+                            break
+                    if remixer_path is not None:
+                        break
+                if remixer_path is not None and remixer_path.is_file():
+                    spec = importlib.util.spec_from_file_location(
+                        "_modal_abc_remixer", remixer_path
+                    )
+                    if spec is not None and spec.loader is not None:
+                        remixer_mod = importlib.util.module_from_spec(spec)
+                        spec.loader.exec_module(remixer_mod)
+                        planned_abc = remixer_mod.extract_abc_from_text(plan_stdout)
+                        if planned_abc:
+                            opts = conditioning.get("abc_remix_options")
+                            opts_map = opts if isinstance(opts, Mapping) else {}
+                            remixed = remixer_mod.remix_abc_score(
+                                planned_abc,
+                                contour_strategy=opts_map.get(
+                                    "contour_strategy", "core_preserving"
+                                ),
+                                core_similarity=float(opts_map.get("core_similarity", 0.30)),
+                                variation_strength=float(opts_map.get("variation_strength", 0.65)),
+                                rhythm_jitter=float(opts_map.get("rhythm_jitter", 0.0)),
+                                reharmonize_mode=opts_map.get("reharmonize_mode", "keep_chords"),
+                                ins_track_mode=opts_map.get("ins_track_mode", "clear_to_rests"),
+                                seed=int(opts_map.get("seed", 42)),
+                            )
+                            abc_score = remixed.remixed_abc
+                            effective_duration = min(float(remixed.recommended_max_duration), 600.0)
+
             run_args: list[str] = [
                 acemusic_bin,
                 "run",
                 prompt,
                 "--duration",
-                f"{float(duration_sec):g}",
+                f"{effective_duration:g}",
                 "--format",
                 "wav",
                 "-o",
                 str(output_wav_path),
                 "--json",
             ]
-            abc_score = str(conditioning.get("abc_score") or "").strip()
             if abc_score:
+                cleaned_abc = re.sub(r"</?abc\s*>", "", abc_score, flags=re.IGNORECASE).strip()
                 abc_path = lib_dir / "score.abc"
-                abc_path.write_text(abc_score, encoding="utf-8")
+                abc_path.write_text(cleaned_abc + "\n", encoding="utf-8")
                 run_args.extend(["--score", str(abc_path)])
             proc = _invoke(run_args)
 
@@ -2473,6 +2533,12 @@ def inspect_model_cache_inventory(
             "path": root / "mrt3",
             "repo_id": MODAL_MRT3_REPO,
         },
+        "sheetsage2": {
+            "label": "SheetSage2 + MERT-v2-FullSong (Audio-to-ABC)",
+            "path": root / "sheetsage2",
+            "repo_id": MODAL_SHEETSAGE2_REPO,
+            "license_notice": MODAL_SHEETSAGE2_LICENSE_NOTICE,
+        },
     }
 
     models_inventory: dict[str, Any] = {}
@@ -2604,6 +2670,14 @@ def execute_modal_warmup_weights(
             _log_progress("warmup_hf", f"Downloading {MODAL_MRT3_REPO} -> {dest}")
             dl_fn(MODAL_MRT3_REPO, dest, token)
             results["mrt3"] = "cached"
+        elif item == "sheetsage2":
+            ss_dest = resolved_cache_dir / "sheetsage2" / "SheetSage2"
+            mert_dest = resolved_cache_dir / "sheetsage2" / "MERT-v2-FullSong"
+            _log_progress("warmup_hf", f"Downloading {MODAL_SHEETSAGE2_REPO} -> {ss_dest}")
+            dl_fn(MODAL_SHEETSAGE2_REPO, ss_dest, token)
+            _log_progress("warmup_hf", f"Downloading {MODAL_SHEETSAGE2_MERT_REPO} -> {mert_dest}")
+            dl_fn(MODAL_SHEETSAGE2_MERT_REPO, mert_dest, token)
+            results["sheetsage2"] = "cached"
 
     commit_fn = getattr(volume, "commit", None)
     volume_committed = False
@@ -2773,6 +2847,155 @@ def execute_modal_lavasr_vocal_restore(
         payload["b2_output_key"] = uploaded_key
         payload["elapsed_sec"] = round(time.monotonic() - total_start, 3)
         return payload
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def _transcribe_audio_to_abc_offline_fallback(
+    audio_path: Path,
+    *,
+    mode: Literal["full", "melody"] = "full",
+) -> str:
+    """Deterministic offline DSP pitch-contour Audio-to-ABC fallback for unit tests & CPU mode."""
+    samples, sr = sf.read(str(audio_path), dtype="float32", always_2d=True)
+    mono = np.mean(samples, axis=1)
+    duration_sec = max(1.0, len(mono) / float(max(1, sr)))
+    bpm = 128
+    bar_sec = 4.0 * (60.0 / bpm)
+    num_bars = max(2, min(16, round(duration_sec / bar_sec)))
+    chords = ["Am7", "Fmaj7", "Cmaj7", "G"]
+    scale_midis = [57, 60, 62, 64, 67, 69, 72]
+    midi_to_abc_am = {57: "A,", 60: "C", 62: "D", 64: "E", 67: "G", 69: "A", 72: "c"}
+
+    vocal_bars: list[str] = []
+    ins_bars: list[str] = []
+    bar_samples = max(1, len(mono) // num_bars)
+    for b_idx in range(num_bars):
+        seg = mono[b_idx * bar_samples : (b_idx + 1) * bar_samples]
+        chord = chords[b_idx % len(chords)]
+        notes_in_bar: list[str] = []
+        sub_len = max(1, len(seg) // 4)
+        for q in range(4):
+            chunk = seg[q * sub_len : (q + 1) * sub_len]
+            if len(chunk) >= 64:
+                spec = np.abs(np.fft.rfft(chunk * np.hanning(len(chunk))))
+                freqs = np.fft.rfftfreq(len(chunk), d=1.0 / float(max(1, sr)))
+                band = (freqs >= 110.0) & (freqs <= 880.0)
+                if np.any(band) and float(np.max(spec[band])) > 1e-6:
+                    peak_hz = float(freqs[band][int(np.argmax(spec[band]))])
+                    est_midi = round(69.0 + 12.0 * float(np.log2(max(peak_hz, 55.0) / 440.0)))
+                    chosen = min(scale_midis, key=lambda m: abs(m - est_midi))
+                else:
+                    chosen = scale_midis[(b_idx + q) % len(scale_midis)]
+            else:
+                chosen = scale_midis[(b_idx + q) % len(scale_midis)]
+            pitch_str = midi_to_abc_am[chosen]
+            notes_in_bar.append(f"{pitch_str}2")
+        vocal_bars.append(f'"{chord}" ' + " ".join(notes_in_bar) + " |")
+        ins_bars.append(f'"{chord}" A,2 E2 A2 E2 |')
+
+    lines = [
+        "X:1",
+        f"T:{audio_path.stem} (Offline DSP Transcription)",
+        "M:4/4",
+        "L:1/8",
+        f"Q:1/4={bpm}",
+        "K:Am",
+        "V: Vocal",
+    ]
+    for i in range(0, len(vocal_bars), 4):
+        lines.append(" ".join(vocal_bars[i : i + 4]))
+    if mode == "full":
+        lines.append("V: Ins")
+        for i in range(0, len(ins_bars), 4):
+            lines.append(" ".join(ins_bars[i : i + 4]))
+    return "\n".join(lines) + "\n"
+
+
+def execute_modal_transcribe_audio_to_abc(
+    *,
+    b2_source_key: str = "",
+    mode: Literal["full", "melody"] = "full",
+    b2_config: Mapping[str, str] | None = None,
+    cache_dir: Path | None = None,
+    s3_client: Any = None,
+    audio_path: Path | None = None,
+    sheetsage_runner: Callable[[Path, str, Path], str] | None = None,
+) -> dict[str, Any]:
+    """Optional SheetSage2 Audio-to-ABC hook backed by `/models_cache/sheetsage2`.
+
+    Supports `mode="full"` (dual-track `V: Vocal` + `V: Ins`) and `mode="melody"` (`V: Vocal`
+    only), with a clean deterministic offline fallback for unit tests and uncached dev setups.
+    """
+    if mode not in ("full", "melody"):
+        raise ValueError(f"Unsupported SheetSage2 mode '{mode}'; expected 'full' or 'melody'")
+
+    total_start = time.monotonic()
+    resolved_cache_dir = cache_dir if cache_dir is not None else Path(MODAL_MODELS_CACHE_MOUNT)
+    sheetsage_dir = resolved_cache_dir / "sheetsage2"
+    tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-sheetsage2-"))
+    try:
+        if audio_path is not None:
+            local_audio = audio_path
+            if not local_audio.is_file():
+                raise FileNotFoundError(f"Source audio not found: {local_audio}")
+        else:
+            if not b2_source_key.strip():
+                raise ValueError("Either b2_source_key or audio_path must be provided")
+            resolved_b2_cfg = _resolve_b2_config_for_worker(b2_config)
+            b2_client = B2StagingClient(resolved_b2_cfg, s3_client=s3_client)
+            local_audio = tmp_dir / (Path(b2_source_key).name or "source.wav")
+            b2_client.download_file(b2_source_key, local_audio)
+
+        abc_text = ""
+        model_mode = "sheetsage2_offline_dsp_fallback"
+        is_fallback = True
+
+        if sheetsage_runner is not None:
+            abc_text = str(sheetsage_runner(local_audio, mode, sheetsage_dir) or "").strip()
+            if abc_text:
+                model_mode = "sheetsage2_gpu"
+                is_fallback = False
+        else:
+            infer_script = sheetsage_dir / "SheetSage2" / "infer.py"
+            if infer_script.is_file():
+                out_abc = tmp_dir / "transcribed.abc"
+                cmd = [
+                    sys.executable,
+                    str(infer_script),
+                    "--audio",
+                    str(local_audio),
+                    "--mode",
+                    mode,
+                    "--output",
+                    str(out_abc),
+                ]
+                proc = subprocess.run(
+                    cmd,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=MODAL_DEFAULT_TIMEOUT_SEC,
+                )
+                if proc.returncode == 0 and out_abc.is_file():
+                    abc_text = out_abc.read_text(encoding="utf-8").strip()
+                    if abc_text:
+                        model_mode = "sheetsage2_gpu"
+                        is_fallback = False
+
+        if not abc_text:
+            abc_text = _transcribe_audio_to_abc_offline_fallback(local_audio, mode=mode)
+
+        return {
+            "abc_score": abc_text,
+            "mode": mode,
+            "model_mode": model_mode,
+            "is_fallback": is_fallback,
+            "cache_dir": str(sheetsage_dir),
+            "repo_id": MODAL_SHEETSAGE2_REPO,
+            "license_notice": MODAL_SHEETSAGE2_LICENSE_NOTICE,
+            "elapsed_sec": round(time.monotonic() - total_start, 3),
+        }
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
@@ -3040,12 +3263,27 @@ def _restore_vocal_stem_lavasr_entrypoint(
     )
 
 
+def _transcribe_audio_to_abc_entrypoint(
+    b2_source_key: str,
+    mode: Literal["full", "melody"] = "full",
+    b2_config: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Global-scope Modal GPU entrypoint for optional SheetSage2 Audio-to-ABC transcription."""
+    return execute_modal_transcribe_audio_to_abc(
+        b2_source_key=b2_source_key,
+        mode=mode,
+        b2_config=b2_config,
+        cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
+    )
+
+
 synthesize_remix: Any
 separate_stems_roformer: Any
 inpaint_stable_audio: Any
 warmup_model_weights: Any
 apply_stemfx_transfer_modal: Any
 restore_vocal_stem_lavasr_modal: Any
+transcribe_audio_to_abc: Any
 AudioSurgeryWorker: Any
 
 app, models_volume, modal_image = _build_modal_runtime_objects()
@@ -3128,6 +3366,17 @@ if (
         startup_timeout=_SURGERY_DEPLOY_SPEC["startup_timeout"],
     )(_restore_vocal_stem_lavasr_entrypoint)
 
+    transcribe_audio_to_abc = app.function(
+        name=MODAL_SHEETSAGE2_FUNCTION_NAME,
+        image=surgery_image,
+        gpu=_SURGERY_DEPLOY_SPEC["gpu"],
+        scaledown_window=_SURGERY_DEPLOY_SPEC["scaledown_window"],
+        max_containers=_SURGERY_DEPLOY_SPEC["max_containers"],
+        volumes={_SURGERY_DEPLOY_SPEC["volume_mount"]: models_volume},
+        timeout=_SURGERY_DEPLOY_SPEC["timeout"],
+        startup_timeout=_SURGERY_DEPLOY_SPEC["startup_timeout"],
+    )(_transcribe_audio_to_abc_entrypoint)
+
     @app.cls(
         image=surgery_image,
         gpu=_SURGERY_DEPLOY_SPEC["gpu"],
@@ -3188,6 +3437,7 @@ else:  # pragma: no cover - CPU/hub fallback when `modal` SDK is absent
     warmup_model_weights = _warmup_model_weights_entrypoint
     apply_stemfx_transfer_modal = _apply_stemfx_transfer_entrypoint
     restore_vocal_stem_lavasr_modal = _restore_vocal_stem_lavasr_entrypoint
+    transcribe_audio_to_abc = _transcribe_audio_to_abc_entrypoint
     AudioSurgeryWorker = _AudioSurgerySnapshotWorkerImpl
 
 

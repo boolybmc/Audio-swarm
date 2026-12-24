@@ -74,6 +74,17 @@ from packages.mcp_tutorial_vision import (
     resolve_gemini_vision_model,
     validate_youtube_url,
 )
+from packages.orchestrator.abc_remixer import (
+    CONTOUR_STRATEGIES,
+    INS_TRACK_MODES,
+    REHARMONIZE_MODES,
+    ABCRemixResult,
+    ContourStrategy,
+    InsTrackMode,
+    ReharmonizeMode,
+    extract_abc_from_text,
+    remix_abc_score,
+)
 from packages.orchestrator.cluster_analyzer import (
     SoundClusterAnalysis,
     analyze_sound_cluster,
@@ -1947,6 +1958,14 @@ def run_cli_orchestration(
     lora_adapter_name: str = "",
     lora_scale: float | str = 0.75,
     batch_id: str = "",
+    abc_score: str = "",
+    abc_contour_strategy: ContourStrategy = "core_preserving",
+    abc_core_similarity: float = 0.30,
+    abc_variation_strength: float = 0.65,
+    abc_rhythm_jitter: float = 0.00,
+    abc_reharmonize_mode: ReharmonizeMode = "keep_chords",
+    abc_ins_track_mode: InsTrackMode = "clear_to_rests",
+    abc_seed: int = 42,
     require_live: bool = False,
     env: Mapping[str, str] | None = None,
     drive_client: GoogleDriveBYOSClient | None = None,
@@ -2861,6 +2880,47 @@ def run_cli_orchestration(
                         "lora_adapter_name": cleaned_lora_adapter,
                         "lora_scale": resolved_lora_scale,
                     }
+                    abc_remix_result: ABCRemixResult | None = None
+                    raw_abc_input = abc_score.strip() or (
+                        extract_abc_from_text(effective_creative_prompt) or ""
+                    )
+                    synth_request_payload = conditioning.request.model_dump(mode="json")
+                    if engine == "ace_music_v1_flash":
+                        conditioning_dict["abc_remix_options"] = {
+                            "contour_strategy": abc_contour_strategy,
+                            "core_similarity": float(abc_core_similarity),
+                            "variation_strength": float(abc_variation_strength),
+                            "rhythm_jitter": float(abc_rhythm_jitter),
+                            "reharmonize_mode": abc_reharmonize_mode,
+                            "ins_track_mode": abc_ins_track_mode,
+                            "seed": int(abc_seed),
+                        }
+                        if raw_abc_input:
+                            abc_remix_result = remix_abc_score(
+                                raw_abc_input,
+                                contour_strategy=abc_contour_strategy,
+                                core_similarity=abc_core_similarity,
+                                variation_strength=abc_variation_strength,
+                                rhythm_jitter=abc_rhythm_jitter,
+                                reharmonize_mode=abc_reharmonize_mode,
+                                ins_track_mode=abc_ins_track_mode,
+                                seed=abc_seed,
+                            )
+                            conditioning_dict["abc_score"] = abc_remix_result.to_wrapped_abc()
+                            conditioning_dict["abc_score_raw"] = abc_remix_result.remixed_abc
+                            conditioning_dict["recommended_max_duration"] = (
+                                abc_remix_result.recommended_max_duration
+                            )
+                            conditioning_dict["abc_remix_telemetry"] = (
+                                abc_remix_result.similarity_report.to_dict()
+                            )
+                            synth_request_payload["duration_sec"] = round(
+                                min(
+                                    max(1.0, float(abc_remix_result.recommended_max_duration)),
+                                    360.0,
+                                ),
+                                2,
+                            )
                     if cluster_analysis is not None:
                         conditioning_dict["bpm"] = cluster_analysis.cluster_dna["target_bpm"]
                         conditioning_dict["key_camelot"] = cluster_analysis.cluster_dna[
@@ -2877,7 +2937,7 @@ def run_cli_orchestration(
                         if modal_synth_invoker is not None:
                             modal_result = _call_custom_modal_invoker(
                                 modal_synth_invoker,
-                                synthesis_request=conditioning.request.model_dump(mode="json"),
+                                synthesis_request=synth_request_payload,
                                 b2_source_key=active_b2_source_key,
                                 b2_output_key=b2_synth_output_key,
                                 b2_config=b2_worker_cfg,
@@ -2891,7 +2951,7 @@ def run_cli_orchestration(
                             )
                         else:
                             modal_result = _invoke_modal_synthesize_remix(
-                                synthesis_request=conditioning.request.model_dump(mode="json"),
+                                synthesis_request=synth_request_payload,
                                 b2_source_key=active_b2_source_key,
                                 b2_output_key=b2_synth_output_key,
                                 b2_config=b2_worker_cfg,
@@ -2970,6 +3030,11 @@ def run_cli_orchestration(
                         }
                         if parsed_retake_sec is not None:
                             synth_artifacts["retake_at_sec"] = f"{parsed_retake_sec:g}"
+                        if abc_remix_result is not None:
+                            synth_artifacts["abc_remix_strategy"] = abc_remix_result.strategy
+                            synth_artifacts["abc_recommended_max_duration"] = (
+                                f"{abc_remix_result.recommended_max_duration:g}"
+                            )
                     except Exception as modal_exc:
                         sanitized_modal_err = sanitize_error_message(modal_exc, source_env)
                         failure_label = (
@@ -3561,11 +3626,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Optional multi-track batch queue identifier tag",
     )
     parser.add_argument(
+        "--abc-score-file",
+        default="",
+        help="Optional local .abc score file path for ACE Music V1 Flash --score conditioning",
+    )
+    parser.add_argument(
         "--extra-options-json",
         default="{}",
         help=(
             "Optional JSON object overriding advanced flags when unset "
-            "(e.g. main_drive_file_id, retake_at_sec, lora_adapter_name, batch_id)"
+            "(e.g. main_drive_file_id, retake_at_sec, lora_adapter_name, batch_id, abc_score)"
         ),
     )
     parser.add_argument("--palettes-json-path", default="")
@@ -3616,6 +3686,37 @@ def main(argv: Sequence[str] | None = None) -> int:
     resolved_lora_scale = _resolve_str_override(args.lora_scale, extra_opts, "lora_scale") or "0.75"
     resolved_batch_id = _resolve_str_override(args.batch_id, extra_opts, "batch_id")
 
+    resolved_abc_score = str(extra_opts.get("abc_score", "")).strip()
+    if str(args.abc_score_file).strip():
+        abc_path = Path(str(args.abc_score_file).strip())
+        if abc_path.is_file():
+            resolved_abc_score = abc_path.read_text(encoding="utf-8")
+    raw_abc_strategy = str(extra_opts.get("abc_contour_strategy", "core_preserving")).strip()
+    resolved_abc_strategy: ContourStrategy = (
+        raw_abc_strategy if raw_abc_strategy in CONTOUR_STRATEGIES else "core_preserving"
+    )
+    raw_abc_reharm = str(extra_opts.get("abc_reharmonize_mode", "keep_chords")).strip()
+    resolved_abc_reharm: ReharmonizeMode = (
+        raw_abc_reharm if raw_abc_reharm in REHARMONIZE_MODES else "keep_chords"
+    )
+    raw_abc_ins = str(extra_opts.get("abc_ins_track_mode", "clear_to_rests")).strip()
+    resolved_abc_ins: InsTrackMode = (
+        raw_abc_ins if raw_abc_ins in INS_TRACK_MODES else "clear_to_rests"
+    )
+    resolved_abc_core_sim = _parse_clamped_float(
+        extra_opts.get("abc_core_similarity", 0.30), default=0.30, min_value=0.0, max_value=1.0
+    )
+    resolved_abc_var = _parse_clamped_float(
+        extra_opts.get("abc_variation_strength", 0.65), default=0.65, min_value=0.30, max_value=1.0
+    )
+    resolved_abc_jitter = _parse_clamped_float(
+        extra_opts.get("abc_rhythm_jitter", 0.00), default=0.00, min_value=0.0, max_value=0.50
+    )
+    try:
+        resolved_abc_seed = int(extra_opts.get("abc_seed", 42))
+    except (TypeError, ValueError):
+        resolved_abc_seed = 42
+
     genre: TargetGenre = args.genre
     engine: SynthEngineChoice = args.engine
     workload: WorkloadType = args.workload
@@ -3654,6 +3755,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             lora_adapter_name=resolved_lora_adapter,
             lora_scale=resolved_lora_scale,
             batch_id=resolved_batch_id,
+            abc_score=resolved_abc_score,
+            abc_contour_strategy=resolved_abc_strategy,
+            abc_core_similarity=resolved_abc_core_sim,
+            abc_variation_strength=resolved_abc_var,
+            abc_rhythm_jitter=resolved_abc_jitter,
+            abc_reharmonize_mode=resolved_abc_reharm,
+            abc_ins_track_mode=resolved_abc_ins,
+            abc_seed=resolved_abc_seed,
             require_live=bool(args.require_live),
         )
     except Exception as exc:
