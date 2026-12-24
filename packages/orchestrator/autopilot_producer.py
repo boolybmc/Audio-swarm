@@ -31,6 +31,15 @@ from uuid import uuid4
 
 from packages.contracts import TargetGenre
 from packages.mcp_gdrive_byos import GoogleDriveBYOSClient
+from packages.orchestrator.abc_remixer import (
+    CONTOUR_STRATEGIES,
+    INS_TRACK_MODES,
+    REHARMONIZE_MODES,
+    ContourStrategy,
+    InsTrackMode,
+    ReharmonizeMode,
+    remix_abc_score,
+)
 from packages.orchestrator.adversarial_critic import (
     AdversarialCritique,
     clamp_remix_strength,
@@ -112,6 +121,14 @@ class AutopilotSessionConfig:
     lora_scale: float = 0.75
     auto_serato_hotcues: bool = True
     pre_clean_vocals: bool = False
+    abc_score: str = ""
+    abc_contour_strategy: ContourStrategy = "core_preserving"
+    abc_core_similarity: float = 0.30
+    abc_variation_strength: float = 0.65
+    abc_rhythm_jitter: float = 0.00
+    abc_reharmonize_mode: ReharmonizeMode = "keep_chords"
+    abc_ins_track_mode: InsTrackMode = "clear_to_rests"
+    abc_seed: int = 42
     summary_path: Path = Path("SUMMARY.md")
     digest_path: Path = DEFAULT_AUTOPILOT_DIGEST_PATH
     latest_status_path: Path = DEFAULT_LATEST_STATUS_PATH
@@ -396,6 +413,18 @@ def run_autopilot_session(
             remix_strength=float(params["remix_strength"]),
             lora_adapter_name=str(params["lora_adapter_name"]),
             lora_scale=float(params["lora_scale"]),
+            abc_score=str(params.get("abc_score") or ""),
+            abc_contour_strategy=params.get("abc_contour_strategy", config.abc_contour_strategy),
+            abc_core_similarity=float(
+                params.get("abc_core_similarity", config.abc_core_similarity)
+            ),
+            abc_variation_strength=float(
+                params.get("abc_variation_strength", config.abc_variation_strength)
+            ),
+            abc_rhythm_jitter=float(params.get("abc_rhythm_jitter", config.abc_rhythm_jitter)),
+            abc_reharmonize_mode=params.get("abc_reharmonize_mode", config.abc_reharmonize_mode),
+            abc_ins_track_mode=params.get("abc_ins_track_mode", config.abc_ins_track_mode),
+            abc_seed=int(params.get("abc_seed", config.abc_seed)),
             summary_path=config.summary_path,
             latest_status_path=config.latest_status_path,
             run_history_path=config.run_history_path,
@@ -456,6 +485,11 @@ def run_autopilot_session(
         pre_clean = bool(config.pre_clean_vocals)
         retake_at_sec: float | None = None
         chain_mrt3_role: str | None = None
+        base_abc = config.abc_score.strip()
+        abc_seed = int(config.abc_seed)
+        abc_core_similarity = max(0.0, min(1.0, float(config.abc_core_similarity)))
+        abc_reharmonize_mode: ReharmonizeMode = config.abc_reharmonize_mode
+        abc_strategy: ContourStrategy = config.abc_contour_strategy
         prompt_parts = [config.creative_prompt.strip()] if config.creative_prompt.strip() else []
         if taste_context.strip():
             prompt_parts.append(f"Taste Context: {taste_context}")
@@ -482,6 +516,21 @@ def run_autopilot_session(
                 session_status = "halted_modal_cap"
                 break
 
+            active_abc_res = (
+                remix_abc_score(
+                    base_abc,
+                    contour_strategy=abc_strategy,
+                    core_similarity=abc_core_similarity,
+                    variation_strength=config.abc_variation_strength,
+                    rhythm_jitter=config.abc_rhythm_jitter,
+                    reharmonize_mode=abc_reharmonize_mode,
+                    ins_track_mode=config.abc_ins_track_mode,
+                    seed=abc_seed,
+                )
+                if base_abc
+                else None
+            )
+
             attempt_params: dict[str, Any] = {
                 "session_id": session_id,
                 "track_index": track_idx,
@@ -503,6 +552,18 @@ def run_autopilot_session(
                 "lora_scale": config.lora_scale,
                 "auto_serato_hotcues": config.auto_serato_hotcues,
             }
+            if active_abc_res is not None:
+                attempt_params["abc_score"] = active_abc_res.to_wrapped_abc()
+                attempt_params["abc_score_raw"] = active_abc_res.remixed_abc
+                attempt_params["recommended_max_duration"] = active_abc_res.recommended_max_duration
+                attempt_params["abc_seed"] = abc_seed
+                attempt_params["abc_core_similarity"] = abc_core_similarity
+                attempt_params["abc_variation_strength"] = config.abc_variation_strength
+                attempt_params["abc_rhythm_jitter"] = config.abc_rhythm_jitter
+                attempt_params["abc_reharmonize_mode"] = abc_reharmonize_mode
+                attempt_params["abc_ins_track_mode"] = config.abc_ins_track_mode
+                attempt_params["abc_contour_strategy"] = abc_strategy
+                attempt_params["abc_remix_telemetry"] = active_abc_res.similarity_report.to_dict()
 
             try:
                 outcome = exec_fn(attempt_params)
@@ -576,6 +637,15 @@ def run_autopilot_session(
                 "mutations_next": critique.mutations.to_dict(),
                 "scorer_source": critique.scorer_source,
             }
+            if active_abc_res is not None:
+                attempt_record["abc_remix"] = {
+                    "strategy": abc_strategy,
+                    "seed": abc_seed,
+                    "core_similarity": abc_core_similarity,
+                    "reharmonize_mode": abc_reharmonize_mode,
+                    "recommended_max_duration": active_abc_res.recommended_max_duration,
+                    "similarity_report": active_abc_res.similarity_report.to_dict(),
+                }
             attempts_log.append(attempt_record)
 
             if critique.passed:
@@ -615,6 +685,21 @@ def run_autopilot_session(
             chain_mrt3_role = mut.chain_mrt3_role
             if mut.prompt_addendum.strip():
                 prompt_parts.append(mut.prompt_addendum.strip())
+
+            # $0-GPU ABC mutation when Critic flags timid_remix (clap2_anchor_sim > 0.94)
+            if base_abc and "timid_remix" in critique.hard_red_flags:
+                abc_seed = abc_seed + 17 + attempt_num * 13
+                abc_core_similarity = max(0.05, round(abc_core_similarity - 0.15, 2))
+                abc_reharmonize_mode = "functional_reharm"
+                if abc_core_similarity <= 0.15:
+                    abc_strategy = "auto_contrast"
+                attempt_record["abc_mutated_for_next"] = {
+                    "next_seed": abc_seed,
+                    "next_core_similarity": abc_core_similarity,
+                    "next_reharmonize_mode": abc_reharmonize_mode,
+                    "next_strategy": abc_strategy,
+                    "extra_gpu_cost_usd": 0.0,
+                }
 
         tracks_report.append(
             {
@@ -733,6 +818,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         if isinstance(parsed_extra, dict):
             extra = parsed_extra
 
+    raw_strategy = str(extra.get("abc_contour_strategy", "core_preserving")).strip()
+    abc_strategy: ContourStrategy = (
+        raw_strategy if raw_strategy in CONTOUR_STRATEGIES else "core_preserving"
+    )
+    raw_reharm = str(extra.get("abc_reharmonize_mode", "keep_chords")).strip()
+    abc_reharm: ReharmonizeMode = raw_reharm if raw_reharm in REHARMONIZE_MODES else "keep_chords"
+    raw_ins = str(extra.get("abc_ins_track_mode", "clear_to_rests")).strip()
+    abc_ins: InsTrackMode = raw_ins if raw_ins in INS_TRACK_MODES else "clear_to_rests"
+
     cfg = AutopilotSessionConfig(
         filenames=filenames,
         target_genre=args.genre,
@@ -752,6 +846,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         lora_adapter_name=str(extra.get("lora_adapter_name", args.lora_adapter_name)),
         lora_scale=float(extra.get("lora_scale", args.lora_scale)),
         pre_clean_vocals=_parse_bool(extra.get("pre_clean_vocals", False)),
+        abc_score=str(extra.get("abc_score", "")),
+        abc_contour_strategy=abc_strategy,
+        abc_core_similarity=float(extra.get("abc_core_similarity", 0.30)),
+        abc_variation_strength=float(extra.get("abc_variation_strength", 0.65)),
+        abc_rhythm_jitter=float(extra.get("abc_rhythm_jitter", 0.00)),
+        abc_reharmonize_mode=abc_reharm,
+        abc_ins_track_mode=abc_ins,
+        abc_seed=int(extra.get("abc_seed", 42)),
         summary_path=Path(str(args.summary_path)),
         digest_path=Path(str(args.digest_path)),
         latest_status_path=Path(str(args.latest_status_path)),
