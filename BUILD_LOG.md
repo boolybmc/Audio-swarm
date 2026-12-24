@@ -420,3 +420,21 @@
   - `npm --prefix workers/radar_edge run typecheck && npm --prefix workers/radar_edge test`: `10 passed (10)` (exit 0)
   - `uv run --no-sync pytest tests/unit/test_radar_agent_and_studio_v2.py -q`: `3 passed` (exit 0)
 - **Next Task (Mac Finish):** Create cold Neon Free project `audio-swarm-radar`, apply `packages/radar_agent/schema_neon.sql`, set Cloudflare Worker runtime secrets (`npx wrangler secret put ...`), run `npx wrangler deploy` in `workers/radar_edge/`, and connect `https://audio-swarm-radar-edge.boolybmc.workers.dev` in Studio Settings.
+
+### Fix Modal `acemusic` & `SubRoformer 48k` Runtimes, Radar Flash Metadata, and Live Studio Polish (`2026-12-24T05:23:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High / Execution)
+- **Branch:** `fix/acemusic-subroformer-radar-studio` (branched from `main` `0404939`)
+- **Files Modified:**
+  - `packages/workers/modal_worker.py` — added `MODAL_ACE_MUSIC_FLASH_RELEASE_TAG = "v0.4.0"` & `MODAL_ACE_MUSIC_FLASH_LICENSE_NOTICE` (surfaced in `inspect_model_cache_inventory`); chained additive `.run_commands(...)` layers on `synth_image` (`acemusic` v0.4.0 Linux binary + pip package + `compressed-tensors>=0.17`, zero `--sheetsage2`/`--audio-encoder`) and `surgery_image` (`SubRoformer` `--no-deps` + `omegaconf>=2.3.0`) preserving all existing cached base layers verbatim; implemented `_run_acemusic_flash_cli` (`service start --models ... --backend pytorch --lm-backend transformers --model flash` → `run` or `upload → edit → encode → retake` → always `service stop` in `finally`); implemented `_find_subroformer_checkpoint_and_config` (recursively discovers `checkpoints/*perceptual_finetuned*.safetensors` & `configs/sbroformer_base_4stem.yaml`, skipping `coreml/`) and native `subroformer.inference.engine.separate_file` execution in `_try_run_subroformer_separator`.
+  - `packages/radar_agent/seed_baseline.py` — corrected `hf:ACE-Music/ACE-Music-V1-Flash` to `repo_url="https://github.com/ACE-Music/ACE-Music-V1-Flash"`, `license="Apache-2.0-Code / ACE-Music-Community-500K"`, `composite_score=93.2`, Community License `$500,000/yr` notice, and WildSongBench `6.582` summary; synced live Cloudflare D1 (`audio-swarm-radar-hot`) and verified via `GET /api/radar/leaderboard?category=Full-Song%20Gen`.
+  - `apps/live-studio/index.html`, `apps/live-studio/src/styles/studio.css`, `docs/live/` — added inline SVG `AS` favicon (0 `/favicon.ico` 404s) and preserved `.btn-play` / tinted button hover gradients & contrast; rebuilt `docs/live/`.
+  - `tests/unit/test_gpu_workers.py`, `tests/unit/test_pass7_research_upgrades.py`, `tests/unit/test_radar_agent_and_studio_v2.py` — added deterministic offline unit tests covering `synth_image`/`surgery_image` additive layers, `acemusic` CLI lifecycle, nested `SubRoformer` discovery & native `separate_file`, and updated Radar Flash metadata.
+  - `packages/contracts/` and `.github/workflows/` strictly untouched (0 diff vs `main`).
+- **Verification Outputs:**
+  - `uv run --no-sync ruff check .`: `All checks passed!` (exit 0)
+  - `uv run --no-sync ruff format --check .`: `79 files already formatted` (exit 0)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 51 source files` (exit 0)
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `170 passed, 22 warnings in 46.48s` (exit 0)
+  - `npm --prefix apps/live-studio run typecheck && npm --prefix apps/live-studio run build && npm --prefix apps/live-studio test`: `14 passed (14)` (exit 0)
+  - `npm --prefix workers/radar_edge run typecheck && npm --prefix workers/radar_edge test`: `10 passed (10)` (exit 0)
+- **Next Task:** Merge PR for `fix/acemusic-subroformer-radar-studio` into `main` to auto-deploy patched `synth_image` (`acemusic`) + `surgery_image` (`subroformer`) via `deploy_modal.yml` and republish `docs/live/` on GitHub Pages.

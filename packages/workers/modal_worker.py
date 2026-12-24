@@ -7,6 +7,7 @@ live Modal credentials configured.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib
 import json
 import os
@@ -75,6 +76,13 @@ MODAL_SUBROFORMER_LICENSE_NOTICE = (
 )
 MODAL_ACE_STEP_XL_TURBO_REPO = "ACE-Music/acestep-v15-xl-turbo"
 MODAL_ACE_MUSIC_FLASH_REPO = "ACE-Music/ACE-Music-V1-Flash"
+MODAL_ACE_MUSIC_FLASH_RELEASE_TAG = "v0.4.0"
+MODAL_ACE_MUSIC_FLASH_LICENSE_NOTICE = (
+    "Code under Apache-2.0; weights under ACE Music v1 Flash Community License Agreement "
+    "(commercial use allowed under $500,000/yr gross revenue; client outputs permitted; "
+    "hosted music-gen SaaS/API and AI distillation prohibited; --sheetsage2 and "
+    "--audio-encoder extras are non-commercial/personal only)."
+)
 MODAL_MRT3_REPO = "google/magenta-realtime"
 MODAL_WARMUP_TARGETS: tuple[str, ...] = (
     "roformer",
@@ -783,6 +791,191 @@ def _write_pipeline_audio_to_wav(
     return output_wav_path.is_file() and output_wav_path.stat().st_size > 0
 
 
+def _extract_acemusic_song_id(stdout_text: str) -> str | None:
+    """Parse song ID from `acemusic upload --json` stdout payload."""
+    cleaned = (stdout_text or "").strip()
+    if not cleaned:
+        return None
+    for candidate in (cleaned, *reversed(cleaned.splitlines())):
+        line = candidate.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            payload = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(payload, Mapping):
+            for key in ("id", "song_id"):
+                val = payload.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+            nested = payload.get("song")
+            if isinstance(nested, Mapping):
+                for key in ("id", "song_id"):
+                    val = nested.get(key)
+                    if isinstance(val, str) and val.strip():
+                        return val.strip()
+    return None
+
+
+def _run_acemusic_flash_cli(
+    *,
+    acemusic_bin: str,
+    model_dir: Path,
+    source_wav_path: Path,
+    output_wav_path: Path,
+    prompt: str,
+    duration_sec: float,
+    checkpoint_id: str,
+    conditioning: Mapping[str, Any],
+    retake_at_sec: float | None = None,
+    lora_path: Path | None = None,
+    lora_scale: float = 0.75,
+    run_cmd: Callable[..., Any] | None = None,
+) -> tuple[bool, str | None, str, str]:
+    """Run upstream `acemusic` CLI (`service start` -> `run` or `upload/edit/encode/retake`).
+
+    Always stops the headless local service and removes the isolated temp library directory
+    in `finally`. Never invokes non-commercial `--sheetsage2` or `--audio-encoder` setup flags.
+    """
+    runner = run_cmd if run_cmd is not None else subprocess.run
+    timeout_sec = int(MODAL_COLD_WEIGHT_INIT_BUDGET_SEC)
+    cli_env = {**os.environ, "ACEMUSIC_PYTHON": sys.executable}
+    lib_dir = output_wav_path.parent / "acemusic_lib"
+    lib_dir.mkdir(parents=True, exist_ok=True)
+
+    def _invoke(cmd: list[str], *, cmd_timeout: int = timeout_sec) -> Any:
+        return runner(
+            cmd,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=cmd_timeout,
+            env=cli_env,
+        )
+
+    start_cmd: list[str] = [
+        acemusic_bin,
+        "service",
+        "start",
+        "--models",
+        str(model_dir),
+        "--out",
+        str(lib_dir),
+        "--backend",
+        "pytorch",
+        "--lm-backend",
+        "transformers",
+        "--model",
+        "flash",
+        "--json",
+    ]
+    if lora_path is not None:
+        start_cmd.extend(["--lora", str(lora_path), "--lora-scale", f"{float(lora_scale):g}"])
+
+    service_started = False
+    _log_progress("model_cache", f"Invoking acemusic CLI with cached weights '{model_dir}'.")
+    try:
+        start_proc = _invoke(start_cmd)
+        if int(getattr(start_proc, "returncode", 1)) != 0:
+            return (
+                False,
+                f"acemusic_service_start_exit_{getattr(start_proc, 'returncode', 1)}",
+                "dsp_ace_music_v1_flash_fallback",
+                checkpoint_id,
+            )
+        service_started = True
+
+        if retake_at_sec is not None:
+            upload_proc = _invoke([acemusic_bin, "upload", str(source_wav_path), "--json"])
+            if int(getattr(upload_proc, "returncode", 1)) != 0:
+                return (
+                    False,
+                    f"acemusic_upload_exit_{getattr(upload_proc, 'returncode', 1)}",
+                    "dsp_ace_music_v1_flash_fallback",
+                    checkpoint_id,
+                )
+            song_id = _extract_acemusic_song_id(str(getattr(upload_proc, "stdout", "")))
+            if not song_id:
+                return (
+                    False,
+                    "acemusic_upload_missing_song_id",
+                    "dsp_ace_music_v1_flash_fallback",
+                    checkpoint_id,
+                )
+
+            # Best-effort description attachment before encoding/retaking
+            _invoke([acemusic_bin, "edit", song_id, "--description", prompt, "--json"])
+
+            encode_proc = _invoke([acemusic_bin, "encode", song_id, "--json"])
+            if int(getattr(encode_proc, "returncode", 1)) != 0:
+                return (
+                    False,
+                    f"acemusic_encode_exit_{getattr(encode_proc, 'returncode', 1)}",
+                    "dsp_ace_music_v1_flash_fallback",
+                    checkpoint_id,
+                )
+
+            proc = _invoke(
+                [
+                    acemusic_bin,
+                    "retake",
+                    song_id,
+                    "--at",
+                    f"{retake_at_sec:g}",
+                    "--format",
+                    "wav",
+                    "-o",
+                    str(output_wav_path),
+                    "--json",
+                ]
+            )
+        else:
+            run_args: list[str] = [
+                acemusic_bin,
+                "run",
+                prompt,
+                "--duration",
+                f"{float(duration_sec):g}",
+                "--format",
+                "wav",
+                "-o",
+                str(output_wav_path),
+                "--json",
+            ]
+            abc_score = str(conditioning.get("abc_score") or "").strip()
+            if abc_score:
+                abc_path = lib_dir / "score.abc"
+                abc_path.write_text(abc_score, encoding="utf-8")
+                run_args.extend(["--score", str(abc_path)])
+            proc = _invoke(run_args)
+
+        if (
+            int(getattr(proc, "returncode", 1)) == 0
+            and output_wav_path.is_file()
+            and output_wav_path.stat().st_size > 0
+        ):
+            return True, None, "ace_music_v1_flash_gpu", checkpoint_id
+        return (
+            False,
+            f"acemusic_cli_exit_{getattr(proc, 'returncode', 1)}",
+            "dsp_ace_music_v1_flash_fallback",
+            checkpoint_id,
+        )
+    except Exception as exc:
+        return (
+            False,
+            f"acemusic_cli_error:{type(exc).__name__}",
+            "dsp_ace_music_v1_flash_fallback",
+            checkpoint_id,
+        )
+    finally:
+        if service_started:
+            with contextlib.suppress(Exception):
+                _invoke([acemusic_bin, "service", "stop", "--json"], cmd_timeout=30)
+        shutil.rmtree(lib_dir, ignore_errors=True)
+
+
 def _try_run_ace_step_15_xl_gpu(
     request: SynthesisRequest,
     *,
@@ -867,63 +1060,19 @@ def _try_run_ace_step_15_xl_gpu(
     # 1. ACE Music V1 Flash CLI path (retake or prompt/ABC generation)
     acemusic_bin = shutil.which("acemusic")
     if effective_engine == "ace_music_v1_flash" and acemusic_bin:
-        cmd: list[str]
-        if retake_at_sec is not None:
-            cmd = [
-                acemusic_bin,
-                "retake",
-                "--input",
-                str(source_wav_path),
-                "--output",
-                str(output_wav_path),
-                "--at",
-                f"{retake_at_sec:g}",
-                "--prompt",
-                prompt,
-                "--checkpoint-dir",
-                str(model_dir),
-            ]
-        else:
-            cmd = [
-                acemusic_bin,
-                "generate",
-                "--output",
-                str(output_wav_path),
-                "--prompt",
-                prompt,
-                "--duration",
-                f"{float(request.duration_sec):g}",
-                "--checkpoint-dir",
-                str(model_dir),
-            ]
-        _log_progress("model_cache", f"Invoking acemusic CLI with cached weights '{model_dir}'.")
-        try:
-            proc = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=int(MODAL_COLD_WEIGHT_INIT_BUDGET_SEC),
-            )
-            if (
-                proc.returncode == 0
-                and output_wav_path.is_file()
-                and output_wav_path.stat().st_size > 0
-            ):
-                return True, None, "ace_music_v1_flash_gpu", checkpoint_id
-            return (
-                False,
-                f"acemusic_cli_exit_{proc.returncode}",
-                "dsp_ace_music_v1_flash_fallback",
-                checkpoint_id,
-            )
-        except Exception as exc:
-            return (
-                False,
-                f"acemusic_cli_error:{type(exc).__name__}",
-                "dsp_ace_music_v1_flash_fallback",
-                checkpoint_id,
-            )
+        return _run_acemusic_flash_cli(
+            acemusic_bin=acemusic_bin,
+            model_dir=model_dir,
+            source_wav_path=source_wav_path,
+            output_wav_path=output_wav_path,
+            prompt=prompt,
+            duration_sec=float(request.duration_sec),
+            checkpoint_id=checkpoint_id,
+            conditioning=conditioning,
+            retake_at_sec=retake_at_sec,
+            lora_path=lora_path,
+            lora_scale=lora_scale,
+        )
 
     # 2. Native `acestep` runtime if installed
     try:
@@ -1681,57 +1830,119 @@ def _try_run_roformer_separator(
         return None, f"roformer_error:{type(exc).__name__}"
 
 
+def _find_subroformer_checkpoint_and_config(sub_dir: Path) -> tuple[Path | None, Path | None]:
+    """Recursively locate the preferred SubRoformer checkpoint and YAML config, skipping CoreML."""
+    if not sub_dir.is_dir():
+        return None, None
+
+    ckpt_suffixes = (".safetensors", ".ckpt", ".pth", ".onnx")
+    cfg_suffixes = (".yaml", ".yml")
+    ckpt_candidates: list[tuple[int, str, Path]] = []
+    cfg_candidates: list[tuple[int, str, Path]] = []
+
+    for path in sub_dir.rglob("*"):
+        if not path.is_file():
+            continue
+        rel_parts = [part.lower() for part in path.relative_to(sub_dir).parts]
+        if "coreml" in rel_parts:
+            continue
+
+        lower_name = path.name.lower()
+        suffix = path.suffix.lower()
+        if suffix in ckpt_suffixes:
+            in_checkpoints = "checkpoints" in rel_parts
+            is_safetensors = suffix == ".safetensors"
+            is_perceptual = "perceptual_finetuned" in lower_name
+            is_fp16 = "_fp16" in lower_name
+            if is_perceptual and is_safetensors and not is_fp16:
+                priority = 0
+            elif is_perceptual and is_safetensors:
+                priority = 1
+            elif in_checkpoints and is_safetensors and not is_fp16:
+                priority = 2
+            elif in_checkpoints and is_safetensors:
+                priority = 3
+            else:
+                priority = 4
+            ckpt_candidates.append((priority, "/".join(rel_parts), path))
+        elif suffix in cfg_suffixes:
+            in_configs = "configs" in rel_parts
+            is_base_cfg = lower_name == "sbroformer_base_4stem.yaml"
+            if in_configs and is_base_cfg:
+                priority = 0
+            elif is_base_cfg:
+                priority = 1
+            elif in_configs:
+                priority = 2
+            else:
+                priority = 3
+            cfg_candidates.append((priority, "/".join(rel_parts), path))
+
+    ckpt_candidates.sort(key=lambda item: (item[0], item[1]))
+    cfg_candidates.sort(key=lambda item: (item[0], item[1]))
+    best_ckpt = ckpt_candidates[0][2] if ckpt_candidates else None
+    best_cfg = cfg_candidates[0][2] if cfg_candidates else None
+    return best_ckpt, best_cfg
+
+
 def _try_run_subroformer_separator(
     source_wav_path: Path,
     *,
     out_dir: Path,
     cache_dir: Path,
 ) -> tuple[dict[str, Path] | None, str | None]:
-    """Run single-pass 48 kHz 4-stem separation via cached `archimickey/SubRoformer`."""
+    """Run single-pass 48 kHz 4-stem separation via native `archimickey/SubRoformer`."""
     sub_dir = cache_dir / "subroformer"
     if not sub_dir.is_dir() or not any(sub_dir.iterdir()):
         return None, f"subroformer_weights_not_cached:{sub_dir}"
 
-    try:
-        sep_mod: Any = importlib.import_module("audio_separator.separator")
-        separator_cls: Any = getattr(sep_mod, "Separator", None)
-        if separator_cls is None:
-            return None, "audio_separator_class_missing"
-    except Exception:
-        return None, "audio_separator_not_installed"
-
-    raw_out = out_dir / "subroformer_raw"
-    raw_out.mkdir(parents=True, exist_ok=True)
-    ckpt_candidates = sorted(
-        [
-            p
-            for p in sub_dir.iterdir()
-            if p.is_file() and p.suffix.lower() in (".ckpt", ".pth", ".onnx", ".safetensors")
-        ],
-        key=lambda p: p.name.lower(),
-    )
-    if not ckpt_candidates:
+    ckpt_path, cfg_path = _find_subroformer_checkpoint_and_config(sub_dir)
+    if ckpt_path is None:
         return None, f"subroformer_checkpoint_missing:{sub_dir}"
 
     try:
-        sep = separator_cls(
-            model_file_dir=str(sub_dir),
-            output_dir=str(raw_out),
-            output_format="WAV",
-            sample_rate=48000,
+        engine_mod: Any = importlib.import_module("subroformer.inference.engine")
+        separate_file_fn: Any = getattr(engine_mod, "separate_file", None)
+        if not callable(separate_file_fn):
+            return None, "subroformer_package_not_installed"
+    except Exception:
+        return None, "subroformer_package_not_installed"
+
+    raw_out = out_dir / "subroformer_raw"
+    # SubRoformer writes outputs with mode='x' and raises FileExistsError if any WAV already exists
+    shutil.rmtree(raw_out, ignore_errors=True)
+
+    try:
+        outputs = separate_file_fn(
+            str(cfg_path) if cfg_path is not None else None,
+            str(ckpt_path),
+            str(source_wav_path),
+            str(raw_out),
+            device="auto",
+            precision="auto",
+            hop_ratio=4,
+            batch_size=1,
+            local_files_only=True,
+            backend="torch",
         )
-        sep.load_model(model_filename=ckpt_candidates[0].name)
-        outputs = sep.separate(str(source_wav_path))
         stem_files: dict[str, Path] = {}
+        candidate_paths: list[Path] = []
         for item in outputs or []:
             candidate = Path(str(item))
             if not candidate.is_absolute():
                 candidate = raw_out / candidate
+            candidate_paths.append(candidate)
+        if raw_out.is_dir():
+            for wav_path in sorted(raw_out.glob("*.wav")):
+                if wav_path not in candidate_paths:
+                    candidate_paths.append(wav_path)
+
+        for candidate in candidate_paths:
             if not candidate.is_file():
                 continue
             lower_name = candidate.name.lower()
             for stem_key in ("vocals", "drums", "bass", "other"):
-                if stem_key in lower_name:
+                if stem_key in lower_name and stem_key not in stem_files:
                     dest = out_dir / f"{stem_key}.wav"
                     shutil.copy2(candidate, dest)
                     stem_files[stem_key] = dest
@@ -2255,6 +2466,7 @@ def inspect_model_cache_inventory(
             "label": "ACE-Music V1 Flash",
             "path": root / "ace-music-v1-flash",
             "repo_id": MODAL_ACE_MUSIC_FLASH_REPO,
+            "license_notice": MODAL_ACE_MUSIC_FLASH_LICENSE_NOTICE,
         },
         "mrt3": {
             "label": "Magenta RT3",
@@ -2283,6 +2495,8 @@ def inspect_model_cache_inventory(
             models_inventory[key]["checkpoints"] = spec["checkpoints"]
         if "dataset_license_notice" in spec:
             models_inventory[key]["dataset_license_notice"] = spec["dataset_license_notice"]
+        if "license_notice" in spec:
+            models_inventory[key]["license_notice"] = spec["license_notice"]
 
     loras_dir = root / "loras"
     loras: list[dict[str, Any]] = []
@@ -2588,6 +2802,15 @@ def _build_modal_surgery_image() -> Any:
         .run_commands(
             "python -c 'from audio_separator.separator import Separator; print(Separator)'"
         )
+        .run_commands(
+            "apt-get update && apt-get install -y --no-install-recommends git "
+            "&& rm -rf /var/lib/apt/lists/*",
+            "pip install --no-deps 'git+https://github.com/archimickey/SubRoformer.git' "
+            "&& pip install 'omegaconf>=2.3.0'",
+            "python -c 'from audio_separator.separator import Separator; "
+            "from subroformer.inference.engine import separate_file; "
+            "print(Separator, separate_file)'",
+        )
         .add_local_python_source("packages")
     )
     config_dir = DEFAULT_COMPUTE_POLICY_PATH.parent
@@ -2618,6 +2841,18 @@ def _build_modal_runtime_objects() -> tuple[Any, Any, Any]:
         .pip_install(*MODAL_BASE_PIP_PACKAGES)
         .pip_install(*MODAL_EXTRA_PIP_PACKAGES)
         .pip_install(*MODAL_NEURAL_PIP_PACKAGES)
+        .run_commands(
+            "apt-get update && apt-get install -y --no-install-recommends "
+            "curl git ca-certificates && rm -rf /var/lib/apt/lists/*",
+            "mkdir -p /tmp/acemusic_bin && curl -fsSL "
+            "https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/download/"
+            f"{MODAL_ACE_MUSIC_FLASH_RELEASE_TAG}/acemusic-linux-x86_64.tar.gz "
+            "| tar -xz -C /tmp/acemusic_bin && find /tmp/acemusic_bin -name acemusic -type f "
+            "-exec install -m 0755 {} /usr/local/bin/acemusic \\; && rm -rf /tmp/acemusic_bin",
+            "pip install 'git+https://github.com/ACE-Music/ACE-Music-V1-Flash.git@"
+            f"{MODAL_ACE_MUSIC_FLASH_RELEASE_TAG}' 'compressed-tensors>=0.17'",
+            "acemusic --version && python -c 'import acemusic; print(acemusic)'",
+        )
         .add_local_python_source("packages")
     )
     config_dir = DEFAULT_COMPUTE_POLICY_PATH.parent
