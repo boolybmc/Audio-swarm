@@ -1,21 +1,38 @@
 {
   "schema_version": "1.0",
-  "session_id": "ap-initial",
-  "started_utc": "2026-12-20T00:00:00Z",
-  "updated_utc": "2026-12-20T00:00:00Z",
-  "status": "completed",
-  "halt_reason": null,
+  "session_id": "ap-fa9790f798af",
+  "started_utc": "2026-12-27T23:19:04Z",
+  "updated_utc": "2026-12-27T23:20:57Z",
+  "status": "halted_strict_neural",
+  "halt_reason": "strict_neural_fallback_halt: StrictNeuralExecutionError: RuntimeError: StrictNeuralExecutionError: Strict Neural Mode blocked DSP fallback for engine='ace_step_15_xl' (reason=acestep_v15_init_failed:Error initializing model: Failed to load model with attention implementations ['sdpa', 'eager']: Tensor.item() cannot be called on meta tensors Traceback: Traceback (most recent call last): File \"/). Expected cached weights in '/models_cache/acestep-v15-xl-turbo'. Run GitHub Actions workflow 'Warmup Modal Model Weights' (.github/workflows/warmup_modal_weights.yml) or disable Strict Neural Mode.",
   "target_genre": "uk_garage",
   "engine": "ace_step_15_xl",
   "strict_neural": true,
   "pass_score_threshold": 8.5,
-  "target_tracks": 2,
-  "max_attempts": 4,
-  "session_budget_cap_usd": 1.5,
+  "target_tracks": 1,
+  "max_attempts": 2,
+  "session_budget_cap_usd": 0.5,
   "session_spend_usd": 0.0,
   "modal_monthly_spend_usd": 0.0,
   "modal_soft_cap_usd": 28.0,
-  "taste_context_summary": "No prior Keep/Kill producer feedback recorded yet.",
+  "taste_context_summary": "No prior Keep/Kill producer feedback recorded yet; follow config/producer_taste.yaml (>= 8.5/10 pass bar, tight mono sub <120 Hz, bold remix transformation, zero bleed).",
   "shortlist_winners": [],
-  "tracks": []
+  "tracks": [
+    {
+      "filename": "test_track.mp3",
+      "target_genre": "uk_garage",
+      "status": "halted_strict_neural",
+      "best_score": 0.0,
+      "attempts": [
+        {
+          "attempt": 1,
+          "status": "halted_strict_neural",
+          "remix_strength": 0.65,
+          "pre_clean_vocals": false,
+          "retake_at_sec": null,
+          "error": "StrictNeuralExecutionError: RuntimeError: StrictNeuralExecutionError: Strict Neural Mode blocked DSP fallback for engine='ace_step_15_xl' (reason=acestep_v15_init_failed:Error initializing model: Failed to load model with attention implementations ['sdpa', 'eager']: Tensor.item() cannot be called on meta tensors Traceback: Traceback (most recent call last): File \"/). Expected cached weights in '/models_cache/acestep-v15-xl-turbo'. Run GitHub Actions workflow 'Warmup Modal Model Weights' (.github/workflows/warmup_modal_weights.yml) or disable Strict Neural Mode."
+        }
+      ]
+    }
+  ]
 }
