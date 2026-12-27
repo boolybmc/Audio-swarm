@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
-  "started_utc": "2026-12-27T22:08:28Z",
-  "updated_utc": "2026-12-27T22:08:39Z",
-  "job_id": "5ca924f7-80af-4fc7-a4ed-57588a39724d",
-  "track_id": "9e3d50b5-49d5-4558-897c-97dfbbc9b5a6",
+  "started_utc": "2026-12-27T22:40:03Z",
+  "updated_utc": "2026-12-27T22:40:06Z",
+  "job_id": "824f2a93-6664-46db-8bd5-55e442fe2ef4",
+  "track_id": "39bdaa60-ad2f-4b09-a843-253d0607b319",
   "status": "failed",
   "execution_mode": "live",
   "compute_tier": "modal_l4",
@@ -88,12 +88,12 @@
     "version_hash": null,
     "all": {}
   },
-  "error": "RefreshError: ('invalid_grant: Token has been expired or revoked.', {'error': 'invalid_grant', 'error_description': 'Token has been expired or revoked.'})",
+  "error": "RefreshError: ('unauthorized_client: Unauthorized', {'error': 'unauthorized_client', 'error_description': 'Unauthorized'})",
   "free_tier_telemetry": {
     "month_utc": "2026-12",
     "modal_est_spend_usd": 0.0,
     "modal_soft_cap_usd": 28.0,
-    "github_actions_runs_mtd": 9,
+    "github_actions_runs_mtd": 10,
     "b2_staged_mb_mtd": 589.779,
     "b2_egress_mb_mtd": 541.897,
     "b2_egress_warning": false,
