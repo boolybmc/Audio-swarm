@@ -235,6 +235,22 @@ describe("Audio-swarm 5-Minute Silent-Release Radar Edge Worker", () => {
             siblings: [{ rfilename: "model.safetensors" }],
           },
           {
+            id: "HirCoir/piper-checkpoint-es-mx-sol",
+            author: "HirCoir",
+            lastModified: "2026-12-21T05:56:00Z",
+            likes: 0,
+            siblings: [{ rfilename: "model.ckpt" }],
+            tags: ["text-to-audio", "piper"],
+          },
+          {
+            id: "ArthurYeghinyan/speecht5-tts-armenian",
+            author: "ArthurYeghinyan",
+            lastModified: "2026-12-21T05:57:00Z",
+            likes: 1,
+            siblings: [{ rfilename: "model.safetensors" }],
+            tags: ["text-to-speech", "speecht5"],
+          },
+          {
             id: "archimickey/SubRoformer-v2",
             author: "archimickey",
             lastModified: "2026-12-21T05:55:00Z",
@@ -821,5 +837,61 @@ describe("Audio-swarm 5-Minute Silent-Release Radar Edge Worker", () => {
     expect(sseBody).toContain("event: meta");
     expect(sseBody).toContain("event: done");
     expect(workflowsCreated).toHaveLength(2);
+  });
+
+  it("falls back cleanly from gemini-4-neon to gemini-3.5-flash when a Free-Tier key returns HTTP 429", async () => {
+    const db = new MockRadarD1();
+    const { env } = createTestEnv(db);
+    const jwt = await signRadarJwt(env.RADAR_JWT_SECRET!, "audio-swarm-studio");
+    const requestedModels: string[] = [];
+
+    const mockFetch: typeof fetch = async (_input, init) => {
+      const payload = JSON.parse(String(init?.body || "{}")) as { model?: string };
+      requestedModels.push(payload.model || "");
+      if (payload.model === "gemini-4-neon") {
+        return new Response(
+          JSON.stringify({
+            error: {
+              message: "Rate limit exceeded for model gemini-4-neon (limit: 0 input tokens per minute on Free Tier).",
+            },
+          }),
+          { status: 429 }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          id: "v1_free_tier_fallback_1",
+          status: "completed",
+          steps: [
+            {
+              type: "model_output",
+              content: [{ type: "text", text: "SubRoformer 48k is #1 in Stem Sep (MIT, 48 kHz single-pass)." }],
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    };
+
+    const app = createRadarApp({ fetchImpl: mockFetch });
+    const res = await app.fetch(
+      new Request("https://radar.example.workers.dev/api/radar/chat/stream", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${jwt}`,
+        },
+        body: JSON.stringify({
+          message: "Top commercial stem separator?",
+          mode: "high",
+        }),
+      }),
+      env
+    );
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(requestedModels).toEqual(["gemini-4-neon", "gemini-3.5-flash"]);
+    expect(body).toContain('"model":"gemini-3.5-flash"');
+    expect(body).toContain("SubRoformer 48k is #1 in Stem Sep");
   });
 });

@@ -10,6 +10,22 @@ import {
 
 const HF_WEIGHT_EXTENSION_RE = /\.(safetensors|ckpt|gguf)$/i;
 const HF_AUDIO_FILTERS = ["text-to-audio", "audio-to-audio"] as const;
+const HF_SPEECH_NOISE_RE =
+  /(^|[^a-z0-9])(piper|speecht5|whisper|kokoro|vits|xtts|f5-?tts|cosyvoice|parakeet|orpheus|chatterbox|mms-?tts|text-to-speech|automatic-speech-recognition|voice-activity-detection|speaker-diarization|tts|asr|stt)([^a-z0-9]|$)/i;
+const HF_MUSIC_KEEP_RE =
+  /(music|song|stem|roformer|demucs|mastering|mixing|midi|inpaint|accompaniment|source-separation|audio-sep|clap2|audiobox|ace-?step|acemusic|sheetsage|yue2|magenta|lavasr|stemfx|deformer|muscriptor|bpm|drum|synth|dj)/i;
+
+export function isSpeechOnlyNoiseModel(
+  repoId: string,
+  tags: string[] = [],
+  pipelineTag = ""
+): boolean {
+  const haystack = `${repoId} ${pipelineTag} ${tags.join(" ")}`;
+  if (HF_MUSIC_KEEP_RE.test(haystack)) {
+    return false;
+  }
+  return HF_SPEECH_NOISE_RE.test(haystack);
+}
 
 export interface HuggingFaceModelApiItem {
   id?: string;
@@ -42,6 +58,7 @@ export function isSilentWeightCandidate(item: HuggingFaceModelApiItem): {
  * Polls Hugging Face `/api/models` with `HF_TOKEN`, `sort=lastModified`, `expand[]`, and `filter=`.
  * - Drops spoofed future timestamps (`lastModified > now()`).
  * - Treats HTTP `401` as gated/missing without retrying.
+ * - Drops speech-only TTS/ASR/Whisper/Piper checkpoints that lack music/audio-production keywords.
  * - Flags `HF_SILENT_WEIGHT` when `likes < 50` and `.safetensors`/`.ckpt`/`.gguf` files are present.
  */
 export async function pollHuggingFace(options: {
@@ -119,9 +136,13 @@ export async function pollHuggingFace(options: {
         maxValidIso = new Date(modMs).toISOString();
       }
 
+      const tags = Array.isArray(item.tags) ? item.tags : [];
+      if (isSpeechOnlyNoiseModel(repoId, tags, String(item.cardData?.pipeline_tag ?? ""))) {
+        continue;
+      }
+
       const { isSilentWeight, weightFiles } = isSilentWeightCandidate(item);
       const author = String(item.author || repoId.split("/")[0] || "");
-      const tags = Array.isArray(item.tags) ? item.tags : [];
       const license = item.cardData?.license ? `license:${item.cardData.license}` : "";
       const summaryParts = [
         isSilentWeight ? "[HF_SILENT_WEIGHT]" : "",

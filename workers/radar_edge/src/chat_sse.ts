@@ -4,8 +4,10 @@ import { z } from "zod";
 import { sha256Hex } from "./auth_guard";
 import {
   GEMINI_API_REVISION,
+  GEMINI_CHAT_FALLBACK_MODEL,
   GEMINI_DEEP_DIVE_MODEL,
   GEMINI_INTERACTIONS_API_URL,
+  GEMINI_TRIAGE_MODEL,
   extractTextFromInteractionSteps,
   type GeminiInteractionResponse,
 } from "./gemini_rubric";
@@ -145,32 +147,60 @@ export async function handleChatStream(
     )
     .join("\n");
 
-  const reqPayload: Record<string, unknown> = {
-    model: GEMINI_DEEP_DIVE_MODEL,
-    input: `Audio-swarm Live Radar Snapshot:\n${contextText}\n\nStudio Research Prompt:\n${message}${url ? `\nReference URL: ${assertAllowedSourceUrl(url)}` : ""}`,
-    generation_config: {
-      thinking_level: "high",
-      max_output_tokens: 8192,
-    },
-    tools: [{ type: "google_search" }, { type: "url_context" }],
-  };
-  if (previousInteractionId) {
-    reqPayload.previous_interaction_id = previousInteractionId;
+  const promptInput = `Audio-swarm Live Radar Snapshot:\n${contextText}\n\nStudio Research Prompt:\n${message}${url ? `\nReference URL: ${assertAllowedSourceUrl(url)}` : ""}`;
+  const attempts: Array<{ model: string; withTools: boolean; withPrev: boolean; thinkingLevel?: "high" }> = [
+    { model: GEMINI_DEEP_DIVE_MODEL, withTools: true, withPrev: true, thinkingLevel: "high" },
+    { model: GEMINI_CHAT_FALLBACK_MODEL, withTools: false, withPrev: false },
+    { model: GEMINI_TRIAGE_MODEL, withTools: false, withPrev: false },
+  ];
+
+  let geminiRes: Response | null = null;
+  let modelUsed = GEMINI_DEEP_DIVE_MODEL;
+  let lastErrText = "";
+  for (const attempt of attempts) {
+    const genConfig: Record<string, unknown> = { max_output_tokens: 8192 };
+    if (attempt.thinkingLevel) {
+      genConfig.thinking_level = attempt.thinkingLevel;
+    }
+    const reqPayload: Record<string, unknown> = {
+      model: attempt.model,
+      input: promptInput,
+      generation_config: genConfig,
+    };
+    if (attempt.withTools) {
+      reqPayload.tools = [{ type: "google_search" }, { type: "url_context" }];
+    }
+    if (attempt.withPrev && previousInteractionId) {
+      reqPayload.previous_interaction_id = previousInteractionId;
+    }
+
+    const res = await fetchImpl(GEMINI_INTERACTIONS_API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+        "Api-Revision": GEMINI_API_REVISION,
+      },
+      body: JSON.stringify(reqPayload),
+    });
+    if (res.ok) {
+      geminiRes = res;
+      modelUsed = attempt.model;
+      break;
+    }
+    lastErrText = await res.text();
+    geminiRes = res;
+    if (res.status !== 429) {
+      break;
+    }
   }
 
-  const geminiRes = await fetchImpl(GEMINI_INTERACTIONS_API_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": apiKey,
-      "Api-Revision": GEMINI_API_REVISION,
-    },
-    body: JSON.stringify(reqPayload),
-  });
-  if (!geminiRes.ok) {
-    const errText = await geminiRes.text();
+  if (!geminiRes || !geminiRes.ok) {
     return c.json(
-      { error: `Gemini research chat HTTP ${geminiRes.status}`, detail: errText.slice(0, 200) },
+      {
+        error: `Gemini research chat HTTP ${geminiRes?.status ?? 502}`,
+        detail: lastErrText.slice(0, 200),
+      },
       502
     );
   }
@@ -186,10 +216,11 @@ export async function handleChatStream(
         INSERT INTO chat_sessions (
           session_id, channel, chat_key, previous_interaction_id, last_model, last_thinking_level, turn_count, updated_utc
         ) VALUES (
-          ${`studio:${sessionKey}`}, 'studio', ${sessionKey}, ${interaction.id}, ${GEMINI_DEEP_DIVE_MODEL}, 'high', 1, NOW()
+          ${`studio:${sessionKey}`}, 'studio', ${sessionKey}, ${interaction.id}, ${modelUsed}, 'high', 1, NOW()
         )
         ON CONFLICT (channel, chat_key) DO UPDATE SET
           previous_interaction_id = EXCLUDED.previous_interaction_id,
+          last_model = EXCLUDED.last_model,
           turn_count = chat_sessions.turn_count + 1,
           updated_utc = NOW()
       `;
@@ -203,6 +234,7 @@ export async function handleChatStream(
       controller.enqueue(
         formatSseEvent("meta", {
           mode: "high",
+          model: modelUsed,
           session_id: sessionKey,
           interaction_id: interaction.id || null,
           previous_interaction_id: previousInteractionId,
@@ -216,6 +248,7 @@ export async function handleChatStream(
       controller.enqueue(
         formatSseEvent("done", {
           interaction_id: interaction.id || null,
+          model: modelUsed,
           status: "completed",
         })
       );

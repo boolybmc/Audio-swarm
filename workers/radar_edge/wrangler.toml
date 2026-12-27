@@ -29,7 +29,7 @@ namespace_id = "1001"
 simple = { limit = 30, period = 60 }
 
 [vars]
-ALLOWED_ORIGIN = "https://boolybmc.github.io"
+ALLOWED_ORIGIN = "https://boolybmc.github.io,https://audio-swarm-studio.pages.dev"
 DAILY_BUDGET_CAP_USD = "2.00"
 GITHUB_REPO = "boolybmc/Audio-swarm"
 RADAR_COOLDOWN_DAYS = "7"

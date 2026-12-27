@@ -8,8 +8,10 @@ import {
 } from "./auth_guard";
 import {
   GEMINI_API_REVISION,
+  GEMINI_CHAT_FALLBACK_MODEL,
   GEMINI_DEEP_DIVE_MODEL,
   GEMINI_INTERACTIONS_API_URL,
+  GEMINI_TRIAGE_MODEL,
   extractTextFromInteractionSteps,
   type GeminiInteractionResponse,
 } from "./gemini_rubric";
@@ -317,30 +319,52 @@ async function handleAskCommand(
     )
     .join("\n");
 
-  const body: Record<string, unknown> = {
-    model: GEMINI_DEEP_DIVE_MODEL,
-    input: `Audio-swarm Live Radar Context:\n${contextLines}\n\nProducer Question:\n${question}`,
-    generation_config: {
-      thinking_level: "high",
-      max_output_tokens: 4096,
-    },
-    tools: [{ type: "google_search" }, { type: "url_context" }],
-  };
-  if (previousInteractionId) {
-    body.previous_interaction_id = previousInteractionId;
-  }
+  const promptInput = `Audio-swarm Live Radar Context:\n${contextLines}\n\nProducer Question:\n${question}`;
+  const attempts: Array<{ model: string; withTools: boolean; withPrev: boolean; thinkingLevel?: "high" }> = [
+    { model: GEMINI_DEEP_DIVE_MODEL, withTools: true, withPrev: true, thinkingLevel: "high" },
+    { model: GEMINI_CHAT_FALLBACK_MODEL, withTools: false, withPrev: false },
+    { model: GEMINI_TRIAGE_MODEL, withTools: false, withPrev: false },
+  ];
 
-  const res = await fetchImpl(GEMINI_INTERACTIONS_API_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": apiKey,
-      "Api-Revision": GEMINI_API_REVISION,
-    },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    return `Gemini /ask failed (HTTP ${res.status}).`;
+  let res: Response | null = null;
+  let modelUsed = GEMINI_DEEP_DIVE_MODEL;
+  for (const attempt of attempts) {
+    const genConfig: Record<string, unknown> = { max_output_tokens: 4096 };
+    if (attempt.thinkingLevel) {
+      genConfig.thinking_level = attempt.thinkingLevel;
+    }
+    const body: Record<string, unknown> = {
+      model: attempt.model,
+      input: promptInput,
+      generation_config: genConfig,
+    };
+    if (attempt.withTools) {
+      body.tools = [{ type: "google_search" }, { type: "url_context" }];
+    }
+    if (attempt.withPrev && previousInteractionId) {
+      body.previous_interaction_id = previousInteractionId;
+    }
+
+    const candidateRes = await fetchImpl(GEMINI_INTERACTIONS_API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+        "Api-Revision": GEMINI_API_REVISION,
+      },
+      body: JSON.stringify(body),
+    });
+    res = candidateRes;
+    if (candidateRes.ok) {
+      modelUsed = attempt.model;
+      break;
+    }
+    if (candidateRes.status !== 429) {
+      break;
+    }
+  }
+  if (!res || !res.ok) {
+    return `Gemini /ask failed (HTTP ${res?.status ?? 502}).`;
   }
 
   const interaction = (await res.json()) as GeminiInteractionResponse;
@@ -353,10 +377,11 @@ async function handleAskCommand(
         INSERT INTO chat_sessions (
           session_id, channel, chat_key, previous_interaction_id, last_model, last_thinking_level, turn_count, updated_utc
         ) VALUES (
-          ${`tg:${chatId}`}, 'telegram', ${chatId}, ${interaction.id}, ${GEMINI_DEEP_DIVE_MODEL}, 'high', 1, NOW()
+          ${`tg:${chatId}`}, 'telegram', ${chatId}, ${interaction.id}, ${modelUsed}, 'high', 1, NOW()
         )
         ON CONFLICT (channel, chat_key) DO UPDATE SET
           previous_interaction_id = EXCLUDED.previous_interaction_id,
+          last_model = EXCLUDED.last_model,
           turn_count = chat_sessions.turn_count + 1,
           updated_utc = NOW()
       `;

@@ -458,3 +458,24 @@
   - `uv run --no-sync pytest tests/unit tests/contracts -q`: `190 passed, 22 warnings in 44.83s` (exit 0)
   - `git diff main -- packages/contracts/`: empty (`CONTRACTS_UNTOUCHED_OK`)
 - **Next Task:** Merge PR for `feat/abc-melody-remixer-ace-flash` into `main` to auto-deploy `transcribe_audio_to_abc` and the patched `acemusic` `--score` handler via `deploy_modal.yml`, and optionally run `Warmup Modal Model Weights` (`target: sheetsage2`) for private DJ prep Audio-to-ABC transcription.
+
+### Live Radar Provisioning, TTS Filter, Free-Tier Chat Fallback, MRT3 Warmup & Cloudflare Pages Mirror (`2026-12-27T22:10:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High / Execution)
+- **Branch:** `fix/radar-tts-noise-filter` (branched from `main` `e825ca4`)
+- **Files Modified:**
+  - `workers/radar_edge/src/sources/huggingface.ts` — added `isSpeechOnlyNoiseModel` excluding speech-only TTS/ASR checkpoints (Piper, SpeechT5, Whisper, Kokoro, VITS, XTTS, F5-TTS, CosyVoice, Parakeet, Orpheus, Chatterbox) unless music/audio-production keywords are present.
+  - `workers/radar_edge/src/cron_radar.ts` — hardened `heuristicTriage` and Flash-Lite triage prompt against speech-only TTS/ASR checkpoints; unknown silent weights default to `P2_WATCHLIST` instead of `P0_BREAKTHROUGH`.
+  - `workers/radar_edge/src/gemini_rubric.ts`, `workers/radar_edge/src/chat_sse.ts`, `workers/radar_edge/src/telegram_bot.ts` — exported `GEMINI_CHAT_FALLBACK_MODEL = "gemini-3.5-flash"` and added automatic HTTP 429 Free-Tier fallback (`gemini-4-neon` -> `gemini-3.5-flash` -> `gemini-3.5-flash-lite`) for Studio SSE Research Chat and Telegram `/ask`.
+  - `workers/radar_edge/wrangler.toml` — added `https://audio-swarm-studio.pages.dev` alongside `https://boolybmc.github.io` in `ALLOWED_ORIGIN`.
+  - `workers/radar_edge/test/radar_edge.test.ts` — added Piper/SpeechT5 negative filtering assertions and Free-Tier HTTP 429 fallback SSE chat unit test (`11 passed (11)`).
+  - `packages/contracts/` and `.github/workflows/` strictly untouched (0 diff vs `main`).
+- **Live Cloud Actions & Verification:**
+  - Neon Cold Plane (`audio-swarm-radar` / `icy-sea-05477860`): applied `packages/radar_agent/schema_neon.sql` (`pgvector` + HNSW) and seeded 17 baseline dossiers.
+  - Cloudflare Edge Worker (`audio-swarm-radar-edge.boolybmc.workers.dev`, Version `99984286-abdb-4ca7-aab8-9b116a457db3`): deployed with valid `GEMINI_API_KEY`, cleaned 57 false-positive TTS rows in D1 `audio-swarm-radar-hot`, reset `2026-12-27` budget to `$0.00 / $2.00`, and verified live `GET /api/radar/health`, `POST /api/radar/auth`, `GET /api/radar/leaderboard` (`neon_queried: false`), and live `POST /api/radar/chat/stream` (HTTP 200 SSE via `gemini-3.5-flash`).
+  - Modal Warmup (`mrt3`, GitHub Actions Run `52177984929`): succeeded — all 6/6 models cached (`59.89 GB` on `/models_cache`).
+  - Cloudflare Pages (`audio-swarm-studio.pages.dev`): created `$0/month` Pages project and deployed `docs/` + `docs/live/` (11 static files) ready for 1-click custom domain attachment.
+  - First Autopilot Session Check (`test_track.mp3`, GitHub Actions Run `52178803629`): caught expired `GDRIVE_REFRESH_TOKEN` (`invalid_grant: Token has been expired or revoked` — 7-day Google OAuth Testing-mode expiry).
+- **Verification Outputs:**
+  - `npm --prefix workers/radar_edge run typecheck && npm --prefix workers/radar_edge test`: `11 passed (11)` (exit 0)
+  - `uv run --no-sync ruff check . && uv run --no-sync ruff format --check . && uv run --no-sync mypy packages/ && uv run --no-sync pytest tests/unit tests/contracts -q`: verified before PR.
+- **Next Task:** Merge PR for `fix/radar-tts-noise-filter` into `main`, refresh `GDRIVE_REFRESH_TOKEN` (and set Google Cloud OAuth Consent Screen to Production), optionally provide Telegram bot credentials (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_IDS`), and optionally attach a custom domain to `audio-swarm-studio.pages.dev`.
