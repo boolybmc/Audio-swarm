@@ -75,15 +75,30 @@ export function isWithinCooldown(
   return now.getTime() - prevMs < cooldownDays * 24 * 60 * 60 * 1000;
 }
 
+const SPEECH_ONLY_NOISE_RE =
+  /(^|[^a-z0-9])(piper|speecht5|whisper|kokoro|vits|xtts|f5-?tts|cosyvoice|parakeet|orpheus|chatterbox|mms-?tts|text-to-speech|automatic-speech-recognition|voice-activity-detection|speaker-diarization|tts|asr|stt)([^a-z0-9]|$)/i;
+const MUSIC_PRODUCTION_RE =
+  /(subroformer|deformer|stemfx|lavasr|clap2|audiobox|ace-?step|acemusic|magenta\s*rt3|muscriptor|yue2|sheetsage|roformer|demucs|stem|mastering|mixing|music|song|midi|inpaint|source-separation|accompaniment|bpm|synth|drum|dj)/i;
+
 function heuristicTriage(candidates: CandidateEntity[]): TriageDecision[] {
   return candidates.map((c) => {
     const text = `${c.title} ${c.summary}`.toLowerCase();
     const category: RadarCategory =
       c.category_hint || inferCategoryHint(text) || RADAR_CATEGORIES[0];
 
+    const hasMusicSignal = MUSIC_PRODUCTION_RE.test(text);
+    if (SPEECH_ONLY_NOISE_RE.test(text) && !hasMusicSignal) {
+      return {
+        entity_id: c.entity_id,
+        tier: "NOISE",
+        category,
+        reason: "Speech-only TTS/ASR checkpoint excluded from Audio-swarm music radar.",
+      };
+    }
+
     if (
-      c.is_silent_weight ||
-      /\b(subroformer|deformer|stemfx|lavasr|clap2|audiobox|ace-?step|magenta\s*rt3|muscriptor|yue2)\b/.test(
+      (c.is_silent_weight && hasMusicSignal) ||
+      /\b(subroformer|deformer|stemfx|lavasr|clap2|audiobox|ace-?step|acemusic|magenta\s*rt3|muscriptor|yue2|sheetsage2)\b/.test(
         text
       )
     ) {
@@ -92,17 +107,17 @@ function heuristicTriage(candidates: CandidateEntity[]): TriageDecision[] {
         tier: c.is_silent_weight ? "P0_BREAKTHROUGH" : "P1_NOTABLE",
         category,
         reason: c.is_silent_weight
-          ? "Silent-weight checkpoint release (.safetensors/.ckpt/.gguf, <50 likes)."
+          ? "Music silent-weight checkpoint release (.safetensors/.ckpt/.gguf, <50 likes)."
           : "Matches tracked Audio-swarm SOTA audio model family.",
       };
     }
 
-    if (/\b(roformer|demucs|stem|mastering|music|audio|midi|inpaint)\b/.test(text)) {
+    if (c.is_silent_weight || /\b(roformer|demucs|stem|mastering|music|midi|inpaint)\b/.test(text)) {
       return {
         entity_id: c.entity_id,
         tier: "P2_WATCHLIST",
         category,
-        reason: "Relevant audio ML update queued for watchlist / Antigravity review.",
+        reason: "Unverified audio ML update queued for watchlist / Antigravity review.",
       };
     }
 
@@ -131,10 +146,11 @@ export async function triageCandidatesWithFlashLite(
 
   const fetchImpl = options.fetchImpl ?? fetch;
   const prompt =
-    "Classify each audio AI release candidate for Audio-swarm (7 categories: " +
+    "Classify each music/audio AI release candidate for Audio-swarm (7 categories: " +
     RADAR_CATEGORIES.join(", ") +
-    "). Tiers: P0_BREAKTHROUGH (major silent weight release or SOTA 48kHz audio model), " +
-    "P1_NOTABLE (meaningful audio model/tool worth deep audit), P2_WATCHLIST (minor update/paper), NOISE. " +
+    "). Classify speech-only TTS, ASR, Whisper, Piper, SpeechT5, Kokoro, or voice-cloning checkpoints as NOISE. " +
+    "Tiers: P0_BREAKTHROUGH (major music silent weight release or SOTA 48kHz music model), " +
+    "P1_NOTABLE (meaningful music/stem/mastering/MIR/MIDI model worth deep audit), P2_WATCHLIST (minor update/paper), NOISE. " +
     "Return JSON array of {entity_id, tier, category, reason}.\n\nCandidates:\n" +
     JSON.stringify(
       candidates.map((c) => ({

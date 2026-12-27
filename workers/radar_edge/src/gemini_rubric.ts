@@ -10,6 +10,7 @@ export const GEMINI_INTERACTIONS_API_URL =
   "https://generativelanguage.googleapis.com/v1beta/interactions";
 export const GEMINI_API_REVISION = "2026-05-20";
 export const GEMINI_TRIAGE_MODEL = "gemini-3.5-flash-lite";
+export const GEMINI_CHAT_FALLBACK_MODEL = "gemini-3.5-flash";
 export const GEMINI_DEEP_DIVE_MODEL = "gemini-4-neon";
 
 /**
