@@ -479,3 +479,17 @@
   - `npm --prefix workers/radar_edge run typecheck && npm --prefix workers/radar_edge test`: `11 passed (11)` (exit 0)
   - `uv run --no-sync ruff check . && uv run --no-sync ruff format --check . && uv run --no-sync mypy packages/ && uv run --no-sync pytest tests/unit tests/contracts -q`: verified before PR.
 - **Next Task:** Merge PR for `fix/radar-tts-noise-filter` into `main`, refresh `GDRIVE_REFRESH_TOKEN` (and set Google Cloud OAuth Consent Screen to Production), optionally provide Telegram bot credentials (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_IDS`), and optionally attach a custom domain to `audio-swarm-studio.pages.dev`.
+
+### Fix ACE-Step 1.5 Modal Runtime, Core Weights Staging & Error Sanitizer (`2026-12-27T23:04:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High / Execution)
+- **Branch:** `fix/modal-acestep15-runtime-and-errors` (branched from `main` `14b02c6`)
+- **Files Modified:**
+  - `packages/workers/modal_worker.py` — added official ACE-Step 1.5 inference path (`_run_acestep_v15_handler` using `acestep.handler.AceStepHandler` + `acestep.inference.generate_music` with `task_type="cover"|"repaint"|"text2music"`, `inference_steps=8`, `shift=3.0`, `thinking=False`), automatic core staging (`_ensure_acestep_v15_core_components` caching `vae/` + `Qwen3-Embedding-0.6B/` from `ACE-Step/Ace-Step1.5` into `/models_cache/acestep-v15-core` and warming them during `ace_step_xl_turbo` warmup), additive `.run_commands(...)` synth image layer installing `ACE-Step-1.5` (`--no-deps`) + inference deps AFTER `acemusic` without invalidating cached PyTorch layers, `MODAL_NEURAL_INFERENCE_BUDGET_SEC = 360.0` on remote Modal synth calls (keeping `MODAL_COLD_WEIGHT_INIT_BUDGET_SEC = 90.0`), and standard `RuntimeError("StrictNeuralExecutionError: ...")` RPC wrapping in `_synthesize_remix_entrypoint` / `_separate_stems_roformer_entrypoint`.
+  - `packages/orchestrator/runner.py` — updated `sanitize_error_message` to preserve both head and tail (`[:220] ... [-375:]`) of >600-char tracebacks so remote Modal exceptions are never truncated away, and re-raised `StrictNeuralExecutionError` cleanly when remote Modal `RuntimeError` carries the marker.
+  - `tests/unit/test_gpu_workers.py` — added `test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail` covering additive synth layer order, mocked `AceStepHandler` + `generate_music` cover execution, RPC `RuntimeError` serialization, and traceback tail preservation.
+  - `packages/contracts/` and `.github/workflows/` strictly untouched (0 diff vs `main`).
+- **Verification Outputs:**
+  - `uv run --no-sync ruff check . && uv run --no-sync ruff format --check .`: exit 0
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 52 source files` (exit 0)
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `191 passed` (exit 0)
+- **Next Task:** Merge PR for `fix/modal-acestep15-runtime-and-errors` into `main` (auto-deploys Modal via `deploy_modal.yml`), run `ace_step_xl_turbo` warmup once if needed to pre-cache `vae` + `Qwen3-Embedding-0.6B`, and launch a live Autopilot Session on `test_track.mp3`.
