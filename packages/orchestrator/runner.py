@@ -656,7 +656,7 @@ def sanitize_error_message(
     raw = f"{type(exc).__name__}: {exc}"
     cleaned = _redact_secrets_in_text(" ".join(raw.split()), env)
     if len(cleaned) > 600:
-        cleaned = cleaned[:597] + "..."
+        cleaned = f"{cleaned[:220]} ... {cleaned[-375:]}"
     return cleaned
 
 
@@ -3056,6 +3056,10 @@ def run_cli_orchestration(
                             lora_adapter_name=cleaned_lora_adapter or None,
                         )
                         if strict_neural:
+                            if not isinstance(modal_exc, StrictNeuralExecutionError) and (
+                                "StrictNeuralExecutionError:" in str(modal_exc)
+                            ):
+                                raise StrictNeuralExecutionError(sanitized_modal_err) from modal_exc
                             raise
 
             # 8. Optional Matchering 2.0 weighted EQ/dynamics match -> Club Mid/Side Mastering

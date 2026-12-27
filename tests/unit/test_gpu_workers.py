@@ -1311,3 +1311,143 @@ def test_modal_synth_image_acemusic_layer_and_cli_workflow(
         joined = " ".join(cmd)
         assert "--sheetsage2" not in joined
         assert "--audio-encoder" not in joined
+
+
+def test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify ACE-Step 1.5 handler, additive synth layer, RPC RuntimeError wrap, and error tail."""
+    import sys
+    import types
+
+    from packages.orchestrator.runner import sanitize_error_message
+
+    # 1. Additive ACE-Step 1.5 layer sits AFTER acemusic in synth_image without changing base layers
+    source_text = Path(modal_worker_module.__file__).read_text(encoding="utf-8")
+    acemusic_idx = source_text.index("acemusic --version")
+    acestep_idx = source_text.index(
+        "pip install --no-deps 'git+https://github.com/ACE-Music/ACE-Step-1.5.git'"
+    )
+    assert acestep_idx > acemusic_idx
+    assert modal_worker_module.MODAL_COLD_WEIGHT_INIT_BUDGET_SEC == 90.0
+    assert modal_worker_module.MODAL_NEURAL_INFERENCE_BUDGET_SEC == 360.0
+
+    # 2. _run_acestep_v15_handler stages checkpoints/ symlinks and invokes generate_music
+    cache_root = tmp_path / "models_cache"
+    xl_dir = cache_root / "acestep-v15-xl-turbo"
+    vae_dir = cache_root / "acestep-v15-core" / "vae"
+    text_dir = cache_root / "acestep-v15-core" / "Qwen3-Embedding-0.6B"
+    for d in (xl_dir, vae_dir, text_dir):
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "config.json").write_text("{}", encoding="utf-8")
+
+    src_wav = tmp_path / "source.wav"
+    sf.write(str(src_wav), np.zeros((4800, 2), dtype=np.float32), 48000, subtype="PCM_24")
+    out_wav = tmp_path / "out" / "remixed.wav"
+
+    captured: dict[str, Any] = {}
+
+    class _FakeHandler:
+        def initialize_service(
+            self,
+            *,
+            project_root: str,
+            config_path: str,
+            device: str,
+            use_flash_attention: bool,
+            compile_model: bool,
+            offload_to_cpu: bool,
+            use_mlx_dit: bool,
+        ) -> tuple[str, bool]:
+            ckpts = Path(project_root) / "checkpoints"
+            captured["project_root"] = project_root
+            captured["config_path"] = config_path
+            captured["device"] = device
+            captured["has_symlinks"] = (
+                (ckpts / config_path).is_dir()
+                and (ckpts / "vae").is_dir()
+                and (ckpts / "Qwen3-Embedding-0.6B").is_dir()
+            )
+            return "ok", True
+
+    class _FakeParams:
+        def __init__(self, **kwargs: Any) -> None:
+            captured["params"] = kwargs
+
+    class _FakeConfig:
+        def __init__(self, **kwargs: Any) -> None:
+            captured["config"] = kwargs
+
+    def _fake_generate(
+        handler: Any,
+        llm_handler: Any,
+        params: Any,
+        config: Any,
+        save_dir: str | None = None,
+    ) -> Any:
+        assert llm_handler is None
+        assert save_dir is not None
+        gen_path = Path(save_dir) / "gen_0.wav"
+        sf.write(str(gen_path), np.ones((4800, 2), dtype=np.float32) * 0.1, 48000, subtype="PCM_24")
+        return types.SimpleNamespace(success=True, error=None, audios=[{"path": str(gen_path)}])
+
+    fake_pkg = types.ModuleType("acestep")
+    fake_handler_mod = types.ModuleType("acestep.handler")
+    fake_handler_mod.AceStepHandler = _FakeHandler  # type: ignore[attr-defined]
+    fake_inf_mod = types.ModuleType("acestep.inference")
+    fake_inf_mod.GenerationParams = _FakeParams  # type: ignore[attr-defined]
+    fake_inf_mod.GenerationConfig = _FakeConfig  # type: ignore[attr-defined]
+    fake_inf_mod.generate_music = _fake_generate  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "acestep", fake_pkg)
+    monkeypatch.setitem(sys.modules, "acestep.handler", fake_handler_mod)
+    monkeypatch.setitem(sys.modules, "acestep.inference", fake_inf_mod)
+
+    outcome = modal_worker_module._run_acestep_v15_handler(
+        model_dir=xl_dir,
+        cache_dir=cache_root,
+        source_wav_path=src_wav,
+        output_wav_path=out_wav,
+        prompt="UK garage 132 BPM club flip",
+        duration_sec=30.0,
+        checkpoint_id=modal_worker_module.MODAL_ACE_STEP_XL_TURBO_REPO,
+        routed_flash_to_xl_turbo=False,
+        has_source_audio=True,
+        retake_at_sec=None,
+        remix_strength=0.65,
+        lora_path=None,
+        lora_scale=0.75,
+    )
+    assert outcome is not None
+    used, fb_reason, mode_label, ckpt_id = outcome
+    assert used is True
+    assert fb_reason is None
+    assert mode_label == "ace_step_15_xl_turbo_gpu"
+    assert ckpt_id == modal_worker_module.MODAL_ACE_STEP_XL_TURBO_REPO
+    assert captured["has_symlinks"] is True
+    assert captured["params"]["task_type"] == "cover"
+    assert captured["params"]["inference_steps"] == 8
+    assert captured["params"]["thinking"] is False
+    assert out_wav.is_file() and out_wav.stat().st_size > 0
+    assert not Path(captured["project_root"]).exists()
+
+    # 3. _synthesize_remix_entrypoint wraps StrictNeuralExecutionError as builtin RuntimeError
+    def _boom(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        raise modal_worker_module.StrictNeuralExecutionError("missing cached vae")
+
+    monkeypatch.setattr(modal_worker_module, "execute_modal_synthesis", _boom)
+    with pytest.raises(RuntimeError) as exc_info:
+        modal_worker_module._synthesize_remix_entrypoint(
+            {"engine": "ace_step_15_xl"},
+            b2_source_key="in.wav",
+            b2_output_key="out.wav",
+        )
+    assert type(exc_info.value) is RuntimeError
+    assert "StrictNeuralExecutionError: missing cached vae" in str(exc_info.value)
+
+    # 4. sanitize_error_message preserves the tail of long remote Modal tracebacks
+    long_tb = ("File '/pkg/modal/_runtime/container_io_manager.py' " * 30) + "ROOT_CAUSE_TOKEN_XYZ"
+    sanitized = sanitize_error_message(RuntimeError(long_tb))
+    assert len(sanitized) <= 605
+    assert "RuntimeError:" in sanitized
+    assert "ROOT_CAUSE_TOKEN_XYZ" in sanitized

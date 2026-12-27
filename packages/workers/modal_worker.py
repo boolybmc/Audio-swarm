@@ -59,6 +59,7 @@ MODAL_MODELS_CACHE_MOUNT = "/models_cache"
 MODAL_DEFAULT_TIMEOUT_SEC = 600
 MODAL_STARTUP_TIMEOUT_SEC = 300
 MODAL_COLD_WEIGHT_INIT_BUDGET_SEC = 90.0
+MODAL_NEURAL_INFERENCE_BUDGET_SEC = 360.0
 MODAL_FFMPEG_TIMEOUT_SEC = 60
 MODAL_STEMFX_FUNCTION_NAME = "apply_stemfx_transfer"
 MODAL_LAVASR_FUNCTION_NAME = "restore_vocal_stem_lavasr"
@@ -78,6 +79,13 @@ MODAL_SUBROFORMER_LICENSE_NOTICE = (
     "terms); review upstream dataset license terms before commercial release."
 )
 MODAL_ACE_STEP_XL_TURBO_REPO = "ACE-Music/acestep-v15-xl-turbo"
+MODAL_ACE_STEP_CORE_REPO = "ACE-Step/Ace-Step1.5"
+MODAL_ACE_STEP_CORE_PATTERNS: tuple[str, ...] = (
+    "vae/*",
+    "vae/**",
+    "Qwen3-Embedding-0.6B/*",
+    "Qwen3-Embedding-0.6B/**",
+)
 MODAL_ACE_MUSIC_FLASH_REPO = "ACE-Music/ACE-Music-V1-Flash"
 MODAL_ACE_MUSIC_FLASH_RELEASE_TAG = "v0.4.0"
 MODAL_ACE_MUSIC_FLASH_LICENSE_NOTICE = (
@@ -1036,6 +1044,221 @@ def _run_acemusic_flash_cli(
         shutil.rmtree(lib_dir, ignore_errors=True)
 
 
+def _ensure_acestep_v15_core_components(cache_dir: Path) -> Path:
+    """Ensure shared ACE-Step 1.5 `vae/` and `Qwen3-Embedding-0.6B/` exist in cache_dir."""
+    core_dir = cache_dir / "acestep-v15-core"
+    vae_dir = core_dir / "vae"
+    text_dir = core_dir / "Qwen3-Embedding-0.6B"
+    if (
+        vae_dir.is_dir()
+        and any(vae_dir.iterdir())
+        and text_dir.is_dir()
+        and any(text_dir.iterdir())
+    ):
+        return core_dir
+
+    hf_hub: Any = importlib.import_module("huggingface_hub")
+    core_dir.mkdir(parents=True, exist_ok=True)
+    token = (os.environ.get("HF_TOKEN") or "").strip() or None
+    _log_progress(
+        "model_cache",
+        f"Downloading ACE-Step 1.5 core components (vae + Qwen3-Embedding-0.6B) from "
+        f"'{MODAL_ACE_STEP_CORE_REPO}' -> '{core_dir}'.",
+    )
+    hf_hub.snapshot_download(
+        repo_id=MODAL_ACE_STEP_CORE_REPO,
+        local_dir=str(core_dir),
+        allow_patterns=list(MODAL_ACE_STEP_CORE_PATTERNS),
+        token=token,
+    )
+    return core_dir
+
+
+def _run_acestep_v15_handler(
+    *,
+    model_dir: Path,
+    cache_dir: Path,
+    source_wav_path: Path,
+    output_wav_path: Path,
+    prompt: str,
+    duration_sec: float,
+    checkpoint_id: str,
+    routed_flash_to_xl_turbo: bool,
+    has_source_audio: bool,
+    retake_at_sec: float | None,
+    remix_strength: float,
+    lora_path: Path | None,
+    lora_scale: float,
+) -> tuple[bool, str | None, str, str] | None:
+    """Run official ACE-Step 1.5 (`acestep.handler.AceStepHandler` + `generate_music`).
+
+    Returns `None` only when `acestep.handler` is not installed so legacy callers can try
+    alternate backends; otherwise returns `(used_neural, fallback_reason, model_mode, ckpt)`.
+    """
+    try:
+        handler_mod: Any = importlib.import_module("acestep.handler")
+        inference_mod: Any = importlib.import_module("acestep.inference")
+        handler_cls: Any = getattr(handler_mod, "AceStepHandler", None)
+        params_cls: Any = getattr(inference_mod, "GenerationParams", None)
+        config_cls: Any = getattr(inference_mod, "GenerationConfig", None)
+        generate_fn: Any = getattr(inference_mod, "generate_music", None)
+        if None in (handler_cls, params_cls, config_cls, generate_fn):
+            return None
+    except ImportError:
+        return None
+
+    staged_root = Path(tempfile.mkdtemp(prefix="acestep_v15_stage_"))
+    try:
+        core_dir = _ensure_acestep_v15_core_components(cache_dir)
+        checkpoints_dir = staged_root / "checkpoints"
+        checkpoints_dir.mkdir(parents=True, exist_ok=True)
+        config_name = model_dir.name or "acestep-v15-xl-turbo"
+        (checkpoints_dir / config_name).symlink_to(model_dir.resolve(), target_is_directory=True)
+        (checkpoints_dir / "vae").symlink_to((core_dir / "vae").resolve(), target_is_directory=True)
+        (checkpoints_dir / "Qwen3-Embedding-0.6B").symlink_to(
+            (core_dir / "Qwen3-Embedding-0.6B").resolve(), target_is_directory=True
+        )
+
+        _log_progress(
+            "model_cache",
+            f"Initializing ACE-Step 1.5 AceStepHandler for '{checkpoint_id}' "
+            f"(config_path={config_name}, remix_strength={remix_strength:g}, "
+            f"lora={lora_path.name if lora_path else 'none'}).",
+        )
+        handler = handler_cls()
+        init_status, init_ok = handler.initialize_service(
+            project_root=str(staged_root),
+            config_path=config_name,
+            device="cuda",
+            use_flash_attention=False,
+            compile_model=False,
+            offload_to_cpu=False,
+            use_mlx_dit=False,
+        )
+        if not init_ok:
+            return (
+                False,
+                f"acestep_v15_init_failed:{str(init_status)[:200]}",
+                "dsp_club_conditioning_warmup_fallback",
+                checkpoint_id,
+            )
+
+        if lora_path is not None:
+            add_lora = getattr(handler, "add_lora", None) or getattr(handler, "load_lora", None)
+            if callable(add_lora):
+                try:
+                    add_lora(str(lora_path))
+                    set_scale = getattr(handler, "set_lora_scale", None)
+                    if callable(set_scale):
+                        set_scale(float(lora_scale))
+                except Exception as lora_exc:
+                    _log_progress(
+                        "model_cache",
+                        f"ACE-Step 1.5 LoRA load skipped ({type(lora_exc).__name__}); "
+                        "continuing with base XL Turbo checkpoint.",
+                    )
+
+        if retake_at_sec is not None and has_source_audio:
+            task_type = "repaint"
+        elif has_source_audio:
+            task_type = "cover"
+        else:
+            task_type = "text2music"
+
+        gen_params = params_cls(
+            task_type=task_type,
+            caption=prompt[:500],
+            lyrics="[Instrumental]",
+            instrumental=True,
+            duration=float(duration_sec),
+            inference_steps=8,
+            shift=3.0,
+            src_audio=str(source_wav_path) if has_source_audio else None,
+            audio_cover_strength=float(remix_strength),
+            repainting_start=float(retake_at_sec) if retake_at_sec is not None else 0.0,
+            repainting_end=-1.0,
+            thinking=False,
+            use_cot_metas=False,
+            use_cot_caption=False,
+            use_cot_language=False,
+        )
+        gen_config = config_cls(
+            batch_size=1,
+            audio_format="wav",
+            use_random_seed=True,
+        )
+        out_dir = staged_root / "outputs"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        result = generate_fn(handler, None, gen_params, gen_config, save_dir=str(out_dir))
+        if not getattr(result, "success", False):
+            err_msg = str(
+                getattr(result, "error", None)
+                or getattr(result, "status_message", None)
+                or "generation_failed"
+            )
+            return (
+                False,
+                f"acestep_v15_generate_failed:{err_msg[:200]}",
+                "dsp_club_conditioning_warmup_fallback",
+                checkpoint_id,
+            )
+
+        audios = list(getattr(result, "audios", None) or [])
+        if audios:
+            first_audio = audios[0]
+            saved_path_raw = (
+                str(first_audio.get("path") or "").strip() if isinstance(first_audio, dict) else ""
+            )
+            if (
+                saved_path_raw
+                and Path(saved_path_raw).is_file()
+                and Path(saved_path_raw).stat().st_size > 0
+            ):
+                output_wav_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(saved_path_raw, output_wav_path)
+            elif isinstance(first_audio, dict) and first_audio.get("tensor") is not None:
+                audio_tensor = first_audio["tensor"]
+                sr_out = int(first_audio.get("sample_rate") or 48000)
+                arr = np.asarray(
+                    audio_tensor.detach().cpu().float().numpy()
+                    if hasattr(audio_tensor, "detach")
+                    else audio_tensor,
+                    dtype=np.float32,
+                )
+                if arr.ndim == 2 and arr.shape[0] <= 2 and arr.shape[1] > arr.shape[0]:
+                    arr = arr.T
+                output_wav_path.parent.mkdir(parents=True, exist_ok=True)
+                sf.write(str(output_wav_path), arr, sr_out, subtype="PCM_24")
+
+        if output_wav_path.is_file() and output_wav_path.stat().st_size > 0:
+            mode_label = (
+                "ace_step_15_xl_turbo_a2a_routed"
+                if routed_flash_to_xl_turbo
+                else "ace_step_15_xl_turbo_gpu"
+            )
+            return True, None, mode_label, checkpoint_id
+
+        return (
+            False,
+            "acestep_v15_empty_audio_output",
+            "dsp_club_conditioning_warmup_fallback",
+            checkpoint_id,
+        )
+    except Exception as exc:
+        _log_progress(
+            "model_cache",
+            f"ACE-Step 1.5 AceStepHandler failed ({type(exc).__name__}: {exc}).",
+        )
+        return (
+            False,
+            f"acestep_v15_runtime_error:{type(exc).__name__}:{str(exc)[:180]}",
+            "dsp_club_conditioning_warmup_fallback",
+            checkpoint_id,
+        )
+    finally:
+        shutil.rmtree(staged_root, ignore_errors=True)
+
+
 def _try_run_ace_step_15_xl_gpu(
     request: SynthesisRequest,
     *,
@@ -1134,7 +1357,27 @@ def _try_run_ace_step_15_xl_gpu(
             lora_scale=lora_scale,
         )
 
-    # 2. Native `acestep` runtime if installed
+    # 2. Official ACE-Step 1.5 handler (`acestep.handler.AceStepHandler` + `generate_music`)
+    if effective_engine.startswith("ace_step_15"):
+        v15_outcome = _run_acestep_v15_handler(
+            model_dir=model_dir,
+            cache_dir=cache_dir,
+            source_wav_path=source_wav_path,
+            output_wav_path=output_wav_path,
+            prompt=prompt,
+            duration_sec=float(request.duration_sec),
+            checkpoint_id=checkpoint_id,
+            routed_flash_to_xl_turbo=routed_flash_to_xl_turbo,
+            has_source_audio=has_source_audio,
+            retake_at_sec=retake_at_sec,
+            remix_strength=remix_strength,
+            lora_path=lora_path,
+            lora_scale=lora_scale,
+        )
+        if v15_outcome is not None:
+            return v15_outcome
+
+    # 3. Legacy `acestep.pipeline_ace_step` runtime if installed
     try:
         acestep_mod: Any = importlib.import_module("acestep.pipeline_ace_step")
         pipeline_cls: Any = getattr(acestep_mod, "ACEStepPipeline", None)
@@ -2659,6 +2902,8 @@ def execute_modal_warmup_weights(
             dest = resolved_cache_dir / "acestep-v15-xl-turbo"
             _log_progress("warmup_hf", f"Downloading {MODAL_ACE_STEP_XL_TURBO_REPO} -> {dest}")
             dl_fn(MODAL_ACE_STEP_XL_TURBO_REPO, dest, token)
+            if hf_downloader is None:
+                _ensure_acestep_v15_core_components(resolved_cache_dir)
             results["ace_step_xl_turbo"] = "cached"
         elif item == "ace_music_v1_flash":
             dest = resolved_cache_dir / "ace-music-v1-flash"
@@ -3076,6 +3321,15 @@ def _build_modal_runtime_objects() -> tuple[Any, Any, Any]:
             f"{MODAL_ACE_MUSIC_FLASH_RELEASE_TAG}' 'compressed-tensors>=0.17'",
             "acemusic --version && python -c 'import acemusic; print(acemusic)'",
         )
+        .run_commands(
+            "pip install 'diffusers>=0.37.0' 'loguru>=0.7.3' 'einops>=0.8.1' "
+            "'vector-quantize-pytorch>=1.27.15' 'toml' 'diskcache' 'numba>=0.60' "
+            "'pywavelets>=1.8.0' 'pytorch-wavelets>=1.3.0' 'typer-slim>=0.15'",
+            "pip install --no-deps 'git+https://github.com/ACE-Music/ACE-Step-1.5.git'",
+            "python -c 'from acestep.handler import AceStepHandler; "
+            "from acestep.inference import GenerationParams, GenerationConfig, generate_music; "
+            "print(AceStepHandler, generate_music)'",
+        )
         .add_local_python_source("packages")
     )
     config_dir = DEFAULT_COMPUTE_POLICY_PATH.parent
@@ -3104,21 +3358,25 @@ def _synthesize_remix_entrypoint(
     lora_scale: float = 0.75,
 ) -> dict[str, Any]:
     """Global-scope Modal GPU entrypoint for ACE-Step 1.5 XL Turbo / ACE-Music V1 Flash."""
-    return execute_modal_synthesis(
-        synthesis_request,
-        b2_source_key=b2_source_key,
-        b2_output_key=b2_output_key,
-        b2_config=b2_config,
-        conditioning=conditioning,
-        engine=engine,
-        retake_at_sec=retake_at_sec,
-        strict_neural=strict_neural,
-        remix_strength=remix_strength,
-        lora_adapter_name=lora_adapter_name,
-        lora_scale=lora_scale,
-        cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
-        volume=models_volume,
-    )
+    try:
+        return execute_modal_synthesis(
+            synthesis_request,
+            b2_source_key=b2_source_key,
+            b2_output_key=b2_output_key,
+            b2_config=b2_config,
+            conditioning=conditioning,
+            engine=engine,
+            retake_at_sec=retake_at_sec,
+            strict_neural=strict_neural,
+            remix_strength=remix_strength,
+            lora_adapter_name=lora_adapter_name,
+            lora_scale=lora_scale,
+            cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
+            volume=models_volume,
+            weight_init_budget_sec=MODAL_NEURAL_INFERENCE_BUDGET_SEC,
+        )
+    except StrictNeuralExecutionError as exc:
+        raise RuntimeError(f"StrictNeuralExecutionError: {exc}") from None
 
 
 def _separate_stems_roformer_entrypoint(
@@ -3129,15 +3387,18 @@ def _separate_stems_roformer_entrypoint(
     strict_neural: bool = True,
 ) -> dict[str, Any]:
     """Global-scope Modal GPU entrypoint for BS-RoFormer + HTDemucs FT stem separation."""
-    return execute_modal_stem_separation(
-        b2_source_key=b2_source_key,
-        b2_output_prefix=b2_output_prefix,
-        separation_mode=separation_mode,
-        strict_neural=strict_neural,
-        b2_config=b2_config,
-        cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
-        volume=models_volume,
-    )
+    try:
+        return execute_modal_stem_separation(
+            b2_source_key=b2_source_key,
+            b2_output_prefix=b2_output_prefix,
+            separation_mode=separation_mode,
+            strict_neural=strict_neural,
+            b2_config=b2_config,
+            cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
+            volume=models_volume,
+        )
+    except StrictNeuralExecutionError as exc:
+        raise RuntimeError(f"StrictNeuralExecutionError: {exc}") from None
 
 
 def _inpaint_stable_audio_entrypoint(
