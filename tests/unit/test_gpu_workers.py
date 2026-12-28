@@ -1369,27 +1369,33 @@ def test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail(
                 and (ckpts / "vae").is_dir()
                 and (ckpts / "Qwen3-Embedding-0.6B").is_dir()
             )
-            fake_tf_mod.AutoModel.from_pretrained("dummy-ckpt", trust_remote_code=True)
-            captured["init_contexts"] = fake_tf_mod.PreTrainedModel.get_init_context()
+            fake_vqp_mod.ResidualFSQ(dim=64, levels=[8, 5, 5])
             return "ok", True
 
-    class _FakeAutoModel:
-        @classmethod
-        def from_pretrained(cls, *args: Any, **kwargs: Any) -> str:
-            captured["from_pretrained_kwargs"] = dict(kwargs)
-            return "model"
+    active_devices: list[str] = []
 
-    class _FakePreTrainedModel:
-        @classmethod
-        def get_init_context(cls, *args: Any, **kwargs: Any) -> list[Any]:
-            return ["dtype_ctx", types.SimpleNamespace(type="meta"), "safe_ops_ctx"]
+    class _FakeDeviceCtx:
+        def __init__(self, dev: str) -> None:
+            self._dev = dev
 
-    orig_fake_fp = _FakeAutoModel.from_pretrained
-    orig_fake_init_ctx = _FakePreTrainedModel.__dict__["get_init_context"]
-    fake_tf_mod = types.ModuleType("transformers")
-    fake_tf_mod.AutoModel = _FakeAutoModel  # type: ignore[attr-defined]
-    fake_tf_mod.PreTrainedModel = _FakePreTrainedModel  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "transformers", fake_tf_mod)
+        def __enter__(self) -> None:
+            active_devices.append(self._dev)
+
+        def __exit__(self, *_exc: Any) -> None:
+            active_devices.pop()
+
+    class _FakeResidualFSQ:
+        def __init__(self, **kwargs: Any) -> None:
+            captured["fsq_init_device"] = active_devices[-1] if active_devices else None
+            captured["fsq_kwargs"] = kwargs
+
+    orig_fsq_init = _FakeResidualFSQ.__dict__["__init__"]
+    fake_torch_mod = types.ModuleType("torch")
+    fake_torch_mod.device = _FakeDeviceCtx  # type: ignore[attr-defined]
+    fake_vqp_mod = types.ModuleType("vector_quantize_pytorch")
+    fake_vqp_mod.ResidualFSQ = _FakeResidualFSQ  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "torch", fake_torch_mod)
+    monkeypatch.setitem(sys.modules, "vector_quantize_pytorch", fake_vqp_mod)
 
     class _FakeParams:
         def __init__(self, **kwargs: Any) -> None:
@@ -1445,10 +1451,8 @@ def test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail(
     assert mode_label == "ace_step_15_xl_turbo_gpu"
     assert ckpt_id == modal_worker_module.MODAL_ACE_STEP_XL_TURBO_REPO
     assert captured["has_symlinks"] is True
-    assert captured["from_pretrained_kwargs"]["low_cpu_mem_usage"] is False
-    assert captured["init_contexts"] == ["dtype_ctx", "safe_ops_ctx"]
-    assert _FakeAutoModel.from_pretrained == orig_fake_fp
-    assert _FakePreTrainedModel.__dict__["get_init_context"] is orig_fake_init_ctx
+    assert captured["fsq_init_device"] == "cpu"
+    assert _FakeResidualFSQ.__dict__["__init__"] is orig_fsq_init
     assert captured["params"]["task_type"] == "cover"
     assert captured["params"]["inference_steps"] == 8
     assert captured["params"]["thinking"] is False

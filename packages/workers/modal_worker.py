@@ -1150,59 +1150,28 @@ def _run_acestep_v15_handler(
             f"lora={lora_path.name if lora_path else 'none'}).",
         )
         handler = handler_cls()
-        orig_auto_from_pretrained: Any = None
-        auto_model_cls: Any = None
-        orig_get_init_context_raw: Any = None
-        pre_trained_cls: Any = None
+        patched_vqp_inits: list[tuple[Any, Any]] = []
         try:
-            tf_mod: Any = importlib.import_module("transformers")
-            auto_model_cls = getattr(tf_mod, "AutoModel", None)
-            if auto_model_cls is not None and hasattr(auto_model_cls, "from_pretrained"):
-                orig_auto_from_pretrained = auto_model_cls.from_pretrained
+            torch_mod_vqp: Any = importlib.import_module("torch")
+            vqp_mod: Any = importlib.import_module("vector_quantize_pytorch")
+            for cls_name in ("ResidualFSQ", "FSQ"):
+                vqp_cls = getattr(vqp_mod, cls_name, None)
+                if vqp_cls is not None and "__init__" in getattr(vqp_cls, "__dict__", {}):
+                    orig_vqp_init = vqp_cls.__dict__["__init__"]
 
-                def _from_pretrained_no_meta(*args: Any, **kwargs: Any) -> Any:
-                    kwargs.setdefault("low_cpu_mem_usage", False)
-                    return orig_auto_from_pretrained(*args, **kwargs)
+                    def _make_cpu_init(fn: Any) -> Any:
+                        def _cpu_init(self: Any, *args: Any, **kwargs: Any) -> Any:
+                            with torch_mod_vqp.device("cpu"):
+                                return fn(self, *args, **kwargs)
 
-                auto_model_cls.from_pretrained = _from_pretrained_no_meta
+                        return _cpu_init
 
-            pre_trained_cls = getattr(tf_mod, "PreTrainedModel", None)
-            if pre_trained_cls is not None and "get_init_context" in getattr(
-                pre_trained_cls, "__dict__", {}
-            ):
-                orig_get_init_context_raw = pre_trained_cls.__dict__["get_init_context"]
-                orig_fn = (
-                    orig_get_init_context_raw.__func__
-                    if isinstance(orig_get_init_context_raw, classmethod)
-                    else orig_get_init_context_raw
-                )
-
-                no_init_fn: Any = None
-                try:
-                    tf_init_mod: Any = importlib.import_module("transformers.initialization")
-                    no_init_fn = getattr(tf_init_mod, "no_init_weights", None)
-                except Exception:
-                    no_init_fn = getattr(tf_mod, "no_init_weights", None)
-
-                def _get_init_context_no_meta(cls: Any, *args: Any, **kwargs: Any) -> list[Any]:
-                    contexts = list(orig_fn(cls, *args, **kwargs))
-                    out: list[Any] = []
-                    replaced_meta = False
-                    for ctx in contexts:
-                        if getattr(ctx, "type", None) == "meta" or str(ctx).strip() == "meta":
-                            replaced_meta = True
-                            continue
-                        out.append(ctx)
-                    if replaced_meta and callable(no_init_fn):
-                        out.insert(0, no_init_fn())
-                    return out
-
-                pre_trained_cls.get_init_context = classmethod(_get_init_context_no_meta)
+                    vqp_cls.__init__ = _make_cpu_init(orig_vqp_init)
+                    patched_vqp_inits.append((vqp_cls, orig_vqp_init))
         except Exception:
-            auto_model_cls = None
-            orig_auto_from_pretrained = None
-            pre_trained_cls = None
-            orig_get_init_context_raw = None
+            for vqp_cls, orig_vqp_init in patched_vqp_inits:
+                vqp_cls.__init__ = orig_vqp_init
+            patched_vqp_inits.clear()
 
         try:
             init_status, init_ok = handler.initialize_service(
@@ -1215,10 +1184,8 @@ def _run_acestep_v15_handler(
                 use_mlx_dit=False,
             )
         finally:
-            if auto_model_cls is not None and orig_auto_from_pretrained is not None:
-                auto_model_cls.from_pretrained = orig_auto_from_pretrained
-            if pre_trained_cls is not None and orig_get_init_context_raw is not None:
-                pre_trained_cls.get_init_context = orig_get_init_context_raw
+            for vqp_cls, orig_vqp_init in patched_vqp_inits:
+                vqp_cls.__init__ = orig_vqp_init
         if not init_ok:
             return (
                 False,
