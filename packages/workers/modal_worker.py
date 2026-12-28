@@ -1128,6 +1128,8 @@ def _run_acestep_v15_handler(
         handler = handler_cls()
         orig_auto_from_pretrained: Any = None
         auto_model_cls: Any = None
+        orig_get_init_context_raw: Any = None
+        pre_trained_cls: Any = None
         try:
             tf_mod: Any = importlib.import_module("transformers")
             auto_model_cls = getattr(tf_mod, "AutoModel", None)
@@ -1139,9 +1141,32 @@ def _run_acestep_v15_handler(
                     return orig_auto_from_pretrained(*args, **kwargs)
 
                 auto_model_cls.from_pretrained = _from_pretrained_no_meta
+
+            pre_trained_cls = getattr(tf_mod, "PreTrainedModel", None)
+            if pre_trained_cls is not None and "get_init_context" in getattr(
+                pre_trained_cls, "__dict__", {}
+            ):
+                orig_get_init_context_raw = pre_trained_cls.__dict__["get_init_context"]
+                orig_fn = (
+                    orig_get_init_context_raw.__func__
+                    if isinstance(orig_get_init_context_raw, classmethod)
+                    else orig_get_init_context_raw
+                )
+
+                def _get_init_context_no_meta(cls: Any, *args: Any, **kwargs: Any) -> list[Any]:
+                    contexts = list(orig_fn(cls, *args, **kwargs))
+                    return [
+                        ctx
+                        for ctx in contexts
+                        if not (getattr(ctx, "type", None) == "meta" or str(ctx).strip() == "meta")
+                    ]
+
+                pre_trained_cls.get_init_context = classmethod(_get_init_context_no_meta)
         except Exception:
             auto_model_cls = None
             orig_auto_from_pretrained = None
+            pre_trained_cls = None
+            orig_get_init_context_raw = None
 
         try:
             init_status, init_ok = handler.initialize_service(
@@ -1156,6 +1181,8 @@ def _run_acestep_v15_handler(
         finally:
             if auto_model_cls is not None and orig_auto_from_pretrained is not None:
                 auto_model_cls.from_pretrained = orig_auto_from_pretrained
+            if pre_trained_cls is not None and orig_get_init_context_raw is not None:
+                pre_trained_cls.get_init_context = orig_get_init_context_raw
         if not init_ok:
             return (
                 False,

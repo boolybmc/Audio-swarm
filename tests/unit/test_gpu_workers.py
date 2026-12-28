@@ -1370,6 +1370,7 @@ def test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail(
                 and (ckpts / "Qwen3-Embedding-0.6B").is_dir()
             )
             fake_tf_mod.AutoModel.from_pretrained("dummy-ckpt", trust_remote_code=True)
+            captured["init_contexts"] = fake_tf_mod.PreTrainedModel.get_init_context()
             return "ok", True
 
     class _FakeAutoModel:
@@ -1378,9 +1379,16 @@ def test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail(
             captured["from_pretrained_kwargs"] = dict(kwargs)
             return "model"
 
+    class _FakePreTrainedModel:
+        @classmethod
+        def get_init_context(cls, *args: Any, **kwargs: Any) -> list[Any]:
+            return ["dtype_ctx", types.SimpleNamespace(type="meta"), "safe_ops_ctx"]
+
     orig_fake_fp = _FakeAutoModel.from_pretrained
+    orig_fake_init_ctx = _FakePreTrainedModel.__dict__["get_init_context"]
     fake_tf_mod = types.ModuleType("transformers")
     fake_tf_mod.AutoModel = _FakeAutoModel  # type: ignore[attr-defined]
+    fake_tf_mod.PreTrainedModel = _FakePreTrainedModel  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "transformers", fake_tf_mod)
 
     class _FakeParams:
@@ -1438,7 +1446,9 @@ def test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail(
     assert ckpt_id == modal_worker_module.MODAL_ACE_STEP_XL_TURBO_REPO
     assert captured["has_symlinks"] is True
     assert captured["from_pretrained_kwargs"]["low_cpu_mem_usage"] is False
+    assert captured["init_contexts"] == ["dtype_ctx", "safe_ops_ctx"]
     assert _FakeAutoModel.from_pretrained == orig_fake_fp
+    assert _FakePreTrainedModel.__dict__["get_init_context"] is orig_fake_init_ctx
     assert captured["params"]["task_type"] == "cover"
     assert captured["params"]["inference_steps"] == 8
     assert captured["params"]["thinking"] is False
