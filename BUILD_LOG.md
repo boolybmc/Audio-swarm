@@ -550,3 +550,11 @@
   - `.github/workflows/autopilot_session.yml` — added `git pull --rebase --autostash origin main` before `git push origin HEAD:main` so concurrent PR merges never fail telemetry push (zero `schedule:`, inputs unchanged).
   - `tests/unit/test_gpu_workers.py` — updated `MODAL_NEURAL_INFERENCE_BUDGET_SEC` assertion (`540.0`).
 - **Verification Outputs:** `ruff check`, `ruff format --check`, `mypy packages/`, `pytest tests/unit/test_gpu_workers.py tests/unit/test_pass6_autopilot_critic.py -q`, `packages/contracts/` untouched.
+
+### Fix ACE-Step 1.5 NaN Latents — Scoped `ResidualFSQ` CPU-Init Guard (`2026-12-28T03:07:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High / Execution)
+- **Branch:** `fix/modal-acestep15-residual-fsq-cpu-init` (branched from `main` `cc1042e`)
+- **Files Modified:**
+  - `packages/workers/modal_worker.py` — removed `PreTrainedModel.get_init_context` / `no_init_weights()` override (which left non-checkpoint buffers uninitialized/NaN in `Run 52213794079`) and scoped `with torch.device("cpu"):` strictly to `vector_quantize_pytorch.ResidualFSQ.__init__` and `FSQ.__init__` (restored in `finally`). Keeps 100% official `transformers` v5 fast `meta`-device loading and exact buffer initialization across all 4B DiT, VAE, and Qwen3 weights with zero Docker rebuilds.
+  - `tests/unit/test_gpu_workers.py` — updated `test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail` to verify `ResidualFSQ.__init__` runs inside `torch.device("cpu")` and restores cleanly in `finally`.
+- **Verification Outputs:** `ruff check`, `ruff format --check`, `mypy packages/`, `pytest tests/unit/test_gpu_workers.py -q` (14 passed), `packages/contracts/` untouched.
