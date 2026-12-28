@@ -1568,7 +1568,7 @@
           <input
             id="radarUrlInput"
             type="url"
-            placeholder="https://audio-swarm-radar-edge.your-subdomain.workers.dev"
+            placeholder="https://radar.boolyaudio.com"
             autocomplete="off"
           />
         </div>
@@ -4846,7 +4846,7 @@
         $("repoInput").value = localStorage.getItem("cas_repo") || DEFAULT_REPO;
         $("patInput").value = localStorage.getItem("cas_pat") || "";
         $("gdriveClientIdInput").value = localStorage.getItem("cas_gdrive_client_id") || "";
-        $("radarUrlInput").value = localStorage.getItem("cas_radar_url") || "";
+        $("radarUrlInput").value = localStorage.getItem("cas_radar_url") || "https://radar.boolyaudio.com";
         $("radarPassInput").value = localStorage.getItem("cas_radar_pass") || "";
         state.radarJwt = sessionStorage.getItem("cas_radar_jwt") || "";
         updateConnectionBadge();

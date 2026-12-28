@@ -576,3 +576,19 @@
   - `packages/orchestrator/autopilot_producer.py` — resolved `GoogleDriveBYOSClient.from_env` when `drive_client` is omitted in CLI runs, downloaded rendered Drive MP3/AIFF into a temporary scratch dir inside `_default_attempt_executor` so `evaluate_adversarial_critic` and `_upload_winner_to_shortlist` receive real local files, and wiped scratch dirs unconditionally in `try/finally`.
   - `tests/unit/test_pass6_autopilot_critic.py` — added `test_autopilot_default_executor_stages_drive_audio_for_critic_and_cleans_scratch`.
 - **Verification Outputs:** `ruff check`, `ruff format --check`, `mypy packages/`, `pytest tests/unit/test_pass6_autopilot_critic.py -q`, `packages/contracts/` untouched.
+
+### Custom Domain Rollout — `boolyaudio.com` & `radar.boolyaudio.com` (`2026-12-28T04:15:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High / Execution)
+- **Branch:** `feat/custom-domain-boolyaudio` (branched from `main` `d30060a`)
+- **Live Cloud Provisioning Verified:**
+  - Cloudflare Pages (`audio-swarm-studio`): attached custom domains `boolyaudio.com` and `www.boolyaudio.com` with proxied CNAME DNS records (`zone 4582027800fa5b62c18a256ddf65695d`), TLS `active`, deployed latest `docs/` (`2e35cb32.audio-swarm-studio.pages.dev`).
+  - Cloudflare Workers (`audio-swarm-radar-edge`, Version `ea139f53-63d0-44a8-8634-1a6a00badc5b`): attached custom domain `radar.boolyaudio.com` while preserving `workers_dev = true` backward compatibility.
+  - Telegram Bot (`@boolyaudio_bot`): synced fresh `TELEGRAM_WEBHOOK_SECRET` and pointed webhook to `https://radar.boolyaudio.com/api/radar/telegram` (`last_error_message: null`).
+  - Live HTTPS verification: `200` on `https://boolyaudio.com/`, `https://www.boolyaudio.com/`, `https://boolyaudio.com/live/`, `https://boolyaudio.com/privacy`, `https://boolyaudio.com/terms`, `https://radar.boolyaudio.com/api/radar/health`; `204` CORS preflight allowing `Origin: https://boolyaudio.com`.
+- **Files Modified:**
+  - `workers/radar_edge/wrangler.toml` — added `[[routes]] pattern = "radar.boolyaudio.com" custom_domain = true`, `workers_dev = true`, and added `https://boolyaudio.com,https://www.boolyaudio.com` to `ALLOWED_ORIGIN`.
+  - `workers/radar_edge/test/radar_edge.test.ts` — verified CORS preflight for `https://boolyaudio.com`.
+  - `docs/index.html` — defaulted Radar Worker URL input (`radarUrlInput`) placeholder and fallback to `https://radar.boolyaudio.com` (zero forbidden APIs/secrets).
+  - `docs/privacy.html` & `docs/terms.html` — listed `https://boolyaudio.com/` as primary Studio URL alongside GitHub Pages & Pages mirrors.
+  - `docs/ANTIGRAVITY_AUTOMATION_PROMPT.md` — pointed hot D1 endpoints to `https://radar.boolyaudio.com`.
+- **Verification Outputs:** `workers/radar_edge` (`tsc --noEmit` + 11/11 Vitest), `apps/live-studio` (`tsc --noEmit` + 14/14 Vitest), `ruff check` (0 errors), `ruff format --check` (82 files), `mypy packages/` (52 files), `pytest tests/unit tests/contracts -q` (195 passed), `packages/contracts/` untouched.
