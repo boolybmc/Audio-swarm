@@ -592,3 +592,11 @@
   - `docs/privacy.html` & `docs/terms.html` — listed `https://boolyaudio.com/` as primary Studio URL alongside GitHub Pages & Pages mirrors.
   - `docs/ANTIGRAVITY_AUTOMATION_PROMPT.md` — pointed hot D1 endpoints to `https://radar.boolyaudio.com`.
 - **Verification Outputs:** `workers/radar_edge` (`tsc --noEmit` + 11/11 Vitest), `apps/live-studio` (`tsc --noEmit` + 14/14 Vitest), `ruff check` (0 errors), `ruff format --check` (82 files), `mypy packages/` (52 files), `pytest tests/unit tests/contracts -q` (195 passed), `packages/contracts/` untouched.
+
+### Add `booly-audio-browser-ops` Workspace Skill (`2026-12-28T04:40:00Z`)
+- **Agent / Model:** Antigravity (Execution)
+- **Branch:** `feat/add-browser-ops-skill` (branched from `main` `d2498f2`)
+- **Files Created / Modified:**
+  - `.agents/skills/booly-audio-browser-ops/SKILL.md` — committed the reusable local-Mac Antigravity browser-ops skill covering Tasks 1–4 for `boolyaudio.com` (Google Cloud OAuth origins/branding, Studio Settings wiring, Cloudflare Pages Direct Upload check, and live endpoint smoke tests) with zero secrets.
+  - `BUILD_LOG.md` — logged skill addition and verification outputs.
+- **Verification Outputs:** `uv run --no-sync ruff check .` (All checks passed!), `uv run --no-sync ruff format --check .` (83 files already formatted), `uv run --no-sync mypy packages/` (Success: no issues found in 52 source files), `uv run --no-sync pytest tests/unit tests/contracts -q` (195 passed, 22 warnings in 48.77s), `git diff main -- packages/contracts/` empty (`contracts_untouched=OK`).
