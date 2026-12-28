@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-27T23:17:24Z",
+  "updated_utc": "2026-12-28T02:53:40Z",
   "cache_mount": "/models_cache",
-  "last_warmup_target": "ace_step_xl_turbo",
-  "total_size_gb": 59.8871,
+  "last_warmup_target": "clap2_l",
+  "total_size_gb": 62.425,
   "models": {
     "roformer": {
       "label": "BS-RoFormer + HTDemucs FT",
@@ -59,11 +59,20 @@
       "size_gb": 2.574,
       "repo_id": "m-a-p/SheetSage2",
       "license_notice": "m-a-p/SheetSage2 and m-a-p/MERT-v2-FullSong weights are CC-BY-NC-4.0 (non-commercial / private DJ prep only)."
+    },
+    "clap2_l": {
+      "label": "CLAP2-L (Audio-Text & Anchor Critic)",
+      "cache_dir": "/models_cache/clap2-l",
+      "cached": true,
+      "file_count": 36,
+      "size_gb": 2.5379,
+      "repo_id": "laion/clap2-large-audioxl-s1B",
+      "license_notice": "laion/clap2-large-audioxl-s1B (340.1M params, Apache-2.0) loaded via open_clip_torch>=4.2.1; resamples internally to 32 kHz mono with 30 s segment pooling. Avoids LAION-AI/clap2 training package (contains banned tensorflow/yt-dlp deps)."
     }
   },
   "loras": [],
   "warmup_results": {
-    "ace_step_xl_turbo": "cached"
+    "clap2_l": "cached"
   },
   "volume_committed": true
 }
