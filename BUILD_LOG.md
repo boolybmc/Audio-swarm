@@ -566,3 +566,13 @@
   - `packages/workers/modal_worker.py` — added `_reinitialize_acestep_v15_nonpersistent_buffers(handler)` called right after `AceStepHandler.initialize_service(...)` succeeds. Rebuilds non-persistent `RotaryEmbedding.inv_freq` (and `original_inv_freq` + `attention_scaling`) and `ResidualFSQ` buffers (`_levels`, `_basis`, etc.) that `transformers` v5 leaves as uninitialized raw memory (`NaN`) after `meta`-device checkpoint loading (the exact cause of `nan=364800` in `Run 52216208370`). Zero Modal Docker rebuilds.
   - `tests/unit/test_gpu_workers.py` — added deterministic unit test verifying both `RotaryEmbedding.inv_freq` and `ResidualFSQ` buffers are rebuilt cleanly from NaN/garbage values.
 - **Verification Outputs:** `ruff check`, `ruff format --check`, `mypy packages/`, `pytest tests/unit/test_gpu_workers.py -q`, `packages/contracts/` untouched.
+
+### First Live Neural ACE-Step 1.5 XL Turbo Master + Fix Autopilot Critic Audio Staging (`2026-12-28T03:38:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High / Execution)
+- **Branch:** `fix/autopilot-critic-audio-fetch` (branched from `main` `dd386ed`)
+- **Live Milestone (`Run 52217559391`):**
+  - First 100% real neural **ACE-Step 1.5 XL Turbo** GPU remix completed cleanly on Modal (`93.67s`, `mode="neural"`, `is_fallback=False`, zero NaN) and uploaded mastered 48 kHz AIFF (`1dwEU72F0wOPIixFr07p50TSh-pBrh35_`) + Serato-tagged 320 kbps MP3 (`15zih14a0CJVRPvh2iN3sMOaTVi3LcXFB`) to `Audio-swarm/Output` (`130.81 BPM`, `12B`, `0.9999` sub mono, `-1.05 dBTP`).
+- **Files Modified:**
+  - `packages/orchestrator/autopilot_producer.py` — resolved `GoogleDriveBYOSClient.from_env` when `drive_client` is omitted in CLI runs, downloaded rendered Drive MP3/AIFF into a temporary scratch dir inside `_default_attempt_executor` so `evaluate_adversarial_critic` and `_upload_winner_to_shortlist` receive real local files, and wiped scratch dirs unconditionally in `try/finally`.
+  - `tests/unit/test_pass6_autopilot_critic.py` — added `test_autopilot_default_executor_stages_drive_audio_for_critic_and_cleans_scratch`.
+- **Verification Outputs:** `ruff check`, `ruff format --check`, `mypy packages/`, `pytest tests/unit/test_pass6_autopilot_critic.py -q`, `packages/contracts/` untouched.

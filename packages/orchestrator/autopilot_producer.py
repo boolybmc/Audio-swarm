@@ -21,7 +21,9 @@ import argparse
 import contextlib
 import json
 import os
+import shutil
 import sys
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -396,6 +398,16 @@ def run_autopilot_session(
     if not input_tracks:
         raise ValueError("Autopilot session requires at least one input filename")
 
+    resolved_drive_client = drive_client
+    if resolved_drive_client is None and all(
+        (source_env.get(k) or "").strip()
+        for k in ("GDRIVE_CLIENT_ID", "GDRIVE_CLIENT_SECRET", "GDRIVE_REFRESH_TOKEN")
+    ):
+        with contextlib.suppress(Exception):
+            resolved_drive_client = GoogleDriveBYOSClient.from_env(source_env)
+
+    attempt_scratch_dirs: list[Path] = []
+
     def _default_attempt_executor(params: dict[str, Any]) -> AttemptRunOutcome:
         res = run_cli_orchestration(
             filename=str(params["filename"]),
@@ -428,15 +440,52 @@ def run_autopilot_session(
             summary_path=config.summary_path,
             latest_status_path=config.latest_status_path,
             run_history_path=config.run_history_path,
-            drive_client=drive_client,
+            drive_client=resolved_drive_client,
             env=source_env,
         )
         artifacts = dict(res.ticket.output_artifacts or {})
         model_mode = str(artifacts.get("synth_model_mode") or "")
         is_fb = "fallback" in model_mode.lower()
+
+        local_mp3: Path | None = None
+        local_aiff: Path | None = None
+        mp3_file_id = str(artifacts.get("drive_output_mp3_file_id") or "").strip()
+        aiff_file_id = str(artifacts.get("drive_output_file_id") or "").strip()
+        if resolved_drive_client is not None and (mp3_file_id or aiff_file_id):
+            attempt_dir = Path(tempfile.mkdtemp(prefix="autopilot_critic_"))
+            attempt_scratch_dirs.append(attempt_dir)
+            rights_ok = bool(params["rights_attestation_confirmed"])
+            if mp3_file_id:
+                mp3_name = str(
+                    artifacts.get("drive_output_mp3_filename")
+                    or f"{res.ticket.job_id}_candidate.mp3"
+                )
+                with contextlib.suppress(Exception):
+                    dl_mp3, _ = resolved_drive_client.download_track(
+                        mp3_file_id,
+                        attempt_dir / mp3_name,
+                        rights_attestation_confirmed=rights_ok,
+                    )
+                    if dl_mp3.is_file() and dl_mp3.stat().st_size > 0:
+                        local_mp3 = dl_mp3
+            if aiff_file_id:
+                aiff_name = str(
+                    artifacts.get("drive_output_filename") or f"{res.ticket.job_id}_candidate.aiff"
+                )
+                with contextlib.suppress(Exception):
+                    dl_aiff, _ = resolved_drive_client.download_track(
+                        aiff_file_id,
+                        attempt_dir / aiff_name,
+                        rights_attestation_confirmed=rights_ok,
+                    )
+                    if dl_aiff.is_file() and dl_aiff.stat().st_size > 0:
+                        local_aiff = dl_aiff
+
         return AttemptRunOutcome(
             job_id=str(res.ticket.job_id),
-            audio_path=None,
+            audio_path=local_mp3 or local_aiff,
+            aiff_path=local_aiff,
+            mp3_path=local_mp3,
             drive_aiff_link=artifacts.get("drive_output_link"),
             drive_mp3_link=artifacts.get("drive_output_mp3_link"),
             is_fallback=is_fb,
@@ -607,75 +656,79 @@ def run_autopilot_session(
                 track_status = "halted_strict_neural"
                 break
 
-            # Listen + Harsh 5-Axis Adversarial Critique
-            critique = crit_fn(outcome, attempt_params)
-            best_score = max(best_score, critique.overall_score)
+            # Listen + Harsh 5-Axis Adversarial Critique (always wipe temp scratch in finally)
+            try:
+                critique = crit_fn(outcome, attempt_params)
+                best_score = max(best_score, critique.overall_score)
 
-            attempt_record: dict[str, Any] = {
-                "attempt": attempt_num,
-                "job_id": outcome.job_id,
-                "engine_used": outcome.engine_used or config.engine,
-                "model_mode": outcome.model_mode,
-                "is_fallback": outcome.is_fallback,
-                "remix_strength": remix_strength,
-                "pre_clean_vocals": pre_clean,
-                "retake_at_sec": retake_at_sec,
-                "chain_mrt3_role": chain_mrt3_role,
-                "estimated_cost_usd": round(max(0.0, float(outcome.estimated_cost_usd)), 4),
-                "overall_score": critique.overall_score,
-                "passed": critique.passed,
-                "hard_red_flags": list(critique.hard_red_flags),
-                "harsh_verdict": critique.harsh_verdict,
-                "axes": {
-                    "groove_pocket": critique.groove_pocket,
-                    "transformation_originality": critique.transformation_originality,
-                    "mix_artifact_audit": critique.mix_artifact_audit,
-                    "arrangement_energy_arc": critique.arrangement_energy_arc,
-                    "dj_playability": critique.dj_playability,
-                },
-                "weak_section_start_sec": critique.weak_section_start_sec,
-                "mutations_next": critique.mutations.to_dict(),
-                "scorer_source": critique.scorer_source,
-            }
-            if active_abc_res is not None:
-                attempt_record["abc_remix"] = {
-                    "strategy": abc_strategy,
-                    "seed": abc_seed,
-                    "core_similarity": abc_core_similarity,
-                    "reharmonize_mode": abc_reharmonize_mode,
-                    "recommended_max_duration": active_abc_res.recommended_max_duration,
-                    "similarity_report": active_abc_res.similarity_report.to_dict(),
+                attempt_record: dict[str, Any] = {
+                    "attempt": attempt_num,
+                    "job_id": outcome.job_id,
+                    "engine_used": outcome.engine_used or config.engine,
+                    "model_mode": outcome.model_mode,
+                    "is_fallback": outcome.is_fallback,
+                    "remix_strength": remix_strength,
+                    "pre_clean_vocals": pre_clean,
+                    "retake_at_sec": retake_at_sec,
+                    "chain_mrt3_role": chain_mrt3_role,
+                    "estimated_cost_usd": round(max(0.0, float(outcome.estimated_cost_usd)), 4),
+                    "overall_score": critique.overall_score,
+                    "passed": critique.passed,
+                    "hard_red_flags": list(critique.hard_red_flags),
+                    "harsh_verdict": critique.harsh_verdict,
+                    "axes": {
+                        "groove_pocket": critique.groove_pocket,
+                        "transformation_originality": critique.transformation_originality,
+                        "mix_artifact_audit": critique.mix_artifact_audit,
+                        "arrangement_energy_arc": critique.arrangement_energy_arc,
+                        "dj_playability": critique.dj_playability,
+                    },
+                    "weak_section_start_sec": critique.weak_section_start_sec,
+                    "mutations_next": critique.mutations.to_dict(),
+                    "scorer_source": critique.scorer_source,
                 }
-            attempts_log.append(attempt_record)
-
-            if critique.passed:
-                track_status = "shortlisted"
-                shortlist_links = _upload_winner_to_shortlist(
-                    drive_client,
-                    aiff_path=outcome.aiff_path,
-                    mp3_path=outcome.mp3_path,
-                    track_stem=Path(filename).stem,
-                    genre=config.target_genre,
-                    attempt_num=attempt_num,
-                    rights_confirmed=config.rights_attestation_confirmed,
-                )
-                shortlist_winners.append(
-                    {
-                        "job_id": outcome.job_id,
-                        "filename": filename,
-                        "target_genre": config.target_genre,
-                        "engine": outcome.engine_used or config.engine,
-                        "attempt": attempt_num,
-                        "overall_score": critique.overall_score,
-                        "axes": attempt_record["axes"],
-                        "harsh_verdict": critique.harsh_verdict,
-                        "remix_strength": remix_strength,
-                        "drive_aiff_link": outcome.drive_aiff_link,
-                        "drive_mp3_link": outcome.drive_mp3_link,
-                        **shortlist_links,
+                if active_abc_res is not None:
+                    attempt_record["abc_remix"] = {
+                        "strategy": abc_strategy,
+                        "seed": abc_seed,
+                        "core_similarity": abc_core_similarity,
+                        "reharmonize_mode": abc_reharmonize_mode,
+                        "recommended_max_duration": active_abc_res.recommended_max_duration,
+                        "similarity_report": active_abc_res.similarity_report.to_dict(),
                     }
-                )
-                break
+                attempts_log.append(attempt_record)
+
+                if critique.passed:
+                    track_status = "shortlisted"
+                    shortlist_links = _upload_winner_to_shortlist(
+                        resolved_drive_client,
+                        aiff_path=outcome.aiff_path,
+                        mp3_path=outcome.mp3_path,
+                        track_stem=Path(filename).stem,
+                        genre=config.target_genre,
+                        attempt_num=attempt_num,
+                        rights_confirmed=config.rights_attestation_confirmed,
+                    )
+                    shortlist_winners.append(
+                        {
+                            "job_id": outcome.job_id,
+                            "filename": filename,
+                            "target_genre": config.target_genre,
+                            "engine": outcome.engine_used or config.engine,
+                            "attempt": attempt_num,
+                            "overall_score": critique.overall_score,
+                            "axes": attempt_record["axes"],
+                            "harsh_verdict": critique.harsh_verdict,
+                            "remix_strength": remix_strength,
+                            "drive_aiff_link": outcome.drive_aiff_link,
+                            "drive_mp3_link": outcome.drive_mp3_link,
+                            **shortlist_links,
+                        }
+                    )
+                    break
+            finally:
+                while attempt_scratch_dirs:
+                    shutil.rmtree(attempt_scratch_dirs.pop(), ignore_errors=True)
 
             # Mutate parameters for the next bounded attempt
             mut = critique.mutations

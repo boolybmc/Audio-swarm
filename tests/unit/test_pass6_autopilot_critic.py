@@ -618,3 +618,116 @@ def test_autopilot_session_workflow_guardrails_secrets_and_env_quoting() -> None
     assert "[skip ci]" in ap_job["steps"][-1]["run"]
     assert "docs/autopilot_digest.json" in ap_job["steps"][-1]["run"]
     assert "docs/taste_memory.json" in ap_job["steps"][-1]["run"]
+
+
+def test_autopilot_default_executor_stages_drive_audio_for_critic_and_cleans_scratch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify default Autopilot executor fetches Drive audio for critic & wipes temp scratch."""
+    import types
+
+    import packages.orchestrator.autopilot_producer as ap_mod
+
+    seen_audio_paths: list[Path] = []
+    uploaded_shortlist: list[str] = []
+
+    class _FakeDrive:
+        def download_track(
+            self,
+            file_id: str,
+            dest_path: Path,
+            *,
+            rights_attestation_confirmed: bool | None = None,
+        ) -> tuple[Path, str]:
+            assert rights_attestation_confirmed is True
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
+            dest_path.write_bytes(f"master:{file_id}".encode())
+            return dest_path, "deadbeef"
+
+        def resolve_shortlist_folder_id(self, *, create_if_missing: bool = True) -> str:
+            assert create_if_missing is True
+            return "shortlist-folder-1"
+
+        def upload_shortlist(
+            self,
+            local_path: Path,
+            *,
+            shortlist_folder_id: str | None = None,
+            remote_name: str | None = None,
+        ) -> Any:
+            assert shortlist_folder_id == "shortlist-folder-1"
+            assert local_path.is_file()
+            uploaded_shortlist.append(remote_name or local_path.name)
+            return types.SimpleNamespace(
+                file_id=f"sl-{len(uploaded_shortlist)}",
+                web_view_link=f"https://drive.google.com/file/d/sl-{len(uploaded_shortlist)}/view",
+            )
+
+    def _fake_run_cli(**_kwargs: Any) -> Any:
+        ticket = types.SimpleNamespace(
+            job_id="job-live-1",
+            output_artifacts={
+                "engine_used": "ace_step_15_xl",
+                "synth_model_mode": "ace_step_15_xl_turbo_gpu",
+                "drive_output_file_id": "aiff-id-1",
+                "drive_output_filename": "demo_uk_garage_master.aiff",
+                "drive_output_link": "https://drive.google.com/file/d/aiff-id-1/view",
+                "drive_output_mp3_file_id": "mp3-id-1",
+                "drive_output_mp3_filename": "demo_uk_garage_master.mp3",
+                "drive_output_mp3_link": "https://drive.google.com/file/d/mp3-id-1/view",
+            },
+        )
+        return types.SimpleNamespace(ticket=ticket, verdict=None)
+
+    def _fake_critic(outcome: Any, params: dict[str, Any]) -> AdversarialCritique:
+        assert outcome.audio_path is not None and outcome.audio_path.is_file()
+        assert outcome.aiff_path is not None and outcome.aiff_path.is_file()
+        assert outcome.mp3_path is not None and outcome.mp3_path.is_file()
+        seen_audio_paths.append(outcome.audio_path)
+        return AdversarialCritique(
+            groove_pocket=9.1,
+            transformation_originality=8.9,
+            mix_artifact_audit=9.2,
+            arrangement_energy_arc=8.8,
+            dj_playability=9.0,
+            overall_score=9.0,
+            pass_threshold=8.5,
+            passed=True,
+            hard_red_flags=[],
+            harsh_verdict="Club-ready UKG neural master.",
+            weak_section_start_sec=None,
+            mutations=CriticMutations(remix_strength=0.65),
+            scorer_source="offline_dsp",
+        )
+
+    monkeypatch.setattr(ap_mod, "run_cli_orchestration", _fake_run_cli)
+
+    cfg = AutopilotSessionConfig(
+        filenames=("demo.mp3",),
+        target_genre="uk_garage",
+        engine="ace_step_15_xl",
+        target_tracks=1,
+        max_attempts=1,
+        pass_score_threshold=8.5,
+        session_budget_cap_usd=0.50,
+        strict_neural=True,
+        rights_attestation_confirmed=True,
+        digest_path=tmp_path / "autopilot_digest.json",
+        taste_memory_path=tmp_path / "taste_memory.json",
+        summary_path=tmp_path / "SUMMARY.md",
+        latest_status_path=tmp_path / "latest_status.json",
+        run_history_path=tmp_path / "run_history.json",
+    )
+    res = run_autopilot_session(
+        cfg,
+        critic_evaluator=_fake_critic,
+        drive_client=_FakeDrive(),  # type: ignore[arg-type]
+        env={},
+    )
+    assert res.status == "completed"
+    assert len(res.shortlist_winners) == 1
+    assert len(uploaded_shortlist) == 2
+    assert len(seen_audio_paths) == 1
+    # Temp scratch dir MUST be wiped cleanly in try/finally
+    assert not seen_audio_paths[0].parent.exists()
