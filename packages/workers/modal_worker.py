@@ -157,7 +157,21 @@ MODAL_BASE_PIP_PACKAGES: tuple[str, ...] = (
     "torchaudio>=2.4",
     "huggingface_hub>=0.26",
 )
-MODAL_EXTRA_PIP_PACKAGES: tuple[str, ...] = ("httpx>=0.27",)
+MODAL_EXTRA_PIP_PACKAGES: tuple[str, ...] = (
+    "httpx>=0.27",
+    "fastapi>=0.115",
+    "google>=1.0",
+    "google-genai>=1.0",
+    "google-auth>=2.35",
+    "google-auth-oauthlib>=1.2",
+    "langgraph>=0.2",
+    "langgraph-checkpoint-postgres>=2.0",
+    "librosa>=0.10",
+    "mutagen>=1.47",
+    "pgvector>=0.3",
+    "psycopg[binary,pool]>=3.2",
+    "pyloudnorm>=0.1.1",
+)
 MODAL_NEURAL_PIP_PACKAGES: tuple[str, ...] = (
     "transformers>=4.46",
     "accelerate>=1.0",

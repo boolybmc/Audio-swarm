@@ -538,5 +538,5 @@
 - **Agent / Model:** GitHub Copilot Coding Agent
 - **Branch:** `feat/radar-upgrade-clap2-l` (merged current `main`)
 - **Files Modified:** `BUILD_LOG.md`; preserved the base branch's Modal worker and test integration for ACE-Step meta-device handling.
-- **Verification Outputs:** Conflict markers removed; secret scan passed; targeted pytest `tests/unit/test_radar_upgrade_clap2_l.py tests/unit/test_gpu_workers.py::test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail -q`: `4 passed`.
+- **Verification Outputs:** Conflict markers removed; secret scan passed; targeted pytest `tests/unit/test_radar_upgrade_clap2_l.py tests/unit/test_gpu_workers.py::test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail -q`: `4 passed`; Modal dependency audit passed; `ruff check`, `ruff format --check`, `mypy packages/`, and `pytest tests/unit tests/contracts -q`: `194 passed`.
 - **Next Task:** Finalize merge commit, verify two-parent topology, and publish with `report_progress`.
