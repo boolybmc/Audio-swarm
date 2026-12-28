@@ -1369,7 +1369,19 @@ def test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail(
                 and (ckpts / "vae").is_dir()
                 and (ckpts / "Qwen3-Embedding-0.6B").is_dir()
             )
+            fake_tf_mod.AutoModel.from_pretrained("dummy-ckpt", trust_remote_code=True)
             return "ok", True
+
+    class _FakeAutoModel:
+        @classmethod
+        def from_pretrained(cls, *args: Any, **kwargs: Any) -> str:
+            captured["from_pretrained_kwargs"] = dict(kwargs)
+            return "model"
+
+    orig_fake_fp = _FakeAutoModel.from_pretrained
+    fake_tf_mod = types.ModuleType("transformers")
+    fake_tf_mod.AutoModel = _FakeAutoModel  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "transformers", fake_tf_mod)
 
     class _FakeParams:
         def __init__(self, **kwargs: Any) -> None:
@@ -1425,6 +1437,8 @@ def test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail(
     assert mode_label == "ace_step_15_xl_turbo_gpu"
     assert ckpt_id == modal_worker_module.MODAL_ACE_STEP_XL_TURBO_REPO
     assert captured["has_symlinks"] is True
+    assert captured["from_pretrained_kwargs"]["low_cpu_mem_usage"] is False
+    assert _FakeAutoModel.from_pretrained == orig_fake_fp
     assert captured["params"]["task_type"] == "cover"
     assert captured["params"]["inference_steps"] == 8
     assert captured["params"]["thinking"] is False

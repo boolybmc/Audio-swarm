@@ -1126,15 +1126,36 @@ def _run_acestep_v15_handler(
             f"lora={lora_path.name if lora_path else 'none'}).",
         )
         handler = handler_cls()
-        init_status, init_ok = handler.initialize_service(
-            project_root=str(staged_root),
-            config_path=config_name,
-            device="cuda",
-            use_flash_attention=False,
-            compile_model=False,
-            offload_to_cpu=False,
-            use_mlx_dit=False,
-        )
+        orig_auto_from_pretrained: Any = None
+        auto_model_cls: Any = None
+        try:
+            tf_mod: Any = importlib.import_module("transformers")
+            auto_model_cls = getattr(tf_mod, "AutoModel", None)
+            if auto_model_cls is not None and hasattr(auto_model_cls, "from_pretrained"):
+                orig_auto_from_pretrained = auto_model_cls.from_pretrained
+
+                def _from_pretrained_no_meta(*args: Any, **kwargs: Any) -> Any:
+                    kwargs.setdefault("low_cpu_mem_usage", False)
+                    return orig_auto_from_pretrained(*args, **kwargs)
+
+                auto_model_cls.from_pretrained = _from_pretrained_no_meta
+        except Exception:
+            auto_model_cls = None
+            orig_auto_from_pretrained = None
+
+        try:
+            init_status, init_ok = handler.initialize_service(
+                project_root=str(staged_root),
+                config_path=config_name,
+                device="cuda",
+                use_flash_attention=False,
+                compile_model=False,
+                offload_to_cpu=False,
+                use_mlx_dit=False,
+            )
+        finally:
+            if auto_model_cls is not None and orig_auto_from_pretrained is not None:
+                auto_model_cls.from_pretrained = orig_auto_from_pretrained
         if not init_ok:
             return (
                 False,

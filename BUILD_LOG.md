@@ -493,3 +493,14 @@
   - `uv run --no-sync mypy packages/`: `Success: no issues found in 52 source files` (exit 0)
   - `uv run --no-sync pytest tests/unit tests/contracts -q`: `191 passed` (exit 0)
 - **Next Task:** Merge PR for `fix/modal-acestep15-runtime-and-errors` into `main` (auto-deploys Modal via `deploy_modal.yml`), run `ace_step_xl_turbo` warmup once if needed to pre-cache `vae` + `Qwen3-Embedding-0.6B`, and launch a live Autopilot Session on `test_track.mp3`.
+
+### Fix ACE-Step 1.5 `transformers>=5.20` Meta-Tensor Init & Live Telegram Bot (`2026-12-27T23:23:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High / Execution)
+- **Branch:** `fix/modal-acestep15-meta-tensors` (branched from `main` `efda11d`)
+- **Files Modified:**
+  - `packages/workers/modal_worker.py` — temporarily defaults `low_cpu_mem_usage=False` on `transformers.AutoModel.from_pretrained` during `AceStepHandler.initialize_service(...)` (restored in `finally`) so ACE-Step 1.5 XL Turbo loads cleanly alongside `acemusic` (`transformers>=5.20`) without hitting `Tensor.item() cannot be called on meta tensors` and with ZERO Modal image layer rebuilds.
+  - `tests/unit/test_gpu_workers.py` — extended `test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail` to verify `low_cpu_mem_usage=False` injection and clean `finally` restoration.
+- **Live Cloud Actions:**
+  - Telegram Bot `@boolyaudio_bot`: uploaded `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_IDS`, and generated `TELEGRAM_WEBHOOK_SECRET` to Cloudflare Worker `audio-swarm-radar-edge` and bound webhook `https://audio-swarm-radar-edge.boolybmc.workers.dev/api/radar/telegram`.
+  - Modal Warmup (`ace_step_xl_turbo`, Run `52186873945`): succeeded in 52s — cached `vae/` + `Qwen3-Embedding-0.6B/` in `/models_cache/acestep-v15-core`.
+- **Verification Outputs:** `ruff`, `mypy`, `pytest tests/unit tests/contracts -q` (191 passed), `packages/contracts/` untouched.
