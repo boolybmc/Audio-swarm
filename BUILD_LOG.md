@@ -623,3 +623,33 @@
   - `git diff main -- packages/contracts/`: empty (`contracts_untouched=OK`); Modal Docker base layers: `NO_DOCKER_LAYER_CHANGES`.
 - **Next Task:** Merge PR into `main` (auto-deploying `packages/workers/modal_worker.py` to Modal via `.github/workflows/deploy_modal.yml`) and run live `Studio Best-of-2` + Keep/Kill sessions on `https://boolyaudio.com/` to begin populating `docs/taste_profile_learned.json`.
 
+### December 2026 Research Upgrade Packs A, B & C (`2026-12-28T23:51:00Z`)
+- **Agent / Model:** Antigravity (devbox Linux)
+- **Branch:** `feat/redesign-multipage-studio` (PR #35)
+- **Files Created / Modified:**
+  - **Pack A (Quality & Reward Leap — `$0/month`):**
+    - `packages/orchestrator/reward_engine.py` — 3-pillar club reward engine fusing LAION 497-subgenre aesthetics (`laion/clap2m-497-subgenre-aesthetics`, CC-BY 4.0), dual Audiobox + SongEval low-pass dullness catch (`compute_lowpass_dullness_score`), and club-safe `Kurt6k` HF impulsive crackle detector (`compute_kurt6k_crackle` with audible `-30 dBFS` HF peak floor so warm 808 sub tracks never false-fire) + pre-normalized `true_clip_pct` guard.
+    - `packages/orchestrator/prompt_compiler.py` — anti-pink-elephant text-slice Negative CFG (`negative_prompt` + `guidance_method="apg"`) routing Kill avoidances strictly out of the positive `[GLOBAL_METADATA]` block.
+    - `packages/orchestrator/adversarial_critic.py` — wired `kurt6k`, `hf_air_ratio`, `lowpass_dullness_penalty`, and `hf_impulsive_crackle_kurt6k` hard red flag.
+    - `packages/workers/modal_worker.py` (ZERO Docker base-layer edits) — added `humaneness_jukebox_12` (`laion/Humaneness-Jukebox-1.2`, `MITNC-1.1`, ACE-Step 1.5 XL compatible) + warmup targets (`humaneness_jukebox_12`, `laion_497_aesthetics`, `universr_48k`, `dettato_midi`), wired `negative_prompt`/`lm_negative_prompt`/`guidance_method="apg"` into `_run_acestep_v15_handler`, and fused `evaluate_three_pillar_reward` into `rank_synthesis_candidates`.
+  - **Pack B (Producer Toolkit — `$0/month`):**
+    - `packages/workers/dettato_midi.py` — commercial-safe (`Apache-2.0`, CPU) 4-track Type-1 Standard MIDI File exporter (`kobimusic/dettato`) preserving unquantized micro-timing/swing (960 PPQ) with onset confidence filtering (`min_confidence=0.35`) and sidecar JSON report.
+    - `packages/workers/stemfx_bridge.py` — added `restore_full_mix_universr` (`woongzip1/universr-audio`, `CC-BY-4.0`) for full-mix/sample 48 kHz super-resolution pre-restoration (strictly distinct from vocal-stem-only `LavaSR v2`).
+  - **Pack C (True Keep-vs-Kill Preference Training — `$0/month` Kaggle Free GPU):**
+    - `packages/orchestrator/dataset_clusterer.py` — added `export_keep_kill_dpo_pairs`, `FlowDPOPairManifest`, and `export-dpo` CLI emitting secret-scrubbed weighted `dpo_pairs.jsonl` + `dpo_summary.json`.
+    - `notebooks/train_ace_step_lora_kaggle.ipynb` — upgraded 4-cell Kaggle trainer with `Side-Step` LoKr (LyCORIS) / PEFT DoRA fallback, logit-normal timestep sampling, frozen `embed_tokens`/`lm_head`, and Keep-vs-Kill Flow-DPO (`beta=0.05` + `0.15 * winner_loss` KL anchor preventing SFT HF crackle).
+  - **Wiring, Workflows, Radar Baseline & Studio UI:**
+    - `packages/orchestrator/runner.py`, `.github/workflows/warmup_modal_weights.yml`, `.github/workflows/swarm_dispatch.yml`, `packages/radar_agent/seed_baseline.py`, `packages/workers/__init__.py`, `packages/orchestrator/__init__.py`, & `docs/index.html` — wired `humaneness_jukebox_12`, APG Negative CFG, `universr_pre_restore`, `export_dettato_midi` -> Drive `/Output`, 3-pillar telemetry (`497-Subgenre`, `SongEval`, `Kurt6k`), Flow-DPO readiness status, and updated Radar baseline/cache pills.
+  - **Tests:** Created `tests/unit/test_dec2026_packs_abc.py` and updated `tests/unit/test_compounding_taste_quality.py`, `tests/unit/test_pass5_neural_batch_lora.py`, and `tests/unit/test_hub_and_dispatch.py`.
+- **Verification Outputs (devbox Linux):**
+  - `node` inline JS check (`docs/index.html`): `script[0] OK` (exit 0)
+  - `uv run --no-sync ruff check .`: `All checks passed!` (exit 0)
+  - `uv run --no-sync ruff format --check .`: `91 files already formatted` (exit 0)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 58 source files` (exit 0)
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `207 passed, 25 warnings in 51.42s` (exit 0)
+  - `workers/radar_edge` (`tsc --noEmit` + Vitest): `11 passed` (exit 0)
+  - `apps/live-studio` (`tsc --noEmit` + Vitest): `14 passed` (exit 0)
+  - `git diff main -- packages/contracts/`: empty (`CONTRACTS_EMPTY_OK`); Modal Docker base layers: untouched (`MODAL_BASE_LAYERS_UNTOUCHED_OK`).
+- **Next Task:** Merge PR #35 into `main` (auto-deploys Modal via `.github/workflows/deploy_modal.yml`), optionally run manual `warmup_modal_weights.yml` for `humaneness_jukebox_12` / `universr_48k` / `dettato_midi` / `laion_497_aesthetics`, and enjoy the upgraded live Studio at `https://boolyaudio.com/`.
+
+

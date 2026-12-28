@@ -418,6 +418,14 @@
               <div class="engine-sub">Audio-to-Audio Remix · Modal L4 (LoKr/cover + SCAPs)</div>
             </button>
 
+            <button type="button" class="engine-card" data-engine="humaneness_jukebox_12">
+              <div class="engine-name">
+                <span>LAION Jukebox 1.2</span>
+                <span class="engine-tag">MixGRPO + DPO</span>
+              </div>
+              <div class="engine-sub"><code>humaneness_jukebox_12</code> · 4.17B DiT + APG Negative CFG · MITNC-1.1</div>
+            </button>
+
             <button type="button" class="engine-card" data-engine="dsp_master_only" style="grid-column: 1 / -1;">
               <div class="engine-name">
                 <span>dsp_master_only</span>
@@ -696,6 +704,20 @@
                   <span>
                     <strong>LavaSR v2 Vocal-Only 48 kHz Restoration (<code>lavasr_vocal_restore</code>)</strong>
                     <span class="toggle-hint">Wired EXCLUSIVELY to isolated vocal stems (<code>ysharma3501/LavaSR</code>, Apache-2.0, &lt;500 MB VRAM) — strictly blocked from full club mixes.</span>
+                  </span>
+                </label>
+                <label class="toggle-item" style="margin:8px 0 0;">
+                  <input id="universrRestoreCheck" type="checkbox" />
+                  <span>
+                    <strong>UniverSR 48k Full-Mix Pre-Restore (<code>universr_pre_restore</code>)</strong>
+                    <span class="toggle-hint">Full-mix / degraded sample 48 kHz super-resolution (<code>woongzip1/universr-audio</code>, CC-BY 4.0) run before DSP &amp; neural remixing.</span>
+                  </span>
+                </label>
+                <label class="toggle-item" style="margin:8px 0 0;">
+                  <input id="dettatoMidiCheck" type="checkbox" />
+                  <span>
+                    <strong>Dettato Multi-Track MIDI Export (<code>export_dettato_midi</code>)</strong>
+                    <span class="toggle-hint">Commercial-safe 4-track Audio-to-MIDI (<code>kobimusic/dettato</code>, Apache-2.0 CPU) preserving swing/micro-timing with onset confidence filtering.</span>
                   </span>
                 </label>
                 <div class="nc-warn-box">
@@ -1178,11 +1200,14 @@
               </div>
             </div>
             <div class="poll-meta" style="margin-bottom:4px;">
-              <span>Personal LoRA Readiness</span>
+              <span>Personal Side-Step LoKr &amp; Flow-DPO Readiness</span>
               <span id="loraReadinessText" style="color:var(--emerald-text);">0 / 8 Kept tracks</span>
             </div>
-            <div class="bar-track" style="margin:0 0 10px;">
+            <div class="bar-track" style="margin:0 0 8px;">
               <div id="loraReadinessBar" class="bar-fill" style="width:0%;"></div>
+            </div>
+            <div id="flowDpoReadinessNote" class="metric-sub" style="white-space:normal;margin:0 0 10px;">
+              Keep-vs-Kill Flow-DPO unlocks once you have &ge; 4 paired Keep &amp; Kill votes (<code>beta=0.05</code> + KL anchor).
             </div>
             <a
               id="tasteBrainLoraLink"
@@ -1191,7 +1216,7 @@
               rel="noopener noreferrer"
               class="btn btn-emerald btn-sm"
               style="width:100%;"
-            >Open Kaggle Free LoRA Trainer Notebook ↗</a>
+            >Open Kaggle Free Side-Step LoKr / Flow-DPO Notebook ↗</a>
           </section>
 
           <section class="panel" aria-label="Producer Taste Memory">
@@ -1618,6 +1643,7 @@
           defaultEngine: "ace_music_v1_flash",
           preferredEngines: [
             "ace_music_v1_flash",
+            "humaneness_jukebox_12",
             "magenta_rt3_layer",
             "stem_lab_roformer",
             "stable_audio_3_inpaint",
@@ -1631,7 +1657,7 @@
         create: {
           label: "Create Original",
           defaultEngine: "symbolic_music_skill",
-          preferredEngines: ["symbolic_music_skill", "ace_music_v1_flash"],
+          preferredEngines: ["symbolic_music_skill", "ace_music_v1_flash", "humaneness_jukebox_12"],
           requireFilename: false,
           showFilename: false,
           showFlow: false,
@@ -1666,6 +1692,7 @@
           defaultEngine: "ace_step_15_xl",
           preferredEngines: [
             "ace_step_15_xl",
+            "humaneness_jukebox_12",
             "ace_music_v1_flash",
             "magenta_rt3_layer",
             "symbolic_music_skill",
@@ -1680,15 +1707,19 @@
 
       const RADAR_BASELINE_PREVIEW = [
         { entity_id: "hf:ACE-Music/acestep-v15-xl-turbo", category: "Full-Song Gen", rank_current: 1, rank_delta: 0, model_name: "ACE-Step 1.5 XL Turbo", org_or_author: "ACE-Music", source_url: "https://huggingface.co/ACE-Music/acestep-v15-xl-turbo", license: "MIT", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "INCUMBENT", composite_score: 93.7, l4_fit_score: 94, vram_gb: 11.5, sample_rate_hz: 48000 },
+        { entity_id: "hf:laion/Humaneness-Jukebox-1.2", category: "Full-Song Gen", rank_current: 2, rank_delta: 3, model_name: "LAION Humaneness Jukebox 1.2", org_or_author: "LAION", source_url: "https://huggingface.co/laion/Humaneness-Jukebox-1.2", license: "MITNC-1.1", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 91.25, l4_fit_score: 93, vram_gb: 11.5, sample_rate_hz: 48000 },
         { entity_id: "hf:m-a-p/YuE2", category: "Full-Song Gen", rank_current: 3, rank_delta: 0, model_name: "YuE2", org_or_author: "M-A-P", source_url: "https://huggingface.co/m-a-p/YuE2", license: "CC-BY-NC-4.0", is_noncommercial: 1, commercial_allowed: 0, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "PRIVATE_DJ_PREP_ONLY", composite_score: 74.55, l4_fit_score: 74, vram_gb: 22.0, sample_rate_hz: 44100 },
         { entity_id: "hf:archimickey/SubRoformer", category: "Stem Sep", rank_current: 1, rank_delta: 3, model_name: "SubRoformer 48k", org_or_author: "archimickey", source_url: "https://huggingface.co/archimickey/SubRoformer", license: "MIT", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 91.65, l4_fit_score: 93, vram_gb: 7.5, sample_rate_hz: 48000 },
         { entity_id: "hf:facebook/DeFormer-M", category: "Stem Sep", rank_current: 3, rank_delta: 0, model_name: "Meta DeFormer-M", org_or_author: "Meta FAIR", source_url: "https://huggingface.co/facebook/DeFormer", license: "CC-BY-NC-4.0", is_noncommercial: 1, commercial_allowed: 0, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "PRIVATE_DJ_PREP_ONLY", composite_score: 77.1, l4_fit_score: 84, vram_gb: 14.0, sample_rate_hz: 48000 },
         { entity_id: "hf:google/magenta-realtime-3", category: "Live / Layer", rank_current: 1, rank_delta: 0, model_name: "Magenta RT3", org_or_author: "Google DeepMind", source_url: "https://huggingface.co/google/magenta-realtime", license: "Apache-2.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "INCUMBENT", composite_score: 92.05, l4_fit_score: 91, vram_gb: 12.0, sample_rate_hz: 48000 },
-        { entity_id: "hf:ysharma3501/LavaSR", category: "Inpaint / Edit", rank_current: 1, rank_delta: 2, model_name: "LavaSR v2 (Vocal Restore)", org_or_author: "ysharma3501", source_url: "https://huggingface.co/ysharma3501/LavaSR", license: "Apache-2.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 93.7, l4_fit_score: 99, vram_gb: 0.45, sample_rate_hz: 48000 },
+        { entity_id: "hf:woongzip1/universr-audio", category: "Inpaint / Edit", rank_current: 1, rank_delta: 3, model_name: "UniverSR 48k (Full-Mix Restore)", org_or_author: "woongzip1", source_url: "https://huggingface.co/woongzip1/universr-audio", license: "CC-BY-4.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 93.65, l4_fit_score: 96, vram_gb: 1.8, sample_rate_hz: 48000 },
+        { entity_id: "hf:ysharma3501/LavaSR", category: "Inpaint / Edit", rank_current: 2, rank_delta: 2, model_name: "LavaSR v2 (Vocal Restore)", org_or_author: "ysharma3501", source_url: "https://huggingface.co/ysharma3501/LavaSR", license: "Apache-2.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 93.7, l4_fit_score: 99, vram_gb: 0.45, sample_rate_hz: 48000 },
         { entity_id: "hf:barry-mir/stemfx", category: "Mix / Master", rank_current: 1, rank_delta: 3, model_name: "StemFX + MultiAFx", org_or_author: "barry-mir", source_url: "https://huggingface.co/barry-mir/stemfx", license: "Apache-2.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 93.85, l4_fit_score: 95, vram_gb: 3.2, sample_rate_hz: 48000 },
-        { entity_id: "hf:laion/CLAP2-L", category: "MIR / Critic", rank_current: 1, rank_delta: 3, model_name: "CLAP2-L", org_or_author: "LAION", source_url: "https://projects.laion.ai/clap2", license: "Apache-2.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 94.9, l4_fit_score: 95, vram_gb: 2.8, sample_rate_hz: 48000 },
-        { entity_id: "gh:boolybmc/music-skill-cpu", category: "Symbolic / MIDI", rank_current: 1, rank_delta: 0, model_name: "Symbolic Music Skill (CPU)", org_or_author: "Audio-swarm", source_url: "https://github.com/boolybmc/Audio-swarm", license: "MIT", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "INCUMBENT", composite_score: 90.2, l4_fit_score: 100, vram_gb: 0, sample_rate_hz: 48000 },
-        { entity_id: "hf:muscriptor/MuScriptor", category: "Symbolic / MIDI", rank_current: 2, rank_delta: 0, model_name: "MuScriptor", org_or_author: "MuScriptor Team", source_url: "https://huggingface.co/muscriptor/MuScriptor", license: "CC-BY-NC-4.0", is_noncommercial: 1, commercial_allowed: 0, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "PRIVATE_DJ_PREP_ONLY", composite_score: 76.15, l4_fit_score: 86, vram_gb: 6.0, sample_rate_hz: 48000 }
+        { entity_id: "hf:laion/clap2m-497-subgenre-aesthetics", category: "MIR / Critic", rank_current: 1, rank_delta: 3, model_name: "LAION 497-Subgenre Aesthetics", org_or_author: "LAION", source_url: "https://huggingface.co/laion/clap2m-497-subgenre-aesthetics", license: "CC-BY-4.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 94.85, l4_fit_score: 96, vram_gb: 2.2, sample_rate_hz: 48000 },
+        { entity_id: "hf:laion/CLAP2-L", category: "MIR / Critic", rank_current: 2, rank_delta: 3, model_name: "CLAP2-L", org_or_author: "LAION", source_url: "https://projects.laion.ai/clap2", license: "Apache-2.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 94.9, l4_fit_score: 95, vram_gb: 2.8, sample_rate_hz: 48000 },
+        { entity_id: "hf:kobimusic/dettato", category: "Symbolic / MIDI", rank_current: 1, rank_delta: 4, model_name: "Dettato (Multi-Track Audio-to-MIDI)", org_or_author: "Kobi Music", source_url: "https://huggingface.co/kobimusic/dettato", license: "Apache-2.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 96.9, l4_fit_score: 100, vram_gb: 0, sample_rate_hz: 48000 },
+        { entity_id: "gh:boolybmc/music-skill-cpu", category: "Symbolic / MIDI", rank_current: 2, rank_delta: 0, model_name: "Symbolic Music Skill (CPU)", org_or_author: "Audio-swarm", source_url: "https://github.com/boolybmc/Audio-swarm", license: "MIT", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "INCUMBENT", composite_score: 90.2, l4_fit_score: 100, vram_gb: 0, sample_rate_hz: 48000 },
+        { entity_id: "hf:muscriptor/MuScriptor", category: "Symbolic / MIDI", rank_current: 3, rank_delta: 0, model_name: "MuScriptor", org_or_author: "MuScriptor Team", source_url: "https://huggingface.co/muscriptor/MuScriptor", license: "CC-BY-NC-4.0", is_noncommercial: 1, commercial_allowed: 0, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "PRIVATE_DJ_PREP_ONLY", composite_score: 76.15, l4_fit_score: 86, vram_gb: 6.0, sample_rate_hz: 48000 }
       ];
 
       const state = {
@@ -2580,16 +2611,16 @@
         const showPreClean =
           state.mode === "remix" ||
           state.mode === "autopilot" ||
-          ["ace_music_v1_flash", "magenta_rt3_layer", "ace_step_15_xl"].includes(engine);
+          ["ace_music_v1_flash", "magenta_rt3_layer", "ace_step_15_xl", "humaneness_jukebox_12"].includes(engine);
         $("preCleanWrap").classList.toggle(
           "hidden",
           !showPreClean || engine === "stem_lab_roformer" || engine === "dsp_master_only"
         );
         const showRemixStrength =
           ["remix", "flow", "autopilot"].includes(state.mode) &&
-          ["ace_music_v1_flash", "ace_step_15_xl", "magenta_rt3_layer"].includes(engine);
+          ["ace_music_v1_flash", "ace_step_15_xl", "humaneness_jukebox_12", "magenta_rt3_layer"].includes(engine);
         $("remixStrengthWrap").classList.toggle("hidden", !showRemixStrength);
-        const showLora = ["ace_music_v1_flash", "ace_step_15_xl"].includes(engine);
+        const showLora = ["ace_music_v1_flash", "ace_step_15_xl", "humaneness_jukebox_12"].includes(engine);
         $("customLoraWrap").classList.toggle("hidden", !showLora);
         updateRetakeVisibility();
         updateAutopilotSummary();
@@ -2857,6 +2888,17 @@
             const winScore = rankInfo.winner_score != null ? ` (${Number(rankInfo.winner_score).toFixed(2)})` : "";
             parts.push(`Best-of-${totalC} #${selIdx}${winScore}`);
           }
+          const candList = Array.isArray(rankInfo && rankInfo.candidates) ? rankInfo.candidates : [];
+          const selCand = candList[Number((rankInfo && rankInfo.selected_index) || 0)] || candList[0] || null;
+          if (selCand && selCand.subgenre_aesthetic_score != null) {
+            parts.push(`497-Subgenre: ${Number(selCand.subgenre_aesthetic_score).toFixed(1)}`);
+          }
+          if (selCand && selCand.songeval_score != null) {
+            parts.push(`SongEval: ${Number(selCand.songeval_score).toFixed(1)}`);
+          }
+          if (selCand && selCand.kurt6k != null) {
+            parts.push(`Kurt6k: ${Number(selCand.kurt6k).toFixed(1)}`);
+          }
           if (tbInfo && tbInfo.affinity_score != null) {
             parts.push(`Taste Affinity: ${Math.round(Number(tbInfo.affinity_score) * 100)}%`);
           }
@@ -3118,9 +3160,13 @@
           { key: "roformer", label: "BS-RoFormer" },
           { key: "subroformer", label: "SubRoformer 48k" },
           { key: "ace_step_xl_turbo", label: "ACE-Step XL Turbo" },
+          { key: "humaneness_jukebox_12", label: "LAION Jukebox 1.2" },
           { key: "ace_music_v1_flash", label: "ACE Flash" },
           { key: "mrt3", label: "MRT3" },
-          { key: "sheetsage2", label: "SheetSage2" }
+          { key: "sheetsage2", label: "SheetSage2" },
+          { key: "laion_497_aesthetics", label: "497-Subgenre" },
+          { key: "universr_48k", label: "UniverSR 48k" },
+          { key: "dettato_midi", label: "Dettato MIDI" }
         ];
         const container = $("modelCachePills");
         container.innerHTML = "";
@@ -3317,6 +3363,8 @@
           cluster_matchering_enabled: Boolean($("clusterMatcheringCheck").checked),
           stemfx_transfer: Boolean($("stemfxTransferCheck").checked),
           lavasr_vocal_restore: Boolean($("lavasrVocalCheck").checked),
+          universr_pre_restore: Boolean($("universrRestoreCheck") && $("universrRestoreCheck").checked),
+          export_dettato_midi: Boolean($("dettatoMidiCheck") && $("dettatoMidiCheck").checked),
           allow_noncommercial_private_prep: Boolean($("noncommercialPrepCheck").checked),
           retake_at_sec: state.engine === "ace_music_v1_flash" ? retakeVal : "",
           pre_clean_vocals: Boolean($("preCleanVocalsCheck").checked),
@@ -3752,6 +3800,13 @@
         if ($("loraReadinessBar")) {
           $("loraReadinessBar").style.width = `${pct}%`;
         }
+        if ($("flowDpoReadinessNote")) {
+          const dpoPairs = totalKeeps * totalKills;
+          $("flowDpoReadinessNote").textContent =
+            dpoPairs >= 4
+              ? `Keep-vs-Kill Flow-DPO Ready (${dpoPairs} preference pairs · beta=0.05 + KL anchor).`
+              : `Keep-vs-Kill Flow-DPO: ${dpoPairs} / 4 pairs ready (log both Keep & Kill ratings).`;
+        }
       }
 
       async function dispatchTasteFeedback(payload) {
@@ -3845,6 +3900,8 @@
             pre_clean_vocals: Boolean($("preCleanVocalsCheck").checked),
             stemfx_transfer: Boolean($("stemfxTransferCheck").checked),
             lavasr_vocal_restore: Boolean($("lavasrVocalCheck").checked),
+            universr_pre_restore: Boolean($("universrRestoreCheck") && $("universrRestoreCheck").checked),
+            export_dettato_midi: Boolean($("dettatoMidiCheck") && $("dettatoMidiCheck").checked),
             allow_noncommercial_private_prep: Boolean($("noncommercialPrepCheck").checked)
           })
         };

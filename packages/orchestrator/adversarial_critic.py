@@ -734,12 +734,23 @@ def _analyze_arrangement_and_artifacts(audio_path: Path) -> dict[str, Any]:
     else:
         center_vocal_ratio = 0.5
 
+    from packages.orchestrator.reward_engine import (
+        compute_kurt6k_crackle,
+        compute_lowpass_dullness_score,
+    )
+
+    kurt6k = compute_kurt6k_crackle(stereo, sr)
+    hf_air_ratio, lowpass_dullness_penalty = compute_lowpass_dullness_score(stereo, sr)
+
     return {
         "duration_sec": round(duration_sec, 2),
         "weak_section_start_sec": weak_section_start_sec,
         "energy_contrast_db": energy_contrast_db,
         "metallic_harshness_ratio": round(metallic_ratio, 4),
         "center_vocal_energy_ratio": round(center_vocal_ratio, 4),
+        "kurt6k": kurt6k,
+        "hf_air_ratio": hf_air_ratio,
+        "lowpass_dullness_penalty": lowpass_dullness_penalty,
     }
 
 
@@ -768,6 +779,8 @@ def _collect_deterministic_red_flags(
         "metallic_artifacts" not in flags
     ):
         flags.append("metallic_artifacts")
+    if float(dsp_audit.get("kurt6k", 0.0)) > 180.0 and "hf_impulsive_crackle_kurt6k" not in flags:
+        flags.append("hf_impulsive_crackle_kurt6k")
     return flags
 
 

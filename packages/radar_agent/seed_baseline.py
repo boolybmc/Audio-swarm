@@ -202,6 +202,29 @@ BASELINE_MODELS: tuple[RadarBaselineModel, ...] = (
         ),
     ),
     RadarBaselineModel(
+        entity_id="hf:laion/Humaneness-Jukebox-1.2",
+        category="Full-Song Gen",
+        model_name="LAION Humaneness Jukebox 1.2",
+        org_or_author="LAION",
+        source_url="https://huggingface.co/laion/Humaneness-Jukebox-1.2",
+        repo_url="https://huggingface.co/laion/Humaneness-Jukebox-1.2",
+        license="MITNC-1.1",
+        quality_score=96.0,
+        l4_fit_score=93.0,
+        license_score=76.0,
+        velocity_score=96.0,
+        vram_gb=11.5,
+        sample_rate_hz=48000,
+        is_silent_weight=True,
+        dataset_license_notice=(
+            "MITNC-1.1 (MIT for individuals/research/orgs <$1M revenue; check terms above $1M)."
+        ),
+        summary=(
+            "MixGRPO 4.17B DiT + On-Policy DPO 4.2B 5-Hz LM compatible with ACE-Step 1.5 XL "
+            "with APG Negative CFG support."
+        ),
+    ),
+    RadarBaselineModel(
         entity_id="hf:m-a-p/YuE2",
         category="Full-Song Gen",
         model_name="YuE2",
@@ -310,6 +333,26 @@ BASELINE_MODELS: tuple[RadarBaselineModel, ...] = (
     ),
     # 4. Inpaint / Edit
     RadarBaselineModel(
+        entity_id="hf:woongzip1/universr-audio",
+        category="Inpaint / Edit",
+        model_name="UniverSR 48k (Full-Mix Restore)",
+        org_or_author="woongzip1",
+        source_url="https://huggingface.co/woongzip1/universr-audio",
+        repo_url="https://huggingface.co/woongzip1/universr-audio",
+        license="CC-BY-4.0",
+        quality_score=94.0,
+        l4_fit_score=96.0,
+        license_score=92.0,
+        velocity_score=91.0,
+        vram_gb=1.8,
+        sample_rate_hz=48000,
+        is_silent_weight=True,
+        summary=(
+            "STFT Flow Matching full-mix 48 kHz audio super-resolution restoring muffled "
+            "samples & low-bitrate rips prior to remixing."
+        ),
+    ),
+    RadarBaselineModel(
         entity_id="hf:stabilityai/stable-audio-3-inpaint",
         category="Inpaint / Edit",
         model_name="Stable Audio 3 Inpaint",
@@ -380,6 +423,26 @@ BASELINE_MODELS: tuple[RadarBaselineModel, ...] = (
     ),
     # 6. MIR / Critic
     RadarBaselineModel(
+        entity_id="hf:laion/clap2m-497-subgenre-aesthetics",
+        category="MIR / Critic",
+        model_name="LAION CLAP2-M 497-Subgenre Aesthetics",
+        org_or_author="LAION",
+        source_url="https://huggingface.co/laion/clap2m-497-subgenre-aesthetics",
+        repo_url="https://huggingface.co/laion/clap2m-497-subgenre-aesthetics",
+        license="CC-BY-4.0",
+        quality_score=95.5,
+        l4_fit_score=96.0,
+        license_score=92.0,
+        velocity_score=95.0,
+        vram_gb=2.2,
+        sample_rate_hz=48000,
+        is_silent_weight=True,
+        summary=(
+            "497 subgenre-conditional music aesthetics & club quality reward head "
+            "eliminating genre bias during Best-of-N reranking."
+        ),
+    ),
+    RadarBaselineModel(
         entity_id="hf:laion/CLAP2-L",
         category="MIR / Critic",
         model_name="CLAP2-L",
@@ -432,6 +495,26 @@ BASELINE_MODELS: tuple[RadarBaselineModel, ...] = (
         summary="Incumbent Gate 2 audio-text similarity baseline prior to CLAP2-L upgrade.",
     ),
     # 7. Symbolic / MIDI
+    RadarBaselineModel(
+        entity_id="hf:kobimusic/dettato",
+        category="Symbolic / MIDI",
+        model_name="Dettato (Multi-Track Audio-to-MIDI)",
+        org_or_author="Kobi Music",
+        source_url="https://huggingface.co/kobimusic/dettato",
+        repo_url="https://huggingface.co/kobimusic/dettato",
+        license="Apache-2.0",
+        quality_score=94.5,
+        l4_fit_score=100.0,
+        license_score=100.0,
+        velocity_score=94.0,
+        vram_gb=0.0,
+        sample_rate_hz=48000,
+        is_silent_weight=True,
+        summary=(
+            "15.3M CPU-capable Apache-2.0 multi-track Audio-to-MIDI preserving unquantized "
+            "swing/micro-timing with onset confidence filtering."
+        ),
+    ),
     RadarBaselineModel(
         entity_id="gh:boolybmc/music-skill-cpu",
         category="Symbolic / MIDI",
