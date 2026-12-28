@@ -20,7 +20,11 @@ from packages.orchestrator.abc_remixer import (
 from packages.orchestrator.adversarial_critic import (
     ADVERSARIAL_CRITIC_JSON_SCHEMA,
     AUDIOBOX_AESTHETICS_LICENSE,
+    CLAP2_HF_REPO_ID,
+    CLAP2_LICENSE,
+    CLAP2_MAX_SEGMENT_SEC,
     CLAP2_MODEL_ID,
+    CLAP2_SAMPLE_RATE_HZ,
     MAX_MUTATION_REMIX_STRENGTH,
     MIN_MUTATION_REMIX_STRENGTH,
     AdversarialCritique,
@@ -127,7 +131,11 @@ from packages.orchestrator.taste_memory import (
 __all__ = [
     "ADVERSARIAL_CRITIC_JSON_SCHEMA",
     "AUDIOBOX_AESTHETICS_LICENSE",
+    "CLAP2_HF_REPO_ID",
+    "CLAP2_LICENSE",
+    "CLAP2_MAX_SEGMENT_SEC",
     "CLAP2_MODEL_ID",
+    "CLAP2_SAMPLE_RATE_HZ",
     "CONTOUR_STRATEGIES",
     "CREATE_SOUND_PALETTES_TABLE_SQL",
     "CREATE_TASTE_MEMORY_TABLE_SQL",

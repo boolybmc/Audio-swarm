@@ -494,6 +494,27 @@
   - `uv run --no-sync pytest tests/unit tests/contracts -q`: `191 passed` (exit 0)
 - **Next Task:** Merge PR for `fix/modal-acestep15-runtime-and-errors` into `main` (auto-deploys Modal via `deploy_modal.yml`), run `ace_step_xl_turbo` warmup once if needed to pre-cache `vae` + `Qwen3-Embedding-0.6B`, and launch a live Autopilot Session on `test_track.mp3`.
 
+### Radar Offload Audit & CLAP2-L Upgrade Draft PR (`2026-12-28T01:08:00Z`)
+- **Agent / Model:** Antigravity (devbox Linux)
+- **Branch:** `feat/radar-upgrade-clap2-l` (branched from `main` `efda11d`)
+- **Radar Audit Highlights:**
+  - Read-only Cloudflare D1 (`audio-swarm-radar-hot`, `e83197b9-eca2-429b-bc23-bbbce99b9254`; zero Neon wakeups; direct `*.workers.dev` curl blocked by sandbox DNS so queried via Cloudflare MCP read-only SQL): `17` leaderboard rows, `28` `diff_events_5m` (`S0_SIGNAL`), `64` `seen_entities`, `0` `DEFERRED_TO_ANTIGRAVITY` rows, daily spend `$0.00 / $2.00` (both `2026-12-27` and `2026-12-28`), Modal MTD `$0.00 / $28.00`.
+  - Flagged `mimba/mimba-tune` (gated all-rights-reserved / no commercial use), `becruily/bs-roformer-delimit` (`CC-BY-NC-4.0` quarantined), `laion/Humaneness-Jukebox-1.0` -> superseded by `1.2` (`LicenseRef-MITNC-1.1`, source-available anti-capture license, GPL-incompatible with `Matchering 2.0`), `LAION-AI/clap2` training repo (banned `tensorflow`/`yt-dlp`/`torchcrepe`), `barry-mir/stemfx` (real HF repo `barry-mir/stemfx-bsfilm`, MIT code, 44.1 kHz, `numpy>=1.24,<2.0` conflict with `SubRoformer`'s `numpy>=2.0`), and `ysharma3501/LavaSR` (real HF repo `YatharthS/LavaSR`, v2 API is `LavaEnhance2`, speech-trained only).
+  - Open PR #26 (`fix/modal-acestep15-meta-tensors`) already addresses the `autopilot_digest.json` ACE-Step 1.5 meta-tensor load failure; left untouched.
+- **Files Created / Modified:**
+  - `packages/orchestrator/adversarial_critic.py` & `packages/orchestrator/__init__.py` — added `CLAP2_HF_REPO_ID` (`laion/clap2-large-audioxl-s1B`), `CLAP2_LICENSE` (`Apache-2.0`), `CLAP2_SAMPLE_RATE_HZ` (`32000`), `CLAP2_MAX_SEGMENT_SEC` (`30.0`), `_normalize_clap2_text_prompt`, `_load_clap2_mono_32k`, `_split_audio_for_clap2`, `_encode_clap2_audio_embedding`, and `_score_clap2_open_clip` (via `open_clip_torch>=4.2.1`, zero `LAION-AI/clap2` banned deps, `try/finally` scratch cleanup), wired into `compute_clap2_metrics` / `evaluate_adversarial_critic(..., clap2_cache_dir=...)` with deterministic offline fallback.
+  - `packages/workers/modal_worker.py` & `packages/workers/__init__.py` — added `MODAL_CLAP2_*` constants, `"clap2_l"` warmup target & inventory metadata (kept `all_core` untouched), `execute_modal_clap2_score` + `score_clap2_similarity_modal` bound to `surgery_image`, and an additive `.run_commands("pip install 'open_clip_torch>=4.2.1'", ...)` layer strictly after `SubRoformer` and before `.add_local_python_source("packages")` (all existing cached PyTorch/`synth_image`/`surgery_image` layers preserved verbatim).
+  - `.github/workflows/warmup_modal_weights.yml` — added `- clap2_l` manual `workflow_dispatch` option (zero `schedule:`, `1` input `<= 25`).
+  - `tests/unit/test_radar_upgrade_clap2_l.py` — added deterministic offline unit tests (34 s 48 kHz WAV >30 s chunk pooling, 32 kHz mono resample, mocked `open_clip`/B2, `try/finally` cleanup on error, additive layer order, banned-dep exclusion).
+  - `tests/unit/test_pass5_neural_batch_lora.py` — updated expected `warmup_modal_weights.yml` `options` list with `"clap2_l"`.
+  - `packages/contracts/` strictly untouched (0 diff vs `main`).
+- **Verification Outputs (devbox Linux):**
+  - `ruff check .`: `All checks passed!` (exit 0)
+  - `ruff format --check .`: `82 files already formatted` (exit 0)
+  - `mypy` (strict sans `pydantic.mypy` plugin; `pydantic`/`numpy`/`scipy`/`soundfile` absent in offline devbox): `Success: no issues found in 5 source files` (exit 0)
+  - `uv run pytest tests/unit tests/contracts -q`: blocked by sandbox DNS (`files.pythonhosted.org` unreachable; run on Mac/CI before merging Draft PR).
+- **Next Task:** Run `uv run ruff check . && uv run ruff format --check . && uv run mypy packages/ && uv run pytest tests/unit tests/contracts -q` on Mac or CI for Draft PR `feat/radar-upgrade-clap2-l`; consider follow-up fix PR updating `stemfx_bridge.py` (`YatharthS/LavaSR` + `LavaEnhance2` + additive `LavaSR` layer) and updating `seed_baseline.py` metadata for `barry-mir/stemfx-bsfilm` (MIT, 44.1 kHz, `numpy<2.0` isolation note).
+
 ### Fix ACE-Step 1.5 `transformers>=5.20` Meta-Tensor Init & Live Telegram Bot (`2026-12-27T23:23:00Z`)
 - **Agent / Model:** Antigravity (Gemini 4 Neon High / Execution)
 - **Branch:** `fix/modal-acestep15-meta-tensors` (branched from `main` `efda11d`)
@@ -512,3 +533,10 @@
   - `packages/workers/modal_worker.py` — in `transformers` v5, `PreTrainedModel.get_init_context(...)` unconditionally appends `torch.device("meta")` regardless of `low_cpu_mem_usage=False`. Filtered `meta` device contexts out of `PreTrainedModel.get_init_context` during `AceStepHandler.initialize_service(...)` and restored the original descriptor unconditionally in `finally` (zero Modal Docker rebuilds).
   - `tests/unit/test_gpu_workers.py` — verified `PreTrainedModel.get_init_context` strips `meta` device contexts while preserving dtype/safe-ops contexts and restores the original classmethod in `finally`.
 - **Verification Outputs:** `ruff check`, `ruff format --check`, `mypy packages/`, `pytest tests/unit/test_gpu_workers.py -q` (14 passed), `packages/contracts/` untouched.
+
+### PR #27 Conflict Resolution (`2026-12-28T02:46:24Z`)
+- **Agent / Model:** GitHub Copilot Coding Agent
+- **Branch:** `feat/radar-upgrade-clap2-l` (merged current `main`)
+- **Files Modified:** `BUILD_LOG.md`; preserved the base branch's Modal worker and test integration for ACE-Step meta-device handling.
+- **Verification Outputs:** Conflict markers removed; secret scan passed; targeted pytest `tests/unit/test_radar_upgrade_clap2_l.py tests/unit/test_gpu_workers.py::test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail -q`: `4 passed`; Modal dependency audit passed; `ruff check`, `ruff format --check`, `mypy packages/`, and `pytest tests/unit tests/contracts -q`: `194 passed`.
+- **Next Task:** Finalize merge commit, verify two-parent topology, and publish with `report_progress`.

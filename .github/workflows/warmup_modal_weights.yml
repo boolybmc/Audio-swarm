@@ -16,6 +16,7 @@ on:
           - ace_music_v1_flash
           - mrt3
           - sheetsage2
+          - clap2_l
           - all_core
 
 permissions:

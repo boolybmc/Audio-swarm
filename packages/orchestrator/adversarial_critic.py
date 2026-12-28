@@ -47,6 +47,10 @@ MAX_MUTATION_REMIX_STRENGTH = 0.92
 ALLOWED_MRT3_ROLES: tuple[str, ...] = ("bass", "percussion", "synth", "groove", "pads")
 AUDIOBOX_AESTHETICS_LICENSE = "CC-BY-4.0"
 CLAP2_MODEL_ID = "projects.laion.ai/clap2"
+CLAP2_HF_REPO_ID = "laion/clap2-large-audioxl-s1B"
+CLAP2_LICENSE = "Apache-2.0"
+CLAP2_SAMPLE_RATE_HZ = 32000
+CLAP2_MAX_SEGMENT_SEC = 30.0
 
 # MuseCritic critique-before-score JSON schema:
 # `muse_critique_reasoning` is declared FIRST in `properties` and `required` so LLMs
@@ -294,12 +298,200 @@ def _band_profile_for_clap2(audio_path: Path) -> np.ndarray:
     return bands
 
 
+def _normalize_clap2_text_prompt(text_prompt: str) -> str:
+    """Normalize text prompt per CLAP2-L model card (lowercase ALL-CAPS strings >= 3 words)."""
+    cleaned = text_prompt.strip()
+    if not cleaned:
+        return ""
+    words = cleaned.split()
+    if len(words) >= 3 and cleaned.upper() == cleaned and any(ch.isalpha() for ch in cleaned):
+        return cleaned.lower()
+    return cleaned
+
+
+def _load_clap2_mono_32k(audio_path: Path) -> np.ndarray:
+    """Load audio, mix down to mono, and resample to 32 kHz (CLAP2-L native front-end rate)."""
+    stereo, sr = load_stereo_audio(audio_path)
+    mono = np.asarray(to_mono(stereo), dtype=np.float32)
+    if mono.size == 0 or sr <= 0:
+        return np.zeros(0, dtype=np.float32)
+    if sr != CLAP2_SAMPLE_RATE_HZ:
+        from scipy import signal  # type: ignore[import-untyped]
+
+        g = math.gcd(int(sr), CLAP2_SAMPLE_RATE_HZ)
+        up = CLAP2_SAMPLE_RATE_HZ // g
+        down = int(sr) // g
+        mono = np.asarray(signal.resample_poly(mono, up, down), dtype=np.float32)
+    return mono
+
+
+def _split_audio_for_clap2(
+    mono_32k: np.ndarray,
+    *,
+    sample_rate: int = CLAP2_SAMPLE_RATE_HZ,
+    max_segment_sec: float = CLAP2_MAX_SEGMENT_SEC,
+) -> list[np.ndarray]:
+    """Split audio longer than `max_segment_sec` into bounded segments (NaFlex 30s training cap)."""
+    if mono_32k.size == 0:
+        return []
+    seg_len = max(1, round(max_segment_sec * float(sample_rate)))
+    if mono_32k.size <= seg_len:
+        return [mono_32k]
+    segments: list[np.ndarray] = []
+    for start in range(0, mono_32k.size, seg_len):
+        chunk = mono_32k[start : start + seg_len]
+        if chunk.size >= min(seg_len, sample_rate):  # skip trailing sub-1s sliver
+            segments.append(chunk)
+    return segments or [mono_32k[:seg_len]]
+
+
+def _to_numpy_vector(raw: Any) -> np.ndarray:
+    """Convert a torch Tensor or array-like embedding into a flat float64 1D numpy vector."""
+    if hasattr(raw, "detach"):
+        raw = raw.detach()
+    if hasattr(raw, "cpu"):
+        raw = raw.cpu()
+    if hasattr(raw, "numpy"):
+        raw = raw.numpy()
+    vec = np.asarray(raw, dtype=np.float64).reshape(-1)
+    norm = float(np.linalg.norm(vec))
+    return vec / norm if norm > 1e-12 else vec
+
+
+def _encode_clap2_audio_embedding(
+    audio_path: Path,
+    *,
+    model: Any,
+    preprocess: Any,
+    torch_mod: Any,
+    tmp_dir: Path,
+    max_segment_sec: float = CLAP2_MAX_SEGMENT_SEC,
+) -> np.ndarray | None:
+    """Pool normalized `open_clip` CLAP2-L embeddings across <=30s segments of a track."""
+    import soundfile as sf  # type: ignore[import-untyped]
+
+    mono_32k = _load_clap2_mono_32k(audio_path)
+    segments = _split_audio_for_clap2(mono_32k, max_segment_sec=max_segment_sec)
+    if not segments:
+        return None
+
+    proc = preprocess() if callable(preprocess) else preprocess
+    seg_vecs: list[np.ndarray] = []
+    no_grad_ctx = (
+        torch_mod.no_grad()
+        if torch_mod is not None and hasattr(torch_mod, "no_grad")
+        else contextlib.nullcontext()
+    )
+    with no_grad_ctx:
+        for idx, seg in enumerate(segments):
+            seg_path = tmp_dir / f"{audio_path.stem}_seg_{idx}.wav"
+            sf.write(str(seg_path), seg, CLAP2_SAMPLE_RATE_HZ, subtype="FLOAT", format="WAV")
+            feat = proc(str(seg_path))
+            batched: Any
+            if isinstance(feat, Mapping):
+                batched = {
+                    k: (v[None] if hasattr(v, "ndim") and v.ndim >= 1 else v)
+                    for k, v in feat.items()
+                }
+            else:
+                batched = feat
+            emb = model.encode_audio(batched, normalize=True)
+            vec = _to_numpy_vector(emb)
+            if vec.size > 0 and float(np.linalg.norm(vec)) > 0.0:
+                seg_vecs.append(vec)
+    if not seg_vecs:
+        return None
+    pooled = np.mean(np.vstack(seg_vecs), axis=0)
+    norm = float(np.linalg.norm(pooled))
+    return pooled / norm if norm > 1e-12 else None
+
+
+def _score_clap2_open_clip(
+    candidate_audio_path: Path,
+    *,
+    anchor_audio_path: Path | None = None,
+    text_prompt: str = "",
+    cache_dir: Path | None = None,
+    open_clip_module: Any = None,
+    torch_module: Any = None,
+    max_segment_sec: float = CLAP2_MAX_SEGMENT_SEC,
+) -> tuple[float | None, float | None]:
+    """Run real `laion/clap2-large-audioxl-s1B` inference via `open_clip_torch>=4.2.1`.
+
+    NOTE: Deliberately avoids installing the `LAION-AI/clap2` training repo package because its
+    `pyproject.toml` pulls in banned dependencies (`tensorflow`, `yt-dlp`, `torchcrepe`).
+    """
+    open_clip_mod = (
+        open_clip_module if open_clip_module is not None else importlib.import_module("open_clip")
+    )
+    torch_mod = torch_module if torch_module is not None else importlib.import_module("torch")
+
+    hub_id = f"hf-hub:{CLAP2_HF_REPO_ID}"
+    model_ref = hub_id
+    if cache_dir is not None:
+        local_dir = cache_dir / "clap2-l"
+        if local_dir.is_dir() and any(local_dir.iterdir()):
+            model_ref = f"local-dir:{local_dir}"
+
+    try:
+        model, preprocess = open_clip_mod.create_model_from_pretrained(model_ref)
+    except Exception:
+        if model_ref != hub_id:
+            model, preprocess = open_clip_mod.create_model_from_pretrained(hub_id)
+        else:
+            raise
+    if hasattr(model, "eval"):
+        model.eval()
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-clap2-"))
+    try:
+        cand_vec = _encode_clap2_audio_embedding(
+            candidate_audio_path,
+            model=model,
+            preprocess=preprocess,
+            torch_mod=torch_mod,
+            tmp_dir=tmp_dir,
+            max_segment_sec=max_segment_sec,
+        )
+        anchor_sim: float | None = None
+        if cand_vec is not None and anchor_audio_path is not None and anchor_audio_path.is_file():
+            anchor_vec = _encode_clap2_audio_embedding(
+                anchor_audio_path,
+                model=model,
+                preprocess=preprocess,
+                torch_mod=torch_mod,
+                tmp_dir=tmp_dir,
+                max_segment_sec=max_segment_sec,
+            )
+            if anchor_vec is not None and anchor_vec.shape == cand_vec.shape:
+                anchor_sim = round(max(0.0, min(1.0, float(np.dot(cand_vec, anchor_vec)))), 4)
+
+        text_sim: float | None = None
+        normalized_prompt = _normalize_clap2_text_prompt(text_prompt)
+        if cand_vec is not None and normalized_prompt:
+            tokenizer = open_clip_mod.get_tokenizer(model_ref)
+            no_grad_ctx = (
+                torch_mod.no_grad()
+                if torch_mod is not None and hasattr(torch_mod, "no_grad")
+                else contextlib.nullcontext()
+            )
+            with no_grad_ctx:
+                text_emb = model.encode_text(tokenizer([normalized_prompt]), normalize=True)
+            text_vec = _to_numpy_vector(text_emb)
+            if text_vec.shape == cand_vec.shape:
+                text_sim = round(max(0.0, min(1.0, float(np.dot(cand_vec, text_vec)))), 4)
+        return anchor_sim, text_sim
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def compute_clap2_metrics(
     candidate_audio_path: Path,
     *,
     anchor_audio_path: Path | None = None,
     text_prompt: str = "",
     explicit_anchor_sim: float | None = None,
+    cache_dir: Path | None = None,
     scorer: Callable[[Path, Path | None, str], tuple[float | None, float | None]] | None = None,
 ) -> CLAP2Metrics:
     """Compute `CLAP2-L` (`projects.laion.ai/clap2`) similarities with clean offline fallback."""
@@ -311,6 +503,25 @@ def compute_clap2_metrics(
             model_id=CLAP2_MODEL_ID,
             source="clap2_l_injected",
         )
+
+    # Optional real Apache-2.0 `laion/clap2-large-audioxl-s1B` via `open_clip_torch>=4.2.1`
+    if cache_dir is not None and (cache_dir / "clap2-l").is_dir():
+        try:
+            a_sim, t_sim = _score_clap2_open_clip(
+                candidate_audio_path,
+                anchor_audio_path=anchor_audio_path,
+                text_prompt=text_prompt,
+                cache_dir=cache_dir,
+            )
+            if a_sim is not None or t_sim is not None:
+                return CLAP2Metrics(
+                    anchor_sim=a_sim if a_sim is not None else explicit_anchor_sim,
+                    text_sim=t_sim,
+                    model_id=CLAP2_MODEL_ID,
+                    source="clap2_l_open_clip",
+                )
+        except Exception:
+            pass
 
     if explicit_anchor_sim is not None and anchor_audio_path is None:
         cand = _band_profile_for_clap2(candidate_audio_path)
@@ -964,6 +1175,7 @@ def evaluate_adversarial_critic(
     env: Mapping[str, str] | None = None,
     gemini_client: Any = None,
     audiobox_predictor: Callable[[Path], Mapping[str, float]] | None = None,
+    clap2_cache_dir: Path | None = None,
     clap2_scorer: Callable[[Path, Path | None, str], tuple[float | None, float | None]]
     | None = None,
 ) -> AdversarialCritique:
@@ -993,6 +1205,7 @@ def evaluate_adversarial_critic(
         anchor_audio_path=anchor_audio_path,
         text_prompt=text_prompt,
         explicit_anchor_sim=clap2_anchor_sim,
+        cache_dir=clap2_cache_dir,
         scorer=clap2_scorer,
     )
     effective_anchor_sim = clap2.anchor_sim
