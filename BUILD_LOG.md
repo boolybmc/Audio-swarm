@@ -515,3 +515,28 @@
   - `uv run pytest tests/unit tests/contracts -q`: blocked by sandbox DNS (`files.pythonhosted.org` unreachable; run on Mac/CI before merging Draft PR).
 - **Next Task:** Run `uv run ruff check . && uv run ruff format --check . && uv run mypy packages/ && uv run pytest tests/unit tests/contracts -q` on Mac or CI for Draft PR `feat/radar-upgrade-clap2-l`; consider follow-up fix PR updating `stemfx_bridge.py` (`YatharthS/LavaSR` + `LavaEnhance2` + additive `LavaSR` layer) and updating `seed_baseline.py` metadata for `barry-mir/stemfx-bsfilm` (MIT, 44.1 kHz, `numpy<2.0` isolation note).
 
+### Fix ACE-Step 1.5 `transformers>=5.20` Meta-Tensor Init & Live Telegram Bot (`2026-12-27T23:23:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High / Execution)
+- **Branch:** `fix/modal-acestep15-meta-tensors` (branched from `main` `efda11d`)
+- **Files Modified:**
+  - `packages/workers/modal_worker.py` — temporarily defaults `low_cpu_mem_usage=False` on `transformers.AutoModel.from_pretrained` during `AceStepHandler.initialize_service(...)` (restored in `finally`) so ACE-Step 1.5 XL Turbo loads cleanly alongside `acemusic` (`transformers>=5.20`) without hitting `Tensor.item() cannot be called on meta tensors` and with ZERO Modal image layer rebuilds.
+  - `tests/unit/test_gpu_workers.py` — extended `test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail` to verify `low_cpu_mem_usage=False` injection and clean `finally` restoration.
+- **Live Cloud Actions:**
+  - Telegram Bot `@boolyaudio_bot`: uploaded `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_IDS`, and generated `TELEGRAM_WEBHOOK_SECRET` to Cloudflare Worker `audio-swarm-radar-edge` and bound webhook `https://audio-swarm-radar-edge.boolybmc.workers.dev/api/radar/telegram`.
+  - Modal Warmup (`ace_step_xl_turbo`, Run `52186873945`): succeeded in 52s — cached `vae/` + `Qwen3-Embedding-0.6B/` in `/models_cache/acestep-v15-core`.
+- **Verification Outputs:** `ruff`, `mypy`, `pytest tests/unit tests/contracts -q` (191 passed), `packages/contracts/` untouched.
+
+### Fix `transformers` v5 `PreTrainedModel.get_init_context` Meta-Device Hook (`2026-12-28T01:46:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High / Execution)
+- **Branch:** `fix/modal-acestep15-transformers5-init-ctx` (branched from `main` `8a96d5a`)
+- **Files Modified:**
+  - `packages/workers/modal_worker.py` — in `transformers` v5, `PreTrainedModel.get_init_context(...)` unconditionally appends `torch.device("meta")` regardless of `low_cpu_mem_usage=False`. Filtered `meta` device contexts out of `PreTrainedModel.get_init_context` during `AceStepHandler.initialize_service(...)` and restored the original descriptor unconditionally in `finally` (zero Modal Docker rebuilds).
+  - `tests/unit/test_gpu_workers.py` — verified `PreTrainedModel.get_init_context` strips `meta` device contexts while preserving dtype/safe-ops contexts and restores the original classmethod in `finally`.
+- **Verification Outputs:** `ruff check`, `ruff format --check`, `mypy packages/`, `pytest tests/unit/test_gpu_workers.py -q` (14 passed), `packages/contracts/` untouched.
+
+### PR #27 Conflict Resolution (`2026-12-28T02:46:24Z`)
+- **Agent / Model:** GitHub Copilot Coding Agent
+- **Branch:** `feat/radar-upgrade-clap2-l` (merged current `main`)
+- **Files Modified:** `BUILD_LOG.md`; preserved the base branch's Modal worker and test integration for ACE-Step meta-device handling.
+- **Verification Outputs:** Conflict markers removed; secret scan passed; targeted pytest `tests/unit/test_radar_upgrade_clap2_l.py tests/unit/test_gpu_workers.py::test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail -q`: `4 passed`.
+- **Next Task:** Finalize merge commit, verify two-parent topology, and publish with `report_progress`.

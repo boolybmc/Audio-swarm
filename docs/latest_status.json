@@ -1,8 +1,8 @@
 {
   "schema_version": "1.0",
-  "started_utc": "2026-12-27T23:19:04Z",
-  "updated_utc": "2026-12-27T23:20:57Z",
-  "job_id": "ap-fa9790f798af",
+  "started_utc": "2026-12-28T01:41:17Z",
+  "updated_utc": "2026-12-28T01:43:33Z",
+  "job_id": "ap-ca8217d4d1b0",
   "status": "failed",
   "execution_mode": "autopilot",
   "compute_tier": "modal_l4",
@@ -12,7 +12,7 @@
   "original_filename": "test_track.mp3",
   "estimated_cost_usd": 0.0,
   "autopilot_session": {
-    "session_id": "ap-fa9790f798af",
+    "session_id": "ap-ca8217d4d1b0",
     "status": "halted_strict_neural",
     "halt_reason": "strict_neural_fallback_halt: StrictNeuralExecutionError: RuntimeError: StrictNeuralExecutionError: Strict Neural Mode blocked DSP fallback for engine='ace_step_15_xl' (reason=acestep_v15_init_failed:Error initializing model: Failed to load model with attention implementations ['sdpa', 'eager']: Tensor.item() cannot be called on meta tensors Traceback: Traceback (most recent call last): File \"/). Expected cached weights in '/models_cache/acestep-v15-xl-turbo'. Run GitHub Actions workflow 'Warmup Modal Model Weights' (.github/workflows/warmup_modal_weights.yml) or disable Strict Neural Mode.",
     "winners_count": 0,
