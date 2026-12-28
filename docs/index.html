@@ -3,2477 +3,1233 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Audio-Swarm Studio" />
-  <meta name="theme-color" content="#0b0e14" />
-  <title>AUDIO-SWARM STUDIO — $0 Cloud Neural Producer Console</title>
+  <meta name="apple-mobile-web-app-title" content="Booly Audio Studio" />
+  <meta name="theme-color" content="#090a0d" />
+  <meta
+    name="description"
+    content="Booly Audio (Audio-Swarm Studio) — $0/month cloud neural club production console, Autopilot A&R producer loop, 5-minute Silent AI Radar, and browser Live Jam Studio."
+  />
+  <title>BOOLY AUDIO — Cloud Neural Studio &amp; Silent Radar</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./studio.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #0b0e14;
-      --bg-elev: #111622;
-      --bg-card: rgba(17, 22, 34, 0.88);
-      --bg-input: #090c12;
-      --border: rgba(148, 163, 184, 0.16);
-      --border-strong: rgba(148, 163, 184, 0.30);
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --dim: #64748b;
-      --emerald: #10b981;
-      --emerald-soft: rgba(16, 185, 129, 0.14);
-      --cyan: #06b6d4;
-      --cyan-soft: rgba(6, 182, 212, 0.14);
-      --amber: #f59e0b;
-      --amber-soft: rgba(245, 158, 11, 0.14);
-      --rose: #f43f5e;
-      --rose-soft: rgba(244, 63, 94, 0.14);
-      --radius: 14px;
-      --radius-sm: 10px;
-      --font-sans: Inter, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
-      --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    }
-
-    * { box-sizing: border-box; }
-
-    body {
-      margin: 0;
-      min-height: 100vh;
-      font-family: var(--font-sans);
-      background:
-        radial-gradient(900px 520px at 8% -10%, rgba(16, 185, 129, 0.10), transparent 60%),
-        radial-gradient(800px 480px at 95% -5%, rgba(6, 182, 212, 0.10), transparent 55%),
-        var(--bg);
-      color: var(--text);
-      line-height: 1.45;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    a { color: var(--cyan); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-
-    .shell {
-      max-width: 1380px;
-      margin: 0 auto;
-      padding: 16px 18px 40px;
-    }
-
-    /* Header */
-    .topbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 12px 16px;
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      backdrop-filter: blur(12px);
-      position: sticky;
-      top: 10px;
-      z-index: 30;
-    }
-
-    .brand-group {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 800;
-      letter-spacing: 0.08em;
-      font-size: 0.95rem;
-      color: #fff;
-    }
-
-    .brand-mark {
-      width: 28px;
-      height: 28px;
-      border-radius: 8px;
-      background: linear-gradient(135deg, var(--emerald), var(--cyan));
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      color: #041311;
-      font-weight: 900;
-      font-size: 0.82rem;
-      box-shadow: 0 0 20px rgba(16, 185, 129, 0.30);
-    }
-
-    .status-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 5px 11px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: rgba(9, 12, 18, 0.72);
-      font-size: 0.76rem;
-      color: var(--muted);
-      font-family: var(--font-mono);
-    }
-
-    .dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--dim);
-      display: inline-block;
-      flex-shrink: 0;
-    }
-    .dot.ok { background: var(--emerald); box-shadow: 0 0 8px rgba(16, 185, 129, 0.8); }
-    .dot.busy { background: var(--cyan); animation: pulse 1.2s infinite; }
-    .dot.warn { background: var(--amber); }
-    .dot.err { background: var(--rose); }
-
-    @keyframes pulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.45; transform: scale(1.25); }
-    }
-
-    .header-actions {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-      padding: 8px 13px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: rgba(255, 255, 255, 0.03);
-      color: var(--text);
-      font-size: 0.82rem;
-      font-weight: 600;
-      font-family: inherit;
-      cursor: pointer;
-      transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
-      white-space: nowrap;
-    }
-
-    .btn:hover {
-      border-color: var(--border-strong);
-      background: rgba(255, 255, 255, 0.06);
-      text-decoration: none;
-    }
-
-    .btn:active { transform: translateY(1px); }
-
-    .btn-cyan {
-      border-color: rgba(6, 182, 212, 0.35);
-      background: var(--cyan-soft);
-      color: #a5f3fc;
-    }
-    .btn-cyan:hover { border-color: var(--cyan); background: rgba(6, 182, 212, 0.22); }
-
-    .btn-emerald {
-      border-color: rgba(16, 185, 129, 0.40);
-      background: var(--emerald-soft);
-      color: #a7f3d0;
-    }
-    .btn-emerald:hover { border-color: var(--emerald); background: rgba(16, 185, 129, 0.22); }
-
-    .btn-cta {
-      width: 100%;
-      padding: 13px 18px;
-      font-size: 0.95rem;
-      font-weight: 700;
-      letter-spacing: 0.02em;
-      border: 1px solid rgba(16, 185, 129, 0.55);
-      background: linear-gradient(135deg, #10b981, #06b6d4);
-      color: #031512;
-      box-shadow: 0 8px 28px rgba(16, 185, 129, 0.22);
-    }
-    .btn-cta:hover {
-      background: linear-gradient(135deg, #14c98d, #17c5e3);
-      border-color: #34d399;
-    }
-    .btn-cta:disabled {
-      opacity: 0.55;
-      cursor: not-allowed;
-      box-shadow: none;
-    }
-    .launch-row {
-      display: grid;
-      grid-template-columns: 1.4fr 1fr;
-      gap: 10px;
-      align-items: stretch;
-    }
-    .launch-row .btn {
-      padding: 13px 14px;
-      font-size: 0.88rem;
-    }
-
-    /* Honest Neural Badges & Fallback Warning */
-    .neural-badge-real {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      padding: 6px 11px;
-      border-radius: 999px;
-      border: 1px solid rgba(16, 185, 129, 0.60);
-      background: rgba(16, 185, 129, 0.18);
-      color: #6ee7b7;
-      font-family: var(--font-mono);
-      font-size: 0.74rem;
-      font-weight: 800;
-      letter-spacing: 0.05em;
-      margin-bottom: 10px;
-      box-shadow: 0 0 18px rgba(16, 185, 129, 0.22);
-    }
-    .fallback-alert-banner {
-      margin-bottom: 10px;
-      padding: 10px 12px;
-      border-radius: var(--radius-sm);
-      border: 1px solid rgba(245, 158, 11, 0.65);
-      background: rgba(245, 158, 11, 0.14);
-      color: #fde68a;
-      font-size: 0.79rem;
-    }
-    .fallback-alert-banner strong {
-      display: block;
-      font-family: var(--font-mono);
-      letter-spacing: 0.04em;
-      color: #fbbf24;
-      margin-bottom: 4px;
-    }
-
-    /* Batch Queue Card */
-    .batch-card {
-      margin-top: 14px;
-      padding: 13px;
-      border-radius: var(--radius-sm);
-      border: 1px solid rgba(6, 182, 212, 0.35);
-      background: linear-gradient(155deg, rgba(6, 182, 212, 0.07), rgba(9, 12, 18, 0.94));
-    }
-    .batch-list {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-      margin: 8px 0 10px;
-      max-height: 220px;
-      overflow-y: auto;
-    }
-    .batch-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      font-size: 0.78rem;
-    }
-    .batch-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    /* Free-Tier Telemetry Gauge */
-    .cache-pill-grid {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin: 6px 0 10px;
-    }
-    .cache-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 9px;
-      border-radius: 999px;
-      font-family: var(--font-mono);
-      font-size: 0.71rem;
-      font-weight: 700;
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      color: var(--muted);
-    }
-    .cache-pill.cached {
-      border-color: rgba(16, 185, 129, 0.50);
-      background: var(--emerald-soft);
-      color: #6ee7b7;
-    }
-    .cache-pill.uncached {
-      border-color: rgba(245, 158, 11, 0.50);
-      background: var(--amber-soft);
-      color: #fcd34d;
-    }
-    .storage-guard-box {
-      padding: 9px 11px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      font-size: 0.77rem;
-      color: var(--muted);
-    }
-    .storage-guard-box.warn {
-      border-color: rgba(245, 158, 11, 0.55);
-      background: rgba(245, 158, 11, 0.10);
-      color: #fde68a;
-    }
-    .storage-guard-box.r2 {
-      border-color: rgba(16, 185, 129, 0.45);
-      background: rgba(16, 185, 129, 0.08);
-      color: #a7f3d0;
-    }
-
-    /* Collapsible Connection Drawer */
-    .drawer {
-      margin-top: 12px;
-      padding: 16px;
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      display: none;
-    }
-    .drawer.open { display: block; }
-
-    .drawer-grid {
-      display: grid;
-      grid-template-columns: 1fr 1.2fr 1.2fr auto auto;
-      gap: 10px;
-      align-items: end;
-    }
-
-    /* Drive Connected Pill */
-    .drive-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      padding: 5px 11px;
-      border-radius: 999px;
-      border: 1px solid rgba(16, 185, 129, 0.45);
-      background: var(--emerald-soft);
-      font-size: 0.74rem;
-      font-weight: 700;
-      color: #6ee7b7;
-      font-family: var(--font-mono);
-      letter-spacing: 0.04em;
-    }
-
-    /* Main Track Dropzone & Upload Bar */
-    .dropzone {
-      border: 1.5px dashed rgba(6, 182, 212, 0.55);
-      border-radius: var(--radius-sm);
-      background: linear-gradient(160deg, rgba(6, 182, 212, 0.07), rgba(9, 12, 18, 0.90));
-      padding: 14px;
-      transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
-    }
-    .dropzone.dragover {
-      border-color: var(--cyan);
-      background: rgba(6, 182, 212, 0.15);
-      box-shadow: 0 0 22px rgba(6, 182, 212, 0.22);
-    }
-    .dropzone-head {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-    .dropzone-copy {
-      font-size: 0.80rem;
-      color: var(--muted);
-    }
-    .dropzone-copy strong {
-      color: #cffafe;
-      display: block;
-      font-size: 0.84rem;
-      margin-bottom: 2px;
-    }
-    .selected-track-chip {
-      margin-top: 10px;
-      padding: 8px 11px;
-      border-radius: 9px;
-      border: 1px solid rgba(6, 182, 212, 0.40);
-      background: rgba(6, 182, 212, 0.10);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      font-size: 0.79rem;
-    }
-    .upload-progress-wrap {
-      margin-top: 10px;
-    }
-    .upload-progress-meta {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-family: var(--font-mono);
-      font-size: 0.73rem;
-      color: #a5f3fc;
-      margin-bottom: 4px;
-    }
-
-    /* Sound Cluster ("Mimic Palette") Emerald Glow Card */
-    .cluster-card {
-      margin-top: 14px;
-      padding: 14px;
-      border-radius: var(--radius-sm);
-      border: 1px solid rgba(16, 185, 129, 0.50);
-      background: linear-gradient(155deg, rgba(16, 185, 129, 0.11), rgba(9, 12, 18, 0.94));
-      box-shadow: 0 0 24px rgba(16, 185, 129, 0.12);
-    }
-    .cluster-head {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 10px;
-    }
-    .cluster-title {
-      font-size: 0.77rem;
-      font-weight: 800;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: #6ee7b7;
-    }
-    .cluster-ref-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      margin: 10px 0;
-    }
-    .cluster-ref-chip {
-      padding: 9px 11px;
-      border-radius: 9px;
-      border: 1px solid rgba(16, 185, 129, 0.30);
-      background: var(--bg-input);
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-    .cluster-ref-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      font-size: 0.79rem;
-    }
-    .cluster-ref-name {
-      font-weight: 600;
-      color: #e2e8f0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .cluster-ref-slider-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .cluster-ref-slider-row input[type="range"] {
-      flex: 1;
-      accent-color: var(--emerald);
-    }
-    .cluster-share-pct {
-      font-family: var(--font-mono);
-      font-size: 0.76rem;
-      color: #6ee7b7;
-      min-width: 44px;
-      text-align: right;
-    }
-    .btn-icon-remove {
-      background: transparent;
-      border: 1px solid rgba(244, 63, 94, 0.35);
-      color: #fda4af;
-      border-radius: 6px;
-      padding: 2px 7px;
-      font-size: 0.78rem;
-      cursor: pointer;
-      line-height: 1.2;
-    }
-    .btn-icon-remove:hover {
-      background: var(--rose-soft);
-      border-color: var(--rose);
-    }
-
-    /* Drive File Browser Modal */
-    .drive-tabs {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 10px;
-    }
-    .drive-file-list {
-      margin-top: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-      max-height: 330px;
-      overflow-y: auto;
-    }
-    .drive-file-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 9px 11px;
-      border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      cursor: pointer;
-      font-size: 0.81rem;
-      transition: border-color 0.14s ease, background 0.14s ease;
-    }
-    .drive-file-row:hover {
-      border-color: var(--cyan);
-      background: rgba(6, 182, 212, 0.08);
-    }
-    .drive-file-row.selected {
-      border-color: var(--emerald);
-      background: var(--emerald-soft);
-    }
-    .drive-file-meta {
-      font-family: var(--font-mono);
-      font-size: 0.70rem;
-      color: var(--dim);
-    }
-
-    /* Checklist inside Flow Music Lyria 4 builder */
-    .checklist-box {
-      margin-top: 9px;
-      padding: 9px 11px;
-      border-radius: 8px;
-      border: 1px solid rgba(16, 185, 129, 0.28);
-      background: rgba(16, 185, 129, 0.06);
-      font-size: 0.76rem;
-      color: #cbd5e1;
-    }
-    .checklist-box ul {
-      margin: 5px 0 0;
-      padding-left: 18px;
-    }
-    .checklist-box li { margin-bottom: 3px; }
-
-    /* Sound Cluster Target Card in Right Sidebar */
-    .cluster-compare-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 8px;
-      margin-bottom: 10px;
-    }
-    .inpaint-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
-    }
-    .palette-pill-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin: 6px 0 10px;
-    }
-    .palette-pill {
-      padding: 5px 10px;
-      border-radius: 999px;
-      border: 1px solid rgba(16, 185, 129, 0.40);
-      background: rgba(16, 185, 129, 0.10);
-      color: #a7f3d0;
-      font-size: 0.74rem;
-      font-weight: 600;
-      font-family: var(--font-mono);
-      cursor: pointer;
-      transition: all 0.15s ease;
-    }
-    .palette-pill:hover {
-      border-color: var(--emerald);
-      background: rgba(16, 185, 129, 0.22);
-    }
-    .palette-pill.active {
-      border-color: #34d399;
-      background: rgba(16, 185, 129, 0.28);
-      color: #fff;
-    }
-    .hotcue-strip {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 4px;
-    }
-    .hotcue-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 9px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      font-family: var(--font-mono);
-      font-size: 0.73rem;
-      color: #e2e8f0;
-    }
-    .hotcue-swatch {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      flex-shrink: 0;
-    }
-    details.blueprint-details {
-      margin-top: 10px;
-      border: 1px solid rgba(16, 185, 129, 0.30);
-      border-radius: 9px;
-      background: var(--bg-input);
-      padding: 8px 10px;
-      font-size: 0.78rem;
-    }
-    details.blueprint-details summary {
-      cursor: pointer;
-      font-weight: 700;
-      color: #a7f3d0;
-    }
-    .blueprint-body {
-      margin-top: 7px;
-      color: #cbd5e1;
-      line-height: 1.5;
-    }
-
-    input[type="number"] {
-      width: 100%;
-      padding: 10px 12px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      color: var(--text);
-      font-size: 0.88rem;
-      font-family: inherit;
-      outline: none;
-      transition: border-color 0.15s ease;
-    }
-
-    /* Toast / Banner */
-    .toast {
-      margin-top: 12px;
-      padding: 11px 14px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--bg-elev);
-      font-size: 0.84rem;
-      display: none;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-    .toast.show { display: flex; }
-    .toast.ok { border-color: rgba(16, 185, 129, 0.45); background: var(--emerald-soft); color: #d1fae5; }
-    .toast.err { border-color: rgba(244, 63, 94, 0.45); background: var(--rose-soft); color: #ffe4e6; }
-    .toast.info { border-color: rgba(6, 182, 212, 0.45); background: var(--cyan-soft); color: #cffafe; }
-
-    /* Main 2-column studio grid */
-    .studio-grid {
-      display: grid;
-      grid-template-columns: minmax(0, 1.35fr) minmax(330px, 1fr);
-      gap: 16px;
-      margin-top: 16px;
-      align-items: start;
-    }
-
-    .panel {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 18px;
-      backdrop-filter: blur(10px);
-    }
-
-    .stack { display: flex; flex-direction: column; gap: 16px; }
-
-    .panel-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 14px;
-    }
-
-    .panel-title {
-      margin: 0;
-      font-size: 0.86rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.09em;
-      color: var(--muted);
-    }
-
-    .micro-badge {
-      font-family: var(--font-mono);
-      font-size: 0.72rem;
-      padding: 3px 8px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      color: var(--muted);
-      background: rgba(9, 12, 18, 0.65);
-    }
-    .micro-badge.ok { border-color: rgba(16, 185, 129, 0.4); color: #6ee7b7; background: var(--emerald-soft); }
-    .micro-badge.cyan { border-color: rgba(6, 182, 212, 0.4); color: #67e8f9; background: var(--cyan-soft); }
-    .micro-badge.warn { border-color: rgba(245, 158, 11, 0.4); color: #fcd34d; background: var(--amber-soft); }
-    .micro-badge.err { border-color: rgba(244, 63, 94, 0.4); color: #fda4af; background: var(--rose-soft); }
-
-    /* Mode Tabs — single-row scrollable tablist with aria-selected border indicator */
-    .mode-tabs {
-      display: flex;
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      scroll-snap-type: inline proximity;
-      scrollbar-width: thin;
-      gap: 8px;
-      margin-bottom: 16px;
-      padding-bottom: 4px;
-    }
-
-    .mode-tab {
-      position: relative;
-      flex: 1 0 auto;
-      scroll-snap-align: start;
-      padding: 10px 11px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      color: var(--muted);
-      font-size: 0.79rem;
-      font-weight: 600;
-      cursor: pointer;
-      text-align: center;
-      white-space: nowrap;
-      transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
-    }
-    .mode-tab:hover { border-color: var(--border-strong); color: var(--text); }
-    .mode-tab.active,
-    .mode-tab[aria-selected="true"] {
-      border-color: var(--emerald);
-      background: linear-gradient(180deg, rgba(16, 185, 129, 0.16), rgba(6, 182, 212, 0.08));
-      color: #fff;
-    }
-    .mode-tab[aria-selected="true"]::after {
-      content: "";
-      position: absolute;
-      inset: auto 10px 0 10px;
-      border-block-end: 3px solid var(--emerald);
-      border-radius: 2px;
-    }
-
-    /* Section labels & inputs */
-    .field-label {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 0.78rem;
-      font-weight: 600;
-      color: var(--muted);
-      margin: 14px 0 6px;
-    }
-    .field-label:first-child { margin-top: 0; }
-
-    input[type="text"],
-    input[type="url"],
-    input[type="password"],
-    textarea,
-    select {
-      width: 100%;
-      padding: 10px 12px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      color: var(--text);
-      font-size: 0.88rem;
-      font-family: inherit;
-      outline: none;
-      transition: border-color 0.15s ease;
-    }
-    input:focus, textarea:focus, select:focus { border-color: var(--cyan); }
-    textarea { min-height: 78px; resize: vertical; line-height: 1.45; }
-
-    /* Genre Preset Chips */
-    .chip-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .chip {
-      padding: 7px 12px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      color: var(--muted);
-      font-size: 0.79rem;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.15s ease;
-    }
-    .chip:hover { border-color: var(--border-strong); color: var(--text); }
-    .chip.active {
-      border-color: var(--cyan);
-      background: var(--cyan-soft);
-      color: #cffafe;
-    }
-
-    /* 5 Engine Cards */
-    .engine-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
-    }
-
-    .engine-card {
-      padding: 12px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      text-align: left;
-      cursor: pointer;
-      transition: all 0.15s ease;
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-    .engine-card:hover { border-color: var(--border-strong); }
-    .engine-card.active {
-      border-color: var(--emerald);
-      background: linear-gradient(155deg, rgba(16, 185, 129, 0.15), rgba(9, 12, 18, 0.95));
-      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.25);
-    }
-    .engine-card.dimmed { opacity: 0.62; }
-    .engine-card.dimmed:hover, .engine-card.dimmed.active { opacity: 1; }
-
-    .engine-name {
-      font-family: var(--font-mono);
-      font-size: 0.80rem;
-      font-weight: 700;
-      color: #fff;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-    }
-    .engine-sub {
-      font-size: 0.75rem;
-      color: var(--muted);
-    }
-    .engine-tag {
-      font-size: 0.67rem;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: rgba(6, 182, 212, 0.14);
-      border: 1px solid rgba(6, 182, 212, 0.30);
-      color: #67e8f9;
-      font-family: var(--font-mono);
-    }
-    .engine-tag.cpu {
-      background: rgba(16, 185, 129, 0.14);
-      border-color: rgba(16, 185, 129, 0.30);
-      color: #6ee7b7;
-    }
-
-    /* Engine-specific / Flow Music sub-panel */
-    .sub-box {
-      margin-top: 12px;
-      padding: 13px;
-      border-radius: var(--radius-sm);
-      border: 1px solid rgba(6, 182, 212, 0.28);
-      background: rgba(6, 182, 212, 0.05);
-    }
-    .sub-box.emerald {
-      border-color: rgba(16, 185, 129, 0.28);
-      background: rgba(16, 185, 129, 0.05);
-    }
-    .sub-box-title {
-      font-size: 0.78rem;
-      font-weight: 700;
-      color: #cffafe;
-      margin: 0 0 8px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-    .sub-box.emerald .sub-box-title { color: #a7f3d0; }
-
-    .range-row {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      margin-top: 6px;
-    }
-    .range-row input[type="range"] {
-      flex: 1;
-      accent-color: var(--cyan);
-    }
-    .range-val {
-      font-family: var(--font-mono);
-      font-size: 0.82rem;
-      color: var(--cyan);
-      min-width: 42px;
-      text-align: right;
-    }
-
-    .prompt-preview {
-      font-family: var(--font-mono);
-      font-size: 0.75rem;
-      background: var(--bg-input);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 9px 10px;
-      color: #e2e8f0;
-      margin: 8px 0;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-
-    /* Toggles */
-    .toggle-list {
-      display: flex;
-      flex-direction: column;
-      gap: 9px;
-      margin: 14px 0 16px;
-    }
-    .toggle-item {
-      display: flex;
-      align-items: flex-start;
-      gap: 10px;
-      padding: 10px 12px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      cursor: pointer;
-      font-size: 0.82rem;
-    }
-    .toggle-item input[type="checkbox"] {
-      margin-top: 2px;
-      width: 16px;
-      height: 16px;
-      accent-color: var(--emerald);
-      flex-shrink: 0;
-    }
-    .toggle-hint {
-      display: block;
-      font-size: 0.74rem;
-      color: var(--muted);
-      margin-top: 2px;
-    }
-
-    /* 5-Stage Pipeline Stepper */
-    .stepper {
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 6px;
-      margin: 8px 0 12px;
-    }
-    .step-node {
-      padding: 9px 6px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      text-align: center;
-      font-size: 0.73rem;
-      font-weight: 700;
-      color: var(--dim);
-      position: relative;
-      transition: all 0.2s ease;
-    }
-    .step-num {
-      display: block;
-      font-family: var(--font-mono);
-      font-size: 0.66rem;
-      margin-bottom: 3px;
-      opacity: 0.75;
-    }
-    .step-node.done {
-      border-color: rgba(16, 185, 129, 0.45);
-      background: var(--emerald-soft);
-      color: #a7f3d0;
-    }
-    .step-node.active {
-      border-color: var(--cyan);
-      background: var(--cyan-soft);
-      color: #cffafe;
-      animation: stepGlow 1.3s ease-in-out infinite;
-    }
-    .step-node.failed {
-      border-color: rgba(244, 63, 94, 0.55);
-      background: var(--rose-soft);
-      color: #fecdd3;
-    }
-    @keyframes stepGlow {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(6, 182, 212, 0.35); }
-      50% { box-shadow: 0 0 14px 2px rgba(6, 182, 212, 0.28); }
-    }
-
-    .poll-meta {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      font-size: 0.76rem;
-      color: var(--muted);
-      font-family: var(--font-mono);
-    }
-
-    /* Metrics Grid */
-    .metrics-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 9px;
-    }
-    .metric-tile {
-      padding: 10px 11px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-    }
-    .metric-k {
-      font-size: 0.68rem;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--dim);
-    }
-    .metric-v {
-      font-family: var(--font-mono);
-      font-size: 0.96rem;
-      font-weight: 700;
-      color: #fff;
-      margin-top: 3px;
-    }
-    .metric-sub {
-      font-size: 0.70rem;
-      color: var(--muted);
-      margin-top: 2px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .synth-strip {
-      margin-top: 10px;
-      padding: 9px 11px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      font-size: 0.77rem;
-      color: var(--muted);
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-
-    /* 3-Gate Critic */
-    .bar-track {
-      width: 100%;
-      height: 8px;
-      border-radius: 999px;
-      background: #090c12;
-      border: 1px solid var(--border);
-      overflow: hidden;
-      margin: 8px 0 12px;
-    }
-    .bar-fill {
-      height: 100%;
-      width: 0%;
-      border-radius: 999px;
-      background: linear-gradient(90deg, var(--emerald), var(--cyan));
-      transition: width 0.35s ease;
-    }
-    .gate-row {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 8px;
-      margin-bottom: 10px;
-    }
-    .feedback-note {
-      font-size: 0.80rem;
-      color: #cbd5e1;
-      background: var(--bg-input);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 10px 11px;
-    }
-
-    /* Output Buttons */
-    .output-actions {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 9px;
-    }
-    .output-actions .btn {
-      padding: 11px 12px;
-      font-size: 0.82rem;
-    }
-
-    /* Recent Jobs */
-    .history-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      max-height: 310px;
-      overflow-y: auto;
-    }
-    .history-item {
-      padding: 10px 11px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      font-size: 0.78rem;
-    }
-    .history-top {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-    }
-    .history-links {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      font-family: var(--font-mono);
-      font-size: 0.73rem;
-    }
-
-    /* Raw Logs Collapsible */
-    details.raw-logs {
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      background: var(--bg-card);
-      padding: 12px 16px;
-    }
-    details.raw-logs summary {
-      cursor: pointer;
-      font-size: 0.82rem;
-      font-weight: 700;
-      color: var(--muted);
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-      list-style: none;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .raw-pre {
-      margin: 10px 0 0;
-      padding: 12px;
-      border-radius: var(--radius-sm);
-      background: var(--bg-input);
-      border: 1px solid var(--border);
-      font-family: var(--font-mono);
-      font-size: 0.74rem;
-      color: #cbd5e1;
-      white-space: pre-wrap;
-      word-break: break-word;
-      max-height: 320px;
-      overflow-y: auto;
-    }
-
-    /* Strudel Modal */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(5, 8, 13, 0.78);
-      backdrop-filter: blur(6px);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      z-index: 60;
-    }
-    .modal-backdrop.open { display: flex; }
-    .modal-box {
-      width: 100%;
-      max-width: 680px;
-      max-height: 88vh;
-      overflow-y: auto;
-      background: #111622;
-      border: 1px solid var(--border-strong);
-      border-radius: var(--radius);
-      padding: 18px;
-    }
-    .pattern-card {
-      margin-top: 10px;
-      padding: 11px 12px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-    }
-    .pattern-code {
-      font-family: var(--font-mono);
-      font-size: 0.75rem;
-      color: #a5f3fc;
-      white-space: pre-wrap;
-      word-break: break-word;
-      margin: 6px 0 0;
-    }
-
-    /* Pass 6 Autopilot, Digest & Taste Feedback */
-    .autopilot-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
-    }
-    .digest-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      margin-top: 8px;
-    }
-    .digest-item {
-      padding: 10px 11px;
-      border-radius: var(--radius-sm);
-      border: 1px solid rgba(16, 185, 129, 0.30);
-      background: var(--bg-input);
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      font-size: 0.78rem;
-    }
-    .taste-btn-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 7px;
-      margin-top: 4px;
-    }
-    .btn-keep {
-      border-color: rgba(16, 185, 129, 0.48);
-      background: rgba(16, 185, 129, 0.14);
-      color: #6ee7b7;
-      padding: 5px 10px;
-      font-size: 0.75rem;
-    }
-    .btn-kill {
-      border-color: rgba(244, 63, 94, 0.48);
-      background: rgba(244, 63, 94, 0.14);
-      color: #fda4af;
-      padding: 5px 10px;
-      font-size: 0.75rem;
-    }
-
-    /* Pass 7 Non-Commercial Quarantine Badge */
-    .nc-warn-box {
-      margin-top: 8px;
-      padding: 10px 11px;
-      border-radius: var(--radius-sm);
-      border: 1px solid rgba(245, 158, 11, 0.55);
-      background: rgba(245, 158, 11, 0.09);
-    }
-    .nc-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 2px 8px;
-      border-radius: 999px;
-      border: 1px solid rgba(245, 158, 11, 0.55);
-      background: rgba(245, 158, 11, 0.18);
-      color: #fcd34d;
-      font-family: var(--font-mono);
-      font-size: 0.69rem;
-      font-weight: 800;
-      letter-spacing: 0.04em;
-    }
-
-    /* Silent Radar & Research Panel (Full-Width) */
-    .radar-panel {
-      margin-top: 18px;
-      background: var(--bg-card);
-      border: 1px solid rgba(6, 182, 212, 0.34);
-      border-radius: var(--radius);
-      padding: 18px;
-      backdrop-filter: blur(10px);
-    }
-    .radar-split {
-      display: grid;
-      grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
-      gap: 16px;
-      margin-top: 14px;
-      align-items: start;
-    }
-    .radar-table-wrap {
-      overflow: auto;
-      max-inline-size: 100%;
-      max-block-size: min(460px, 70vh);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      background: var(--bg-input);
-      container-type: inline-size;
-    }
-    .radar-table {
-      width: 100%;
-      border-collapse: separate;
-      border-spacing: 0;
-      font-size: 0.78rem;
-      --label-1: "Model";
-      --label-2: "Category";
-      --label-3: "Rank";
-      --label-4: "Composite";
-      --label-5: "Status / License";
-      --label-6: "L4 / SR";
-      --label-7: "Action";
-    }
-    .radar-table caption {
-      text-align: left;
-      padding: 8px 11px;
-      font-size: 0.73rem;
-      color: var(--muted);
-      font-family: var(--font-mono);
-      border-bottom: 1px solid var(--border);
-      background: #0d121d;
-    }
-    .radar-table thead {
-      position: sticky;
-      inset-block-start: 0;
-      z-index: 2;
-      background: #111827;
-    }
-    .radar-table th,
-    .radar-table td {
-      padding: 9px 10px;
-      border-bottom: 1px solid var(--border);
-      text-align: left;
-      vertical-align: middle;
-    }
-    .radar-table thead th {
-      font-size: 0.70rem;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--muted);
-      white-space: nowrap;
-    }
-    .radar-table tbody th {
-      position: sticky;
-      inset-inline-start: 0;
-      z-index: 1;
-      background: #0b0f18;
-      font-weight: 700;
-      color: #f8fafc;
-      min-width: 160px;
-    }
-    .radar-badge-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-    }
-    .radar-delta-up {
-      color: #34d399;
-      font-family: var(--font-mono);
-      font-weight: 700;
-    }
-    .radar-diff-list {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-      max-height: 250px;
-      overflow-y: auto;
-      margin-top: 8px;
-    }
-    .radar-diff-item {
-      padding: 8px 10px;
-      border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      font-size: 0.76rem;
-    }
-    .radar-chat-log {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      max-height: 240px;
-      overflow-y: auto;
-      padding: 10px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      background: var(--bg-input);
-      margin: 8px 0;
-      font-size: 0.79rem;
-    }
-    .radar-chat-msg {
-      padding: 8px 10px;
-      border-radius: 9px;
-      border: 1px solid var(--border);
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-    .radar-chat-msg.user {
-      border-color: rgba(6, 182, 212, 0.35);
-      background: rgba(6, 182, 212, 0.09);
-      color: #cffafe;
-    }
-    .radar-chat-msg.assistant {
-      border-color: rgba(16, 185, 129, 0.30);
-      background: rgba(16, 185, 129, 0.06);
-      color: #e2e8f0;
-    }
-    .radar-audit-row {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 8px;
-      align-items: center;
-      margin-top: 8px;
-    }
-    .drawer-grid-radar {
-      margin-top: 10px;
-      padding-top: 10px;
-      border-top: 1px solid var(--border);
-      display: grid;
-      grid-template-columns: 1.2fr 1.2fr auto;
-      gap: 10px;
-      align-items: end;
-    }
-
-    @container (width < 640px) {
-      .radar-table,
-      .radar-table thead,
-      .radar-table tbody,
-      .radar-table tr,
-      .radar-table th,
-      .radar-table td {
-        display: block;
-      }
-      .radar-table thead {
-        display: none;
-      }
-      .radar-table tr {
-        margin: 8px;
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        overflow: hidden;
-      }
-      .radar-table tbody th {
-        position: sticky;
-        inset-block-start: 0;
-        z-index: 2;
-        background: #131b2c;
-        border-bottom: 1px solid var(--border);
-      }
-      .radar-table td::before {
-        font-family: var(--font-mono);
-        font-size: 0.69rem;
-        color: var(--dim);
-        text-transform: uppercase;
-        margin-right: 6px;
-      }
-      .radar-table td:nth-child(2)::before { content: var(--label-2) ": "; }
-      .radar-table td:nth-child(3)::before { content: var(--label-3) ": "; }
-      .radar-table td:nth-child(4)::before { content: var(--label-4) ": "; }
-      .radar-table td:nth-child(5)::before { content: var(--label-5) ": "; }
-      .radar-table td:nth-child(6)::before { content: var(--label-6) ": "; }
-      .radar-table td:nth-child(7)::before { content: var(--label-7) ": "; }
-    }
-
-    .hidden { display: none !important; }
-
-    @media (max-width: 960px) {
-      .studio-grid { grid-template-columns: 1fr; }
-      .radar-split { grid-template-columns: 1fr; }
-      .drawer-grid { grid-template-columns: 1fr; }
-      .drawer-grid-radar { grid-template-columns: 1fr; }
-      .engine-grid { grid-template-columns: 1fr; }
-      .autopilot-grid { grid-template-columns: 1fr; }
-      .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .output-actions { grid-template-columns: 1fr; }
-      .topbar { position: static; }
-    }
-  </style>
 </head>
 <body>
-  <div class="shell">
-    <!-- Top Studio Header Bar -->
-    <header class="topbar">
-      <div class="brand-group">
-        <div class="brand">
-          <span class="brand-mark">AS</span>
-          <span>AUDIO-SWARM STUDIO</span>
-        </div>
-        <div id="liveStatusPill" class="status-pill" title="Cloud readiness & $0/month spend guardrail">
+  <a href="#mainContent" class="skip-link">Skip to main content</a>
+
+  <!-- Global Responsive Top Site Navigation -->
+  <header class="site-header is-wide" id="siteHeader">
+    <div class="header-inner" id="headerInner">
+      <a class="site-brand" href="#home" data-route="home" aria-label="Booly Audio Overview">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <rect x="1.5" y="6" width="2" height="4" rx="1" fill="currentColor" opacity="0.6" />
+            <rect x="5" y="3" width="2" height="10" rx="1" fill="currentColor" />
+            <rect x="8.5" y="1.5" width="2" height="13" rx="1" fill="currentColor" />
+            <rect x="12" y="4.5" width="2" height="7" rx="1" fill="currentColor" opacity="0.75" />
+          </svg>
+        </span>
+        <span>BOOLY AUDIO</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <button
+          id="navMenuBtn"
+          class="menu-button"
+          type="button"
+          popovertarget="site-menu"
+          popovertargetaction="toggle"
+          aria-controls="site-menu"
+        >
+          <svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true">
+            <path d="M2 3.5H13M2 7.5H13M2 11.5H13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          <span>Menu</span>
+        </button>
+
+        <ul id="site-menu" class="site-menu">
+          <li><a href="#home" data-route="home" aria-current="page">Overview</a></li>
+          <li><a href="#studio" data-route="studio">Studio</a></li>
+          <li><a href="#autopilot" data-route="autopilot">Autopilot</a></li>
+          <li><a href="#radar" data-route="radar">Radar</a></li>
+          <li><a href="#activity" data-route="activity">Activity</a></li>
+          <li>
+            <a href="./live/" target="_blank" rel="noopener" class="nav-external">Live Jam ↗</a>
+          </li>
+        </ul>
+      </nav>
+
+      <div class="header-utils">
+        <div id="liveStatusPill" class="status-pill" title="Cloud readiness &amp; $0/month spend guardrail">
           <span id="liveStatusDot" class="dot"></span>
           <span id="liveStatusText">$0/mo Guardrail · Connecting...</span>
         </div>
         <div id="driveConnectedPill" class="drive-pill hidden" title="Google Drive API v3 OAuth session active">
           <span class="dot ok"></span>
-          <span>DRIVE CONNECTED</span>
+          <span>DRIVE</span>
         </div>
-      </div>
-
-      <div class="header-actions">
-        <button type="button" class="btn btn-emerald" id="connectDriveBtn">Connect Google Drive</button>
-        <a href="./live/" target="_blank" rel="noopener" class="btn btn-emerald">Live Studio</a>
-        <a
-          class="btn btn-cyan"
-          href="https://www.flowmusic.app/ShowSolar70"
-          target="_blank"
-          rel="noopener noreferrer"
-        >Flow Music (ShowSolar70) ↗</a>
-        <button type="button" class="btn" id="openStrudelBtn">Strudel Sketchpad</button>
-        <button type="button" class="btn" id="refreshBtn">Sync Telemetry</button>
-        <button type="button" class="btn" id="settingsToggleBtn">
+        <button type="button" class="btn btn-emerald btn-sm" id="connectDriveBtn"><span class="btn-label-full">Connect Google Drive</span><span class="btn-label-short">Drive</span></button>
+        <button type="button" class="btn btn-ghost btn-sm" id="settingsToggleBtn" aria-label="Open Settings">
           <span id="connDot" class="dot"></span>
           <span id="settingsBtnLabel">Settings</span>
         </button>
       </div>
-    </header>
+    </div>
+  </header>
 
-    <!-- Collapsible Settings Drawer (Local Browser Storage Only) -->
-    <section id="settingsDrawer" class="drawer" aria-label="GitHub Repo & Google Drive Connection Settings">
-      <div class="drawer-grid">
-        <div>
-          <label class="field-label" for="repoInput">GitHub Repo (owner/repo)</label>
-          <input id="repoInput" type="text" placeholder="boolybmc/Audio-swarm" />
+  <main id="mainContent" class="site-main">
+    <!-- Global Notification Toast / Banner -->
+    <div id="toastBanner" class="toast" role="status" aria-live="polite">
+      <span id="toastText"></span>
+      <button type="button" class="btn btn-sm" id="toastCloseBtn">Dismiss</button>
+    </div>
+
+    <!-- ====================================================================
+         PAGE 1: OVERVIEW (#home)
+         ==================================================================== -->
+    <section id="page-home" class="page-view" data-page="home" aria-labelledby="homeHeading">
+      <div class="hero-section">
+        <div class="hero-copy">
+          <h1 id="homeHeading" tabindex="-1">Cloud Neural Studio for Club Production</h1>
+          <p class="hero-lead">
+            Remix, master, separate 48&nbsp;kHz stems, run overnight Autopilot A&amp;R sessions, and track silent AI audio releases—all routed on $0/month cloud GPUs with zero local MacBook load.
+          </p>
+          <div class="hero-cta-row">
+            <a href="#studio" data-route="studio" class="btn btn-primary-hero">Open Studio Workbench</a>
+            <a href="./live/" target="_blank" rel="noopener" class="btn btn-emerald">Live Studio ↗</a>
+            <a href="#autopilot" data-route="autopilot" class="btn">Autopilot A&amp;R</a>
+            <a href="#radar" data-route="radar" class="btn btn-ghost">Silent Radar</a>
+          </div>
         </div>
-        <div>
-          <label class="field-label" for="patInput">
-            <span>Fine-Grained PAT (Contents: Read + Actions: Write)</span>
-            <span class="micro-badge">localStorage only</span>
-          </label>
-          <input id="patInput" type="password" placeholder="Paste fine-grained token" autocomplete="off" />
+
+        <div class="hero-visual" aria-hidden="true">
+          <div class="hero-visual-head">
+            <span>SIGNAL CHAIN · 48 KHZ / 24-BIT</span>
+            <span class="tabular">L4 GPU · $0/MO</span>
+          </div>
+          <svg class="hero-spectrum-svg" viewBox="0 0 360 116" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <line x1="0" y1="96" x2="360" y2="96" stroke="rgba(255,255,255,0.08)" stroke-width="1" />
+            <rect x="10" y="64" width="8" height="32" rx="2" fill="#10b981" opacity="0.45" />
+            <rect x="24" y="46" width="8" height="50" rx="2" fill="#10b981" opacity="0.65" />
+            <rect x="38" y="34" width="8" height="62" rx="2" fill="#10b981" opacity="0.88" />
+            <rect x="52" y="22" width="8" height="74" rx="2" fill="#34d399" />
+            <rect x="66" y="42" width="8" height="54" rx="2" fill="#10b981" opacity="0.72" />
+            <rect x="80" y="54" width="8" height="42" rx="2" fill="#10b981" opacity="0.55" />
+            <rect x="94" y="38" width="8" height="58" rx="2" fill="#10b981" opacity="0.8" />
+            <rect x="108" y="28" width="8" height="68" rx="2" fill="#34d399" />
+            <rect x="122" y="18" width="8" height="78" rx="2" fill="#34d399" />
+            <rect x="136" y="32" width="8" height="64" rx="2" fill="#10b981" opacity="0.82" />
+            <rect x="150" y="48" width="8" height="48" rx="2" fill="#10b981" opacity="0.62" />
+            <rect x="164" y="58" width="8" height="38" rx="2" fill="#38bdf8" opacity="0.52" />
+            <rect x="178" y="36" width="8" height="60" rx="2" fill="#38bdf8" opacity="0.78" />
+            <rect x="192" y="24" width="8" height="72" rx="2" fill="#38bdf8" />
+            <rect x="206" y="40" width="8" height="56" rx="2" fill="#38bdf8" opacity="0.76" />
+            <rect x="220" y="52" width="8" height="44" rx="2" fill="#38bdf8" opacity="0.6" />
+            <rect x="234" y="30" width="8" height="66" rx="2" fill="#38bdf8" opacity="0.88" />
+            <rect x="248" y="44" width="8" height="52" rx="2" fill="#38bdf8" opacity="0.7" />
+            <rect x="262" y="60" width="8" height="36" rx="2" fill="#38bdf8" opacity="0.48" />
+            <rect x="276" y="50" width="8" height="46" rx="2" fill="#10b981" opacity="0.62" />
+            <rect x="290" y="34" width="8" height="62" rx="2" fill="#10b981" opacity="0.82" />
+            <rect x="304" y="48" width="8" height="48" rx="2" fill="#10b981" opacity="0.62" />
+            <rect x="318" y="66" width="8" height="30" rx="2" fill="#10b981" opacity="0.45" />
+            <rect x="332" y="74" width="8" height="22" rx="2" fill="#10b981" opacity="0.35" />
+            <text x="10" y="110" fill="#7c8596" font-family="JetBrains Mono, monospace" font-size="9">28Hz HPF</text>
+            <text x="116" y="110" fill="#7c8596" font-family="JetBrains Mono, monospace" font-size="9">&lt;120Hz MONO</text>
+            <text x="244" y="110" fill="#7c8596" font-family="JetBrains Mono, monospace" font-size="9">-1.0 dBTP CLUB</text>
+          </svg>
+          <div class="hero-spec-foot">
+            <span>ACE-Step XL · Flash · SubRoformer</span>
+            <span>Serato GEOB + Drive BYOS</span>
+          </div>
         </div>
-        <div>
-          <label class="field-label" for="gdriveClientIdInput">
-            <span>Google OAuth Client ID (Browser GIS — no secret needed)</span>
-            <span class="micro-badge ok">Drive API v3</span>
-          </label>
-          <input
-            id="gdriveClientIdInput"
-            type="text"
-            placeholder="1234567890-abc.apps.googleusercontent.com"
-            autocomplete="off"
-          />
-        </div>
-        <button type="button" class="btn btn-emerald" id="saveCredsBtn">Save Connection</button>
-        <button type="button" class="btn" id="clearCredsBtn">Clear</button>
       </div>
-      <div class="drawer-grid-radar">
-        <div>
-          <label class="field-label" for="radarUrlInput">
-            <span>Silent Radar Worker URL (Cloudflare Edge)</span>
-            <span class="micro-badge cyan">D1 Hot Cache</span>
-          </label>
-          <input
-            id="radarUrlInput"
-            type="url"
-            placeholder="https://radar.boolyaudio.com"
-            autocomplete="off"
-          />
+
+      <!-- 4-Card Live Telemetry Ribbon -->
+      <div class="telemetry-ribbon" aria-label="Live Platform Telemetry">
+        <div class="ribbon-card">
+          <span class="ribbon-label">Latest Studio Master</span>
+          <span id="homeLatestTrack" class="ribbon-value">Waiting...</span>
+          <span id="homeLatestMeta" class="ribbon-meta">Syncing docs/latest_status.json</span>
         </div>
-        <div>
-          <label class="field-label" for="radarPassInput">
-            <span>Radar Passphrase (PBKDF2 → 7-Day JWT)</span>
-            <span class="micro-badge">localStorage only</span>
-          </label>
-          <input
-            id="radarPassInput"
-            type="password"
-            placeholder="Enter Radar passphrase"
-            autocomplete="off"
-          />
+        <div class="ribbon-card">
+          <span class="ribbon-label">Modal GPU Free Credits</span>
+          <span id="homeModalBudget" class="ribbon-value">$0.00 / $28.00</span>
+          <span id="homeModalMeta" class="ribbon-meta">0 runs MTD · $0/mo guardrail</span>
         </div>
-        <button type="button" class="btn btn-cyan" id="connectRadarBtn">Connect Radar</button>
+        <div class="ribbon-card">
+          <span class="ribbon-label">Cached Neural Weights</span>
+          <span id="homeCachedModels" class="ribbon-value">0 / 6 Ready</span>
+          <span id="homeCachedGb" class="ribbon-meta">Volume v2 /models_cache</span>
+        </div>
+        <div class="ribbon-card">
+          <span class="ribbon-label">5-Min Silent Radar</span>
+          <span id="homeRadarStatus" class="ribbon-value">17 Models</span>
+          <span id="homeRadarBudget" class="ribbon-meta">Cloudflare D1 · $0.00 / $2.00</span>
+        </div>
+      </div>
+
+      <!-- Workspace Directory -->
+      <div class="section-label-row">
+        <h2 class="section-heading">Workspaces</h2>
+        <span class="micro-badge">6 Dedicated Views</span>
+      </div>
+      <div class="directory-grid">
+        <a href="#studio" data-route="studio" class="dir-card">
+          <div>
+            <div class="dir-card-top">
+              <span class="dir-index">01 / PRODUCE</span>
+              <span class="micro-badge ok">7 Engines</span>
+            </div>
+            <h3>Studio Workbench</h3>
+            <p>Remix Google Drive tracks, split 48&nbsp;kHz stems with SubRoformer, run Sound Cluster style transfer, and master with Serato hotcues.</p>
+          </div>
+          <div class="dir-card-foot">
+            <span>Open Studio</span>
+            <span aria-hidden="true">→</span>
+          </div>
+        </a>
+
+        <a href="#autopilot" data-route="autopilot" class="dir-card">
+          <div>
+            <div class="dir-card-top">
+              <span class="dir-index">02 / AUTOPILOT</span>
+              <span class="micro-badge ok">Pass 6 Critic</span>
+            </div>
+            <h3>Autopilot &amp; A&amp;R Digest</h3>
+            <p>Launch bounded Generate → Critique → Mutate sessions, inspect shortlisted winners, and train your Keep/Kill producer taste memory.</p>
+          </div>
+          <div class="dir-card-foot">
+            <span>Open Autopilot</span>
+            <span aria-hidden="true">→</span>
+          </div>
+        </a>
+
+        <a href="#radar" data-route="radar" class="dir-card">
+          <div>
+            <div class="dir-card-top">
+              <span class="dir-index">03 / RESEARCH</span>
+              <span class="micro-badge cyan">5-Min Edge</span>
+            </div>
+            <h3>Silent Radar &amp; Research</h3>
+            <p>Browse the live 7-category AI audio leaderboard, inspect 5-minute silent checkpoint diffs, audit URLs, and stream research chat.</p>
+          </div>
+          <div class="dir-card-foot">
+            <span>Open Radar</span>
+            <span aria-hidden="true">→</span>
+          </div>
+        </a>
+
+        <a href="./live/" target="_blank" rel="noopener" class="dir-card">
+          <div>
+            <div class="dir-card-top">
+              <span class="dir-index">04 / PERFORM</span>
+              <span class="micro-badge ok">Web Audio</span>
+            </div>
+            <h3>Live Jam Studio</h3>
+            <p>Hands-free continuous synth &amp; drum loop engine with bar-quantized voice patches, Scene A–D slots, and 48&nbsp;kHz WAV/MIDI export.</p>
+          </div>
+          <div class="dir-card-foot">
+            <span>Launch /live/</span>
+            <span aria-hidden="true">↗</span>
+          </div>
+        </a>
+
+        <a href="#activity" data-route="activity" class="dir-card">
+          <div>
+            <div class="dir-card-top">
+              <span class="dir-index">05 / CLOUD OPS</span>
+              <span class="micro-badge">Telemetry</span>
+            </div>
+            <h3>Activity &amp; Cloud Quota</h3>
+            <p>Monitor Modal L4 free credit usage, cached model volumes, recent job run history, and raw SUMMARY.md / BUILD_LOG.md diagnostics.</p>
+          </div>
+          <div class="dir-card-foot">
+            <span>View Activity</span>
+            <span aria-hidden="true">→</span>
+          </div>
+        </a>
+
+        <a href="#settings" data-route="settings" class="dir-card">
+          <div>
+            <div class="dir-card-top">
+              <span class="dir-index">06 / CONNECT</span>
+              <span class="micro-badge">Local Only</span>
+            </div>
+            <h3>Connections &amp; Settings</h3>
+            <p>Configure your GitHub Fine-Grained PAT, Google Drive OAuth Client ID, and Silent Radar Worker passphrase—stored only in your browser.</p>
+          </div>
+          <div class="dir-card-foot">
+            <span>Manage Connections</span>
+            <span aria-hidden="true">→</span>
+          </div>
+        </a>
+      </div>
+
+      <!-- Companion Tools Strip -->
+      <div class="tools-strip">
+        <div>
+          <strong style="font-size:0.88rem;color:#fff;">Companion Sketch &amp; Prompt Tools</strong>
+          <div class="metric-sub" style="white-space:normal;">Generate quick club grooves or 48&nbsp;kHz Lyria 4 stems before dropping them into Studio.</div>
+        </div>
+        <div class="header-actions">
+          <a
+            class="btn btn-cyan btn-sm"
+            href="https://www.flowmusic.app/ShowSolar70"
+            target="_blank"
+            rel="noopener noreferrer"
+          >Flow Music (ShowSolar70) ↗</a>
+          <button type="button" class="btn btn-sm" id="openStrudelBtn">Strudel Sketchpad</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="homeSyncBtn">Sync All Telemetry</button>
+        </div>
       </div>
     </section>
 
-    <!-- Notification Toast / Banner -->
-    <div id="toastBanner" class="toast" role="status" aria-live="polite">
-      <span id="toastText"></span>
-      <button type="button" class="btn" id="toastCloseBtn" style="padding:4px 8px;font-size:0.74rem;">Dismiss</button>
-    </div>
-
-    <!-- Main 2-Column Studio Workspace -->
-    <main class="studio-grid">
-      <!-- LEFT: Create / Remix Console -->
-      <section class="panel" aria-label="Create and Remix Console">
-        <div class="panel-head">
-          <h2 class="panel-title">Create / Remix Console</h2>
+    <!-- ====================================================================
+         PAGE 2: STUDIO WORKBENCH (#studio)
+         ==================================================================== -->
+    <section id="page-studio" class="page-view" data-page="studio" hidden aria-labelledby="studioHeading">
+      <div class="page-header">
+        <div class="page-title-group">
+          <span class="page-kicker">01 · Produce &amp; Master</span>
+          <h1 id="studioHeading" class="page-title" tabindex="-1">Studio Workbench</h1>
+          <p class="page-subtitle">Configure your source track, choose a neural engine, and inspect real-time DSP physics, critic gates, and Drive deliverables.</p>
+        </div>
+        <div class="header-actions">
           <span id="activeModeBadge" class="micro-badge cyan">Mode: Remix Drive Track</span>
+          <button type="button" class="btn btn-sm" id="studioStrudelBtn">Strudel Sketchpad</button>
+          <a
+            class="btn btn-ghost btn-sm"
+            href="https://www.flowmusic.app/ShowSolar70"
+            target="_blank"
+            rel="noopener noreferrer"
+          >Flow Music ↗</a>
         </div>
+      </div>
 
-        <!-- 5 Mode Tabs (Single-row accessible tablist) -->
-        <div class="mode-tabs" role="tablist" aria-label="Studio Mode Tabs">
-          <button type="button" class="mode-tab active" data-mode="remix" role="tab" aria-selected="true">Remix Drive Track</button>
-          <button type="button" class="mode-tab" data-mode="create" role="tab" aria-selected="false">Create Original</button>
-          <button type="button" class="mode-tab" data-mode="flow" role="tab" aria-selected="false">From Flow Music</button>
-          <button type="button" class="mode-tab" data-mode="master" role="tab" aria-selected="false">Club Master Only</button>
-          <button type="button" class="mode-tab" data-mode="autopilot" role="tab" aria-selected="false">Autopilot Session</button>
-        </div>
-
-        <!-- Autopilot Session Bounded Producer Controls (visible in Autopilot Session mode) -->
-        <div id="autopilotControlsBox" class="sub-box emerald hidden">
-          <div class="sub-box-title">
-            <span>Bounded Autopilot Producer Loop (Pass 6 · Generate → Listen → Critique → Mutate)</span>
-            <span class="micro-badge ok">Shortlist Auto-Upload</span>
+      <div class="studio-grid">
+        <!-- LEFT: Create / Remix Console -->
+        <section class="panel" aria-label="Create and Remix Console">
+          <div class="panel-head">
+            <h2 class="panel-title">Create / Remix Console</h2>
+            <span id="selectedEngineBadge" class="micro-badge ok">ace_music_v1_flash</span>
           </div>
-          <div class="autopilot-grid">
-            <div>
-              <label class="field-label" for="autopilotTargetTracksInput" style="margin-top:0;">
-                <span>Target Tracks (1–3)</span>
-              </label>
-              <input id="autopilotTargetTracksInput" type="number" min="1" max="3" step="1" value="2" />
-            </div>
-            <div>
-              <label class="field-label" for="autopilotMaxAttemptsInput" style="margin-top:0;">
-                <span>Max Attempts / Track (1–5)</span>
-              </label>
-              <input id="autopilotMaxAttemptsInput" type="number" min="1" max="5" step="1" value="4" />
-            </div>
-            <div>
-              <label class="field-label" for="autopilotPassScoreInput" style="margin-top:0;">
-                <span>Harsh Critic Pass Score (0–10)</span>
-              </label>
-              <input id="autopilotPassScoreInput" type="number" min="5.0" max="10.0" step="0.1" value="8.5" />
-            </div>
-            <div>
-              <label class="field-label" for="autopilotBudgetCapInput" style="margin-top:0;">
-                <span>Session Budget Cap (USD)</span>
-              </label>
-              <input id="autopilotBudgetCapInput" type="number" min="0.25" max="5.00" step="0.25" value="1.50" />
-            </div>
-          </div>
-          <div class="metric-sub" style="white-space:normal;margin-top:8px;">
-            Runs <code>.github/workflows/autopilot_session.yml</code> (<code>audio-swarm-autopilot</code>), halts on Attempt 1 if <code>strict_neural=True</code> hits a DSP fallback, stops at Session Cap or Modal $28.00/mo cap, uploads winning AIFF + MP3 masters to <code>Audio-swarm/Shortlist</code>, and writes <code>docs/autopilot_digest.json</code>.
-          </div>
-          <div style="margin-top:10px;">
-            <button type="button" class="btn btn-cta" id="launchAutopilotBtn">Launch Autopilot Session</button>
-          </div>
-        </div>
 
-        <!-- Clickable Genre Preset Chips -->
-        <div class="field-label">
-          <span>Target Club Genre Preset</span>
-          <span id="genreMeta" class="micro-badge">132 BPM · 60% swing</span>
-        </div>
-        <div class="chip-row" id="genreChips">
-          <button type="button" class="chip active" data-genre="uk_garage">UK Garage (132 BPM)</button>
-          <button type="button" class="chip" data-genre="speed_garage">Speed Garage (135 BPM)</button>
-          <button type="button" class="chip" data-genre="bassline">Bassline (138 BPM)</button>
-          <button type="button" class="chip" data-genre="tech_house">Tech House (128 BPM)</button>
-        </div>
-
-        <!-- Flow Music Prompt Builder (visible in From Flow Music mode) -->
-        <div id="flowBuilderBox" class="sub-box hidden">
-          <div class="sub-box-title">
-            <span>Lyria 4 (48 kHz · up to 5 min · Audio Ref &amp; Stem Edits) · Flow Music</span>
-            <a href="https://www.flowmusic.app/ShowSolar70" target="_blank" rel="noopener noreferrer" class="btn btn-cyan" style="padding:4px 9px;font-size:0.74rem;">Open flowmusic.app/ShowSolar70 ↗</a>
+          <!-- 5 Mode Tabs (Single-row accessible tablist) -->
+          <div class="mode-tabs" role="tablist" aria-label="Studio Mode Tabs">
+            <button type="button" class="mode-tab active" data-mode="remix" role="tab" aria-selected="true">Remix Drive Track</button>
+            <button type="button" class="mode-tab" data-mode="create" role="tab" aria-selected="false">Create Original</button>
+            <button type="button" class="mode-tab" data-mode="flow" role="tab" aria-selected="false">From Flow Music</button>
+            <button type="button" class="mode-tab" data-mode="master" role="tab" aria-selected="false">Club Master Only</button>
+            <button type="button" class="mode-tab" data-mode="autopilot" role="tab" aria-selected="false">Autopilot Session</button>
           </div>
-          <div id="lyriaPromptOutput" class="prompt-preview"></div>
-          <div class="chip-row">
-            <button type="button" class="btn btn-cyan" id="copyLyriaPromptBtn">Copy Lyria 4 Prompt</button>
-            <button type="button" class="btn" id="applyLyriaPromptBtn">Use as Creative Prompt</button>
-          </div>
-          <div class="checklist-box">
-            <strong>Lyria 4 → Audio-Swarm Studio Workflow Checklist:</strong>
-            <ul>
-              <li>Feed a <strong>Strudel loop</strong> or <strong>hummed melody</strong> into <code>flowmusic.app/ShowSolar70</code> using Lyria 4's Audio Ref &amp; Stem Edits (48 kHz · up to 5 min).</li>
-              <li>Export the 48 kHz WAV and drop it straight into the upload zone below (or pick it from Google Drive).</li>
-              <li>Load 2–5 club references in the <strong>Sound Cluster</strong> + <strong>Matchering 2.0</strong> mastering chain for DJ-ready -1.0 dBTP &amp; &lt;120 Hz mono club polish.</li>
-            </ul>
-          </div>
-        </div>
 
-        <!-- 7 Selectable Engine Cards -->
-        <div class="field-label">
-          <span>Cloud Engine Router ($0/month Guardrail · 7 Engines)</span>
-          <span id="selectedEngineBadge" class="micro-badge ok">ace_music_v1_flash</span>
-        </div>
-        <div class="engine-grid" id="engineCards">
-          <button type="button" class="engine-card active" data-engine="ace_music_v1_flash">
-            <div class="engine-name">
-              <span>ace_music_v1_flash</span>
-              <span class="engine-tag">Modal L4</span>
-            </div>
-            <div class="engine-sub">48 kHz Fast · Modal L4 neural remix &amp; generation</div>
-          </button>
-
-          <button type="button" class="engine-card" data-engine="magenta_rt3_layer">
-            <div class="engine-name">
-              <span>magenta_rt3_layer</span>
-              <span class="engine-tag">Modal L4</span>
-            </div>
-            <div class="engine-sub">Phase-Locked Stem Layering · Modal L4 (MRT3 role &amp; mirror)</div>
-          </button>
-
-          <button type="button" class="engine-card" data-engine="stem_lab_roformer">
-            <div class="engine-name">
-              <span>Stem Lab (BS-RoFormer / SubRoformer 48k)</span>
-              <span class="engine-tag">Modal L4</span>
-            </div>
-            <div class="engine-sub"><code>stem_lab_roformer</code> · 4-Stem Split, SubRoformer 48k, Vocals/Inst &amp; Dereverb Clean Inst</div>
-          </button>
-
-          <button type="button" class="engine-card" data-engine="stable_audio_3_inpaint">
-            <div class="engine-name">
-              <span>Stable Audio 3 Inpaint</span>
-              <span class="engine-tag">Modal L4</span>
-            </div>
-            <div class="engine-sub"><code>stable_audio_3_inpaint</code> · Bar-accurate masked section fill &amp; bridge</div>
-          </button>
-
-          <button type="button" class="engine-card" data-engine="symbolic_music_skill">
-            <div class="engine-name">
-              <span>symbolic_music_skill</span>
-              <span class="engine-tag cpu">CPU $0 GPU</span>
-            </div>
-            <div class="engine-sub">Original Score + MIDI/Stems · CPU $0 GPU</div>
-          </button>
-
-          <button type="button" class="engine-card" data-engine="ace_step_15_xl">
-            <div class="engine-name">
-              <span>ace_step_15_xl</span>
-              <span class="engine-tag">Modal L4</span>
-            </div>
-            <div class="engine-sub">Audio-to-Audio Remix · Modal L4 (LoKr/cover + SCAPs)</div>
-          </button>
-
-          <button type="button" class="engine-card" data-engine="dsp_master_only" style="grid-column: 1 / -1;">
-            <div class="engine-name">
-              <span>dsp_master_only</span>
-              <span class="engine-tag cpu">CPU · ~30s</span>
-            </div>
-            <div class="engine-sub">Club Mid/Side Master (-8.9 LUFS, -1.0 dBTP, &lt;120 Hz mono) + Serato DJ Tags · 0 GPU sec</div>
-          </button>
-        </div>
-
-        <!-- Stem Lab (BS-RoFormer / SubRoformer 48k) Controls -->
-        <div id="stemLabControls" class="sub-box hidden">
-          <div class="sub-box-title">
-            <span>Stem Lab Separation Mode (<code>separation_mode</code>)</span>
-            <span class="micro-badge cyan">Modal L4 Snapshot</span>
-          </div>
-          <div class="chip-row" id="separationModeChips">
-            <button type="button" class="chip active" data-sep-mode="four_stem">4-Stem Split</button>
-            <button type="button" class="chip" data-sep-mode="subroformer_4stem_48k">SubRoformer 48k (Single-Pass)</button>
-            <button type="button" class="chip" data-sep-mode="vocals_inst">Vocals + Inst</button>
-            <button type="button" class="chip" data-sep-mode="dereverb_clean_inst">Dereverb Clean Inst</button>
-          </div>
-          <div id="subroformerNotice" class="metric-sub hidden" style="white-space:normal;margin-top:8px;color:#fcd34d;">
-            <strong>Dataset License Notice:</strong> <code>archimickey/SubRoformer</code> runs native single-pass 48 kHz 4-stem separation; review upstream MUSDB18-HQ research dataset terms before commercial release.
-          </div>
-        </div>
-
-        <!-- Stable Audio 3 Inpaint Window Controls -->
-        <div id="inpaintControls" class="sub-box hidden">
-          <div class="sub-box-title">
-            <span>Stable Audio 3 Masked Inpaint Section (<code>inpaint_start_sec</code> – <code>inpaint_end_sec</code>)</span>
-            <span class="micro-badge cyan">Bar-Accurate</span>
-          </div>
-          <div class="inpaint-grid">
-            <div>
-              <label class="field-label" for="inpaintStartInput" style="margin-top:0;">
-                <span>Inpaint Start (sec)</span>
-              </label>
-              <input id="inpaintStartInput" type="number" min="0" step="0.5" placeholder="e.g. 16.0" />
-            </div>
-            <div>
-              <label class="field-label" for="inpaintEndInput" style="margin-top:0;">
-                <span>Inpaint End (sec)</span>
-              </label>
-              <input id="inpaintEndInput" type="number" min="0.5" step="0.5" placeholder="e.g. 32.0" />
-            </div>
-          </div>
-        </div>
-
-        <!-- Pre-Clean Vocal Bleed Toggle (Remix / MRT3 modes) -->
-        <div id="preCleanWrap" class="sub-box emerald">
-          <label class="toggle-item" style="margin:0;">
-            <input id="preCleanVocalsCheck" type="checkbox" />
-            <span>
-              <strong>Pre-Clean Vocal Bleed (BS-RoFormer) (<code>pre_clean_vocals</code>)</strong>
-              <span class="toggle-hint">Runs <code>separate_stems_roformer</code> in <code>dereverb_clean_inst</code> mode before remixing or MRT3 layering to strip vocal bleed.</span>
-            </span>
-          </label>
-        </div>
-
-        <!-- Magenta RT3 Controls (revealed when magenta_rt3_layer selected) -->
-        <div id="mrt3Controls" class="sub-box hidden">
-          <div class="sub-box-title">
-            <span>Magenta RT3 Phase-Locked Layering Controls</span>
-            <span class="micro-badge cyan">mrt3_role &amp; mrt3_mirror</span>
-          </div>
-          <div class="field-label" style="margin-top:4px;"><span>Target Layer Role (<code>mrt3_role</code>)</span></div>
-          <div class="chip-row" id="mrt3RoleChips">
-            <button type="button" class="chip active" data-role="drums">drums</button>
-            <button type="button" class="chip" data-role="bass">bass</button>
-            <button type="button" class="chip" data-role="bass_and_drums">bass_and_drums</button>
-            <button type="button" class="chip" data-role="other">other</button>
-          </div>
+          <!-- Clickable Genre Preset Chips -->
           <div class="field-label">
-            <span>Harmonic / Rhythm Mirror Strength (<code>mrt3_mirror</code>)</span>
+            <span>Target Club Genre Preset</span>
+            <span id="genreMeta" class="micro-badge">132 BPM · 60% swing</span>
           </div>
-          <div class="range-row">
-            <input id="mrt3MirrorSlider" type="range" min="0" max="1" step="0.05" value="0.35" />
-            <span id="mrt3MirrorVal" class="range-val">0.35</span>
+          <div class="chip-row" id="genreChips">
+            <button type="button" class="chip active" data-genre="uk_garage">UK Garage (132 BPM)</button>
+            <button type="button" class="chip" data-genre="speed_garage">Speed Garage (135 BPM)</button>
+            <button type="button" class="chip" data-genre="bassline">Bassline (138 BPM)</button>
+            <button type="button" class="chip" data-genre="tech_house">Tech House (128 BPM)</button>
           </div>
-        </div>
 
-        <!-- Symbolic Music Skill Controls (revealed when symbolic_music_skill selected) -->
-        <div id="symbolicControls" class="sub-box emerald hidden">
-          <div class="sub-box-title">
-            <span>Symbolic Music Skill Composition Options</span>
-            <span class="micro-badge ok">CPU $0 GPU</span>
-          </div>
-          <label class="toggle-item" style="margin:0;">
-            <input id="exportStemsMidiCheck" type="checkbox" checked />
-            <span>
-              <strong>Export Stems &amp; MIDI (<code>export_stems_and_midi</code>)</strong>
-              <span class="toggle-hint">Generates multi-track MIDI &amp; separated stems alongside mastered club WAV/AIFF/MP3.</span>
-            </span>
-          </label>
-        </div>
-
-        <!-- Main Track Interactive Upload & Picker Zone -->
-        <div id="filenameFieldWrap">
-          <label class="field-label" for="filenameInput">
-            <span>Main Track Source (<code>Audio-swarm/Input</code> · <code>main_drive_file_id</code>)</span>
-            <span id="filenameReqBadge" class="micro-badge">Required</span>
-          </label>
-          <div id="mainDropzone" class="dropzone">
-            <div class="dropzone-head">
-              <div class="dropzone-copy">
-                <strong>Drop club track here or upload straight to Google Drive /Input</strong>
-                <span>Accepts .wav, .mp3, .aiff, .flac, .m4a · Resumable Drive API v3 upload</span>
-              </div>
-              <div class="chip-row">
-                <button type="button" class="btn btn-cyan" id="uploadMainBtn">Upload from Computer</button>
-                <button type="button" class="btn" id="pickMainDriveBtn">Pick from Google Drive</button>
-              </div>
+          <!-- Flow Music Prompt Builder (visible in From Flow Music mode) -->
+          <div id="flowBuilderBox" class="sub-box hidden">
+            <div class="sub-box-title">
+              <span>Lyria 4 (48 kHz · up to 5 min · Audio Ref &amp; Stem Edits) · Flow Music</span>
+              <a href="https://www.flowmusic.app/ShowSolar70" target="_blank" rel="noopener noreferrer" class="btn btn-cyan btn-sm">Open flowmusic.app/ShowSolar70 ↗</a>
             </div>
-            <input
-              id="mainFilePicker"
-              type="file"
-              accept=".wav,.mp3,.aiff,.aif,.flac,.m4a"
-              class="hidden"
-            />
-            <div id="mainUploadProgressWrap" class="upload-progress-wrap hidden">
-              <div class="upload-progress-meta">
-                <span id="mainUploadLabel">Uploading...</span>
-                <span id="mainUploadPct">0%</span>
-              </div>
-              <div class="bar-track" style="margin:0;">
-                <div id="mainUploadBar" class="bar-fill"></div>
-              </div>
-            </div>
-            <div id="selectedMainChip" class="selected-track-chip hidden">
-              <div>
-                <strong id="selectedMainName">—</strong>
-                <div id="selectedMainMeta" class="drive-file-meta">ID: —</div>
-              </div>
-              <button type="button" class="btn-icon-remove" id="clearMainTrackBtn" title="Clear selected track">×</button>
-            </div>
-          </div>
-          <div style="margin-top:8px;">
-            <input
-              id="filenameInput"
-              type="text"
-              placeholder="Manual fallback filename in Audio-swarm/Input (e.g. test_track.mp3)"
-            />
-          </div>
-        </div>
-
-        <!-- ACE Music V1 Flash Retake From (sec) Control -->
-        <div id="retakeAtSecWrap" class="sub-box hidden">
-          <div class="sub-box-title">
-            <span>ACE Music V1 Flash — Partial-Song Retake (<code>retake_at_sec</code>)</span>
-            <span class="micro-badge cyan">Optional</span>
-          </div>
-          <input
-            id="retakeAtSecInput"
-            type="number"
-            min="0"
-            step="0.5"
-            placeholder="Optional — keep intro up to X sec and regenerate the rest"
-          />
-        </div>
-
-        <!-- Remix Transform Strength Slider (Remix / Neural Audio-to-Audio) -->
-        <div id="remixStrengthWrap" class="sub-box">
-          <div class="sub-box-title">
-            <span>Remix Transform Strength (<code>remix_strength</code>)</span>
-            <span id="remixStrengthVal" class="micro-badge cyan">0.65 · Balanced</span>
-          </div>
-          <div class="range-row" style="margin-top:2px;">
-            <span class="metric-sub" style="margin:0;">0.20 Subtle</span>
-            <input id="remixStrengthSlider" type="range" min="0.20" max="0.90" step="0.05" value="0.65" />
-            <span class="metric-sub" style="margin:0;">0.90 Radical</span>
-          </div>
-        </div>
-
-        <!-- Custom LoRA Adapter Selector (Modal /models_cache/loras) -->
-        <div id="customLoraWrap" class="sub-box emerald">
-          <div class="sub-box-title">
-            <span>Custom LoRA Adapter (<code>lora_adapter_name</code> · <code>lora_scale</code>)</span>
-            <a
-              id="trainLoraNotebookLink"
-              href="https://github.com/boolybmc/Audio-swarm/blob/main/notebooks/train_ace_step_lora_kaggle.ipynb"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="btn btn-emerald"
-              style="padding:3px 9px;font-size:0.72rem;"
-            >Train Custom LoRA (Kaggle T4x2) ↗</a>
-          </div>
-          <input
-            id="loraAdapterInput"
-            type="text"
-            list="loraAdapterList"
-            placeholder="Optional — select or type cached LoRA adapter name from docs/model_cache_status.json"
-          />
-          <datalist id="loraAdapterList"></datalist>
-          <div class="field-label" style="margin-top:8px;">
-            <span>LoRA Strength (<code>lora_scale</code>)</span>
-            <span id="loraScaleVal" class="range-val">0.75</span>
-          </div>
-          <div class="range-row" style="margin-top:2px;">
-            <span class="metric-sub" style="margin:0;">0.00</span>
-            <input id="loraScaleSlider" type="range" min="0.00" max="1.00" step="0.05" value="0.75" />
-            <span class="metric-sub" style="margin:0;">1.00</span>
-          </div>
-        </div>
-
-        <!-- Sound Cluster ("Mimic Palette") Emerald Card -->
-        <div id="soundClusterCard" class="cluster-card">
-          <div class="cluster-head">
-            <span class="cluster-title">SOUND CLUSTER — ADD 2–5 REFERENCE TRACKS TO MIMIC</span>
+            <div id="lyriaPromptOutput" class="prompt-preview"></div>
             <div class="chip-row">
-              <button type="button" class="btn btn-emerald" id="uploadRefsBtn" style="padding:5px 10px;font-size:0.76rem;">+ Upload Refs</button>
-              <button type="button" class="btn" id="pickRefsDriveBtn" style="padding:5px 10px;font-size:0.76rem;">+ Pick from Drive</button>
+              <button type="button" class="btn btn-cyan btn-sm" id="copyLyriaPromptBtn">Copy Lyria 4 Prompt</button>
+              <button type="button" class="btn btn-sm" id="applyLyriaPromptBtn">Use as Creative Prompt</button>
+            </div>
+            <div class="checklist-box">
+              <strong>Lyria 4 → Audio-Swarm Studio Workflow Checklist:</strong>
+              <ul>
+                <li>Feed a <strong>Strudel loop</strong> or <strong>hummed melody</strong> into <code>flowmusic.app/ShowSolar70</code> using Lyria 4's Audio Ref &amp; Stem Edits (48 kHz · up to 5 min).</li>
+                <li>Export the 48 kHz WAV and drop it straight into the upload zone below (or pick it from Google Drive).</li>
+                <li>Load 2–5 club references in the <strong>Sound Cluster</strong> drawer + <strong>Matchering 2.0</strong> mastering chain for DJ-ready -1.0 dBTP &amp; &lt;120 Hz mono club polish.</li>
+              </ul>
             </div>
           </div>
-          <input
-            id="clusterRefsPicker"
-            type="file"
-            accept=".wav,.mp3,.aiff,.aif,.flac,.m4a"
-            multiple
-            class="hidden"
-          />
-          <div id="clusterUploadProgressList" class="stack" style="gap:6px;margin-bottom:8px;"></div>
-          <!-- Saved Sound Palettes (docs/sound_palettes.json) -->
-          <div style="margin-bottom:8px;">
-            <div class="field-label" style="margin:0 0 4px;">
-              <span>Saved Sound Palettes (<code>docs/sound_palettes.json</code> · <code>load_palette_id</code>)</span>
-              <span id="savedPalettesCount" class="micro-badge">0 saved</span>
+
+          <!-- 7 Selectable Engine Cards -->
+          <div class="field-label">
+            <span>Cloud Engine Router ($0/month Guardrail · 7 Engines)</span>
+            <span class="micro-badge">Modal L4 / CPU</span>
+          </div>
+          <div class="engine-grid" id="engineCards">
+            <button type="button" class="engine-card active" data-engine="ace_music_v1_flash">
+              <div class="engine-name">
+                <span>ace_music_v1_flash</span>
+                <span class="engine-tag">Modal L4</span>
+              </div>
+              <div class="engine-sub">48 kHz Fast · Modal L4 neural remix &amp; generation</div>
+            </button>
+
+            <button type="button" class="engine-card" data-engine="magenta_rt3_layer">
+              <div class="engine-name">
+                <span>magenta_rt3_layer</span>
+                <span class="engine-tag">Modal L4</span>
+              </div>
+              <div class="engine-sub">Phase-Locked Stem Layering · Modal L4 (MRT3 role &amp; mirror)</div>
+            </button>
+
+            <button type="button" class="engine-card" data-engine="stem_lab_roformer">
+              <div class="engine-name">
+                <span>Stem Lab (BS-RoFormer / SubRoformer 48k)</span>
+                <span class="engine-tag">Modal L4</span>
+              </div>
+              <div class="engine-sub"><code>stem_lab_roformer</code> · 4-Stem Split, SubRoformer 48k, Vocals/Inst &amp; Dereverb Clean Inst</div>
+            </button>
+
+            <button type="button" class="engine-card" data-engine="stable_audio_3_inpaint">
+              <div class="engine-name">
+                <span>Stable Audio 3 Inpaint</span>
+                <span class="engine-tag">Modal L4</span>
+              </div>
+              <div class="engine-sub"><code>stable_audio_3_inpaint</code> · Bar-accurate masked section fill &amp; bridge</div>
+            </button>
+
+            <button type="button" class="engine-card" data-engine="symbolic_music_skill">
+              <div class="engine-name">
+                <span>symbolic_music_skill</span>
+                <span class="engine-tag cpu">CPU $0 GPU</span>
+              </div>
+              <div class="engine-sub">Original Score + MIDI/Stems · CPU $0 GPU</div>
+            </button>
+
+            <button type="button" class="engine-card" data-engine="ace_step_15_xl">
+              <div class="engine-name">
+                <span>ace_step_15_xl</span>
+                <span class="engine-tag">Modal L4</span>
+              </div>
+              <div class="engine-sub">Audio-to-Audio Remix · Modal L4 (LoKr/cover + SCAPs)</div>
+            </button>
+
+            <button type="button" class="engine-card" data-engine="dsp_master_only" style="grid-column: 1 / -1;">
+              <div class="engine-name">
+                <span>dsp_master_only</span>
+                <span class="engine-tag cpu">CPU · ~30s</span>
+              </div>
+              <div class="engine-sub">Club Mid/Side Master (-8.9 LUFS, -1.0 dBTP, &lt;120 Hz mono) + Serato DJ Tags · 0 GPU sec</div>
+            </button>
+          </div>
+
+          <!-- Stem Lab (BS-RoFormer / SubRoformer 48k) Controls -->
+          <div id="stemLabControls" class="sub-box hidden">
+            <div class="sub-box-title">
+              <span>Stem Lab Separation Mode (<code>separation_mode</code>)</span>
+              <span class="micro-badge cyan">Modal L4 Snapshot</span>
             </div>
-            <div id="savedPalettesBar" class="palette-pill-row">
-              <span class="metric-sub" style="margin:0;">No saved palettes yet — name &amp; run a Sound Cluster below to save one.</span>
+            <div class="chip-row" id="separationModeChips">
+              <button type="button" class="chip active" data-sep-mode="four_stem">4-Stem Split</button>
+              <button type="button" class="chip" data-sep-mode="subroformer_4stem_48k">SubRoformer 48k (Single-Pass)</button>
+              <button type="button" class="chip" data-sep-mode="vocals_inst">Vocals + Inst</button>
+              <button type="button" class="chip" data-sep-mode="dereverb_clean_inst">Dereverb Clean Inst</button>
+            </div>
+            <div id="subroformerNotice" class="metric-sub hidden" style="white-space:normal;margin-top:8px;color:var(--amber-text);">
+              <strong>Dataset License Notice:</strong> <code>archimickey/SubRoformer</code> runs native single-pass 48 kHz 4-stem separation; review upstream MUSDB18-HQ research dataset terms before commercial release.
             </div>
           </div>
-          <div id="clusterRefList" class="cluster-ref-list">
-            <div class="metric-sub" style="white-space:normal;">
-              No reference tracks loaded yet. Add 2–5 tracks from your computer or Google Drive to lock BPM, Camelot key, swing, spectral curve, and Matchering 2.0 dynamics.
+
+          <!-- Stable Audio 3 Inpaint Window Controls -->
+          <div id="inpaintControls" class="sub-box hidden">
+            <div class="sub-box-title">
+              <span>Stable Audio 3 Masked Inpaint Section (<code>inpaint_start_sec</code> – <code>inpaint_end_sec</code>)</span>
+              <span class="micro-badge cyan">Bar-Accurate</span>
+            </div>
+            <div class="inpaint-grid">
+              <div>
+                <label class="field-label" for="inpaintStartInput" style="margin-top:0;">
+                  <span>Inpaint Start (sec)</span>
+                </label>
+                <input id="inpaintStartInput" type="number" min="0" step="0.5" placeholder="e.g. 16.0" />
+              </div>
+              <div>
+                <label class="field-label" for="inpaintEndInput" style="margin-top:0;">
+                  <span>Inpaint End (sec)</span>
+                </label>
+                <input id="inpaintEndInput" type="number" min="0.5" step="0.5" placeholder="e.g. 32.0" />
+              </div>
             </div>
           </div>
-          <div style="margin-top:8px;">
-            <label class="field-label" for="savePaletteNameInput" style="margin:0 0 4px;">
-              <span>Save Cluster as Palette (<code>save_palette_name</code>)</span>
-              <span class="micro-badge">Optional</span>
-            </label>
-            <input
-              id="savePaletteNameInput"
-              type="text"
-              placeholder="Optional — e.g. Dark 2-Step UKG (saves references + DNA to Neon & Studio)"
-            />
-          </div>
-          <label class="toggle-item" style="margin:8px 0 0;">
-            <input id="clusterMatcheringCheck" type="checkbox" checked />
-            <span>
-              <strong>Matchering 2.0 Weighted EQ &amp; Dynamics Match (<code>cluster_matchering_enabled</code>)</strong>
-              <span class="toggle-hint">Applies weighted cluster frequency &amp; RMS matching immediately before Club Mid/Side Mastering (-1.0 dBTP &amp; &lt;120 Hz mono).</span>
-            </span>
-          </label>
-          <label class="toggle-item" style="margin:8px 0 0;">
-            <input id="stemfxTransferCheck" type="checkbox" />
-            <span>
-              <strong>StemFX + MultiAFx Per-Stem Mixing FX Transfer (<code>stemfx_transfer</code>)</strong>
-              <span class="toggle-hint">Extracts 4-stem mixing style embeddings (<code>barry-mir/stemfx</code>, Apache-2.0) and applies auditable FX chains across drums, bass (mono), vocals, and other before Matchering 2.0.</span>
-            </span>
-          </label>
-          <label class="toggle-item" style="margin:8px 0 0;">
-            <input id="lavasrVocalCheck" type="checkbox" />
-            <span>
-              <strong>LavaSR v2 Vocal-Only 48 kHz Restoration (<code>lavasr_vocal_restore</code>)</strong>
-              <span class="toggle-hint">Wired EXCLUSIVELY to isolated vocal stems (<code>ysharma3501/LavaSR</code>, Apache-2.0, &lt;500 MB VRAM) — strictly blocked from full club mixes.</span>
-            </span>
-          </label>
-          <div class="nc-warn-box">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-              <span class="nc-badge">PRIVATE DJ PREP ONLY · CC-BY-NC 4.0 QUARANTINE</span>
-              <span class="micro-badge warn">Default: OFF</span>
+
+          <!-- Magenta RT3 Controls -->
+          <div id="mrt3Controls" class="sub-box hidden">
+            <div class="sub-box-title">
+              <span>Magenta RT3 Phase-Locked Layering Controls</span>
+              <span class="micro-badge cyan">mrt3_role &amp; mrt3_mirror</span>
             </div>
-            <label class="toggle-item" style="margin:0;border-color:rgba(245,158,11,0.35);">
-              <input id="noncommercialPrepCheck" type="checkbox" />
+            <div class="field-label" style="margin-top:4px;"><span>Target Layer Role (<code>mrt3_role</code>)</span></div>
+            <div class="chip-row" id="mrt3RoleChips">
+              <button type="button" class="chip active" data-role="drums">drums</button>
+              <button type="button" class="chip" data-role="bass">bass</button>
+              <button type="button" class="chip" data-role="bass_and_drums">bass_and_drums</button>
+              <button type="button" class="chip" data-role="other">other</button>
+            </div>
+            <div class="field-label">
+              <span>Harmonic / Rhythm Mirror Strength (<code>mrt3_mirror</code>)</span>
+            </div>
+            <div class="range-row">
+              <input id="mrt3MirrorSlider" type="range" min="0" max="1" step="0.05" value="0.35" />
+              <span id="mrt3MirrorVal" class="range-val">0.35</span>
+            </div>
+          </div>
+
+          <!-- Symbolic Music Skill Controls -->
+          <div id="symbolicControls" class="sub-box emerald hidden">
+            <div class="sub-box-title">
+              <span>Symbolic Music Skill Composition Options</span>
+              <span class="micro-badge ok">CPU $0 GPU</span>
+            </div>
+            <label class="toggle-item" style="margin:0;">
+              <input id="exportStemsMidiCheck" type="checkbox" checked />
               <span>
-                <strong>Enable Non-Commercial Experimental Tools (<code>allow_noncommercial_private_prep</code>)</strong>
-                <span class="toggle-hint">Refused by default. Strictly for private DJ prep ONLY (never commercial release): unlocks <code>facebook/DeFormer</code> 12-stem &amp; <code>MuScriptor</code> Audio-to-MIDI and stamps outputs <code>NON_COMMERCIAL_PRIVATE_PREP_ONLY</code>.</span>
+                <strong>Export Stems &amp; MIDI (<code>export_stems_and_midi</code>)</strong>
+                <span class="toggle-hint">Generates multi-track MIDI &amp; separated stems alongside mastered club WAV/AIFF/MP3.</span>
               </span>
             </label>
           </div>
-        </div>
 
-        <div id="flowUrlFieldWrap" class="hidden">
-          <label class="field-label" for="flowUrlInput">
-            <span>Optional Flow Music Source URL (<code>flow_music_source_url</code>)</span>
-            <span class="micro-badge">Metadata</span>
+          <!-- Main Track Interactive Upload & Picker Zone -->
+          <div id="filenameFieldWrap">
+            <label class="field-label" for="filenameInput">
+              <span>Main Track Source (<code>Audio-swarm/Input</code> · <code>main_drive_file_id</code>)</span>
+              <span id="filenameReqBadge" class="micro-badge">Required</span>
+            </label>
+            <div id="mainDropzone" class="dropzone">
+              <div class="dropzone-head">
+                <div class="dropzone-copy">
+                  <strong>Drop club track here or upload straight to Google Drive /Input</strong>
+                  <span>Accepts .wav, .mp3, .aiff, .flac, .m4a · Resumable Drive API v3 upload</span>
+                </div>
+                <div class="chip-row">
+                  <button type="button" class="btn btn-cyan btn-sm" id="uploadMainBtn">Upload from Computer</button>
+                  <button type="button" class="btn btn-sm" id="pickMainDriveBtn">Pick from Google Drive</button>
+                </div>
+              </div>
+              <input
+                id="mainFilePicker"
+                type="file"
+                accept=".wav,.mp3,.aiff,.aif,.flac,.m4a"
+                class="hidden"
+              />
+              <div id="mainUploadProgressWrap" class="upload-progress-wrap hidden">
+                <div class="upload-progress-meta">
+                  <span id="mainUploadLabel">Uploading...</span>
+                  <span id="mainUploadPct">0%</span>
+                </div>
+                <div class="bar-track" style="margin:0;">
+                  <div id="mainUploadBar" class="bar-fill"></div>
+                </div>
+              </div>
+              <div id="selectedMainChip" class="selected-track-chip hidden">
+                <div>
+                  <strong id="selectedMainName">—</strong>
+                  <div id="selectedMainMeta" class="drive-file-meta">ID: —</div>
+                </div>
+                <button type="button" class="btn-icon-remove" id="clearMainTrackBtn" title="Clear selected track">×</button>
+              </div>
+            </div>
+            <div style="margin-top:8px;">
+              <input
+                id="filenameInput"
+                type="text"
+                placeholder="Manual fallback filename in Audio-swarm/Input (e.g. test_track.mp3)"
+              />
+            </div>
+          </div>
+
+          <!-- ACE Music V1 Flash Retake From (sec) Control -->
+          <div id="retakeAtSecWrap" class="sub-box hidden">
+            <div class="sub-box-title">
+              <span>ACE Music V1 Flash — Partial-Song Retake (<code>retake_at_sec</code>)</span>
+              <span class="micro-badge cyan">Optional</span>
+            </div>
+            <input
+              id="retakeAtSecInput"
+              type="number"
+              min="0"
+              step="0.5"
+              placeholder="Optional — keep intro up to X sec and regenerate the rest"
+            />
+          </div>
+
+          <!-- Remix Transform Strength Slider -->
+          <div id="remixStrengthWrap" class="sub-box">
+            <div class="sub-box-title">
+              <span>Remix Transform Strength (<code>remix_strength</code>)</span>
+              <span id="remixStrengthVal" class="micro-badge cyan">0.65 · Balanced</span>
+            </div>
+            <div class="range-row" style="margin-top:2px;">
+              <span class="metric-sub" style="margin:0;">0.20 Subtle</span>
+              <input id="remixStrengthSlider" type="range" min="0.20" max="0.90" step="0.05" value="0.65" />
+              <span class="metric-sub" style="margin:0;">0.90 Radical</span>
+            </div>
+          </div>
+
+          <label class="field-label" for="creativePromptInput">
+            <span>Creative Prompt (<code>creative_prompt</code>)</span>
+            <span class="micro-badge">Arrangement &amp; Texture</span>
           </label>
-          <input id="flowUrlInput" type="url" placeholder="https://www.flowmusic.app/ShowSolar70/..." />
-        </div>
+          <textarea
+            id="creativePromptInput"
+            placeholder="Describe groove, bassline architecture, vocal chops, and drop energy..."
+          ></textarea>
 
-        <div id="tutorialUrlFieldWrap">
-          <label class="field-label" for="tutorialUrlInput">
-            <span>Optional YouTube Tutorial Reference URL (<code>tutorial_youtube_url</code>)</span>
-            <span class="micro-badge">Gemini Vision</span>
-          </label>
-          <input id="tutorialUrlInput" type="url" placeholder="https://www.youtube.com/watch?v=..." />
-        </div>
+          <!-- Required Rights Attestation -->
+          <div class="toggle-list" style="margin-bottom:0;">
+            <label class="toggle-item">
+              <input id="rightsToggle" type="checkbox" />
+              <span>
+                <strong>Rights Attestation Confirmed (<code>rights_attestation_confirmed</code>)</strong>
+                <span class="toggle-hint">Required before launch: I confirm this track is owned, licensed, or strictly for private DJ prep.</span>
+              </span>
+            </label>
+          </div>
 
-        <label class="field-label" for="creativePromptInput">
-          <span>Creative Prompt (<code>creative_prompt</code>)</span>
-          <span class="micro-badge">Arrangement &amp; Texture</span>
-        </label>
-        <textarea
-          id="creativePromptInput"
-          placeholder="Describe groove, bassline architecture, vocal chop chops, and drop energy..."
-        ></textarea>
+          <!-- Primary Launch Row -->
+          <div class="launch-row">
+            <button type="button" class="btn btn-cta" id="launchBtn">Launch Cloud Job</button>
+            <button type="button" class="btn btn-cyan" id="addToBatchBtn">+ Add to Batch Queue</button>
+          </div>
 
-        <!-- Governance & Privacy Toggles -->
-        <div class="toggle-list">
-          <label class="toggle-item">
-            <input id="strictNeuralToggle" type="checkbox" checked />
-            <span>
-              <strong>Strict Neural Mode (<code>strict_neural</code>)</strong>
-              <span class="toggle-hint">Fail loudly instead of silently falling back to DSP if model weights aren't warmed up</span>
-            </span>
-          </label>
-          <label class="toggle-item">
-            <input id="autoHotcuesToggle" type="checkbox" checked />
-            <span>
-              <strong>Auto Serato Hotcues (Beat This!) (<code>auto_serato_hotcues</code>)</strong>
-              <span class="toggle-hint">Snaps up to 5 DJ phrase hotcues (Intro, Drop 1, Breakdown, Drop 2, Outro) to 8/16-bar downbeats in Serato Markers2 tags.</span>
-            </span>
-          </label>
-          <label class="toggle-item">
-            <input id="privateToggle" type="checkbox" checked />
-            <span>
-              <strong>Private / Unreleased (<code>is_private_unreleased</code>)</strong>
-              <span class="toggle-hint">When ON, skips external Gemini Gate 3 critic so unreleased tracks never leave your private cloud pipeline.</span>
-            </span>
-          </label>
-          <label class="toggle-item">
-            <input id="rightsToggle" type="checkbox" />
-            <span>
-              <strong>Rights Attestation Confirmed (<code>rights_attestation_confirmed</code>)</strong>
-              <span class="toggle-hint">Required before launch: I confirm this track is owned, licensed, or strictly for private DJ prep.</span>
-            </span>
-          </label>
-        </div>
+          <!-- Progressive Disclosure Drawer 1: Sound Cluster & Style Transfer -->
+          <details class="rack-drawer" id="clusterRackDrawer">
+            <summary>
+              <span class="rack-summary-left">
+                <span class="rack-chevron" aria-hidden="true">▸</span>
+                <span>Sound Cluster &amp; Style Transfer (Matchering 2.0 · StemFX · LavaSR)</span>
+              </span>
+              <span id="clusterDrawerCount" class="micro-badge ok">0 refs</span>
+            </summary>
+            <div class="rack-drawer-body">
+              <div id="soundClusterCard" class="cluster-card">
+                <div class="cluster-head">
+                  <span class="cluster-title">SOUND CLUSTER — ADD 2–5 REFERENCE TRACKS TO MIMIC</span>
+                  <div class="chip-row">
+                    <button type="button" class="btn btn-emerald btn-sm" id="uploadRefsBtn">+ Upload Refs</button>
+                    <button type="button" class="btn btn-sm" id="pickRefsDriveBtn">+ Pick from Drive</button>
+                  </div>
+                </div>
+                <input
+                  id="clusterRefsPicker"
+                  type="file"
+                  accept=".wav,.mp3,.aiff,.aif,.flac,.m4a"
+                  multiple
+                  class="hidden"
+                />
+                <div id="clusterUploadProgressList" class="stack" style="gap:6px;margin-bottom:8px;"></div>
+                <div style="margin-bottom:8px;">
+                  <div class="field-label" style="margin:0 0 4px;">
+                    <span>Saved Sound Palettes (<code>docs/sound_palettes.json</code> · <code>load_palette_id</code>)</span>
+                    <span id="savedPalettesCount" class="micro-badge">0 saved</span>
+                  </div>
+                  <div id="savedPalettesBar" class="palette-pill-row">
+                    <span class="metric-sub" style="margin:0;">No saved palettes yet — name &amp; run a Sound Cluster below to save one.</span>
+                  </div>
+                </div>
+                <div id="clusterRefList" class="cluster-ref-list">
+                  <div class="metric-sub" style="white-space:normal;">
+                    No reference tracks loaded yet. Add 2–5 tracks from your computer or Google Drive to lock BPM, Camelot key, swing, spectral curve, and Matchering 2.0 dynamics.
+                  </div>
+                </div>
+                <div style="margin-top:8px;">
+                  <label class="field-label" for="savePaletteNameInput" style="margin:0 0 4px;">
+                    <span>Save Cluster as Palette (<code>save_palette_name</code>)</span>
+                    <span class="micro-badge">Optional</span>
+                  </label>
+                  <input
+                    id="savePaletteNameInput"
+                    type="text"
+                    placeholder="Optional — e.g. Dark 2-Step UKG (saves references + DNA to Neon &amp; Studio)"
+                  />
+                </div>
+                <label class="toggle-item" style="margin:8px 0 0;">
+                  <input id="clusterMatcheringCheck" type="checkbox" checked />
+                  <span>
+                    <strong>Matchering 2.0 Weighted EQ &amp; Dynamics Match (<code>cluster_matchering_enabled</code>)</strong>
+                    <span class="toggle-hint">Applies weighted cluster frequency &amp; RMS matching immediately before Club Mid/Side Mastering (-1.0 dBTP &amp; &lt;120 Hz mono).</span>
+                  </span>
+                </label>
+                <label class="toggle-item" style="margin:8px 0 0;">
+                  <input id="stemfxTransferCheck" type="checkbox" />
+                  <span>
+                    <strong>StemFX + MultiAFx Per-Stem Mixing FX Transfer (<code>stemfx_transfer</code>)</strong>
+                    <span class="toggle-hint">Extracts 4-stem mixing style embeddings (<code>barry-mir/stemfx</code>, Apache-2.0) and applies auditable FX chains across drums, bass (mono), vocals, and other before Matchering 2.0.</span>
+                  </span>
+                </label>
+                <label class="toggle-item" style="margin:8px 0 0;">
+                  <input id="lavasrVocalCheck" type="checkbox" />
+                  <span>
+                    <strong>LavaSR v2 Vocal-Only 48 kHz Restoration (<code>lavasr_vocal_restore</code>)</strong>
+                    <span class="toggle-hint">Wired EXCLUSIVELY to isolated vocal stems (<code>ysharma3501/LavaSR</code>, Apache-2.0, &lt;500 MB VRAM) — strictly blocked from full club mixes.</span>
+                  </span>
+                </label>
+                <div class="nc-warn-box">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+                    <span class="nc-badge">PRIVATE DJ PREP ONLY · CC-BY-NC 4.0 QUARANTINE</span>
+                    <span class="micro-badge warn">Default: OFF</span>
+                  </div>
+                  <label class="toggle-item" style="margin:0;border-color:var(--amber-border);">
+                    <input id="noncommercialPrepCheck" type="checkbox" />
+                    <span>
+                      <strong>Enable Non-Commercial Experimental Tools (<code>allow_noncommercial_private_prep</code>)</strong>
+                      <span class="toggle-hint">Refused by default. Strictly for private DJ prep ONLY (never commercial release): unlocks <code>facebook/DeFormer</code> 12-stem &amp; <code>MuScriptor</code> Audio-to-MIDI and stamps outputs <code>NON_COMMERCIAL_PRIVATE_PREP_ONLY</code>.</span>
+                    </span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </details>
 
-        <div class="launch-row">
-          <button type="button" class="btn btn-cta" id="launchBtn">Launch Cloud Job</button>
-          <button type="button" class="btn btn-cyan" id="addToBatchBtn">+ Add to Batch Queue</button>
-        </div>
+          <!-- Progressive Disclosure Drawer 2: Advanced Processing, LoRA & Governance -->
+          <details class="rack-drawer" id="advancedRackDrawer">
+            <summary>
+              <span class="rack-summary-left">
+                <span class="rack-chevron" aria-hidden="true">▸</span>
+                <span>Advanced Processing, Custom LoRA &amp; Governance</span>
+              </span>
+              <span class="micro-badge">Strict Neural · Hotcues</span>
+            </summary>
+            <div class="rack-drawer-body">
+              <div id="preCleanWrap" class="sub-box emerald" style="margin-top:0;">
+                <label class="toggle-item" style="margin:0;">
+                  <input id="preCleanVocalsCheck" type="checkbox" />
+                  <span>
+                    <strong>Pre-Clean Vocal Bleed (BS-RoFormer) (<code>pre_clean_vocals</code>)</strong>
+                    <span class="toggle-hint">Runs <code>separate_stems_roformer</code> in <code>dereverb_clean_inst</code> mode before remixing or MRT3 layering to strip vocal bleed.</span>
+                  </span>
+                </label>
+              </div>
 
-        <!-- Multi-Track Batch Queue Card (up to 10 jobs) -->
-        <div id="batchQueueCard" class="batch-card">
-          <div class="panel-head" style="margin-bottom:8px;">
-            <span class="cluster-title" style="color:#67e8f9;">Batch Queue (Up to 10 Cloud Jobs · <code>batch_id</code>)</span>
-            <span id="batchCountBadge" class="micro-badge cyan">0 / 10 queued</span>
-          </div>
-          <div id="batchProgressWrap" class="upload-progress-wrap hidden" style="margin:0 0 8px;">
-            <div class="upload-progress-meta">
-              <span id="batchProgressLabel">0 / 0 Dispatched</span>
-              <span id="batchProgressPct">0%</span>
-            </div>
-            <div class="bar-track" style="margin:0;">
-              <div id="batchProgressBar" class="bar-fill"></div>
-            </div>
-          </div>
-          <div id="batchQueueList" class="batch-list">
-            <div class="metric-sub" style="white-space:normal;">
-              Queue up to 10 tracks, engines, or Sound Palettes and dispatch sequentially with a shared <code>batch_id</code> tag.
-            </div>
-          </div>
-          <div class="batch-actions">
-            <button type="button" class="btn btn-emerald" id="runBatchBtn" disabled>Run Batch Queue</button>
-            <button type="button" class="btn" id="clearBatchBtn" disabled>Clear Queue</button>
-          </div>
-        </div>
-      </section>
+              <div id="customLoraWrap" class="sub-box emerald">
+                <div class="sub-box-title">
+                  <span>Custom LoRA Adapter (<code>lora_adapter_name</code> · <code>lora_scale</code>)</span>
+                  <a
+                    id="trainLoraNotebookLink"
+                    href="https://github.com/boolybmc/Audio-swarm/blob/main/notebooks/train_ace_step_lora_kaggle.ipynb"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-emerald btn-sm"
+                  >Train Custom LoRA (Kaggle T4x2) ↗</a>
+                </div>
+                <input
+                  id="loraAdapterInput"
+                  type="text"
+                  list="loraAdapterList"
+                  placeholder="Optional — select or type cached LoRA adapter name from docs/model_cache_status.json"
+                />
+                <datalist id="loraAdapterList"></datalist>
+                <div class="field-label" style="margin-top:8px;">
+                  <span>LoRA Strength (<code>lora_scale</code>)</span>
+                  <span id="loraScaleVal" class="range-val">0.75</span>
+                </div>
+                <div class="range-row" style="margin-top:2px;">
+                  <span class="metric-sub" style="margin:0;">0.00</span>
+                  <input id="loraScaleSlider" type="range" min="0.00" max="1.00" step="0.05" value="0.75" />
+                  <span class="metric-sub" style="margin:0;">1.00</span>
+                </div>
+              </div>
 
-      <!-- RIGHT: Live Mission Control & Output -->
-      <aside class="stack" aria-label="Live Mission Control and Output">
-        <!-- 5-Stage Pipeline Stepper -->
-        <section class="panel">
-          <div class="panel-head">
-            <h2 class="panel-title">Live Mission Control</h2>
-            <span id="runStateBadge" class="micro-badge">Idle</span>
-          </div>
-          <div id="neuralRenderBadge" class="neural-badge-real hidden">
-            <span class="dot ok"></span>
-            <span id="neuralRenderBadgeText">REAL NEURAL RENDER</span>
-          </div>
-          <div id="dspFallbackAlertBanner" class="fallback-alert-banner hidden" role="alert">
-            <strong>WARNING: DSP FALLBACK (RUN WARMUP)</strong>
-            <div id="dspFallbackReasonText">Model weights were not cached in Modal /models_cache.</div>
-            <div style="margin-top:6px;">
-              <a
-                id="fallbackWarmupLink"
-                href="https://github.com/boolybmc/Audio-swarm/actions/workflows/warmup_modal_weights.yml"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="btn btn-cyan"
-                style="padding:4px 9px;font-size:0.73rem;"
-              >Open Warmup Modal Model Weights ↗</a>
-            </div>
-          </div>
-          <div class="stepper" id="pipelineStepper">
-            <div class="step-node" data-step="0"><span class="step-num">01</span>Ingest</div>
-            <div class="step-node" data-step="1"><span class="step-num">02</span>Compute</div>
-            <div class="step-node" data-step="2"><span class="step-num">03</span>Critic</div>
-            <div class="step-node" data-step="3"><span class="step-num">04</span>Master</div>
-            <div class="step-node" data-step="4"><span class="step-num">05</span>Drive</div>
-          </div>
-          <div class="poll-meta">
-            <span id="pollInfo">Waiting for repo telemetry...</span>
-            <a id="activeRunLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden">View Action ↗</a>
-          </div>
-        </section>
+              <div id="flowUrlFieldWrap" class="hidden">
+                <label class="field-label" for="flowUrlInput">
+                  <span>Optional Flow Music Source URL (<code>flow_music_source_url</code>)</span>
+                  <span class="micro-badge">Metadata</span>
+                </label>
+                <input id="flowUrlInput" type="url" placeholder="https://www.flowmusic.app/ShowSolar70/..." />
+              </div>
 
-        <!-- Free-Tier Telemetry Gauge & Model Cache Status -->
-        <section class="panel" id="freeTierTelemetryCard">
-          <div class="panel-head">
-            <h2 class="panel-title">Free-Tier Telemetry Gauge</h2>
-            <span id="mtdRunsBadge" class="micro-badge">0 runs MTD</span>
-          </div>
-          <div class="poll-meta" style="margin-bottom:4px;">
-            <span>Modal Free Credits</span>
-            <span id="modalCreditsText" style="color:#6ee7b7;">$0.00 / $28.00</span>
-          </div>
-          <div class="bar-track" style="margin:0 0 12px;">
-            <div id="modalCreditsBar" class="bar-fill"></div>
-          </div>
-          <div class="field-label" style="margin:0 0 4px;">
-            <span>Cached Neural Weights (<code>docs/model_cache_status.json</code>)</span>
-            <span id="cacheTotalGbBadge" class="micro-badge">0.0 GB</span>
-          </div>
-          <div id="modelCachePills" class="cache-pill-grid">
-            <span class="cache-pill uncached" data-cache-key="roformer">BS-RoFormer</span>
-            <span class="cache-pill uncached" data-cache-key="subroformer">SubRoformer 48k</span>
-            <span class="cache-pill uncached" data-cache-key="ace_step_xl_turbo">ACE-Step XL Turbo</span>
-            <span class="cache-pill uncached" data-cache-key="ace_music_v1_flash">ACE Flash</span>
-            <span class="cache-pill uncached" data-cache-key="mrt3">MRT3</span>
-          </div>
-          <div id="warmupCtaWrap" style="margin-bottom:10px;">
-            <a
-              id="warmupWorkflowBtn"
-              href="https://github.com/boolybmc/Audio-swarm/actions/workflows/warmup_modal_weights.yml"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="btn btn-cyan"
-              style="width:100%;font-size:0.78rem;padding:8px 10px;"
-            >Warmup Modal Model Weights (.github/workflows/warmup_modal_weights.yml) ↗</a>
-          </div>
-          <div id="stagingStorageGuard" class="storage-guard-box">
-            <strong>Staging Storage Guard:</strong> Backblaze B2 (3x average-storage daily egress free-tier rule)
-          </div>
-        </section>
+              <div id="tutorialUrlFieldWrap">
+                <label class="field-label" for="tutorialUrlInput">
+                  <span>Optional YouTube Tutorial Reference URL (<code>tutorial_youtube_url</code>)</span>
+                  <span class="micro-badge">Gemini Vision</span>
+                </label>
+                <input id="tutorialUrlInput" type="url" placeholder="https://www.youtube.com/watch?v=..." />
+              </div>
 
-        <!-- Studio Metrics Grid -->
-        <section class="panel">
-          <div class="panel-head">
-            <h2 class="panel-title">Studio Metrics (latest_status.json)</h2>
-            <span id="metricEngineBadge" class="micro-badge cyan">—</span>
-          </div>
-          <div class="metrics-grid">
-            <div class="metric-tile">
-              <div class="metric-k">BPM</div>
-              <div id="mBpm" class="metric-v">—</div>
-              <div id="mGenre" class="metric-sub">Genre: —</div>
+              <div class="toggle-list" style="margin-bottom:0;">
+                <label class="toggle-item">
+                  <input id="strictNeuralToggle" type="checkbox" checked />
+                  <span>
+                    <strong>Strict Neural Mode (<code>strict_neural</code>)</strong>
+                    <span class="toggle-hint">Fail loudly instead of silently falling back to DSP if model weights aren't warmed up.</span>
+                  </span>
+                </label>
+                <label class="toggle-item">
+                  <input id="autoHotcuesToggle" type="checkbox" checked />
+                  <span>
+                    <strong>Auto Serato Hotcues (Beat This!) (<code>auto_serato_hotcues</code>)</strong>
+                    <span class="toggle-hint">Snaps up to 5 DJ phrase hotcues (Intro, Drop 1, Breakdown, Drop 2, Outro) to 8/16-bar downbeats in Serato Markers2 tags.</span>
+                  </span>
+                </label>
+                <label class="toggle-item">
+                  <input id="privateToggle" type="checkbox" checked />
+                  <span>
+                    <strong>Private / Unreleased (<code>is_private_unreleased</code>)</strong>
+                    <span class="toggle-hint">When ON, skips external Gemini Gate 3 critic so unreleased tracks never leave your private cloud pipeline.</span>
+                  </span>
+                </label>
+              </div>
             </div>
-            <div class="metric-tile">
-              <div class="metric-k">Camelot Key</div>
-              <div id="mKey" class="metric-v">—</div>
-              <div id="mMusicalKey" class="metric-sub">—</div>
-            </div>
-            <div class="metric-tile">
-              <div class="metric-k">Swing</div>
-              <div id="mSwing" class="metric-v">—</div>
-              <div id="mFile" class="metric-sub">—</div>
-            </div>
-            <div class="metric-tile">
-              <div class="metric-k">Integrated LUFS</div>
-              <div id="mLufs" class="metric-v">—</div>
-              <div class="metric-sub">Club target -8.9</div>
-            </div>
-            <div class="metric-tile">
-              <div class="metric-k">True Peak dBTP</div>
-              <div id="mPeak" class="metric-v">—</div>
-              <div class="metric-sub">Ceiling &le; -1.00</div>
-            </div>
-            <div class="metric-tile">
-              <div class="metric-k">Sub Mono &lt;120Hz</div>
-              <div id="mSub" class="metric-v">—</div>
-              <div class="metric-sub">Gate &ge; 0.85</div>
-            </div>
-          </div>
-          <div class="synth-strip">
-            <span id="mSynthNote">Neural Synthesis: —</span>
-            <span id="mSynthStatusBadge" class="micro-badge">—</span>
-          </div>
-          <div id="hotcuesCardWrap" class="hidden" style="margin-top:10px;">
-            <div class="field-label" style="margin:0 0 4px;">
-              <span style="letter-spacing:0.06em;text-transform:uppercase;color:#a5f3fc;">SERATO HOTCUES</span>
-              <span id="hotcuesCountBadge" class="micro-badge cyan">0 cues</span>
-            </div>
-            <div id="hotcuesPillStrip" class="hotcue-strip"></div>
-          </div>
-          <div id="mFailureBox" class="feedback-note hidden" style="margin-top:10px;border-color:rgba(244,63,94,0.45);color:#fecdd3;"></div>
-        </section>
+          </details>
 
-        <!-- Sound Cluster Target Card (revealed when latest_status.json has sound_cluster) -->
-        <section id="soundClusterTargetCard" class="panel hidden" style="border-color:rgba(16,185,129,0.42);">
-          <div class="panel-head">
-            <h2 class="panel-title" style="color:#6ee7b7;">SOUND CLUSTER TARGET</h2>
-            <span id="scMatcheringBadge" class="micro-badge ok">Matchering 2.0</span>
-          </div>
-          <div class="cluster-compare-grid">
-            <div class="metric-tile">
-              <div class="metric-k">Target vs Out BPM</div>
-              <div id="scBpmCompare" class="metric-v" style="font-size:0.84rem;">—</div>
+          <!-- Progressive Disclosure Drawer 3: Batch Queue -->
+          <details class="rack-drawer" id="batchRackDrawer">
+            <summary>
+              <span class="rack-summary-left">
+                <span class="rack-chevron" aria-hidden="true">▸</span>
+                <span>Batch Queue (Up to 10 Cloud Jobs · <code>batch_id</code>)</span>
+              </span>
+              <span id="batchCountBadge" class="micro-badge cyan">0 / 10 queued</span>
+            </summary>
+            <div class="rack-drawer-body">
+              <div id="batchQueueCard" class="batch-card">
+                <div id="batchProgressWrap" class="upload-progress-wrap hidden" style="margin:0 0 8px;">
+                  <div class="upload-progress-meta">
+                    <span id="batchProgressLabel">0 / 0 Dispatched</span>
+                    <span id="batchProgressPct">0%</span>
+                  </div>
+                  <div class="bar-track" style="margin:0;">
+                    <div id="batchProgressBar" class="bar-fill"></div>
+                  </div>
+                </div>
+                <div id="batchQueueList" class="batch-list">
+                  <div class="metric-sub" style="white-space:normal;">
+                    Queue up to 10 tracks, engines, or Sound Palettes and dispatch sequentially with a shared <code>batch_id</code> tag.
+                  </div>
+                </div>
+                <div class="batch-actions">
+                  <button type="button" class="btn btn-emerald btn-sm" id="runBatchBtn" disabled>Run Batch Queue</button>
+                  <button type="button" class="btn btn-sm" id="clearBatchBtn" disabled>Clear Queue</button>
+                </div>
+              </div>
             </div>
-            <div class="metric-tile">
-              <div class="metric-k">Target vs Out Key</div>
-              <div id="scKeyCompare" class="metric-v" style="font-size:0.84rem;">—</div>
-            </div>
-            <div class="metric-tile">
-              <div class="metric-k">Target vs Out Swing</div>
-              <div id="scSwingCompare" class="metric-v" style="font-size:0.84rem;">—</div>
-            </div>
-          </div>
-          <div class="poll-meta" style="margin-bottom:4px;">
-            <span>Style Match Score</span>
-            <span id="scMatchPctText" style="color:#6ee7b7;">—</span>
-          </div>
-          <div class="bar-track" style="margin:0 0 8px;">
-            <div id="scMatchBarFill" class="bar-fill"></div>
-          </div>
-          <div id="scRefSummary" class="metric-sub" style="white-space:normal;">—</div>
-          <details class="blueprint-details">
-            <summary>Gemini Cluster Blueprint</summary>
-            <div id="scBlueprintBody" class="blueprint-body">—</div>
           </details>
         </section>
 
-        <!-- 3-Gate Critic Card -->
-        <section class="panel">
-          <div class="panel-head">
-            <h2 class="panel-title">Calibrated 3-Gate Critic</h2>
-            <span id="criticCompositeText" class="micro-badge ok">Composite: —</span>
-          </div>
-          <div class="bar-track">
-            <div id="criticBarFill" class="bar-fill"></div>
-          </div>
-          <div class="gate-row">
-            <div class="metric-tile">
-              <div class="metric-k">DSP Hard Pass</div>
-              <div id="cDspPass" class="metric-v">—</div>
+        <!-- RIGHT: Sticky Live Inspector (4 Focused Panels) -->
+        <aside class="stack studio-inspector" aria-label="Live Mission Control and Output">
+          <!-- 5-Stage Pipeline Stepper -->
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Live Mission Control</h2>
+              <span id="runStateBadge" class="micro-badge">Idle</span>
             </div>
-            <div class="metric-tile">
-              <div class="metric-k">CLAP2</div>
-              <div id="cClap2" class="metric-v">—</div>
+            <div id="neuralRenderBadge" class="neural-badge-real hidden">
+              <span class="dot ok"></span>
+              <span id="neuralRenderBadgeText">REAL NEURAL RENDER</span>
             </div>
-            <div class="metric-tile">
-              <div class="metric-k">Gemini 3.5</div>
-              <div id="cGemini" class="metric-v">—</div>
+            <div id="dspFallbackAlertBanner" class="fallback-alert-banner hidden" role="alert">
+              <strong>WARNING: DSP FALLBACK (RUN WARMUP)</strong>
+              <div id="dspFallbackReasonText">Model weights were not cached in Modal /models_cache.</div>
+              <div style="margin-top:8px;">
+                <a
+                  id="fallbackWarmupLink"
+                  href="https://github.com/boolybmc/Audio-swarm/actions/workflows/warmup_modal_weights.yml"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="btn btn-cyan btn-sm"
+                >Open Warmup Modal Model Weights ↗</a>
+              </div>
             </div>
-          </div>
-          <div id="criticFeedback" class="feedback-note">No critic feedback loaded yet.</div>
-        </section>
+            <div class="stepper" id="pipelineStepper">
+              <div class="step-node" data-step="0"><span class="step-num">01</span>Ingest</div>
+              <div class="step-node" data-step="1"><span class="step-num">02</span>Compute</div>
+              <div class="step-node" data-step="2"><span class="step-num">03</span>Critic</div>
+              <div class="step-node" data-step="3"><span class="step-num">04</span>Master</div>
+              <div class="step-node" data-step="4"><span class="step-num">05</span>Drive</div>
+            </div>
+            <div class="poll-meta">
+              <span id="pollInfo">Waiting for repo telemetry...</span>
+              <a id="activeRunLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden">View Action ↗</a>
+            </div>
+          </section>
 
-        <!-- One-Click Output Buttons -->
-        <section class="panel">
-          <div class="panel-head">
-            <h2 class="panel-title">Drive Deliverables</h2>
-            <span id="outputStatusBadge" class="micro-badge">—</span>
-          </div>
-          <div class="output-actions">
-            <a id="btnPlayMp3" class="btn btn-emerald hidden" href="#" target="_blank" rel="noopener noreferrer">Play MP3 in Drive ↗</a>
-            <a id="btnDownloadAiff" class="btn btn-cyan hidden" href="#" target="_blank" rel="noopener noreferrer">Download AIFF Master ↗</a>
-            <a id="btnDownloadMidi" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Download MIDI ↗</a>
-            <a id="btnDownloadStems" class="btn btn-emerald hidden" href="#" target="_blank" rel="noopener noreferrer">Download Separated Stems (ZIP) ↗</a>
-            <a id="btnDownloadVocals" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Download Vocals WAV ↗</a>
-            <a id="btnDownloadInst" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Download Clean Inst WAV ↗</a>
-          </div>
-          <div id="outputEmptyNote" class="metric-sub" style="margin-top:6px;">Connect your repo or complete a run to unlock Google Drive links.</div>
-        </section>
-
-        <!-- Morning A&R Digest & Producer Taste Memory (Pass 6) -->
-        <section class="panel" id="morningDigestCard" style="border-color:rgba(16,185,129,0.34);">
-          <div class="panel-head">
-            <h2 class="panel-title" style="color:#6ee7b7;">Morning A&amp;R Digest (autopilot_digest.json)</h2>
-            <span id="digestStatusBadge" class="micro-badge">Ready</span>
-          </div>
-          <div class="poll-meta" style="margin-bottom:6px;">
-            <span id="digestBudgetLine">Session: $0.00 / $1.50 · Threshold 8.5/10</span>
-            <span id="tasteCountBadge" class="micro-badge">0 Keep/Kill</span>
-          </div>
-          <div id="digestWinnersList" class="digest-list">
-            <div class="metric-sub" style="white-space:normal;">
-              No Autopilot Shortlist winners yet. Launch an Autopilot Session to auto-critique &amp; shortlist winning masters to <code>Audio-swarm/Shortlist</code>.
+          <!-- Studio Metrics Grid -->
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Studio Metrics (latest_status.json)</h2>
+              <span id="metricEngineBadge" class="micro-badge cyan">—</span>
             </div>
-          </div>
-          <div style="margin-top:10px;padding-top:9px;border-top:1px solid var(--border);">
-            <div class="field-label" style="margin:0 0 6px;">
-              <span>Rate Latest Studio Master → <code>docs/taste_memory.json</code></span>
+            <div class="metrics-grid">
+              <div class="metric-tile">
+                <div class="metric-k">BPM</div>
+                <div id="mBpm" class="metric-v">—</div>
+                <div id="mGenre" class="metric-sub">Genre: —</div>
+              </div>
+              <div class="metric-tile">
+                <div class="metric-k">Camelot Key</div>
+                <div id="mKey" class="metric-v">—</div>
+                <div id="mMusicalKey" class="metric-sub">—</div>
+              </div>
+              <div class="metric-tile">
+                <div class="metric-k">Swing</div>
+                <div id="mSwing" class="metric-v">—</div>
+                <div id="mFile" class="metric-sub">—</div>
+              </div>
+              <div class="metric-tile">
+                <div class="metric-k">Integrated LUFS</div>
+                <div id="mLufs" class="metric-v">—</div>
+                <div class="metric-sub">Club target -8.9</div>
+              </div>
+              <div class="metric-tile">
+                <div class="metric-k">True Peak dBTP</div>
+                <div id="mPeak" class="metric-v">—</div>
+                <div class="metric-sub">Ceiling &le; -1.00</div>
+              </div>
+              <div class="metric-tile">
+                <div class="metric-k">Sub Mono &lt;120Hz</div>
+                <div id="mSub" class="metric-v">—</div>
+                <div class="metric-sub">Gate &ge; 0.85</div>
+              </div>
+            </div>
+            <div class="synth-strip">
+              <span id="mSynthNote">Neural Synthesis: —</span>
+              <span id="mSynthStatusBadge" class="micro-badge">—</span>
+            </div>
+            <div id="hotcuesCardWrap" class="hidden" style="margin-top:10px;">
+              <div class="field-label" style="margin:0 0 4px;">
+                <span style="letter-spacing:0.06em;text-transform:uppercase;color:var(--cyan-text);">SERATO HOTCUES</span>
+                <span id="hotcuesCountBadge" class="micro-badge cyan">0 cues</span>
+              </div>
+              <div id="hotcuesPillStrip" class="hotcue-strip"></div>
+            </div>
+            <div id="mFailureBox" class="feedback-note hidden" style="margin-top:10px;border-color:var(--rose-border);color:var(--rose-text);"></div>
+          </section>
+
+          <!-- Sound Cluster Target Card -->
+          <section id="soundClusterTargetCard" class="panel hidden">
+            <div class="panel-head">
+              <h2 class="panel-title" style="color:var(--emerald-text);">SOUND CLUSTER TARGET</h2>
+              <span id="scMatcheringBadge" class="micro-badge ok">Matchering 2.0</span>
+            </div>
+            <div class="cluster-compare-grid">
+              <div class="metric-tile">
+                <div class="metric-k">Target vs Out BPM</div>
+                <div id="scBpmCompare" class="metric-v" style="font-size:0.84rem;">—</div>
+              </div>
+              <div class="metric-tile">
+                <div class="metric-k">Target vs Out Key</div>
+                <div id="scKeyCompare" class="metric-v" style="font-size:0.84rem;">—</div>
+              </div>
+              <div class="metric-tile">
+                <div class="metric-k">Target vs Out Swing</div>
+                <div id="scSwingCompare" class="metric-v" style="font-size:0.84rem;">—</div>
+              </div>
+            </div>
+            <div class="poll-meta" style="margin-bottom:4px;">
+              <span>Style Match Score</span>
+              <span id="scMatchPctText" style="color:var(--emerald-text);">—</span>
+            </div>
+            <div class="bar-track" style="margin:0 0 8px;">
+              <div id="scMatchBarFill" class="bar-fill"></div>
+            </div>
+            <div id="scRefSummary" class="metric-sub" style="white-space:normal;">—</div>
+            <details class="blueprint-details">
+              <summary>Gemini Cluster Blueprint</summary>
+              <div id="scBlueprintBody" class="blueprint-body">—</div>
+            </details>
+          </section>
+
+          <!-- 3-Gate Critic Card -->
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Calibrated 3-Gate Critic</h2>
+              <span id="criticCompositeText" class="micro-badge ok">Composite: —</span>
+            </div>
+            <div class="bar-track">
+              <div id="criticBarFill" class="bar-fill"></div>
+            </div>
+            <div class="gate-row">
+              <div class="metric-tile">
+                <div class="metric-k">DSP Hard Pass</div>
+                <div id="cDspPass" class="metric-v">—</div>
+              </div>
+              <div class="metric-tile">
+                <div class="metric-k">CLAP2</div>
+                <div id="cClap2" class="metric-v">—</div>
+              </div>
+              <div class="metric-tile">
+                <div class="metric-k">Gemini 3.5</div>
+                <div id="cGemini" class="metric-v">—</div>
+              </div>
+            </div>
+            <div id="criticFeedback" class="feedback-note">No critic feedback loaded yet.</div>
+          </section>
+
+          <!-- Drive Deliverables -->
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Drive Deliverables</h2>
+              <span id="outputStatusBadge" class="micro-badge">—</span>
+            </div>
+            <div class="output-actions">
+              <a id="btnPlayMp3" class="btn btn-emerald hidden" href="#" target="_blank" rel="noopener noreferrer">Play MP3 in Drive ↗</a>
+              <a id="btnDownloadAiff" class="btn btn-cyan hidden" href="#" target="_blank" rel="noopener noreferrer">Download AIFF Master ↗</a>
+              <a id="btnDownloadMidi" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Download MIDI ↗</a>
+              <a id="btnDownloadStems" class="btn btn-emerald hidden" href="#" target="_blank" rel="noopener noreferrer">Download Separated Stems (ZIP) ↗</a>
+              <a id="btnDownloadVocals" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Download Vocals WAV ↗</a>
+              <a id="btnDownloadInst" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Download Clean Inst WAV ↗</a>
+            </div>
+            <div id="outputEmptyNote" class="metric-sub" style="margin-top:6px;">Connect your repo or complete a run to unlock Google Drive links.</div>
+          </section>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         PAGE 3: AUTOPILOT & A&R DIGEST (#autopilot)
+         ==================================================================== -->
+    <section id="page-autopilot" class="page-view" data-page="autopilot" hidden aria-labelledby="autopilotHeading">
+      <div class="page-header">
+        <div class="page-title-group">
+          <span class="page-kicker">02 · Bounded Producer Loop</span>
+          <h1 id="autopilotHeading" class="page-title" tabindex="-1">Autopilot Producer &amp; A&amp;R Digest</h1>
+          <p class="page-subtitle">Run Generate → Listen → Critique → Mutate loops with hard USD circuit breakers, auto-shortlist winning masters, and log Keep/Kill producer feedback.</p>
+        </div>
+        <div class="header-actions">
+          <span id="digestStatusBadge" class="micro-badge ok">Ready</span>
+          <a href="#studio" data-route="studio" class="btn btn-ghost btn-sm">Configure Engine in Studio →</a>
+        </div>
+      </div>
+
+      <div class="autopilot-layout">
+        <!-- LEFT: Session Launcher + Producer Taste Feedback -->
+        <div class="stack">
+          <section class="panel" aria-label="Autopilot Session Launcher">
+            <div id="autopilotControlsBox">
+              <div class="panel-head">
+                <h2 class="panel-title">Bounded Autopilot Producer Loop</h2>
+                <span class="micro-badge ok">Shortlist Auto-Upload</span>
+              </div>
+              <div class="poll-meta" style="margin-bottom:12px;">
+                <span id="autopilotContextSummary">Genre: UK Garage · Engine: ace_music_v1_flash</span>
+                <span class="micro-badge cyan">audio-swarm-autopilot</span>
+              </div>
+
+              <label class="field-label" for="autopilotTrackInput" style="margin-top:0;">
+                <span>Source Track in <code>Audio-swarm/Input</code></span>
+                <button type="button" class="btn btn-sm" id="autopilotPickDriveBtn">Pick from Drive</button>
+              </label>
+              <input
+                id="autopilotTrackInput"
+                type="text"
+                placeholder="e.g. my_demo.wav (synced with Studio source track)"
+              />
+
+              <div class="autopilot-grid" style="margin-top:14px;">
+                <div>
+                  <label class="field-label" for="autopilotTargetTracksInput" style="margin-top:0;">
+                    <span>Target Tracks (1–3)</span>
+                  </label>
+                  <input id="autopilotTargetTracksInput" type="number" min="1" max="3" step="1" value="2" />
+                </div>
+                <div>
+                  <label class="field-label" for="autopilotMaxAttemptsInput" style="margin-top:0;">
+                    <span>Max Attempts / Track (1–5)</span>
+                  </label>
+                  <input id="autopilotMaxAttemptsInput" type="number" min="1" max="5" step="1" value="4" />
+                </div>
+                <div>
+                  <label class="field-label" for="autopilotPassScoreInput" style="margin-top:0;">
+                    <span>Harsh Critic Pass Score (0–10)</span>
+                  </label>
+                  <input id="autopilotPassScoreInput" type="number" min="5.0" max="10.0" step="0.1" value="8.5" />
+                </div>
+                <div>
+                  <label class="field-label" for="autopilotBudgetCapInput" style="margin-top:0;">
+                    <span>Session Budget Cap (USD)</span>
+                  </label>
+                  <input id="autopilotBudgetCapInput" type="number" min="0.25" max="5.00" step="0.25" value="1.50" />
+                </div>
+              </div>
+
+              <label class="field-label" for="autopilotPromptInput">
+                <span>Creative Direction (synced with Studio)</span>
+                <span class="micro-badge">Optional</span>
+              </label>
+              <textarea
+                id="autopilotPromptInput"
+                placeholder="Describe target groove, bass weight, vocal energy, and club feel..."
+              ></textarea>
+
+              <label class="toggle-item" style="margin-top:12px;">
+                <input id="autopilotRightsToggle" type="checkbox" />
+                <span>
+                  <strong>Rights Attestation Confirmed</strong>
+                  <span class="toggle-hint">Required before launch (synced with Studio Workbench).</span>
+                </span>
+              </label>
+
+              <div class="metric-sub" style="white-space:normal;margin-top:10px;">
+                Runs <code>.github/workflows/autopilot_session.yml</code> (<code>audio-swarm-autopilot</code>), halts on Attempt 1 if <code>strict_neural=True</code> hits a DSP fallback, stops at Session Cap or Modal $28.00/mo cap, uploads winning AIFF + MP3 masters to <code>Audio-swarm/Shortlist</code>, and writes <code>docs/autopilot_digest.json</code>.
+              </div>
+              <div style="margin-top:14px;">
+                <button type="button" class="btn btn-cta" id="launchAutopilotBtn">Launch Autopilot Session</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Rate Latest Studio Master -->
+          <section class="panel" aria-label="Rate Latest Studio Master">
+            <div class="panel-head">
+              <h2 class="panel-title">Rate Latest Studio Master</h2>
               <span class="micro-badge cyan">audio-swarm-taste-feedback</span>
+            </div>
+            <div class="metric-sub" style="white-space:normal;margin-bottom:10px;">
+              Record 👍 Keep / 👎 Kill ratings to <code>docs/taste_memory.json</code> &amp; Neon Postgres so future Autopilot critic loops adapt to your taste.
             </div>
             <input
               id="tasteQuickNoteInput"
               type="text"
               placeholder="Optional producer note (e.g. tight 2-step pocket, clean sub, vocal crisp)"
-              style="margin-bottom:7px;padding:7px 10px;font-size:0.78rem;"
+              style="margin-bottom:10px;"
             />
             <div class="taste-btn-row">
               <button type="button" class="btn btn-keep" id="quickKeepBtn">👍 Keep Latest Master</button>
               <button type="button" class="btn btn-kill" id="quickKillBtn">👎 Kill Latest Master</button>
             </div>
-            <div id="tasteMemoryList" class="digest-list" style="margin-top:8px;">
+          </section>
+        </div>
+
+        <!-- RIGHT: Morning A&R Digest + Producer Taste Memory -->
+        <div class="stack">
+          <section class="panel" id="morningDigestCard">
+            <div class="panel-head">
+              <h2 class="panel-title">Morning A&amp;R Digest (autopilot_digest.json)</h2>
+              <span id="tasteCountBadge" class="micro-badge">0 Keep/Kill</span>
+            </div>
+            <div class="poll-meta" style="margin-bottom:10px;">
+              <span id="digestBudgetLine">Session: $0.00 / $1.50 · Threshold 8.5/10</span>
+            </div>
+            <div id="digestWinnersList" class="digest-list">
+              <div class="metric-sub" style="white-space:normal;">
+                No Autopilot Shortlist winners yet. Launch an Autopilot Session to auto-critique &amp; shortlist winning masters to <code>Audio-swarm/Shortlist</code>.
+              </div>
+            </div>
+          </section>
+
+          <section class="panel" aria-label="Producer Taste Memory">
+            <div class="panel-head">
+              <h2 class="panel-title">Producer Taste Memory (docs/taste_memory.json)</h2>
+              <span class="micro-badge">Latest 50</span>
+            </div>
+            <div id="tasteMemoryList" class="digest-list">
               <div class="metric-sub">No producer Keep/Kill memory recorded yet.</div>
             </div>
-          </div>
-        </section>
-
-        <!-- Recent Jobs List (run_history.json) -->
-        <section class="panel">
-          <div class="panel-head">
-            <h2 class="panel-title">Recent Jobs (run_history.json)</h2>
-            <span id="historyCountBadge" class="micro-badge">0 runs</span>
-          </div>
-          <div id="historyList" class="history-list">
-            <div class="metric-sub">No recent runs loaded yet.</div>
-          </div>
-        </section>
-
-        <!-- Collapsible Raw Logs Drawer -->
-        <details class="raw-logs" id="rawLogsDrawer">
-          <summary>
-            <span>Raw Logs (SUMMARY.md / BUILD_LOG.md)</span>
-            <span class="micro-badge">Debug</span>
-          </summary>
-          <div class="chip-row" style="margin-top:10px;">
-            <button type="button" class="btn" id="loadSummaryBtn">Read SUMMARY.md</button>
-            <button type="button" class="btn" id="loadBuildLogBtn">Read BUILD_LOG.md</button>
-            <button type="button" class="btn" id="loadRawRunsBtn">Workflow Runs</button>
-          </div>
-          <pre id="rawLogOutput" class="raw-pre">Select a raw log above to fetch directly from GitHub.</pre>
-        </details>
-      </aside>
-    </main>
-
-    <!-- FULL-WIDTH: Silent Radar & Research Panel (5-Minute Edge Radar + SSE Gemini 4 Neon Chat) -->
-    <section id="silentRadarPanel" class="radar-panel" aria-label="Silent Radar and Research Panel">
-      <div class="panel-head" style="flex-wrap:wrap;">
-        <div style="display:flex;align-items:center;flex-wrap:wrap;gap:10px;">
-          <h2 class="panel-title" style="color:#67e8f9;">Silent Radar &amp; Research (5-Min Cloudflare D1 Edge)</h2>
-          <span id="radarStatusBadge" class="micro-badge cyan">Baseline Preview · Configure Worker in Settings</span>
-          <span id="radarBudgetBadge" class="micro-badge ok">Flex Budget: $0.00 / $2.00/day</span>
-        </div>
-        <div class="header-actions">
-          <span id="radarRefreshInfo" class="micro-badge">Auto-refresh 5m</span>
-          <button type="button" class="btn btn-cyan" id="refreshRadarBtn">Refresh Radar</button>
+          </section>
         </div>
       </div>
+    </section>
 
-      <!-- 7-Category Filter Chips -->
-      <div class="chip-row" id="radarCategoryChips" role="group" aria-label="Radar Category Filter">
-        <button type="button" class="chip active" data-radar-cat="ALL">All 7 Categories</button>
-        <button type="button" class="chip" data-radar-cat="Full-Song Gen">Full-Song Gen</button>
-        <button type="button" class="chip" data-radar-cat="Stem Sep">Stem Sep</button>
-        <button type="button" class="chip" data-radar-cat="Live / Layer">Live / Layer</button>
-        <button type="button" class="chip" data-radar-cat="Inpaint / Edit">Inpaint / Edit</button>
-        <button type="button" class="chip" data-radar-cat="Mix / Master">Mix / Master</button>
-        <button type="button" class="chip" data-radar-cat="MIR / Critic">MIR / Critic</button>
-        <button type="button" class="chip" data-radar-cat="Symbolic / MIDI">Symbolic / MIDI</button>
-      </div>
-
-      <div class="radar-split">
-        <!-- LEFT: Responsive 7-Category Leaderboard + 5-Min Diff Ledger -->
-        <div class="stack" style="gap:14px;">
-          <div tabindex="0" role="region" aria-labelledby="radarLeaderboardCaption" class="radar-table-wrap">
-            <table class="radar-table">
-              <caption id="radarLeaderboardCaption">
-                Live 7-Category Audio AI Leaderboard (Composite = 0.40 Q + 0.25 L4 + 0.20 Lic + 0.15 Vel · D1 Hot Read · 0 Neon Wakeups)
-              </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Model</th>
-                  <th scope="col">Category</th>
-                  <th scope="col">Rank</th>
-                  <th scope="col">Composite</th>
-                  <th scope="col">Status / License</th>
-                  <th scope="col">L4 / SR</th>
-                  <th scope="col">Action</th>
-                </tr>
-              </thead>
-              <tbody id="radarLeaderboardBody"></tbody>
-            </table>
+    <!-- ====================================================================
+         PAGE 4: SILENT RADAR & RESEARCH (#radar)
+         ==================================================================== -->
+    <section id="page-radar" class="page-view" data-page="radar" hidden aria-labelledby="radarHeading">
+      <div id="silentRadarPanel" class="radar-panel" aria-label="Silent Radar and Research Panel">
+        <div class="page-header" style="margin-bottom:0;">
+          <div class="page-title-group">
+            <span class="page-kicker">03 · 5-Min Cloudflare D1 Edge</span>
+            <h1 id="radarHeading" class="page-title" tabindex="-1">Silent Radar &amp; Research</h1>
+            <p class="page-subtitle">Tracks silent Hugging Face checkpoints, GitHub releases, arXiv papers, and MVSEP benchmarks every 5 minutes with zero Neon wakeups on reads.</p>
           </div>
-
-          <div class="sub-box" style="margin-top:0;">
-            <div class="sub-box-title">
-              <span>Auto-Refreshing 5-Min Diff Ledger (<code>GET /api/radar/diffs</code>)</span>
-              <span id="radarDiffCountBadge" class="micro-badge cyan">0 events</span>
-            </div>
-            <div id="radarDiffList" class="radar-diff-list">
-              <div class="metric-sub">No 5-minute diff events yet. Connect your Radar Worker URL in Settings for live cron diffs.</div>
-            </div>
+          <div class="header-actions">
+            <span id="radarStatusBadge" class="micro-badge cyan">Baseline Preview · Configure Worker in Settings</span>
+            <span id="radarBudgetBadge" class="micro-badge ok">Flex Budget: $0.00 / $2.00/day</span>
+            <span id="radarRefreshInfo" class="micro-badge">Auto-refresh 5m</span>
+            <button type="button" class="btn btn-cyan btn-sm" id="refreshRadarBtn">Refresh Radar</button>
           </div>
         </div>
 
-        <!-- RIGHT: Paste-URL-to-Audit + SSE Research Chat (High vs Extra High) -->
-        <div class="stack" style="gap:14px;">
-          <div class="sub-box emerald" style="margin-top:0;">
-            <div class="sub-box-title">
-              <span>Paste-URL-to-Audit (<code>POST /api/radar/dive</code> · Gemini 4 Neon Flex xhigh)</span>
-              <span class="micro-badge ok">JWT Auth</span>
-            </div>
-            <div class="metric-sub" style="white-space:normal;">
-              Paste a Hugging Face model, GitHub repo, arXiv paper, or X link to trigger a durable Cloudflare Workflow audit (direct <code>reddit.com</code> URLs blocked).
-            </div>
-            <div class="radar-audit-row">
-              <input
-                id="radarAuditUrlInput"
-                type="text"
-                placeholder="https://huggingface.co/archimickey/SubRoformer or org/repo"
-              />
-              <button type="button" class="btn btn-emerald" id="radarAuditBtn">Audit URL</button>
-            </div>
-            <div id="radarAuditStatus" class="metric-sub" style="margin-top:6px;"></div>
+        <!-- 7-Category Filter Chips -->
+        <div class="chip-row" id="radarCategoryChips" role="group" aria-label="Radar Category Filter">
+          <button type="button" class="chip active" data-radar-cat="ALL">All 7 Categories</button>
+          <button type="button" class="chip" data-radar-cat="Full-Song Gen">Full-Song Gen</button>
+          <button type="button" class="chip" data-radar-cat="Stem Sep">Stem Sep</button>
+          <button type="button" class="chip" data-radar-cat="Live / Layer">Live / Layer</button>
+          <button type="button" class="chip" data-radar-cat="Inpaint / Edit">Inpaint / Edit</button>
+          <button type="button" class="chip" data-radar-cat="Mix / Master">Mix / Master</button>
+          <button type="button" class="chip" data-radar-cat="MIR / Critic">MIR / Critic</button>
+          <button type="button" class="chip" data-radar-cat="Symbolic / MIDI">Symbolic / MIDI</button>
+        </div>
+
+        <!-- Full-Width Responsive 7-Category Leaderboard Table -->
+        <div tabindex="0" role="region" aria-labelledby="radarLeaderboardCaption" class="radar-table-wrap">
+          <table class="radar-table">
+            <caption id="radarLeaderboardCaption">
+              Live 7-Category Audio AI Leaderboard (Composite = 0.40 Q + 0.25 L4 + 0.20 Lic + 0.15 Vel · D1 Hot Read · 0 Neon Wakeups)
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Model</th>
+                <th scope="col">Category</th>
+                <th scope="col">Rank</th>
+                <th scope="col">Composite</th>
+                <th scope="col">Status / License</th>
+                <th scope="col">L4 / SR</th>
+                <th scope="col">Action</th>
+              </tr>
+            </thead>
+            <tbody id="radarLeaderboardBody"></tbody>
+          </table>
+        </div>
+
+        <!-- 2-Column Research Split: Diff Ledger + Paste Audit | Tall SSE Research Chat -->
+        <div class="radar-split">
+          <div class="stack">
+            <section class="panel">
+              <div class="panel-head">
+                <h2 class="panel-title">5-Min Diff Ledger (<code>GET /api/radar/diffs</code>)</h2>
+                <span id="radarDiffCountBadge" class="micro-badge cyan">0 events</span>
+              </div>
+              <div id="radarDiffList" class="radar-diff-list">
+                <div class="metric-sub">No 5-minute diff events yet. Connect your Radar Worker URL in Settings for live cron diffs.</div>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-head">
+                <h2 class="panel-title">Paste-URL-to-Audit (<code>POST /api/radar/dive</code>)</h2>
+                <span class="micro-badge ok">JWT Auth · Flex xhigh</span>
+              </div>
+              <div class="metric-sub" style="white-space:normal;">
+                Paste a Hugging Face model, GitHub repo, arXiv paper, or X link to trigger a durable Cloudflare Workflow audit (direct <code>reddit.com</code> URLs blocked).
+              </div>
+              <div class="radar-audit-row">
+                <input
+                  id="radarAuditUrlInput"
+                  type="text"
+                  placeholder="https://huggingface.co/archimickey/SubRoformer or org/repo"
+                />
+                <button type="button" class="btn btn-emerald" id="radarAuditBtn">Audit URL</button>
+              </div>
+              <div id="radarAuditStatus" class="metric-sub" style="margin-top:8px;"></div>
+            </section>
           </div>
 
-          <div class="sub-box" style="margin-top:0;">
-            <div class="sub-box-title">
-              <span>SSE Research Chat (<code>POST /api/radar/chat/stream</code>)</span>
-              <div class="chip-row" style="gap:5px;">
-                <button type="button" class="chip active" id="radarModeHighBtn" data-chat-mode="high" style="padding:3px 9px;font-size:0.72rem;">High</button>
-                <button type="button" class="chip" id="radarModeXhighBtn" data-chat-mode="xhigh" style="padding:3px 9px;font-size:0.72rem;">Extra High</button>
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">SSE Research Chat (<code>POST /api/radar/chat/stream</code>)</h2>
+              <div class="chip-row" style="gap:6px;">
+                <button type="button" class="chip active" id="radarModeHighBtn" data-chat-mode="high" style="padding:4px 10px;font-size:0.74rem;">High</button>
+                <button type="button" class="chip" id="radarModeXhighBtn" data-chat-mode="xhigh" style="padding:4px 10px;font-size:0.74rem;">Extra High</button>
               </div>
             </div>
             <div id="radarChatLog" class="radar-chat-log" aria-live="polite">
-              <div class="radar-chat-msg assistant">
-                Ready for Audio-swarm research queries. Choose <strong>High</strong> for interactive Gemini 4 Neon SSE streaming (with Neon <code>previous_interaction_id</code> continuity) or <strong>Extra High</strong> to launch a background Flex Workflow audit.
-              </div>
+              <div class="radar-chat-msg assistant">Ready for Audio-swarm research queries. Choose <strong>High</strong> for interactive Gemini SSE streaming (with Neon <code>previous_interaction_id</code> continuity) or <strong>Extra High</strong> to launch a background Flex Workflow audit.</div>
             </div>
             <div class="radar-audit-row">
               <input
@@ -2483,36 +1239,244 @@
               />
               <button type="button" class="btn btn-cyan" id="radarChatSendBtn">Stream</button>
             </div>
-          </div>
+          </section>
         </div>
       </div>
     </section>
-  </div>
 
-  <!-- Strudel Sketchpad Modal -->
-  <div id="strudelModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="strudelModalTitle">
-    <div class="modal-box">
-      <div class="panel-head">
-        <h2 id="strudelModalTitle" class="panel-title" style="color:#fff;">Strudel Sketchpad — Starter Club Patterns</h2>
+    <!-- ====================================================================
+         PAGE 5: ACTIVITY, CLOUD QUOTA & LOGS (#activity)
+         ==================================================================== -->
+    <section id="page-activity" class="page-view" data-page="activity" hidden aria-labelledby="activityHeading">
+      <div class="page-header">
+        <div class="page-title-group">
+          <span class="page-kicker">04 · Cloud Ops &amp; Diagnostics</span>
+          <h1 id="activityHeading" class="page-title" tabindex="-1">Activity, Cloud Quota &amp; Logs</h1>
+          <p class="page-subtitle">Track Modal free-tier GPU credits, warmed Volume v2 checkpoints, recent render history, and live repository diagnostics.</p>
+        </div>
         <div class="header-actions">
-          <a href="https://strudel.cc/" target="_blank" rel="noopener noreferrer" class="btn btn-cyan">Open strudel.cc ↗</a>
-          <button type="button" class="btn" id="closeStrudelBtn">Close</button>
+          <button type="button" class="btn btn-cyan btn-sm" id="refreshBtn">Sync Telemetry</button>
         </div>
       </div>
+
+      <div class="activity-layout">
+        <!-- LEFT: Recent Jobs + Raw Logs -->
+        <div class="stack">
+          <section class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Recent Jobs (run_history.json)</h2>
+              <span id="historyCountBadge" class="micro-badge">0 runs</span>
+            </div>
+            <div id="historyList" class="history-list">
+              <div class="metric-sub">No recent runs loaded yet.</div>
+            </div>
+          </section>
+
+          <details class="raw-logs" id="rawLogsDrawer" open>
+            <summary>
+              <span>Raw Logs (SUMMARY.md / BUILD_LOG.md)</span>
+              <span class="micro-badge">Debug</span>
+            </summary>
+            <div class="chip-row" style="margin-top:12px;">
+              <button type="button" class="btn btn-sm" id="loadSummaryBtn">Read SUMMARY.md</button>
+              <button type="button" class="btn btn-sm" id="loadBuildLogBtn">Read BUILD_LOG.md</button>
+              <button type="button" class="btn btn-sm" id="loadRawRunsBtn">Workflow Runs</button>
+            </div>
+            <pre id="rawLogOutput" class="raw-pre">Select a raw log above to fetch directly from GitHub.</pre>
+          </details>
+        </div>
+
+        <!-- RIGHT: Free-Tier Telemetry Gauge & Cached Models -->
+        <div class="stack">
+          <section class="panel" id="freeTierTelemetryCard">
+            <div class="panel-head">
+              <h2 class="panel-title">Free-Tier Telemetry Gauge</h2>
+              <span id="mtdRunsBadge" class="micro-badge">0 runs MTD</span>
+            </div>
+            <div class="poll-meta" style="margin-bottom:4px;">
+              <span>Modal Free Credits</span>
+              <span id="modalCreditsText" style="color:var(--emerald-text);">$0.00 / $28.00</span>
+            </div>
+            <div class="bar-track" style="margin:0 0 14px;">
+              <div id="modalCreditsBar" class="bar-fill"></div>
+            </div>
+            <div class="field-label" style="margin:0 0 4px;">
+              <span>Cached Neural Weights (<code>docs/model_cache_status.json</code>)</span>
+              <span id="cacheTotalGbBadge" class="micro-badge">0.0 GB</span>
+            </div>
+            <div id="modelCachePills" class="cache-pill-grid">
+              <span class="cache-pill uncached" data-cache-key="roformer">BS-RoFormer</span>
+              <span class="cache-pill uncached" data-cache-key="subroformer">SubRoformer 48k</span>
+              <span class="cache-pill uncached" data-cache-key="ace_step_xl_turbo">ACE-Step XL Turbo</span>
+              <span class="cache-pill uncached" data-cache-key="ace_music_v1_flash">ACE Flash</span>
+              <span class="cache-pill uncached" data-cache-key="mrt3">MRT3</span>
+              <span class="cache-pill uncached" data-cache-key="sheetsage2">SheetSage2</span>
+            </div>
+            <div id="warmupCtaWrap" style="margin-bottom:12px;">
+              <a
+                id="warmupWorkflowBtn"
+                href="https://github.com/boolybmc/Audio-swarm/actions/workflows/warmup_modal_weights.yml"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn-cyan btn-sm"
+                style="width:100%;"
+              >Warmup Modal Model Weights (.github/workflows/warmup_modal_weights.yml) ↗</a>
+            </div>
+            <div id="stagingStorageGuard" class="storage-guard-box">
+              <strong>Staging Storage Guard:</strong> Backblaze B2 (3x average-storage daily egress free-tier rule)
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         PAGE 6: SETTINGS & CONNECTIONS (#settings)
+         ==================================================================== -->
+    <section id="page-settings" class="page-view" data-page="settings" hidden aria-labelledby="settingsHeading">
+      <div class="page-header">
+        <div class="page-title-group">
+          <span class="page-kicker">05 · Browser-Only Credentials</span>
+          <h1 id="settingsHeading" class="page-title" tabindex="-1">Connections &amp; Studio Settings</h1>
+          <p class="page-subtitle">All tokens and IDs stay strictly inside this browser's <code>localStorage</code> and are never committed to Git or transmitted to third-party servers.</p>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="btn btn-emerald" id="saveCredsBtn">Save Connection</button>
+          <button type="button" class="btn btn-ghost" id="clearCredsBtn">Clear Saved Credentials</button>
+        </div>
+      </div>
+
+      <section id="settingsDrawer" aria-label="GitHub Repo, Google Drive and Radar Connection Settings">
+        <div class="settings-grid">
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">GitHub Actions Orchestrator</h2>
+              <span class="micro-badge">localStorage only</span>
+            </div>
+            <label class="field-label" for="repoInput" style="margin-top:0;">
+              <span>GitHub Repo (owner/repo)</span>
+            </label>
+            <input id="repoInput" type="text" placeholder="boolybmc/Audio-swarm" />
+
+            <label class="field-label" for="patInput">
+              <span>Fine-Grained PAT (Contents: Read + Actions: Write)</span>
+              <span class="micro-badge">Required for dispatch</span>
+            </label>
+            <input id="patInput" type="password" placeholder="Paste fine-grained token" autocomplete="off" />
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Google Drive BYOS</h2>
+              <span class="micro-badge ok">Drive API v3</span>
+            </div>
+            <label class="field-label" for="gdriveClientIdInput" style="margin-top:0;">
+              <span>Google OAuth Client ID (Browser GIS — no secret needed)</span>
+            </label>
+            <input
+              id="gdriveClientIdInput"
+              type="text"
+              placeholder="1234567890-abc.apps.googleusercontent.com"
+              autocomplete="off"
+            />
+            <div class="metric-sub" style="white-space:normal;margin-top:10px;">
+              Make sure <code>https://boolyaudio.com</code> is added under <strong>Authorized JavaScript origins</strong> in Google Cloud Console before clicking Connect Google Drive.
+            </div>
+            <div style="margin-top:12px;">
+              <button type="button" class="btn btn-emerald btn-sm" id="settingsConnectDriveBtn">Connect Google Drive Now</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Silent Radar Edge (Cloudflare Worker)</h2>
+              <span class="micro-badge cyan">D1 Hot Cache</span>
+            </div>
+            <label class="field-label" for="radarUrlInput" style="margin-top:0;">
+              <span>Silent Radar Worker URL</span>
+            </label>
+            <input
+              id="radarUrlInput"
+              type="url"
+              placeholder="https://radar.boolyaudio.com"
+              autocomplete="off"
+            />
+            <label class="field-label" for="radarPassInput">
+              <span>Radar Passphrase (PBKDF2 → 7-Day JWT)</span>
+              <span class="micro-badge">localStorage only</span>
+            </label>
+            <input
+              id="radarPassInput"
+              type="password"
+              placeholder="Enter Radar passphrase"
+              autocomplete="off"
+            />
+            <div style="margin-top:12px;">
+              <button type="button" class="btn btn-cyan btn-sm" id="connectRadarBtn">Connect Radar</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2 class="panel-title">Companion Apps &amp; Legal</h2>
+              <span class="micro-badge">boolyaudio.com</span>
+            </div>
+            <p class="metric-sub" style="white-space:normal;margin:0 0 14px;">
+              Standalone static apps and public OAuth legal documents hosted on your custom domain.
+            </p>
+            <div class="header-actions">
+              <a href="./live/" target="_blank" rel="noopener" class="btn btn-emerald btn-sm">Live Jam Studio ↗</a>
+              <a href="./privacy.html" class="btn btn-ghost btn-sm">Privacy Policy</a>
+              <a href="./terms.html" class="btn btn-ghost btn-sm">Terms of Service</a>
+              <a href="https://github.com/boolybmc/Audio-swarm" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">GitHub Repo ↗</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <!-- Global Footer -->
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span><strong>BOOLY AUDIO</strong> · $0/Month Cloud Neural Audio &amp; DJ-Prep Platform</span>
+      <div class="footer-links">
+        <a href="#home" data-route="home">Overview</a>
+        <a href="#studio" data-route="studio">Studio</a>
+        <a href="#autopilot" data-route="autopilot">Autopilot</a>
+        <a href="#radar" data-route="radar">Radar</a>
+        <a href="#activity" data-route="activity">Activity</a>
+        <a href="./live/" target="_blank" rel="noopener">Live Jam ↗</a>
+        <a href="./privacy.html">Privacy</a>
+        <a href="./terms.html">Terms</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Native Modal Dialog: Strudel Sketchpad -->
+  <dialog id="strudelModal" class="studio-dialog" closedby="any" aria-labelledby="strudelModalTitle">
+    <div class="dialog-head">
+      <h1 id="strudelModalTitle" class="dialog-title">Strudel Sketchpad — Starter Club Patterns</h1>
+      <div class="header-actions">
+        <a href="https://strudel.cc/" target="_blank" rel="noopener noreferrer" class="btn btn-cyan btn-sm">Open strudel.cc ↗</a>
+        <button type="button" class="btn btn-sm" id="closeStrudelBtn">Close</button>
+      </div>
+    </div>
+    <div class="dialog-body">
       <div id="strudelPatternsContainer"></div>
     </div>
-  </div>
+  </dialog>
 
-  <!-- Google Drive Audio Browser Modal -->
-  <div id="driveBrowserModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="driveModalTitle">
-    <div class="modal-box">
-      <div class="panel-head">
-        <h2 id="driveModalTitle" class="panel-title" style="color:#fff;">Google Drive Audio Browser</h2>
-        <div class="header-actions">
-          <button type="button" class="btn btn-emerald hidden" id="confirmDriveMultiBtn">Add Selected Refs</button>
-          <button type="button" class="btn" id="closeDriveModalBtn">Close</button>
-        </div>
+  <!-- Native Modal Dialog: Google Drive Audio Browser -->
+  <dialog id="driveBrowserModal" class="studio-dialog" closedby="any" aria-labelledby="driveModalTitle">
+    <div class="dialog-head">
+      <h1 id="driveModalTitle" class="dialog-title">Google Drive Audio Browser</h1>
+      <div class="header-actions">
+        <button type="button" class="btn btn-emerald btn-sm hidden" id="confirmDriveMultiBtn">Add Selected Refs</button>
+        <button type="button" class="btn btn-sm" id="closeDriveModalBtn">Close</button>
       </div>
+    </div>
+    <div class="dialog-body">
       <div class="drive-tabs" id="driveBrowserTabs">
         <button type="button" class="chip active" data-drive-tab="input">Audio-swarm/Input</button>
         <button type="button" class="chip" data-drive-tab="references">Audio-swarm/References</button>
@@ -2526,7 +1490,7 @@
       <div id="driveBrowserStatus" class="metric-sub" style="margin-top:8px;">Connect Google Drive to browse your folders.</div>
       <div id="driveFileList" class="drive-file-list"></div>
     </div>
-  </div>
+  </dialog>
 
   <script>
     (function () {
@@ -2691,14 +1655,176 @@
         radarSessionId: "studio-main",
         radarModels: RADAR_BASELINE_PREVIEW.slice(),
         radarDiffs: [],
-        radarTimer: null
+        radarTimer: null,
+        currentPage: "home"
       };
 
+      const VALID_PAGES = ["home", "studio", "autopilot", "radar", "activity", "settings"];
       const MAX_CLUSTER_REFS = 5;
       const MAX_BATCH_QUEUE = 10;
       const DRIVE_API_BASE = "https://www.googleapis.com/drive/v3";
       const DRIVE_UPLOAD_BASE = "https://www.googleapis.com/upload/drive/v3";
       const AUDIO_EXT_RE = /\.(wav|mp3|aiff|aif|flac|m4a)$/i;
+
+      function openDialogModal(id) {
+        const dlg = $(id);
+        if (!dlg) return;
+        if (typeof dlg.showModal === "function") {
+          if (!dlg.open) dlg.showModal();
+        } else {
+          dlg.setAttribute("open", "");
+        }
+      }
+
+      function closeDialogModal(id) {
+        const dlg = $(id);
+        if (!dlg) return;
+        if (typeof dlg.close === "function" && dlg.open) {
+          dlg.close();
+        } else {
+          dlg.removeAttribute("open");
+        }
+      }
+
+      function closeNavPopoverIfOpen() {
+        const menu = $("site-menu");
+        if (!menu) return;
+        try {
+          if (menu.matches(":popover-open") && typeof menu.hidePopover === "function") {
+            menu.hidePopover();
+          }
+        } catch (_err) {
+          menu.classList.remove(":popover-open");
+        }
+      }
+
+      function applyPageView(page, focusHeading) {
+        state.currentPage = page;
+        document.querySelectorAll(".page-view[data-page]").forEach((sec) => {
+          sec.hidden = sec.dataset.page !== page;
+        });
+        document.querySelectorAll('.site-menu a[data-route]').forEach((link) => {
+          if (link.dataset.route === page) {
+            link.setAttribute("aria-current", "page");
+          } else {
+            link.removeAttribute("aria-current");
+          }
+        });
+        const settingsBtn = $("settingsToggleBtn");
+        if (settingsBtn) {
+          settingsBtn.setAttribute("aria-current", page === "settings" ? "page" : "false");
+        }
+        window.scrollTo({ top: 0, behavior: "auto" });
+        if (focusHeading) {
+          const heading = document.querySelector(`#page-${page} h1[tabindex="-1"]`);
+          if (heading && typeof heading.focus === "function") {
+            heading.focus({ preventScroll: true });
+          }
+        }
+      }
+
+      function navigateToPage(rawPage, opts = {}) {
+        const page = VALID_PAGES.includes(rawPage) ? rawPage : "home";
+        const pushHash = opts.pushHash !== false;
+        const focusHeading = opts.focusHeading !== false;
+        closeNavPopoverIfOpen();
+
+        if (pushHash && window.location.hash !== `#${page}`) {
+          window.history.pushState(null, "", `#${page}`);
+        }
+
+        const reducedMotion =
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+        if (!document.startViewTransition || reducedMotion || state.currentPage === page) {
+          applyPageView(page, focusHeading);
+          return;
+        }
+        const vt = document.startViewTransition(() => {
+          applyPageView(page, false);
+        });
+        vt.finished.finally(() => {
+          if (focusHeading) {
+            const heading = document.querySelector(`#page-${page} h1[tabindex="-1"]`);
+            if (heading && typeof heading.focus === "function") {
+              heading.focus({ preventScroll: true });
+            }
+          }
+        });
+      }
+
+      function openSettingsPage() {
+        navigateToPage("settings");
+      }
+
+      function updateAutopilotSummary() {
+        const el = $("autopilotContextSummary");
+        if (!el) return;
+        const preset = GENRE_PRESETS[state.genre] || GENRE_PRESETS.uk_garage;
+        el.textContent = `Genre: ${preset.label} (${preset.bpm} BPM) · Engine: ${state.engine}`;
+      }
+
+      function setupResponsiveNavbar() {
+        const header = $("siteHeader");
+        const inner = $("headerInner");
+        const menu = $("site-menu");
+        const menuBtn = $("navMenuBtn");
+        if (!header || !inner || !menu || !menuBtn) return;
+
+        let lastHeaderWidth = 0;
+        const supportsPopover = Object.hasOwn(HTMLElement.prototype, "popover");
+        if (!supportsPopover) {
+          menuBtn.addEventListener("click", () => {
+            menu.classList.toggle(":popover-open");
+          });
+        }
+
+        const measure = () => {
+          const width = header.clientWidth;
+          const isCurrentlyWide = header.classList.contains("is-wide");
+          if (!isCurrentlyWide && width <= lastHeaderWidth && lastHeaderWidth > 0) {
+            return;
+          }
+          lastHeaderWidth = width;
+
+          let wasOpen = false;
+          try {
+            wasOpen = menu.matches(":popover-open");
+          } catch (_err) {
+            wasOpen = menu.classList.contains(":popover-open");
+          }
+
+          header.classList.add("is-measuring", "is-wide");
+          menu.removeAttribute("popover");
+          const fits = inner.scrollWidth <= inner.clientWidth + 1 && width >= 900;
+
+          if (fits) {
+            header.classList.add("is-wide");
+            menu.removeAttribute("popover");
+            menu.classList.remove(":popover-open");
+          } else {
+            header.classList.remove("is-wide");
+            menu.setAttribute("popover", "auto");
+            if (wasOpen && supportsPopover && typeof menu.showPopover === "function") {
+              try {
+                menu.showPopover();
+              } catch (_err) {
+                // Ignore if already open
+              }
+            }
+          }
+          requestAnimationFrame(() => header.classList.remove("is-measuring"));
+        };
+
+        if (typeof ResizeObserver === "function") {
+          const ro = new ResizeObserver(measure);
+          ro.observe(header);
+          ro.observe(menu);
+        }
+        window.addEventListener("resize", measure);
+        measure();
+      }
 
       function getGdriveClientId() {
         return ($("gdriveClientIdInput").value || "").trim();
@@ -2711,7 +1837,15 @@
       function updateDrivePill() {
         const connected = hasActiveDriveToken();
         $("driveConnectedPill").classList.toggle("hidden", !connected);
-        $("connectDriveBtn").textContent = connected ? "Reconnect Drive" : "Connect Google Drive";
+        const btn = $("connectDriveBtn");
+        const fullSpan = btn.querySelector(".btn-label-full");
+        const shortSpan = btn.querySelector(".btn-label-short");
+        if (fullSpan && shortSpan) {
+          fullSpan.textContent = connected ? "Reconnect Drive" : "Connect Google Drive";
+          shortSpan.textContent = connected ? "Reconnect" : "Drive";
+        } else {
+          btn.textContent = connected ? "Reconnect Drive" : "Connect Google Drive";
+        }
       }
 
       async function driveFetchJson(url, options = {}) {
@@ -2794,7 +1928,7 @@
       function connectGoogleDrive(onConnected = null) {
         const clientId = getGdriveClientId();
         if (!clientId) {
-          $("settingsDrawer").classList.add("open");
+          openSettingsPage();
           showToast(
             "Enter your Google OAuth Client ID in Settings first (browser localStorage only — no secret required).",
             "err"
@@ -2948,6 +2082,9 @@
         if (name) {
           $("filenameInput").value = name;
         }
+        if ($("autopilotTrackInput")) {
+          $("autopilotTrackInput").value = name || "";
+        }
         const chip = $("selectedMainChip");
         if (name || fileId) {
           $("selectedMainName").textContent = name || fileId;
@@ -3016,6 +2153,9 @@
 
       function renderClusterRefChips() {
         const list = $("clusterRefList");
+        if ($("clusterDrawerCount")) {
+          $("clusterDrawerCount").textContent = `${state.clusterRefs.length} ref${state.clusterRefs.length === 1 ? "" : "s"}`;
+        }
         if (!state.clusterRefs.length) {
           list.innerHTML =
             '<div class="metric-sub" style="white-space:normal;">No reference tracks loaded yet. Add 2–5 tracks from your computer or Google Drive to lock BPM, Camelot key, swing, spectral curve, and Matchering 2.0 dynamics.</div>';
@@ -3198,7 +2338,7 @@
           row.addEventListener("click", () => {
             if (state.driveModalMode === "main") {
               setSelectedMainTrack(f.name, f.id);
-              $("driveBrowserModal").classList.remove("open");
+              closeDialogModal("driveBrowserModal");
               showToast(`Selected ${f.name} from Google Drive.`, "ok");
             } else {
               if (state.driveModalMultiSelected.has(f.id)) {
@@ -3231,7 +2371,7 @@
             ? "Pick 2–5 Reference Tracks for Sound Cluster"
             : "Pick Main Track from Google Drive";
         $("confirmDriveMultiBtn").classList.toggle("hidden", mode !== "refs");
-        $("driveBrowserModal").classList.add("open");
+        openDialogModal("driveBrowserModal");
         loadDriveBrowserFiles(mode === "refs" ? "references" : "input");
       }
 
@@ -3281,7 +2421,7 @@
         if ($("trainLoraNotebookLink")) $("trainLoraNotebookLink").href = notebookUrl;
       }
 
-      function setMode(mode) {
+      function setMode(mode, opts = {}) {
         state.mode = mode;
         const cfg = MODE_CONFIG[mode] || MODE_CONFIG.remix;
         $("activeModeBadge").textContent = `Mode: ${cfg.label}`;
@@ -3295,7 +2435,6 @@
           }
         });
 
-        $("autopilotControlsBox").classList.toggle("hidden", mode !== "autopilot");
         $("filenameFieldWrap").classList.toggle("hidden", !cfg.showFilename);
         $("filenameReqBadge").textContent = cfg.requireFilename ? "Required" : "Optional";
         $("flowBuilderBox").classList.toggle("hidden", mode !== "flow");
@@ -3314,6 +2453,11 @@
         setEngine(cfg.defaultEngine);
         refreshLyriaPrompt();
         updateRetakeVisibility();
+        updateAutopilotSummary();
+
+        if (mode === "autopilot" && opts.fromUserClick) {
+          navigateToPage("autopilot");
+        }
       }
 
       function setGenre(genre) {
@@ -3324,6 +2468,7 @@
           chip.classList.toggle("active", chip.dataset.genre === genre);
         });
         refreshLyriaPrompt();
+        updateAutopilotSummary();
       }
 
       function setEngine(engine) {
@@ -3351,6 +2496,7 @@
         const showLora = ["ace_music_v1_flash", "ace_step_15_xl"].includes(engine);
         $("customLoraWrap").classList.toggle("hidden", !showLora);
         updateRetakeVisibility();
+        updateAutopilotSummary();
       }
 
       function setSeparationMode(mode) {
@@ -3533,6 +2679,14 @@
         $("mPeak").textContent = dsp.true_peak_dbtp != null ? `${Number(dsp.true_peak_dbtp).toFixed(2)}` : "—";
         $("mSub").textContent =
           dsp.sub_mono_correlation_120hz != null ? Number(dsp.sub_mono_correlation_120hz).toFixed(4) : "—";
+        if ($("homeLatestTrack")) {
+          $("homeLatestTrack").textContent = doc.original_filename || doc.status || "Ready";
+        }
+        if ($("homeLatestMeta")) {
+          const bpmStr = dsp.bpm != null ? `${Number(dsp.bpm).toFixed(1)} BPM` : "—";
+          const keyStr = dsp.key_camelot || "—";
+          $("homeLatestMeta").textContent = `${engUsed} · ${bpmStr} · ${keyStr}`;
+        }
 
         // Honest Neural Execution Status in Live Mission Control
         const ne = doc.neural_execution || null;
@@ -3564,6 +2718,12 @@
           $("modalCreditsBar").style.width = `${pct}%`;
           const runsMtd = Number(ftt.github_actions_runs_mtd || 0);
           $("mtdRunsBadge").textContent = `${runsMtd} run${runsMtd === 1 ? "" : "s"} MTD`;
+          if ($("homeModalBudget")) {
+            $("homeModalBudget").textContent = `$${usedUsd.toFixed(2)} / $${capUsd.toFixed(2)}`;
+          }
+          if ($("homeModalMeta")) {
+            $("homeModalMeta").textContent = `${runsMtd} run${runsMtd === 1 ? "" : "s"} MTD · $0/mo guardrail`;
+          }
 
           const guardEl = $("stagingStorageGuard");
           const prov = String(ftt.staging_provider || doc.staging_provider || "backblaze_b2");
@@ -3836,15 +2996,18 @@
           { key: "subroformer", label: "SubRoformer 48k" },
           { key: "ace_step_xl_turbo", label: "ACE-Step XL Turbo" },
           { key: "ace_music_v1_flash", label: "ACE Flash" },
-          { key: "mrt3", label: "MRT3" }
+          { key: "mrt3", label: "MRT3" },
+          { key: "sheetsage2", label: "SheetSage2" }
         ];
         const container = $("modelCachePills");
         container.innerHTML = "";
         let anyUncached = false;
+        let cachedCount = 0;
         pillsConfig.forEach(({ key, label }) => {
           const info = models[key] || {};
           const cached = Boolean(info.cached);
-          if (!cached) anyUncached = true;
+          if (cached) cachedCount += 1;
+          else anyUncached = true;
           const sizeGb = Number(info.size_gb || 0);
           const pill = document.createElement("span");
           pill.className = `cache-pill ${cached ? "cached" : "uncached"}`;
@@ -3855,6 +3018,12 @@
         const totalGb = Number(doc.total_size_gb || 0);
         $("cacheTotalGbBadge").textContent = `${totalGb.toFixed(2)} GB cached`;
         $("warmupCtaWrap").classList.toggle("hidden", !anyUncached);
+        if ($("homeCachedModels")) {
+          $("homeCachedModels").textContent = `${cachedCount} / ${pillsConfig.length} Ready`;
+        }
+        if ($("homeCachedGb")) {
+          $("homeCachedGb").textContent = `${totalGb.toFixed(2)} GB · Volume v2`;
+        }
 
         // Populate Custom LoRA Adapter datalist from cached `/models_cache/loras`
         const dl = $("loraAdapterList");
@@ -4127,7 +3296,7 @@
         const repo = getRepo();
         const pat = getPat();
         if (!repo || !pat) {
-          $("settingsDrawer").classList.add("open");
+          openSettingsPage();
           showToast("Open Settings and save your GitHub Repo & Fine-Grained PAT first.", "err");
           return;
         }
@@ -4181,7 +3350,7 @@
         const repo = getRepo();
         const pat = getPat();
         if (!repo || !pat) {
-          $("settingsDrawer").classList.add("open");
+          openSettingsPage();
           showToast("Open Settings and save your GitHub Repo & Fine-Grained PAT first.", "err");
           return;
         }
@@ -4379,7 +3548,7 @@
         const repo = getRepo();
         const pat = getPat();
         if (!repo || !pat) {
-          $("settingsDrawer").classList.add("open");
+          openSettingsPage();
           showToast("Save your GitHub Repo & Fine-Grained PAT in Settings to record Keep/Kill taste feedback.", "err");
           return;
         }
@@ -4421,7 +3590,7 @@
         const repo = getRepo();
         const pat = getPat();
         if (!repo || !pat) {
-          $("settingsDrawer").classList.add("open");
+          openSettingsPage();
           showToast("Open Settings and save your GitHub Repo & Fine-Grained PAT first.", "err");
           return;
         }
@@ -4498,7 +3667,7 @@
         const baseUrl = getRadarUrl();
         const passphrase = getRadarPassphrase();
         if (!baseUrl) {
-          $("settingsDrawer").classList.add("open");
+          openSettingsPage();
           showToast("Enter your Silent Radar Worker URL in Settings first.", "err");
           return false;
         }
@@ -4696,8 +3865,13 @@
             const b = h.daily_budget || {};
             $("radarStatusBadge").textContent = "Live D1 Edge · 0 Neon Read Wakeups";
             $("radarStatusBadge").className = "micro-badge ok";
+            const spentStr = Number(b.spent_usd || 0).toFixed(3);
+            const capStr = Number(b.hard_cap_usd || 2).toFixed(2);
             $("radarBudgetBadge").textContent =
-              `Flex Budget: $${Number(b.spent_usd || 0).toFixed(3)} / $${Number(b.hard_cap_usd || 2).toFixed(2)}/day`;
+              `Flex Budget: $${spentStr} / $${capStr}/day`;
+            if ($("homeRadarBudget")) {
+              $("homeRadarBudget").textContent = `D1 Edge · $${Number(b.spent_usd || 0).toFixed(2)} / $${capStr}`;
+            }
           }
           if (lbRes.ok) {
             const lb = await lbRes.json();
@@ -4708,6 +3882,9 @@
           if (diffRes.ok) {
             const df = await diffRes.json();
             state.radarDiffs = Array.isArray(df.events) ? df.events : [];
+          }
+          if ($("homeRadarStatus")) {
+            $("homeRadarStatus").textContent = `${state.radarModels.length} Models · ${state.radarDiffs.length} Diffs`;
           }
           $("radarRefreshInfo").textContent = `Synced ${new Date().toISOString().slice(11, 16)}Z`;
           renderRadarLeaderboard();
@@ -4738,7 +3915,7 @@
           return;
         }
         if (!baseUrl) {
-          $("settingsDrawer").classList.add("open");
+          openSettingsPage();
           showToast("Configure your Silent Radar Worker URL & Passphrase in Settings first.", "err");
           return;
         }
@@ -4781,7 +3958,7 @@
         const message = ($("radarChatInput").value || "").trim();
         if (!message) return;
         if (!baseUrl) {
-          $("settingsDrawer").classList.add("open");
+          openSettingsPage();
           showToast("Configure Silent Radar Worker URL & Passphrase in Settings first.", "err");
           return;
         }
@@ -4857,9 +4034,44 @@
         renderRadarDiffs();
         setMode("remix");
         setGenre("uk_garage");
+        setupResponsiveNavbar();
+
+        // Multi-page hash routing (Overview, Studio, Autopilot, Radar, Activity, Settings)
+        const syncRouteFromHash = (focusHeading = false) => {
+          const raw = (window.location.hash || "").replace(/^#\/?/, "").trim().toLowerCase();
+          const target = VALID_PAGES.includes(raw) ? raw : "home";
+          navigateToPage(target, { pushHash: false, focusHeading });
+        };
+        document.querySelectorAll("[data-route]").forEach((el) => {
+          el.addEventListener("click", (e) => {
+            const target = el.dataset.route;
+            if (!target || !VALID_PAGES.includes(target)) return;
+            e.preventDefault();
+            navigateToPage(target, { pushHash: true, focusHeading: true });
+          });
+        });
+        window.addEventListener("hashchange", () => syncRouteFromHash(true));
+        syncRouteFromHash(false);
+
+        // Safari fallback for <dialog closedby="any"> light-dismiss
+        if (!("closedBy" in HTMLDialogElement.prototype)) {
+          const isOutside = (ev, dlg) => {
+            const r = dlg.getBoundingClientRect();
+            return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom;
+          };
+          document.querySelectorAll('dialog[closedby="any"]').forEach((dlg) => {
+            let pressedOutside = false;
+            dlg.addEventListener("pointerdown", (ev) => {
+              pressedOutside = isOutside(ev, dlg);
+            });
+            dlg.addEventListener("pointerup", (ev) => {
+              if (pressedOutside && isOutside(ev, dlg)) dlg.close();
+            });
+          });
+        }
 
         $("settingsToggleBtn").addEventListener("click", () => {
-          $("settingsDrawer").classList.toggle("open");
+          navigateToPage(state.currentPage === "settings" ? "studio" : "settings");
         });
         $("saveCredsBtn").addEventListener("click", () => {
           localStorage.setItem("cas_repo", getRepo());
@@ -4868,7 +4080,6 @@
           localStorage.setItem("cas_radar_url", getRadarUrl());
           localStorage.setItem("cas_radar_pass", getRadarPassphrase());
           updateConnectionBadge();
-          $("settingsDrawer").classList.remove("open");
           showToast("Connection, Google OAuth Client ID & Radar settings saved in localStorage only.", "ok");
           loadTelemetryFiles();
           loadRadarTelemetry();
@@ -4890,7 +4101,42 @@
           showToast("Cleared saved credentials from this browser.", "info");
         });
         $("connectDriveBtn").addEventListener("click", () => connectGoogleDrive());
+        if ($("settingsConnectDriveBtn")) {
+          $("settingsConnectDriveBtn").addEventListener("click", () => connectGoogleDrive());
+        }
         $("connectRadarBtn").addEventListener("click", authenticateRadarWorker);
+
+        // Two-way sync between Studio and Autopilot inputs
+        if ($("autopilotPickDriveBtn")) {
+          $("autopilotPickDriveBtn").addEventListener("click", () => openDriveBrowserModal("main"));
+        }
+        if ($("autopilotTrackInput")) {
+          $("autopilotTrackInput").addEventListener("input", () => {
+            const val = ($("autopilotTrackInput").value || "").trim();
+            $("filenameInput").value = val;
+            if (val !== state.mainTrackName) {
+              state.mainDriveFileId = "";
+              state.mainTrackName = val;
+              if (!val) $("selectedMainChip").classList.add("hidden");
+            }
+          });
+        }
+        if ($("autopilotPromptInput")) {
+          $("autopilotPromptInput").addEventListener("input", () => {
+            $("creativePromptInput").value = $("autopilotPromptInput").value;
+          });
+          $("creativePromptInput").addEventListener("input", () => {
+            $("autopilotPromptInput").value = $("creativePromptInput").value;
+          });
+        }
+        if ($("autopilotRightsToggle")) {
+          $("autopilotRightsToggle").addEventListener("change", () => {
+            $("rightsToggle").checked = $("autopilotRightsToggle").checked;
+          });
+          $("rightsToggle").addEventListener("change", () => {
+            $("autopilotRightsToggle").checked = $("rightsToggle").checked;
+          });
+        }
 
         // Main Track Upload & Dropzone
         const dropzone = $("mainDropzone");
@@ -4917,6 +4163,9 @@
           setSelectedMainTrack("", "");
         });
         $("filenameInput").addEventListener("input", () => {
+          if ($("autopilotTrackInput")) {
+            $("autopilotTrackInput").value = $("filenameInput").value;
+          }
           if (($("filenameInput").value || "").trim() !== state.mainTrackName) {
             state.mainDriveFileId = "";
             state.mainTrackName = ($("filenameInput").value || "").trim();
@@ -4937,16 +4186,13 @@
         });
         $("pickRefsDriveBtn").addEventListener("click", () => openDriveBrowserModal("refs"));
 
-        // Drive Browser Modal Events
+        // Drive Browser Native Dialog Events
         document.querySelectorAll("#driveBrowserTabs .chip").forEach((tab) => {
           tab.addEventListener("click", () => loadDriveBrowserFiles(tab.dataset.driveTab));
         });
         $("driveSearchInput").addEventListener("input", renderDriveBrowserList);
         $("closeDriveModalBtn").addEventListener("click", () => {
-          $("driveBrowserModal").classList.remove("open");
-        });
-        $("driveBrowserModal").addEventListener("click", (e) => {
-          if (e.target === $("driveBrowserModal")) $("driveBrowserModal").classList.remove("open");
+          closeDialogModal("driveBrowserModal");
         });
         $("confirmDriveMultiBtn").addEventListener("click", () => {
           let added = 0;
@@ -4956,22 +4202,26 @@
             }
           });
           renderClusterRefChips();
-          $("driveBrowserModal").classList.remove("open");
+          closeDialogModal("driveBrowserModal");
           if (added > 0) {
             showToast(`Added ${added} reference track(s) to Sound Cluster.`, "ok");
           }
         });
 
         $("toastCloseBtn").addEventListener("click", hideToast);
-        $("refreshBtn").addEventListener("click", () => {
+        const triggerFullSync = () => {
           loadTelemetryFiles();
           loadRadarTelemetry();
           pollWorkflowRunsOnce();
           showToast("Synced latest Studio & Radar telemetry.", "info");
-        });
+        };
+        $("refreshBtn").addEventListener("click", triggerFullSync);
+        if ($("homeSyncBtn")) {
+          $("homeSyncBtn").addEventListener("click", triggerFullSync);
+        }
 
         document.querySelectorAll(".mode-tab").forEach((btn) => {
-          btn.addEventListener("click", () => setMode(btn.dataset.mode));
+          btn.addEventListener("click", () => setMode(btn.dataset.mode, { fromUserClick: true }));
         });
         document.querySelectorAll("#genreChips .chip").forEach((chip) => {
           chip.addEventListener("click", () => setGenre(chip.dataset.genre));
@@ -5009,17 +4259,19 @@
         });
         $("applyLyriaPromptBtn").addEventListener("click", () => {
           $("creativePromptInput").value = $("lyriaPromptOutput").textContent;
+          if ($("autopilotPromptInput")) {
+            $("autopilotPromptInput").value = $("lyriaPromptOutput").textContent;
+          }
           showToast("Applied Lyria 4 prompt to Creative Prompt.", "ok");
         });
 
-        $("openStrudelBtn").addEventListener("click", () => {
-          $("strudelModal").classList.add("open");
-        });
+        const openStrudel = () => openDialogModal("strudelModal");
+        $("openStrudelBtn").addEventListener("click", openStrudel);
+        if ($("studioStrudelBtn")) {
+          $("studioStrudelBtn").addEventListener("click", openStrudel);
+        }
         $("closeStrudelBtn").addEventListener("click", () => {
-          $("strudelModal").classList.remove("open");
-        });
-        $("strudelModal").addEventListener("click", (e) => {
-          if (e.target === $("strudelModal")) $("strudelModal").classList.remove("open");
+          closeDialogModal("strudelModal");
         });
 
         $("launchBtn").addEventListener("click", launchCloudJob);

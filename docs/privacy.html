@@ -1,35 +1,74 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Audio-Swarm Studio — Privacy Policy</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0b0e14; color: #e5e7eb; max-width: 720px; margin: 48px auto; padding: 0 20px; line-height: 1.65; }
-    h1, h2 { color: #f8fafc; }
-    a { color: #38bdf8; }
-    .meta { color: #94a3b8; font-size: 0.9rem; }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#090a0d" />
+  <meta name="description" content="Privacy Policy for Booly Audio (Audio-Swarm Studio) — single-user cloud audio processing and Google Drive BYOS workspace." />
+  <title>Booly Audio — Privacy Policy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./studio.css" />
 </head>
 <body>
-  <h1>Audio-Swarm Studio — Privacy Policy</h1>
-  <p class="meta">Last updated: December 28, 2026</p>
+  <header class="site-header is-wide">
+    <div class="header-inner">
+      <a class="site-brand" href="./" aria-label="Back to Booly Audio">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <rect x="1.5" y="6" width="2" height="4" rx="1" fill="currentColor" opacity="0.6" />
+            <rect x="5" y="3" width="2" height="10" rx="1" fill="currentColor" />
+            <rect x="8.5" y="1.5" width="2" height="13" rx="1" fill="currentColor" />
+            <rect x="12" y="4.5" width="2" height="7" rx="1" fill="currentColor" opacity="0.75" />
+          </svg>
+        </span>
+        <span>BOOLY AUDIO</span>
+      </a>
+      <div class="header-actions">
+        <a href="./" class="btn btn-ghost btn-sm">← Back to Booly Audio</a>
+        <a href="./terms.html" class="btn btn-ghost btn-sm">Terms of Service</a>
+      </div>
+    </div>
+  </header>
 
-  <h2>1. Purpose &amp; Personal Use</h2>
-  <p>Audio-Swarm Studio is a personal, single-user cloud audio processing and DJ preparation tool hosted at <a href="https://boolyaudio.com/">https://boolyaudio.com/</a> (with mirrors at <a href="https://boolybmc.github.io/Audio-swarm/">https://boolybmc.github.io/Audio-swarm/</a> and <a href="https://audio-swarm-studio.pages.dev/">https://audio-swarm-studio.pages.dev/</a>).</p>
+  <main class="legal-shell">
+    <article class="legal-card">
+      <h1>Audio-Swarm Studio — Privacy Policy</h1>
+      <p class="legal-meta">Last updated: December 28, 2026</p>
 
-  <h2>2. Google Drive Data Accessed</h2>
-  <p>When authorized by the account owner via Google OAuth 2.0, Audio-Swarm Studio accesses only the user's own Google Drive audio folders (<code>Audio-swarm/Input</code>, <code>Audio-swarm/Output</code>, <code>Audio-swarm/Shortlist</code>, and reference folders) to read source tracks and write processed masters and stems back to the user's Drive.</p>
+      <h2>1. Purpose &amp; Personal Use</h2>
+      <p>Audio-Swarm Studio is a personal, single-user cloud audio processing and DJ preparation tool hosted at <a href="https://boolyaudio.com/">https://boolyaudio.com/</a> (with mirrors at <a href="https://boolybmc.github.io/Audio-swarm/">https://boolybmc.github.io/Audio-swarm/</a> and <a href="https://audio-swarm-studio.pages.dev/">https://audio-swarm-studio.pages.dev/</a>).</p>
 
-  <h2>3. Data Storage, Sharing &amp; Deletion</h2>
-  <ul>
-    <li>Audio files are processed transiently during cloud jobs and temporary scratch files are deleted after each run.</li>
-    <li>We do not sell, share, rent, or transfer Google user data to third parties, advertisers, or external AI model training datasets.</li>
-    <li>OAuth tokens and API keys are stored solely in the owner's private browser <code>localStorage</code> or encrypted GitHub Actions/Cloudflare secrets.</li>
-    <li>The user may revoke access at any time from <a href="https://myaccount.google.com/permissions">Google Account Permissions</a>.</li>
-  </ul>
+      <h2>2. Google Drive Data Accessed</h2>
+      <p>When authorized by the account owner via Google OAuth 2.0, Audio-Swarm Studio accesses only the user's own Google Drive audio folders (<code>Audio-swarm/Input</code>, <code>Audio-swarm/Output</code>, <code>Audio-swarm/Shortlist</code>, and reference folders) to read source tracks and write processed masters and stems back to the user's Drive.</p>
 
-  <h2>4. Contact</h2>
-  <p>For questions regarding this privacy policy, contact the repository owner via <a href="https://github.com/boolybmc/Audio-swarm">github.com/boolybmc/Audio-swarm</a>.</p>
+      <h2>3. Data Storage, Sharing &amp; Deletion</h2>
+      <ul>
+        <li>Audio files are processed transiently during cloud jobs and temporary scratch files are deleted after each run.</li>
+        <li>We do not sell, share, rent, or transfer Google user data to third parties, advertisers, or external AI model training datasets.</li>
+        <li>OAuth tokens and API keys are stored solely in the owner's private browser <code>localStorage</code> or encrypted GitHub Actions/Cloudflare secrets.</li>
+        <li>The user may revoke access at any time from <a href="https://myaccount.google.com/permissions">Google Account Permissions</a>.</li>
+      </ul>
+
+      <h2>4. Contact</h2>
+      <p>For questions regarding this privacy policy, contact the repository owner via <a href="https://github.com/boolybmc/Audio-swarm">github.com/boolybmc/Audio-swarm</a>.</p>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span><strong>BOOLY AUDIO</strong> · Privacy Policy</span>
+      <div class="footer-links">
+        <a href="./">Overview</a>
+        <a href="./#studio">Studio</a>
+        <a href="./terms.html">Terms</a>
+      </div>
+    </div>
+  </footer>
 </body>
 </html>
