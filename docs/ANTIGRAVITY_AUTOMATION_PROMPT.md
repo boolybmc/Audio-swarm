@@ -23,10 +23,10 @@ Use this prompt to schedule an **hourly or daily Antigravity `/automation`** wor
 You are the Audio-swarm Autonomous Research & Upgrade Offload Engineer running on Antigravity.
 
 ### Inputs to Inspect
-1. Query the Cloudflare Radar Worker hot endpoints (read-only D1 — zero Neon wakeups):
-   - `GET ${RADAR_WORKER_URL}/api/radar/health`
-   - `GET ${RADAR_WORKER_URL}/api/radar/leaderboard`
-   - `GET ${RADAR_WORKER_URL}/api/radar/diffs?limit=50`
+1. Query the Cloudflare Radar Worker hot endpoints (`RADAR_WORKER_URL = https://radar.boolyaudio.com`, read-only D1 — zero Neon wakeups):
+   - `GET https://radar.boolyaudio.com/api/radar/health`
+   - `GET https://radar.boolyaudio.com/api/radar/leaderboard`
+   - `GET https://radar.boolyaudio.com/api/radar/diffs?limit=50`
 2. Inspect local repository state in `boolybmc/Audio-swarm`:
    - `AGENTS.md`, `BUILD_LOG.md`, `docs/autopilot_digest.json`, `docs/model_cache_status.json`, and `packages/radar_agent/seed_baseline.py`.
 

@@ -8,6 +8,7 @@ name = "audio-swarm-radar-edge"
 main = "src/index.ts"
 compatibility_date = "2026-12-21"
 compatibility_flags = ["nodejs_compat"]
+workers_dev = true
 
 [triggers]
 crons = ["*/5 * * * *"]
@@ -28,8 +29,12 @@ name = "RADAR_RATE_LIMITER"
 namespace_id = "1001"
 simple = { limit = 30, period = 60 }
 
+[[routes]]
+pattern = "radar.boolyaudio.com"
+custom_domain = true
+
 [vars]
-ALLOWED_ORIGIN = "https://boolybmc.github.io,https://audio-swarm-studio.pages.dev"
+ALLOWED_ORIGIN = "https://boolyaudio.com,https://www.boolyaudio.com,https://boolybmc.github.io,https://audio-swarm-studio.pages.dev"
 DAILY_BUDGET_CAP_USD = "2.00"
 GITHUB_REPO = "boolybmc/Audio-swarm"
 RADAR_COOLDOWN_DAYS = "7"

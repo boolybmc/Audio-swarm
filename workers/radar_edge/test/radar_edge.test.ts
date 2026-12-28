@@ -112,6 +112,25 @@ describe("Audio-swarm 5-Minute Silent-Release Radar Edge Worker", () => {
     expect(preflight.status).toBe(204);
     expect(preflight.headers.get("Access-Control-Allow-Origin")).toBe("https://boolybmc.github.io");
 
+    // Custom domain origin (https://boolyaudio.com) also passes CORS preflight when configured
+    const { env: customOriginEnv } = createTestEnv(db, {
+      RADAR_PASSPHRASE_HASH: passHash,
+      ALLOWED_ORIGIN: "https://boolyaudio.com,https://www.boolyaudio.com,https://boolybmc.github.io",
+    });
+    const customPreflight = await app.fetch(
+      new Request("https://radar.boolyaudio.com/api/radar/chat/stream", {
+        method: "OPTIONS",
+        headers: {
+          Origin: "https://boolyaudio.com",
+          "Access-Control-Request-Method": "POST",
+          "Access-Control-Request-Headers": "Authorization, Content-Type",
+        },
+      }),
+      customOriginEnv
+    );
+    expect(customPreflight.status).toBe(204);
+    expect(customPreflight.headers.get("Access-Control-Allow-Origin")).toBe("https://boolyaudio.com");
+
     // Missing JWT on protected route MUST return 401
     const unauth = await app.fetch(
       new Request("https://radar.example.workers.dev/api/radar/dive", {
