@@ -59,7 +59,7 @@ MODAL_MODELS_CACHE_MOUNT = "/models_cache"
 MODAL_DEFAULT_TIMEOUT_SEC = 600
 MODAL_STARTUP_TIMEOUT_SEC = 300
 MODAL_COLD_WEIGHT_INIT_BUDGET_SEC = 90.0
-MODAL_NEURAL_INFERENCE_BUDGET_SEC = 360.0
+MODAL_NEURAL_INFERENCE_BUDGET_SEC = 540.0
 MODAL_FFMPEG_TIMEOUT_SEC = 60
 MODAL_STEMFX_FUNCTION_NAME = "apply_stemfx_transfer"
 MODAL_LAVASR_FUNCTION_NAME = "restore_vocal_stem_lavasr"
@@ -1177,13 +1177,25 @@ def _run_acestep_v15_handler(
                     else orig_get_init_context_raw
                 )
 
+                no_init_fn: Any = None
+                try:
+                    tf_init_mod: Any = importlib.import_module("transformers.initialization")
+                    no_init_fn = getattr(tf_init_mod, "no_init_weights", None)
+                except Exception:
+                    no_init_fn = getattr(tf_mod, "no_init_weights", None)
+
                 def _get_init_context_no_meta(cls: Any, *args: Any, **kwargs: Any) -> list[Any]:
                     contexts = list(orig_fn(cls, *args, **kwargs))
-                    return [
-                        ctx
-                        for ctx in contexts
-                        if not (getattr(ctx, "type", None) == "meta" or str(ctx).strip() == "meta")
-                    ]
+                    out: list[Any] = []
+                    replaced_meta = False
+                    for ctx in contexts:
+                        if getattr(ctx, "type", None) == "meta" or str(ctx).strip() == "meta":
+                            replaced_meta = True
+                            continue
+                        out.append(ctx)
+                    if replaced_meta and callable(no_init_fn):
+                        out.insert(0, no_init_fn())
+                    return out
 
                 pre_trained_cls.get_init_context = classmethod(_get_init_context_no_meta)
         except Exception:

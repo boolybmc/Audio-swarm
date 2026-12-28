@@ -137,6 +137,7 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add docs/taste_memory.json
             git commit -m "chore(taste): record Keep/Kill producer feedback [skip ci]"
+            git pull --rebase --autostash origin main
             git push origin HEAD:main
           else
             echo "docs/taste_memory.json unchanged; skipping commit."
@@ -229,6 +230,7 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add docs/autopilot_digest.json docs/taste_memory.json SUMMARY.md docs/latest_status.json docs/run_history.json
             git commit -m "chore(autopilot): update Morning A&R digest and taste memory [skip ci]"
+            git pull --rebase --autostash origin main
             git push origin HEAD:main
           else
             echo "Autopilot digest and telemetry unchanged; skipping commit."

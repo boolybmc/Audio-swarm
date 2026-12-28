@@ -1331,7 +1331,7 @@ def test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail(
     )
     assert acestep_idx > acemusic_idx
     assert modal_worker_module.MODAL_COLD_WEIGHT_INIT_BUDGET_SEC == 90.0
-    assert modal_worker_module.MODAL_NEURAL_INFERENCE_BUDGET_SEC == 360.0
+    assert modal_worker_module.MODAL_NEURAL_INFERENCE_BUDGET_SEC == 540.0
 
     # 2. _run_acestep_v15_handler stages checkpoints/ symlinks and invokes generate_music
     cache_root = tmp_path / "models_cache"

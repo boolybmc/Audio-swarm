@@ -872,6 +872,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"winners={len(result.shortlist_winners)}/{result.digest['target_tracks']} "
         f"spend=${result.digest['session_spend_usd']:.2f}"
     )
+    if result.halt_reason:
+        print(f"Autopilot halt_reason: {result.halt_reason}")
     return 0
 
 

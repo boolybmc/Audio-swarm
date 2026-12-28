@@ -540,3 +540,13 @@
 - **Files Modified:** `BUILD_LOG.md`; preserved the base branch's Modal worker and test integration for ACE-Step meta-device handling.
 - **Verification Outputs:** Conflict markers removed; secret scan passed; targeted pytest `tests/unit/test_radar_upgrade_clap2_l.py tests/unit/test_gpu_workers.py::test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail -q`: `4 passed`; Modal dependency audit passed; `ruff check`, `ruff format --check`, `mypy packages/`, and `pytest tests/unit tests/contracts -q`: `194 passed`.
 - **Next Task:** Finalize merge commit, verify two-parent topology, and publish with `report_progress`.
+
+### Fast ACE-Step 1.5 Load (`no_init_weights`) + Autopilot Rebase & Diagnostic Logging (`2026-12-28T02:54:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High / Execution)
+- **Branch:** `fix/modal-acestep15-no-init-weights-and-rebase` (branched from `main` `539022e`)
+- **Files Modified:**
+  - `packages/workers/modal_worker.py` — replaced stripped `torch.device("meta")` in `PreTrainedModel.get_init_context` with `transformers.initialization.no_init_weights()` so PyTorch skips 4B-parameter CPU random-weight initialization before loading safetensors (~10s vs ~300s), and raised `MODAL_NEURAL_INFERENCE_BUDGET_SEC` to `540.0` (inside `timeout=600`).
+  - `packages/orchestrator/autopilot_producer.py` — printed `Autopilot halt_reason` on CLI stdout when halted so diagnostics always appear in GitHub Actions logs.
+  - `.github/workflows/autopilot_session.yml` — added `git pull --rebase --autostash origin main` before `git push origin HEAD:main` so concurrent PR merges never fail telemetry push (zero `schedule:`, inputs unchanged).
+  - `tests/unit/test_gpu_workers.py` — updated `MODAL_NEURAL_INFERENCE_BUDGET_SEC` assertion (`540.0`).
+- **Verification Outputs:** `ruff check`, `ruff format --check`, `mypy packages/`, `pytest tests/unit/test_gpu_workers.py tests/unit/test_pass6_autopilot_critic.py -q`, `packages/contracts/` untouched.
