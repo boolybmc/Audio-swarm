@@ -1,173 +1,29 @@
 {
   "schema_version": "1.0",
-  "started_utc": "2026-12-28T03:32:47Z",
-  "updated_utc": "2026-12-28T03:35:16Z",
-  "job_id": "f94c984e-1efd-4fae-8c18-d5436ebd458d",
-  "track_id": "fe9a7ff1-2ec7-4b1d-ae98-e3c9864991ba",
+  "started_utc": "2026-12-28T03:48:40Z",
+  "updated_utc": "2026-12-28T03:59:00Z",
+  "job_id": "ap-4c73d950dd25",
   "status": "completed",
-  "execution_mode": "live",
+  "execution_mode": "autopilot",
   "compute_tier": "modal_l4",
-  "retries": 0,
-  "estimated_cost_usd": 0.0,
   "engine_requested": "ace_step_15_xl",
   "engine_used": "ace_step_15_xl",
   "target_genre": "uk_garage",
   "original_filename": "test_track.mp3",
-  "rights_attestation_confirmed": true,
-  "is_private_unreleased": false,
-  "tutorial_youtube_url": null,
-  "flow_music_source_url": null,
-  "routing_reason": "Selected Modal Starter L4 (spend $0.00/$28.00, active 0/2).",
-  "live_readiness": {
-    "drive": true,
-    "b2": true,
-    "neon": true,
-    "gemini": true,
-    "modal": true,
-    "summary": "drive=set, b2=set, neon=set, gemini=set, modal=set"
-  },
-  "neural_synthesis": {
+  "estimated_cost_usd": 0.16,
+  "autopilot_session": {
+    "session_id": "ap-4c73d950dd25",
     "status": "completed",
-    "engine": "ace_step_15_xl",
-    "model_mode": "ace_step_15_xl_turbo_gpu",
-    "gpu_type": "NVIDIA A10",
-    "elapsed_sec": 93.67,
-    "retake_at_sec": null,
-    "note": "completed (modal_l4)"
+    "halt_reason": null,
+    "winners_count": 0,
+    "target_tracks": 1,
+    "session_spend_usd": 0.16,
+    "session_budget_cap_usd": 0.5
   },
-  "neural_execution": {
-    "mode": "neural",
-    "is_fallback": false,
-    "checkpoint": "ACE-Music/acestep-v15-xl-turbo",
-    "fallback_reason": null,
-    "remix_strength": 0.65,
-    "lora_adapter_name": null
-  },
-  "batch_id": null,
-  "staging_provider": "backblaze_b2",
-  "retake_at_sec": null,
-  "sound_cluster": null,
-  "hotcues": [
-    {
-      "name": "Intro",
-      "position_ms": 53,
-      "bar_index": 0,
-      "color_hex": "#00CCFF"
-    },
-    {
-      "name": "Drop 1",
-      "position_ms": 87573,
-      "bar_index": 48,
-      "color_hex": "#FF2222"
-    },
-    {
-      "name": "Breakdown",
-      "position_ms": 116885,
-      "bar_index": 64,
-      "color_hex": "#AA44FF"
-    },
-    {
-      "name": "Drop 2",
-      "position_ms": 175296,
-      "bar_index": 96,
-      "color_hex": "#FF6600"
-    },
-    {
-      "name": "Outro",
-      "position_ms": 204384,
-      "bar_index": 112,
-      "color_hex": "#00CC66"
-    }
-  ],
-  "stems_artifacts": null,
-  "inpaint_window": null,
-  "saved_palette": null,
   "artifacts": {
-    "status": "uploaded",
-    "mp3_link": "https://drive.google.com/file/d/15zih14a0CJVRPvh2iN3sMOaTVi3LcXFB/view?usp=drivesdk",
-    "aiff_link": "https://drive.google.com/file/d/1dwEU72F0wOPIixFr07p50TSh-pBrh35_/view?usp=drivesdk",
-    "midi_link": null,
-    "stems_link": null,
-    "vocals_link": null,
-    "instrumental_link": null
+    "status": "none",
+    "aiff_link": null,
+    "mp3_link": null
   },
-  "b2_egress_guard": {
-    "staged_bytes_this_run": 47516640,
-    "egress_bytes_this_run": 43776044,
-    "staged_mb_this_run": 45.315,
-    "egress_mb_this_run": 41.748,
-    "egress_to_storage_ratio": 0.921,
-    "free_tier_rule": "3x_stored_data_daily_egress",
-    "staging_provider": "backblaze_b2",
-    "status": "ok"
-  },
-  "dsp_physics": {
-    "bpm": 130.81,
-    "key_camelot": "12B",
-    "key_musical": "E major",
-    "swing_ratio_pct": 48.83,
-    "sub_mono_correlation_120hz": 0.9999,
-    "integrated_lufs": -11.11,
-    "true_peak_dbtp": -1.05,
-    "crest_factor_db": 11.62
-  },
-  "critic_gates": {
-    "accepted": true,
-    "dsp_hard_pass": true,
-    "dsp_failures": [],
-    "clap2_anchor_sim": 0.9987,
-    "clap2_text_sim": 0.9,
-    "gemini_structure_score": 0.85,
-    "gemini_fallback_note": null,
-    "composite_score": 0.9571,
-    "feedback": "Gemini audio critic: Solid structural flow with smooth transitions; watch out for minor harmonic clashes during the synth drops."
-  },
-  "output_artifacts": {
-    "drive_output_status": "uploaded",
-    "drive_output_filename": "test_track_uk_garage_master.aiff",
-    "drive_output_file_id": "1dwEU72F0wOPIixFr07p50TSh-pBrh35_",
-    "drive_output_link": "https://drive.google.com/file/d/1dwEU72F0wOPIixFr07p50TSh-pBrh35_/view?usp=drivesdk",
-    "drive_output_mp3_filename": "test_track_uk_garage_master.mp3",
-    "drive_output_mp3_file_id": "15zih14a0CJVRPvh2iN3sMOaTVi3LcXFB",
-    "drive_output_mp3_link": "https://drive.google.com/file/d/15zih14a0CJVRPvh2iN3sMOaTVi3LcXFB/view?usp=drivesdk",
-    "midi_link": null,
-    "stems_link": null,
-    "vocals_link": null,
-    "instrumental_link": null,
-    "staging_b2_key": "staging/fe9a7ff1-2ec7-4b1d-ae98-e3c9864991ba/test_track.mp3",
-    "version_hash": "v1-c822af7993ef",
-    "all": {
-      "dsp_bpm": "130.81",
-      "engine_used": "ace_step_15_xl",
-      "synth_b2_key": "synth/fe9a7ff1-2ec7-4b1d-ae98-e3c9864991ba/test_track_uk_garage_synth.wav",
-      "version_hash": "v1-c822af7993ef",
-      "staging_b2_key": "staging/fe9a7ff1-2ec7-4b1d-ae98-e3c9864991ba/test_track.mp3",
-      "synth_gpu_type": "NVIDIA A10",
-      "dsp_key_camelot": "12B",
-      "synth_model_mode": "ace_step_15_xl_turbo_gpu",
-      "drive_output_link": "https://drive.google.com/file/d/1dwEU72F0wOPIixFr07p50TSh-pBrh35_/view?usp=drivesdk",
-      "synth_engine_used": "ace_step_15_xl",
-      "dsp_true_peak_dbtp": "-1.05 dBTP",
-      "drive_output_status": "uploaded",
-      "dsp_crest_factor_db": "11.62 dB",
-      "dsp_integrated_lufs": "-11.11 LUFS",
-      "drive_output_file_id": "1dwEU72F0wOPIixFr07p50TSh-pBrh35_",
-      "drive_output_filename": "test_track_uk_garage_master.aiff",
-      "drive_output_mp3_link": "https://drive.google.com/file/d/15zih14a0CJVRPvh2iN3sMOaTVi3LcXFB/view?usp=drivesdk",
-      "drive_output_mp3_file_id": "15zih14a0CJVRPvh2iN3sMOaTVi3LcXFB",
-      "drive_output_mp3_filename": "test_track_uk_garage_master.mp3",
-      "dsp_sub_mono_correlation_120hz": "0.9999"
-    }
-  },
-  "error": null,
-  "free_tier_telemetry": {
-    "month_utc": "2026-12",
-    "modal_est_spend_usd": 0.0208,
-    "modal_soft_cap_usd": 28.0,
-    "github_actions_runs_mtd": 16,
-    "b2_staged_mb_mtd": 574.602,
-    "b2_egress_mb_mtd": 525.692,
-    "b2_egress_warning": false,
-    "staging_provider": "backblaze_b2"
-  }
+  "error": null
 }

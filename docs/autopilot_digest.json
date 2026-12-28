@@ -1,10 +1,10 @@
 {
   "schema_version": "1.0",
-  "session_id": "ap-8882b34e4530",
-  "started_utc": "2026-12-28T03:21:42Z",
-  "updated_utc": "2026-12-28T03:26:14Z",
-  "status": "halted_strict_neural",
-  "halt_reason": "strict_neural_fallback_halt: StrictNeuralExecutionError: RuntimeError: StrictNeuralExecutionError: Strict Neural Mode blocked DSP fallback for engine='ace_step_15_xl' (reason=acestep_v15_generate_failed:Generation produced NaN or Inf latents (shape=[1, 5700, 64], dtype=torch.bfloat16, device=cuda:0, nan=364800, inf=0). Common causes and fixes: 1. LoRA/adapter trained on an older model version \u2014 ret). Expected cached weights in '/models_cache/acestep-v15-xl-turbo'. Run GitHub Actions workflow 'Warmup Modal Model Weights' (.github/workflows/warmup_modal_weights.yml) or disable Strict Neural Mode.",
+  "session_id": "ap-4c73d950dd25",
+  "started_utc": "2026-12-28T03:48:40Z",
+  "updated_utc": "2026-12-28T03:59:00Z",
+  "status": "completed",
+  "halt_reason": null,
   "target_genre": "uk_garage",
   "engine": "ace_step_15_xl",
   "strict_neural": true,
@@ -12,8 +12,8 @@
   "target_tracks": 1,
   "max_attempts": 2,
   "session_budget_cap_usd": 0.5,
-  "session_spend_usd": 0.0,
-  "modal_monthly_spend_usd": 0.0,
+  "session_spend_usd": 0.16,
+  "modal_monthly_spend_usd": 0.1808,
   "modal_soft_cap_usd": 28.0,
   "taste_context_summary": "No prior Keep/Kill producer feedback recorded yet; follow config/producer_taste.yaml (>= 8.5/10 pass bar, tight mono sub <120 Hz, bold remix transformation, zero bleed).",
   "shortlist_winners": [],
@@ -21,16 +21,79 @@
     {
       "filename": "test_track.mp3",
       "target_genre": "uk_garage",
-      "status": "halted_strict_neural",
-      "best_score": 0.0,
+      "status": "killed",
+      "best_score": 7.47,
       "attempts": [
         {
           "attempt": 1,
-          "status": "halted_strict_neural",
+          "job_id": "9bf7ccec-434d-4634-8a30-67704902132a",
+          "engine_used": "ace_step_15_xl",
+          "model_mode": "ace_step_15_xl_turbo_gpu",
+          "is_fallback": false,
           "remix_strength": 0.65,
           "pre_clean_vocals": false,
           "retake_at_sec": null,
-          "error": "StrictNeuralExecutionError: RuntimeError: StrictNeuralExecutionError: Strict Neural Mode blocked DSP fallback for engine='ace_step_15_xl' (reason=acestep_v15_generate_failed:Generation produced NaN or Inf latents (shape=[1, 5700, 64], dtype=torch.bfloat16, device=cuda:0, nan=364800, inf=0). Common causes and fixes: 1. LoRA/adapter trained on an older model version \u2014 ret). Expected cached weights in '/models_cache/acestep-v15-xl-turbo'. Run GitHub Actions workflow 'Warmup Modal Model Weights' (.github/workflows/warmup_modal_weights.yml) or disable Strict Neural Mode."
+          "chain_mrt3_role": null,
+          "estimated_cost_usd": 0.08,
+          "overall_score": 7.47,
+          "passed": false,
+          "hard_red_flags": [
+            "timid_remix",
+            "clipping_or_squashed"
+          ],
+          "harsh_verdict": "Fails the bold transformation bar with a 0.9987 anchor similarity\u2014too safe for the dancefloor, needs a heavier structural overhaul.",
+          "axes": {
+            "groove_pocket": 8.0,
+            "transformation_originality": 5.5,
+            "mix_artifact_audit": 8.5,
+            "arrangement_energy_arc": 7.5,
+            "dj_playability": 8.5
+          },
+          "weak_section_start_sec": 45.0,
+          "mutations_next": {
+            "pre_clean_vocals": false,
+            "remix_strength": 0.82,
+            "retake_at_sec": 45.0,
+            "chain_mrt3_role": null,
+            "prompt_addendum": "Aggressive UK garage syncopation, heavier 2-step percussion, deep rolling sub bassline, 132 bpm, crisp shuffling hi-hats"
+          },
+          "scorer_source": "gemini_3_5_flash_lite"
+        },
+        {
+          "attempt": 2,
+          "job_id": "07c1649a-bca4-49c7-a634-b33d03f9ff7c",
+          "engine_used": "ace_step_15_xl",
+          "model_mode": "ace_step_15_xl_turbo_gpu",
+          "is_fallback": false,
+          "remix_strength": 0.82,
+          "pre_clean_vocals": false,
+          "retake_at_sec": 45.0,
+          "chain_mrt3_role": null,
+          "estimated_cost_usd": 0.08,
+          "overall_score": 6.54,
+          "passed": false,
+          "hard_red_flags": [
+            "vocal_bleed",
+            "timid_remix",
+            "clipping_or_squashed"
+          ],
+          "harsh_verdict": "Too safe for the London underground. The mix has decent low-end extension, but the arrangement drags and it smells like a lazy edit rather than a bold club weapon.",
+          "axes": {
+            "groove_pocket": 6.8,
+            "transformation_originality": 5.5,
+            "mix_artifact_audit": 7.2,
+            "arrangement_energy_arc": 6.0,
+            "dj_playability": 7.5
+          },
+          "weak_section_start_sec": 45.0,
+          "mutations_next": {
+            "pre_clean_vocals": true,
+            "remix_strength": 0.88,
+            "retake_at_sec": 45.0,
+            "chain_mrt3_role": null,
+            "prompt_addendum": "Push harder into dark, rolling 2-step garage with heavy pitch-shifted vocal hooks, tighter swing envelope, and absolute zero background bleed."
+          },
+          "scorer_source": "gemini_3_5_flash_lite"
         }
       ]
     }
