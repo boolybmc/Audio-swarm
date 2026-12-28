@@ -299,7 +299,9 @@ def test_prompt_compiler_scaps_cluster_prefix_and_safe_lora_guard() -> None:
     assert compiled_uncached.taste_overrides_applied.get("lora_adapter_name") is None
     assert float(compiled_uncached.taste_overrides_applied["remix_strength"]) > 0.65
     assert compiled_uncached.taste_overrides_applied.get("pre_clean_vocals") is True
-    assert "avoid" in compiled_uncached.scaps_prompt.lower()
+    assert "avoid:" not in compiled_uncached.scaps_prompt.lower()
+    assert "vocal bleed" in compiled_uncached.negative_prompt.lower()
+    assert compiled_uncached.guidance_method == "apg"
 
     # When LoRA IS cached in available_loras, auto-apply can select it; explicit flags win
     compiled_cached = compile_taste_scaps_prompt(

@@ -17,10 +17,12 @@ CLI:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
+import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -43,7 +45,15 @@ from packages.orchestrator.taste_learner import (
 AUDIO_EXTENSIONS: frozenset[str] = frozenset({".wav", ".mp3", ".aiff", ".aif", ".flac", ".m4a"})
 DEFAULT_OUTLIER_COSINE_THRESHOLD = 0.72
 MIN_LORA_SEGMENTS = 18
+MIN_DPO_PAIRS = 4
 TARGET_LORA_SAMPLE_RATE = 48000
+
+_DPO_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"(?:ghp_|github_pat_|AIzaSy|sk-)[A-Za-z0-9._-]{8,}", re.IGNORECASE),
+    re.compile(r"postgres(?:ql)?://[^\s'\"<>]+", re.IGNORECASE),
+    re.compile(r"Bearer\s+[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE),
+    re.compile(r"(?:api_key|token|secret|password|refresh_token)=[^&\s'\"]+", re.IGNORECASE),
+)
 
 
 @dataclass(frozen=True)
@@ -491,6 +501,232 @@ def export_acestep_lora_bundle(
     return manifest
 
 
+def _scrub_dpo_text(raw: Any, max_len: int = 360) -> str:
+    cleaned = " ".join(str(raw or "").split())
+    for pat in _DPO_SECRET_PATTERNS:
+        cleaned = pat.sub("<redacted>", cleaned)
+    return cleaned[:max_len]
+
+
+def _resolve_local_audio_for_filename(
+    filename: str,
+    search_dirs: Sequence[Path],
+) -> str | None:
+    clean_name = Path(filename).name
+    if not clean_name:
+        return None
+    for root in search_dirs:
+        root_path = Path(root)
+        if not root_path.is_dir():
+            continue
+        direct = root_path / clean_name
+        if direct.is_file():
+            return str(direct)
+        for cand in sorted(root_path.rglob(clean_name)):
+            if cand.is_file():
+                return str(cand)
+    return None
+
+
+@dataclass(frozen=True)
+class FlowDPOPairManifest:
+    """Manifest describing Keep-vs-Kill preference pairs exported for Flow-DPO training."""
+
+    output_dir: Path
+    pairs_jsonl_path: Path
+    summary_json_path: Path
+    keep_count: int
+    kill_count: int
+    pair_count: int
+    min_pairs: int
+    dpo_ready: bool
+    target_genre: str | None = None
+    beta_default: float = 0.05
+    kl_anchor_weight: float = 0.15
+    adapter_recommended: str = "lokr"
+    genres_covered: tuple[str, ...] = field(default_factory=tuple)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": "1.0",
+            "output_dir": str(self.output_dir),
+            "pairs_jsonl_path": str(self.pairs_jsonl_path),
+            "summary_json_path": str(self.summary_json_path),
+            "keep_count": int(self.keep_count),
+            "kill_count": int(self.kill_count),
+            "pair_count": int(self.pair_count),
+            "min_pairs": int(self.min_pairs),
+            "dpo_ready": bool(self.dpo_ready),
+            "target_genre": self.target_genre,
+            "beta_default": float(self.beta_default),
+            "kl_anchor_weight": float(self.kl_anchor_weight),
+            "adapter_recommended": self.adapter_recommended,
+            "genres_covered": list(self.genres_covered),
+        }
+
+
+def _load_taste_entries_for_dpo(taste_memory_path: Path) -> list[dict[str, Any]]:
+    path = Path(taste_memory_path)
+    if not path.is_file():
+        return []
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(raw, Mapping):
+        entries = raw.get("entries")
+        if isinstance(entries, list):
+            return [dict(item) for item in entries if isinstance(item, Mapping)]
+        return []
+    if isinstance(raw, list):
+        return [dict(item) for item in raw if isinstance(item, Mapping)]
+    return []
+
+
+def _signal_source_weight(entry: Mapping[str, Any]) -> float:
+    src = str(entry.get("signal_source") or "explicit_user").strip().lower()
+    if src == "explicit_user":
+        return 1.0
+    if src == "autopilot_shortlist":
+        return 0.65
+    return 0.50
+
+
+def export_keep_kill_dpo_pairs(
+    taste_memory_path: Path,
+    output_dir: Path,
+    *,
+    target_genre: str | None = None,
+    audio_search_dirs: Sequence[Path] = (),
+    min_pairs: int = MIN_DPO_PAIRS,
+) -> FlowDPOPairManifest:
+    """Build weighted Keep-vs-Kill preference pairs (`dpo_pairs.jsonl`) for Flow-DPO training."""
+    out_root = Path(output_dir)
+    out_root.mkdir(parents=True, exist_ok=True)
+    genre_filter = target_genre.strip().lower() if target_genre else None
+
+    entries = _load_taste_entries_for_dpo(Path(taste_memory_path))
+    if genre_filter:
+        entries = [
+            e for e in entries if str(e.get("target_genre") or "").strip().lower() == genre_filter
+        ]
+
+    keeps = [e for e in entries if str(e.get("verdict") or "").strip().lower() == "keep"]
+    kills = [e for e in entries if str(e.get("verdict") or "").strip().lower() == "kill"]
+
+    # Group kills by genre so same-genre pairings always come first
+    kills_by_genre: dict[str, list[dict[str, Any]]] = {}
+    for k in kills:
+        g = str(k.get("target_genre") or "uk_garage").strip().lower()
+        kills_by_genre.setdefault(g, []).append(k)
+
+    pairs: list[dict[str, Any]] = []
+    genres_seen: set[str] = set()
+    search_dirs = [Path(d) for d in audio_search_dirs]
+
+    for w_idx, winner in enumerate(keeps):
+        w_genre = str(winner.get("target_genre") or "uk_garage").strip().lower()
+        same_genre_losers = kills_by_genre.get(w_genre) or []
+        if same_genre_losers:
+            candidate_losers = same_genre_losers
+            scope = "same_genre"
+        elif kills:
+            candidate_losers = kills
+            scope = "cross_genre_fallback"
+        else:
+            continue
+
+        w_file = _scrub_dpo_text(winner.get("track_filename") or f"keep_{w_idx}.wav", max_len=160)
+        w_score = winner.get("critic_score")
+        w_score_f = float(w_score) if isinstance(w_score, (int, float)) else 8.8
+        w_prompt = _scrub_dpo_text(winner.get("creative_prompt") or "", max_len=320)
+        w_notes = _scrub_dpo_text(winner.get("notes") or "", max_len=240)
+        w_audio = _resolve_local_audio_for_filename(w_file, search_dirs)
+        w_sig_weight = _signal_source_weight(winner)
+
+        for l_idx, loser in enumerate(candidate_losers):
+            l_file = _scrub_dpo_text(
+                loser.get("track_filename") or f"kill_{l_idx}.wav", max_len=160
+            )
+            if l_file == w_file:
+                continue
+            l_score = loser.get("critic_score")
+            l_score_f = float(l_score) if isinstance(l_score, (int, float)) else 6.0
+            score_margin = max(0.0, w_score_f - l_score_f)
+            l_notes = _scrub_dpo_text(loser.get("notes") or "", max_len=240)
+            l_tags = [
+                _scrub_dpo_text(t, max_len=40) for t in (loser.get("tags") or []) if str(t).strip()
+            ][:8]
+            l_audio = _resolve_local_audio_for_filename(l_file, search_dirs)
+            l_sig_weight = _signal_source_weight(loser)
+
+            # Weight higher when both Keep & Kill are explicit user votes with clear score margin
+            src_factor = 0.60 * w_sig_weight + 0.40 * l_sig_weight
+            margin_boost = 1.0 + min(0.85, score_margin * 0.18)
+            scope_penalty = 1.0 if scope == "same_genre" else 0.78
+            pair_weight = round(
+                max(0.35, min(2.50, src_factor * margin_boost * scope_penalty)),
+                4,
+            )
+
+            pair_seed = f"{w_genre}::{w_file}::{l_file}"
+            pair_id = f"dpo-{hashlib.sha256(pair_seed.encode('utf-8')).hexdigest()[:12]}"
+            winner_caption = format_scaps_blueprint(
+                global_metadata=(
+                    f"{w_genre.replace('_', ' ')} preferred club production: "
+                    f"{w_prompt or w_notes or 'tight mono sub and punchy club groove'}"
+                ),
+                vocal_details="Clean foreground vocals or dry instrumental pocket.",
+                section_arrangement_evolution="High-impact DJ arrangement matching kept taste.",
+            )
+            avoid_parts = [p for p in [l_notes, *l_tags] if p]
+            pairs.append(
+                {
+                    "pair_id": pair_id,
+                    "target_genre": w_genre,
+                    "pairing_scope": scope,
+                    "winner_filename": w_file,
+                    "loser_filename": l_file,
+                    "winner_audio_path": w_audio,
+                    "loser_audio_path": l_audio,
+                    "winner_critic_score": round(w_score_f, 3),
+                    "loser_critic_score": round(l_score_f, 3),
+                    "score_margin": round(score_margin, 3),
+                    "pair_weight": pair_weight,
+                    "winner_signal_source": str(winner.get("signal_source") or "explicit_user"),
+                    "loser_signal_source": str(loser.get("signal_source") or "explicit_user"),
+                    "winner_caption": winner_caption,
+                    "loser_notes": l_notes,
+                    "negative_avoid": ", ".join(avoid_parts[:6]),
+                }
+            )
+            genres_seen.add(w_genre)
+
+    pairs.sort(key=lambda item: (-float(item["pair_weight"]), str(item["pair_id"])))
+    pairs_path = out_root / "dpo_pairs.jsonl"
+    with pairs_path.open("w", encoding="utf-8") as fh:
+        for row in pairs:
+            fh.write(json.dumps(row) + "\n")
+
+    min_req = max(1, int(min_pairs))
+    summary_path = out_root / "dpo_summary.json"
+    manifest = FlowDPOPairManifest(
+        output_dir=out_root,
+        pairs_jsonl_path=pairs_path,
+        summary_json_path=summary_path,
+        keep_count=len(keeps),
+        kill_count=len(kills),
+        pair_count=len(pairs),
+        min_pairs=min_req,
+        dpo_ready=len(pairs) >= min_req,
+        target_genre=genre_filter,
+        genres_covered=tuple(sorted(genres_seen)),
+    )
+    summary_doc = {
+        **manifest.to_dict(),
+        "created_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    summary_path.write_text(json.dumps(summary_doc, indent=2) + "\n", encoding="utf-8")
+    return manifest
+
+
 def _collect_audio_files(root_dir: Path) -> list[Path]:
     return sorted(
         p for p in root_dir.rglob("*") if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS
@@ -498,7 +734,7 @@ def _collect_audio_files(root_dir: Path) -> list[Path]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI entrypoint for `dataset_clusterer` (`cluster` and `export-lora`)."""
+    """CLI entrypoint for `dataset_clusterer` (`cluster`, `export-lora`, and `export-dpo`)."""
     parser = argparse.ArgumentParser(description="Audio-swarm Sonic Vault Clusterer & LoRA Builder")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -519,7 +755,33 @@ def main(argv: Sequence[str] | None = None) -> int:
     ex.add_argument("--max-segments-per-track", type=int, default=6)
     ex.add_argument("--min-rms-db", type=float, default=-34.0)
 
+    dpo = sub.add_parser(
+        "export-dpo",
+        help="Export Keep-vs-Kill Flow-DPO preference pairs from docs/taste_memory.json",
+    )
+    dpo.add_argument("--taste-memory", default="docs/taste_memory.json")
+    dpo.add_argument("--out", required=True)
+    dpo.add_argument("--genre", default="")
+    dpo.add_argument("--audio-dir", action="append", default=[])
+    dpo.add_argument("--min-pairs", type=int, default=MIN_DPO_PAIRS)
+
     args = parser.parse_args(list(argv) if argv is not None else None)
+
+    if args.command == "export-dpo":
+        dpo_manifest = export_keep_kill_dpo_pairs(
+            Path(str(args.taste_memory)),
+            Path(str(args.out)),
+            target_genre=str(args.genre).strip() or None,
+            audio_search_dirs=[Path(p) for p in (args.audio_dir or [])],
+            min_pairs=int(args.min_pairs),
+        )
+        print(
+            f"Exported Flow-DPO pairs: {dpo_manifest.pair_count} pair(s) "
+            f"(keeps={dpo_manifest.keep_count}, kills={dpo_manifest.kill_count}, "
+            f"dpo_ready={dpo_manifest.dpo_ready}) -> {dpo_manifest.pairs_jsonl_path}"
+        )
+        return 0
+
     files = _collect_audio_files(Path(str(args.audio_dir)))
     tracks = analyze_vault_tracks(files)
     result = cluster_sonic_vault(

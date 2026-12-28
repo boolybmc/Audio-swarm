@@ -222,6 +222,7 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
         "magenta_rt3_layer",
         "symbolic_music_skill",
         "ace_step_15_xl",
+        "humaneness_jukebox_12",
         "dsp_master_only",
         "stem_lab_roformer",
         "stable_audio_3_inpaint",

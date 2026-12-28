@@ -297,10 +297,14 @@ def test_pass5_workflows_notebook_and_studio_html_guardrails() -> None:
         "roformer",
         "subroformer",
         "ace_step_xl_turbo",
+        "humaneness_jukebox_12",
         "ace_music_v1_flash",
         "mrt3",
         "sheetsage2",
         "clap2_l",
+        "laion_497_aesthetics",
+        "universr_48k",
+        "dettato_midi",
         "all_core",
     ]
     warmup_job = warmup_parsed["jobs"]["warmup-modal-weights"]
