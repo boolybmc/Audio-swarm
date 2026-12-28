@@ -1,8 +1,8 @@
 {
   "schema_version": "1.0",
-  "session_id": "ap-f0366248c06a",
-  "started_utc": "2026-12-28T03:02:39Z",
-  "updated_utc": "2026-12-28T03:05:04Z",
+  "session_id": "ap-8882b34e4530",
+  "started_utc": "2026-12-28T03:21:42Z",
+  "updated_utc": "2026-12-28T03:26:14Z",
   "status": "halted_strict_neural",
   "halt_reason": "strict_neural_fallback_halt: StrictNeuralExecutionError: RuntimeError: StrictNeuralExecutionError: Strict Neural Mode blocked DSP fallback for engine='ace_step_15_xl' (reason=acestep_v15_generate_failed:Generation produced NaN or Inf latents (shape=[1, 5700, 64], dtype=torch.bfloat16, device=cuda:0, nan=364800, inf=0). Common causes and fixes: 1. LoRA/adapter trained on an older model version \u2014 ret). Expected cached weights in '/models_cache/acestep-v15-xl-turbo'. Run GitHub Actions workflow 'Warmup Modal Model Weights' (.github/workflows/warmup_modal_weights.yml) or disable Strict Neural Mode.",
   "target_genre": "uk_garage",
