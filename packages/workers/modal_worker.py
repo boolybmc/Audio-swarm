@@ -64,6 +64,15 @@ MODAL_FFMPEG_TIMEOUT_SEC = 60
 MODAL_STEMFX_FUNCTION_NAME = "apply_stemfx_transfer"
 MODAL_LAVASR_FUNCTION_NAME = "restore_vocal_stem_lavasr"
 MODAL_SHEETSAGE2_FUNCTION_NAME = "transcribe_audio_to_abc"
+MODAL_CLAP2_FUNCTION_NAME = "score_clap2_similarity"
+MODAL_CLAP2_REPO = "laion/clap2-large-audioxl-s1B"
+MODAL_CLAP2_LICENSE = "Apache-2.0"
+MODAL_CLAP2_MAX_VRAM_GB = 2.8
+MODAL_CLAP2_LICENSE_NOTICE = (
+    "laion/clap2-large-audioxl-s1B (340.1M params, Apache-2.0) loaded via "
+    "open_clip_torch>=4.2.1; resamples internally to 32 kHz mono with 30 s segment pooling. "
+    "Avoids LAION-AI/clap2 training package (contains banned tensorflow/yt-dlp deps)."
+)
 MODAL_SEPARATION_MODES: tuple[str, ...] = (
     "vocals_inst",
     "four_stem",
@@ -108,6 +117,7 @@ MODAL_WARMUP_TARGETS: tuple[str, ...] = (
     "ace_music_v1_flash",
     "mrt3",
     "sheetsage2",
+    "clap2_l",
     "all_core",
 )
 NONCOMMERCIAL_PRIVATE_PREP_STAMP = "NON_COMMERCIAL_PRIVATE_PREP_ONLY"
@@ -2782,6 +2792,12 @@ def inspect_model_cache_inventory(
             "repo_id": MODAL_SHEETSAGE2_REPO,
             "license_notice": MODAL_SHEETSAGE2_LICENSE_NOTICE,
         },
+        "clap2_l": {
+            "label": "CLAP2-L (Audio-Text & Anchor Critic)",
+            "path": root / "clap2-l",
+            "repo_id": MODAL_CLAP2_REPO,
+            "license_notice": MODAL_CLAP2_LICENSE_NOTICE,
+        },
     }
 
     models_inventory: dict[str, Any] = {}
@@ -2923,6 +2939,11 @@ def execute_modal_warmup_weights(
             _log_progress("warmup_hf", f"Downloading {MODAL_SHEETSAGE2_MERT_REPO} -> {mert_dest}")
             dl_fn(MODAL_SHEETSAGE2_MERT_REPO, mert_dest, token)
             results["sheetsage2"] = "cached"
+        elif item == "clap2_l":
+            dest = resolved_cache_dir / "clap2-l"
+            _log_progress("warmup_hf", f"Downloading {MODAL_CLAP2_REPO} -> {dest}")
+            dl_fn(MODAL_CLAP2_REPO, dest, token)
+            results["clap2_l"] = "cached"
 
     commit_fn = getattr(volume, "commit", None)
     volume_committed = False
@@ -3245,6 +3266,77 @@ def execute_modal_transcribe_audio_to_abc(
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def execute_modal_clap2_score(
+    *,
+    b2_candidate_key: str = "",
+    b2_anchor_key: str = "",
+    text_prompt: str = "",
+    b2_config: Mapping[str, str] | None = None,
+    cache_dir: Path | None = None,
+    s3_client: Any = None,
+    candidate_audio_path: Path | None = None,
+    anchor_audio_path: Path | None = None,
+    scorer: Callable[[Path, Path | None, str], tuple[float | None, float | None]] | None = None,
+) -> dict[str, Any]:
+    """Score candidate vs anchor/text using CLAP2-L (`laion/clap2-large-audioxl-s1B`, Apache-2.0).
+
+    Uses `open_clip_torch>=4.2.1` (32 kHz mono resample, 30 s segment pooling, <=2.8 GB VRAM on
+    Modal L4) with clean deterministic spectral fallback and guaranteed `try/finally` cleanup.
+    """
+    from packages.orchestrator.adversarial_critic import (
+        CLAP2_MAX_SEGMENT_SEC,
+        CLAP2_SAMPLE_RATE_HZ,
+        compute_clap2_metrics,
+    )
+
+    total_start = time.monotonic()
+    resolved_cache_dir = cache_dir if cache_dir is not None else Path(MODAL_MODELS_CACHE_MOUNT)
+    tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-clap2-worker-"))
+    try:
+        if candidate_audio_path is not None:
+            local_cand = candidate_audio_path
+            if not local_cand.is_file():
+                raise FileNotFoundError(f"Candidate audio not found: {local_cand}")
+            local_anchor = anchor_audio_path
+        else:
+            if not b2_candidate_key.strip():
+                raise ValueError("Either b2_candidate_key or candidate_audio_path must be provided")
+            resolved_b2_cfg = _resolve_b2_config_for_worker(b2_config)
+            b2_client = B2StagingClient(resolved_b2_cfg, s3_client=s3_client)
+            local_cand = tmp_dir / (Path(b2_candidate_key).name or "candidate.wav")
+            b2_client.download_file(b2_candidate_key, local_cand)
+            local_anchor = None
+            if b2_anchor_key.strip():
+                local_anchor = tmp_dir / (Path(b2_anchor_key).name or "anchor.wav")
+                b2_client.download_file(b2_anchor_key, local_anchor)
+
+        metrics = compute_clap2_metrics(
+            local_cand,
+            anchor_audio_path=local_anchor,
+            text_prompt=text_prompt,
+            cache_dir=resolved_cache_dir,
+            scorer=scorer,
+        )
+        is_fallback = metrics.source == "deterministic_spectral_fallback"
+        return {
+            "anchor_sim": metrics.anchor_sim,
+            "text_sim": metrics.text_sim,
+            "model_id": metrics.model_id,
+            "model_mode": metrics.source,
+            "is_fallback": is_fallback,
+            "repo_id": MODAL_CLAP2_REPO,
+            "license": MODAL_CLAP2_LICENSE,
+            "license_notice": MODAL_CLAP2_LICENSE_NOTICE,
+            "vram_budget_gb": MODAL_CLAP2_MAX_VRAM_GB,
+            "sample_rate_internal_hz": CLAP2_SAMPLE_RATE_HZ,
+            "max_segment_sec": CLAP2_MAX_SEGMENT_SEC,
+            "cache_dir": str(resolved_cache_dir / "clap2-l"),
+            "elapsed_sec": round(time.monotonic() - total_start, 3),
+        }
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 _DEPLOY_SPEC = build_modal_deploy_spec()
 _SURGERY_DEPLOY_SPEC = build_modal_surgery_deploy_spec()
 
@@ -3278,6 +3370,10 @@ def _build_modal_surgery_image() -> Any:
             "python -c 'from audio_separator.separator import Separator; "
             "from subroformer.inference.engine import separate_file; "
             "print(Separator, separate_file)'",
+        )
+        .run_commands(
+            "pip install 'open_clip_torch>=4.2.1'",
+            "python -c 'import open_clip; print(open_clip.__version__)'",
         )
         .add_local_python_source("packages")
     )
@@ -3538,6 +3634,22 @@ def _transcribe_audio_to_abc_entrypoint(
     )
 
 
+def _score_clap2_similarity_entrypoint(
+    b2_candidate_key: str,
+    b2_anchor_key: str = "",
+    text_prompt: str = "",
+    b2_config: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Global-scope Modal GPU entrypoint for CLAP2-L audio-anchor and text similarity scoring."""
+    return execute_modal_clap2_score(
+        b2_candidate_key=b2_candidate_key,
+        b2_anchor_key=b2_anchor_key,
+        text_prompt=text_prompt,
+        b2_config=b2_config,
+        cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
+    )
+
+
 synthesize_remix: Any
 separate_stems_roformer: Any
 inpaint_stable_audio: Any
@@ -3545,6 +3657,7 @@ warmup_model_weights: Any
 apply_stemfx_transfer_modal: Any
 restore_vocal_stem_lavasr_modal: Any
 transcribe_audio_to_abc: Any
+score_clap2_similarity_modal: Any
 AudioSurgeryWorker: Any
 
 app, models_volume, modal_image = _build_modal_runtime_objects()
@@ -3638,6 +3751,17 @@ if (
         startup_timeout=_SURGERY_DEPLOY_SPEC["startup_timeout"],
     )(_transcribe_audio_to_abc_entrypoint)
 
+    score_clap2_similarity_modal = app.function(
+        name=MODAL_CLAP2_FUNCTION_NAME,
+        image=surgery_image,
+        gpu=_SURGERY_DEPLOY_SPEC["gpu"],
+        scaledown_window=_SURGERY_DEPLOY_SPEC["scaledown_window"],
+        max_containers=_SURGERY_DEPLOY_SPEC["max_containers"],
+        volumes={_SURGERY_DEPLOY_SPEC["volume_mount"]: models_volume},
+        timeout=_SURGERY_DEPLOY_SPEC["timeout"],
+        startup_timeout=_SURGERY_DEPLOY_SPEC["startup_timeout"],
+    )(_score_clap2_similarity_entrypoint)
+
     @app.cls(
         image=surgery_image,
         gpu=_SURGERY_DEPLOY_SPEC["gpu"],
@@ -3699,6 +3823,7 @@ else:  # pragma: no cover - CPU/hub fallback when `modal` SDK is absent
     apply_stemfx_transfer_modal = _apply_stemfx_transfer_entrypoint
     restore_vocal_stem_lavasr_modal = _restore_vocal_stem_lavasr_entrypoint
     transcribe_audio_to_abc = _transcribe_audio_to_abc_entrypoint
+    score_clap2_similarity_modal = _score_clap2_similarity_entrypoint
     AudioSurgeryWorker = _AudioSurgerySnapshotWorkerImpl
 
 
