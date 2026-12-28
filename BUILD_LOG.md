@@ -558,3 +558,11 @@
   - `packages/workers/modal_worker.py` — removed `PreTrainedModel.get_init_context` / `no_init_weights()` override (which left non-checkpoint buffers uninitialized/NaN in `Run 52213794079`) and scoped `with torch.device("cpu"):` strictly to `vector_quantize_pytorch.ResidualFSQ.__init__` and `FSQ.__init__` (restored in `finally`). Keeps 100% official `transformers` v5 fast `meta`-device loading and exact buffer initialization across all 4B DiT, VAE, and Qwen3 weights with zero Docker rebuilds.
   - `tests/unit/test_gpu_workers.py` — updated `test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail` to verify `ResidualFSQ.__init__` runs inside `torch.device("cpu")` and restores cleanly in `finally`.
 - **Verification Outputs:** `ruff check`, `ruff format --check`, `mypy packages/`, `pytest tests/unit/test_gpu_workers.py -q` (14 passed), `packages/contracts/` untouched.
+
+### Rebuild ACE-Step 1.5 Non-Persistent Buffers Under `transformers` v5 (`2026-12-28T03:30:00Z`)
+- **Agent / Model:** Antigravity (Gemini 4 Neon High / Execution)
+- **Branch:** `fix/modal-acestep15-rebuild-nonpersistent-buffers` (branched from `main` `7c5d859`)
+- **Files Modified:**
+  - `packages/workers/modal_worker.py` — added `_reinitialize_acestep_v15_nonpersistent_buffers(handler)` called right after `AceStepHandler.initialize_service(...)` succeeds. Rebuilds non-persistent `RotaryEmbedding.inv_freq` (and `original_inv_freq` + `attention_scaling`) and `ResidualFSQ` buffers (`_levels`, `_basis`, etc.) that `transformers` v5 leaves as uninitialized raw memory (`NaN`) after `meta`-device checkpoint loading (the exact cause of `nan=364800` in `Run 52216208370`). Zero Modal Docker rebuilds.
+  - `tests/unit/test_gpu_workers.py` — added deterministic unit test verifying both `RotaryEmbedding.inv_freq` and `ResidualFSQ` buffers are rebuilt cleanly from NaN/garbage values.
+- **Verification Outputs:** `ruff check`, `ruff format --check`, `mypy packages/`, `pytest tests/unit/test_gpu_workers.py -q`, `packages/contracts/` untouched.

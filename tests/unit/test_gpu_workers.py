@@ -1479,3 +1479,63 @@ def test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail(
     assert len(sanitized) <= 605
     assert "RuntimeError:" in sanitized
     assert "ROOT_CAUSE_TOKEN_XYZ" in sanitized
+
+    # 5. _reinitialize_acestep_v15_nonpersistent_buffers rebuilds RotaryEmbedding & ResidualFSQ
+    class _FakeTensor:
+        def __init__(self, values: list[float], device: str = "cuda:0") -> None:
+            self.values = list(values)
+            self.device = device
+            self.dtype = "float32"
+
+        def to(self, device: Any, dtype: Any) -> _FakeTensor:
+            return _FakeTensor(self.values, device=str(device))
+
+        def copy_(self, other: _FakeTensor) -> None:
+            self.values = list(other.values)
+
+    class _FakeRotaryEmbedding:
+        def __init__(self) -> None:
+            self.config = types.SimpleNamespace(rope_theta=10000.0)
+            self.inv_freq = _FakeTensor([float("nan"), float("nan")])
+            self.original_inv_freq = _FakeTensor([float("nan"), float("nan")])
+            self.attention_scaling = 0.0
+
+        @staticmethod
+        def compute_default_rope_parameters(
+            cfg: Any, device: Any = None
+        ) -> tuple[_FakeTensor, float]:
+            return _FakeTensor([1.0, 0.5], device="cpu"), 1.0
+
+    class _FakeFSQWithBuffers:
+        def __init__(self, *, dim: int, levels: list[int], num_quantizers: int) -> None:
+            self._levels = _FakeTensor([float(x) for x in levels], device="cpu")
+
+        def named_buffers(self) -> list[tuple[str, _FakeTensor]]:
+            return [("_levels", self._levels)]
+
+    rotary_mod = _FakeRotaryEmbedding()
+    dirty_fsq = _FakeFSQWithBuffers(dim=64, levels=[8, 5, 5], num_quantizers=2)
+    dirty_fsq._levels = _FakeTensor([float("nan"), float("nan"), float("nan")])
+
+    fake_torch_buf = types.ModuleType("torch")
+    fake_torch_buf.device = _FakeDeviceCtx  # type: ignore[attr-defined]
+    fake_torch_buf.no_grad = lambda: _FakeDeviceCtx("no_grad")  # type: ignore[attr-defined]
+    fake_torch_buf.is_tensor = lambda obj: isinstance(obj, _FakeTensor)  # type: ignore[attr-defined]
+    fake_vqp_buf = types.ModuleType("vector_quantize_pytorch")
+    fake_vqp_buf.ResidualFSQ = _FakeFSQWithBuffers  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "torch", fake_torch_buf)
+    monkeypatch.setitem(sys.modules, "vector_quantize_pytorch", fake_vqp_buf)
+
+    fake_model = types.SimpleNamespace(
+        config=types.SimpleNamespace(
+            fsq_dim=64, fsq_input_levels=[8, 5, 5], fsq_input_num_quantizers=2
+        ),
+        modules=lambda: [rotary_mod, dirty_fsq],
+    )
+    fake_handler_obj = types.SimpleNamespace(model=fake_model, text_encoder=None)
+    rebuilt = modal_worker_module._reinitialize_acestep_v15_nonpersistent_buffers(fake_handler_obj)
+    assert rebuilt == {"rotary": 1, "fsq": 1}
+    assert rotary_mod.inv_freq.values == [1.0, 0.5]
+    assert rotary_mod.original_inv_freq.values == [1.0, 0.5]
+    assert rotary_mod.attention_scaling == 1.0
+    assert dirty_fsq._levels.values == [8.0, 5.0, 5.0]
