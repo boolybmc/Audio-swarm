@@ -580,6 +580,26 @@
             </div>
           </div>
 
+          <!-- Quality & Adaptive Producer Taste Controls -->
+          <div id="qualityTasteWrap" class="sub-box emerald">
+            <div class="sub-box-title">
+              <span>Quality &amp; Adaptive Taste (<code>quality_mode</code>)</span>
+              <span id="qualityModeBadge" class="micro-badge ok">Studio Best-of-2</span>
+            </div>
+            <div class="chip-row" id="qualityModeChips" role="group" aria-label="Render Quality Mode">
+              <button type="button" class="chip" data-quality-mode="fast">Fast (1x)</button>
+              <button type="button" class="chip active" data-quality-mode="studio">Studio Best-of-2</button>
+              <button type="button" class="chip" data-quality-mode="master">Master Best-of-3</button>
+            </div>
+            <label class="toggle-item" style="margin-top:10px;">
+              <input id="autoApplyTasteCheck" type="checkbox" checked />
+              <span>
+                <strong>Auto-Apply Learned Producer Taste (<code>auto_apply_taste</code>)</strong>
+                <span class="toggle-hint">Injects your Keep/Kill traits, optimal remix strength, and Best-of-N acoustic taste reranking automatically.</span>
+              </span>
+            </label>
+          </div>
+
           <label class="field-label" for="creativePromptInput">
             <span>Creative Prompt (<code>creative_prompt</code>)</span>
             <span class="micro-badge">Arrangement &amp; Texture</span>
@@ -900,6 +920,10 @@
               <span id="mSynthNote">Neural Synthesis: —</span>
               <span id="mSynthStatusBadge" class="micro-badge">—</span>
             </div>
+            <div id="tasteQualityStrip" class="taste-quality-strip hidden">
+              <span id="mTasteQualityNote">Best-of-N / Taste Brain: —</span>
+              <span id="mTasteQualityBadge" class="micro-badge ok">—</span>
+            </div>
             <div id="hotcuesCardWrap" class="hidden" style="margin-top:10px;">
               <div class="field-label" style="margin:0 0 4px;">
                 <span style="letter-spacing:0.06em;text-transform:uppercase;color:var(--cyan-text);">SERATO HOTCUES</span>
@@ -1120,6 +1144,54 @@
                 No Autopilot Shortlist winners yet. Launch an Autopilot Session to auto-critique &amp; shortlist winning masters to <code>Audio-swarm/Shortlist</code>.
               </div>
             </div>
+          </section>
+
+          <section class="panel" id="learnedTasteBrainCard" aria-label="Learned Producer Brain">
+            <div class="panel-head">
+              <h2 class="panel-title">Learned Producer Brain (docs/taste_profile_learned.json)</h2>
+              <span id="tasteBrainStageBadge" class="micro-badge cyan">cold_start</span>
+            </div>
+            <div class="taste-brain-meta">
+              <div class="metric-tile">
+                <div class="metric-k">Keep / Kill Ratio</div>
+                <div id="tasteBrainRatioText" class="metric-v" style="font-size:0.9rem;">0 Kept · 0 Killed</div>
+              </div>
+              <div class="metric-tile">
+                <div class="metric-k">Learned Remix Strength</div>
+                <div id="tasteBrainStrengthText" class="metric-v" style="font-size:0.9rem;">Auto (0.65 default)</div>
+              </div>
+            </div>
+            <div style="margin-bottom:10px;">
+              <div class="field-label" style="margin:0 0 4px;">
+                <span>Keep Traits (Injected into SCAPs)</span>
+              </div>
+              <div id="tasteKeepTraitsRow" class="trait-pill-row">
+                <span class="metric-sub" style="margin:0;">Log 👍 Keep ratings to learn your signature traits.</span>
+              </div>
+            </div>
+            <div style="margin-bottom:12px;">
+              <div class="field-label" style="margin:0 0 4px;">
+                <span>Kill Avoidances (Hard Guardrails)</span>
+              </div>
+              <div id="tasteAvoidTraitsRow" class="trait-pill-row">
+                <span class="metric-sub" style="margin:0;">No Kill avoidances recorded yet.</span>
+              </div>
+            </div>
+            <div class="poll-meta" style="margin-bottom:4px;">
+              <span>Personal LoRA Readiness</span>
+              <span id="loraReadinessText" style="color:var(--emerald-text);">0 / 8 Kept tracks</span>
+            </div>
+            <div class="bar-track" style="margin:0 0 10px;">
+              <div id="loraReadinessBar" class="bar-fill" style="width:0%;"></div>
+            </div>
+            <a
+              id="tasteBrainLoraLink"
+              href="https://github.com/boolybmc/Audio-swarm/blob/main/notebooks/train_ace_step_lora_kaggle.ipynb"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-emerald btn-sm"
+              style="width:100%;"
+            >Open Kaggle Free LoRA Trainer Notebook ↗</a>
           </section>
 
           <section class="panel" aria-label="Producer Taste Memory">
@@ -1627,6 +1699,7 @@
         mrt3Role: "drums",
         mrt3Mirror: 0.35,
         remixStrength: 0.65,
+        qualityMode: "studio",
         loraScale: 0.75,
         batchQueue: [],
         batchRunning: false,
@@ -1634,6 +1707,7 @@
         latestStatusDoc: null,
         autopilotDigest: null,
         tasteMemoryDoc: null,
+        learnedTasteProfile: null,
         mainDriveFileId: "",
         mainTrackName: "",
         clusterRefs: [],
@@ -2419,6 +2493,7 @@
         if ($("warmupWorkflowBtn")) $("warmupWorkflowBtn").href = warmupUrl;
         if ($("fallbackWarmupLink")) $("fallbackWarmupLink").href = warmupUrl;
         if ($("trainLoraNotebookLink")) $("trainLoraNotebookLink").href = notebookUrl;
+        if ($("tasteBrainLoraLink")) $("tasteBrainLoraLink").href = notebookUrl;
       }
 
       function setMode(mode, opts = {}) {
@@ -2469,6 +2544,27 @@
         });
         refreshLyriaPrompt();
         updateAutopilotSummary();
+        if (state.learnedTasteProfile) {
+          renderLearnedTasteProfile(state.learnedTasteProfile);
+        }
+      }
+
+      function setQualityMode(mode) {
+        const clean = ["fast", "studio", "master"].includes(mode) ? mode : "studio";
+        state.qualityMode = clean;
+        document.querySelectorAll("#qualityModeChips .chip").forEach((chip) => {
+          chip.classList.toggle("active", chip.dataset.qualityMode === clean);
+        });
+        const badge = $("qualityModeBadge");
+        if (badge) {
+          const labels = {
+            fast: "Fast (1x)",
+            studio: "Studio Best-of-2",
+            master: "Master Best-of-3"
+          };
+          badge.textContent = labels[clean] || "Studio Best-of-2";
+          badge.className = `micro-badge ${clean === "fast" ? "cyan" : "ok"}`;
+        }
       }
 
       function setEngine(engine) {
@@ -2746,6 +2842,33 @@
         const nsBadge = $("mSynthStatusBadge");
         nsBadge.textContent = ns.status || "—";
         nsBadge.className = `micro-badge ${ns.status === "completed" ? "ok" : ns.status === "fallback" ? "warn" : "cyan"}`;
+
+        // Best-of-N Rerank & Taste Brain Telemetry Strip
+        const tqStrip = $("tasteQualityStrip");
+        const rankInfo = doc.candidate_ranking || null;
+        const tbInfo = doc.taste_brain || null;
+        const qMode = doc.quality_mode || null;
+        if (tqStrip && (rankInfo || tbInfo || qMode)) {
+          const parts = [];
+          if (qMode) parts.push(`Quality: ${qMode}`);
+          if (rankInfo && Number(rankInfo.num_candidates || 0) > 1) {
+            const selIdx = Number(rankInfo.selected_index || 0) + 1;
+            const totalC = Number(rankInfo.num_candidates || 1);
+            const winScore = rankInfo.winner_score != null ? ` (${Number(rankInfo.winner_score).toFixed(2)})` : "";
+            parts.push(`Best-of-${totalC} #${selIdx}${winScore}`);
+          }
+          if (tbInfo && tbInfo.affinity_score != null) {
+            parts.push(`Taste Affinity: ${Math.round(Number(tbInfo.affinity_score) * 100)}%`);
+          }
+          $("mTasteQualityNote").textContent = parts.join(" · ") || "Adaptive Quality Active";
+          const tqBadge = $("mTasteQualityBadge");
+          const stage = (tbInfo && tbInfo.confidence_stage) || qMode || "studio";
+          tqBadge.textContent = stage;
+          tqBadge.className = `micro-badge ${stage === "personalized" || stage === "calibrated" ? "ok" : "cyan"}`;
+          tqStrip.classList.remove("hidden");
+        } else if (tqStrip) {
+          tqStrip.classList.add("hidden");
+        }
 
         // SERATO HOTCUES Timeline Strip
         const hotcues = Array.isArray(doc.hotcues) ? doc.hotcues : [];
@@ -3078,6 +3201,12 @@
         } catch (_err) {
           // Optional before first Keep/Kill rating
         }
+        try {
+          const learnedText = await fetchRepoFileRaw("docs/taste_profile_learned.json");
+          renderLearnedTasteProfile(JSON.parse(learnedText));
+        } catch (_err) {
+          // Optional before learned producer profile is generated
+        }
       }
 
       function stopPolling() {
@@ -3199,6 +3328,8 @@
           auto_serato_hotcues: Boolean($("autoHotcuesToggle").checked),
           strict_neural: Boolean($("strictNeuralToggle").checked),
           remix_strength: String(Number(state.remixStrength).toFixed(2)),
+          quality_mode: state.qualityMode || "studio",
+          auto_apply_taste: Boolean($("autoApplyTasteCheck") ? $("autoApplyTasteCheck").checked : true),
           lora_adapter_name: ($("loraAdapterInput").value || "").trim(),
           lora_scale: String(Number(state.loraScale).toFixed(2)),
           batch_id: batchId || "",
@@ -3544,6 +3675,85 @@
         });
       }
 
+      function renderLearnedTasteProfile(doc) {
+        if (!doc || typeof doc !== "object") return;
+        state.learnedTasteProfile = doc;
+        const stage = String(doc.confidence_stage || "cold_start");
+        const stageBadge = $("tasteBrainStageBadge");
+        if (stageBadge) {
+          stageBadge.textContent = stage;
+          stageBadge.className = `micro-badge ${
+            stage === "personalized" || stage === "calibrated" ? "ok" : stage === "warming" ? "cyan" : ""
+          }`;
+        }
+        const totalKeeps = Number(doc.total_keeps || 0);
+        const totalKills = Number(doc.total_kills || 0);
+        const totalRatings = Number(doc.total_ratings || totalKeeps + totalKills);
+        if ($("tasteBrainRatioText")) {
+          $("tasteBrainRatioText").textContent = `${totalKeeps} Kept · ${totalKills} Killed (${totalRatings})`;
+        }
+
+        const genres = doc.genres && typeof doc.genres === "object" ? doc.genres : {};
+        const genrePriors = genres[state.genre] || null;
+        if ($("tasteBrainStrengthText")) {
+          if (genrePriors && genrePriors.optimal_remix_strength != null) {
+            $("tasteBrainStrengthText").textContent =
+              `${Number(genrePriors.optimal_remix_strength).toFixed(2)} (${state.genre})`;
+          } else {
+            $("tasteBrainStrengthText").textContent = "Auto (0.65 default)";
+          }
+        }
+
+        const keepRow = $("tasteKeepTraitsRow");
+        const keepTraits = Array.isArray(doc.positive_traits) ? doc.positive_traits : [];
+        if (keepRow) {
+          keepRow.innerHTML = "";
+          if (!keepTraits.length) {
+            keepRow.innerHTML =
+              '<span class="metric-sub" style="margin:0;">Log 👍 Keep ratings to learn your signature traits.</span>';
+          } else {
+            keepTraits.slice(0, 8).forEach((trait) => {
+              const pill = document.createElement("span");
+              pill.className = "trait-pill keep";
+              pill.textContent = String(trait);
+              keepRow.appendChild(pill);
+            });
+          }
+        }
+
+        const avoidRow = $("tasteAvoidTraitsRow");
+        const avoidTraits = Array.isArray(doc.negative_avoidances) ? doc.negative_avoidances : [];
+        if (avoidRow) {
+          avoidRow.innerHTML = "";
+          if (!avoidTraits.length) {
+            avoidRow.innerHTML =
+              '<span class="metric-sub" style="margin:0;">No Kill avoidances recorded yet.</span>';
+          } else {
+            avoidTraits.slice(0, 8).forEach((trait) => {
+              const pill = document.createElement("span");
+              pill.className = "trait-pill avoid";
+              pill.textContent = String(trait);
+              avoidRow.appendChild(pill);
+            });
+          }
+        }
+
+        const keptForLora = genrePriors ? Number(genrePriors.kept_count || 0) : totalKeeps;
+        const targetLora = 8;
+        const pct = genrePriors && genrePriors.lora_progress_pct != null
+          ? Math.max(0, Math.min(100, Number(genrePriors.lora_progress_pct)))
+          : Math.max(0, Math.min(100, Math.round((keptForLora / targetLora) * 100)));
+        const ready = Boolean((genrePriors && genrePriors.lora_ready) || keptForLora >= 6);
+        if ($("loraReadinessText")) {
+          $("loraReadinessText").textContent = ready
+            ? `${keptForLora}/${targetLora} Kept · Ready for Kaggle Free LoRA Training`
+            : `${keptForLora} / ${targetLora} Kept tracks`;
+        }
+        if ($("loraReadinessBar")) {
+          $("loraReadinessBar").style.width = `${pct}%`;
+        }
+      }
+
       async function dispatchTasteFeedback(payload) {
         const repo = getRepo();
         const pat = getPat();
@@ -3553,6 +3763,14 @@
           return;
         }
         const notes = ($("tasteQuickNoteInput").value || "").trim();
+        const strengthVal =
+          payload.remix_strength != null && String(payload.remix_strength).trim() !== ""
+            ? String(payload.remix_strength)
+            : String(Number(state.remixStrength).toFixed(2));
+        const promptVal =
+          payload.creative_prompt != null && String(payload.creative_prompt).trim() !== ""
+            ? String(payload.creative_prompt)
+            : ($("creativePromptInput").value || "").trim();
         const tasteJob = {
           job_id: payload.job_id || "manual",
           track_filename: payload.track_filename || "unknown.wav",
@@ -3561,8 +3779,8 @@
           critic_score: payload.critic_score || "",
           notes,
           engine: payload.engine || state.engine,
-          remix_strength: String(Number(state.remixStrength).toFixed(2)),
-          creative_prompt: ($("creativePromptInput").value || "").trim(),
+          remix_strength: strengthVal,
+          creative_prompt: promptVal,
           tags: ""
         };
         try {
@@ -3622,6 +3840,8 @@
             load_palette_id: state.loadedPaletteId || "",
             lora_adapter_name: ($("loraAdapterInput").value || "").trim(),
             lora_scale: Number(state.loraScale),
+            quality_mode: state.qualityMode || "studio",
+            auto_apply_taste: Boolean($("autoApplyTasteCheck") ? $("autoApplyTasteCheck").checked : true),
             pre_clean_vocals: Boolean($("preCleanVocalsCheck").checked),
             stemfx_transfer: Boolean($("stemfxTransferCheck").checked),
             lavasr_vocal_restore: Boolean($("lavasrVocalCheck").checked),
@@ -4235,6 +4455,9 @@
         document.querySelectorAll("#mrt3RoleChips .chip").forEach((chip) => {
           chip.addEventListener("click", () => setMrt3Role(chip.dataset.role));
         });
+        document.querySelectorAll("#qualityModeChips .chip").forEach((chip) => {
+          chip.addEventListener("click", () => setQualityMode(chip.dataset.qualityMode));
+        });
         $("mrt3MirrorSlider").addEventListener("input", (e) => {
           state.mrt3Mirror = Number(e.target.value);
           $("mrt3MirrorVal").textContent = state.mrt3Mirror.toFixed(2);
@@ -4296,7 +4519,10 @@
               doc.critic_gates && doc.critic_gates.composite_score != null
                 ? String((Number(doc.critic_gates.composite_score) * 10).toFixed(2))
                 : "",
-            engine: doc.engine_used || doc.engine_requested || state.engine
+            engine: doc.engine_used || doc.engine_requested || state.engine,
+            remix_strength:
+              doc.remix_strength != null ? String(doc.remix_strength) : String(Number(state.remixStrength).toFixed(2)),
+            creative_prompt: doc.creative_prompt || ($("creativePromptInput").value || "").trim()
           });
         };
         $("quickKeepBtn").addEventListener("click", () => rateLatest("keep"));

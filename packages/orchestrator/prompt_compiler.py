@@ -1,0 +1,303 @@
+"""Universal Taste-Conditioned 3-Block SCAPs Prompt Compiler.
+
+Upgrades ANY user prompt (even empty or 3 words) into a concise (`<= 1800` char)
+3-block SCAPs blueprint (`[GLOBAL_METADATA]`, `[VOCAL_DETAILS]`,
+`[SECTION_ARRANGEMENT_EVOLUTION]`) enriched with:
+- Weighted Sound Cluster DNA / Blueprint (when active)
+- Quantitative Learned Producer Taste traits & Kill avoidance guardrails
+- Per-genre club physics targets (BPM, Camelot/musical key, swing, mono <120 Hz sub)
+- Safe auto-applied defaults (never requesting uncached LoRAs or overriding explicit flags)
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from packages.contracts import DSPAnalysisReport
+from packages.orchestrator.cluster_analyzer import format_scaps_blueprint
+from packages.orchestrator.taste_learner import LearnedProducerProfile
+from packages.orchestrator.taste_memory import (
+    ProducerTasteProfile,
+    load_producer_taste_profile,
+)
+
+MAX_COMPILED_SCAPS_CHARS = 1800
+
+CAMELOT_TO_MUSICAL: dict[str, str] = {
+    "1A": "Ab minor",
+    "1B": "B major",
+    "2A": "Eb minor",
+    "2B": "Gb major",
+    "3A": "Bb minor",
+    "3B": "Db major",
+    "4A": "F minor",
+    "4B": "Ab major",
+    "5A": "C minor",
+    "5B": "Eb major",
+    "6A": "G minor",
+    "6B": "Bb major",
+    "7A": "D minor",
+    "7B": "F major",
+    "8A": "A minor",
+    "8B": "C major",
+    "9A": "E minor",
+    "9B": "G major",
+    "10A": "B minor",
+    "10B": "D major",
+    "11A": "F# minor",
+    "11B": "A major",
+    "12A": "Db minor",
+    "12B": "E major",
+}
+
+_GENRE_STYLE_HINTS: dict[str, str] = {
+    "uk_garage": (
+        "shuffled 2-step UK garage club groove, crisp rimshots, skippy hats, warm mono Reese sub"
+    ),
+    "speed_garage": (
+        "driving speed garage 4x4 kick with warped dark Reese bassline and snappy offbeat claps"
+    ),
+    "bassline": (
+        "high-energy Sheffield bassline, modulated wobble sub-bass, "
+        "punchy 4x4 kick, razor percussion"
+    ),
+    "tech_house": (
+        "rolling hypnotic tech house groove, tight sub-kick lock, minimal crisp tops, club tension"
+    ),
+}
+
+
+def camelot_to_musical_key(code: str) -> str:
+    """Convert a Camelot wheel code (e.g. `4A`, `8B`) into standard musical key notation."""
+    cleaned = (code or "").strip().upper()
+    return CAMELOT_TO_MUSICAL.get(cleaned, "A minor")
+
+
+@dataclass(frozen=True)
+class CompiledPromptResult:
+    """Compiled 3-block SCAPs caption, resolved club targets, and auto-applied taste overrides."""
+
+    scaps_prompt: str
+    resolved_bpm: float
+    resolved_key_camelot: str
+    resolved_key_musical: str
+    resolved_swing_pct: float
+    resolved_lyrics: str
+    is_instrumental: bool
+    negative_avoidances: tuple[str, ...] = ()
+    taste_overrides_applied: dict[str, Any] = field(default_factory=dict)
+    taste_confidence_stage: str = "cold_start"
+
+    def to_telemetry_dict(self) -> dict[str, Any]:
+        return {
+            "resolved_bpm": round(float(self.resolved_bpm), 2),
+            "resolved_key_camelot": self.resolved_key_camelot,
+            "resolved_key_musical": self.resolved_key_musical,
+            "resolved_swing_pct": round(float(self.resolved_swing_pct), 2),
+            "is_instrumental": bool(self.is_instrumental),
+            "negative_avoidances": list(self.negative_avoidances),
+            "taste_overrides_applied": dict(self.taste_overrides_applied),
+            "taste_confidence_stage": self.taste_confidence_stage,
+            "scaps_char_len": len(self.scaps_prompt),
+        }
+
+
+def _strip_scaps_headers(raw: str) -> str:
+    cleaned = raw
+    for header in (
+        "[GLOBAL_METADATA]",
+        "[VOCAL_DETAILS]",
+        "[SECTION_ARRANGEMENT_EVOLUTION]",
+    ):
+        cleaned = cleaned.replace(header, " ")
+    return " ".join(cleaned.split()).strip()
+
+
+def compile_taste_scaps_prompt(
+    *,
+    target_genre: str = "uk_garage",
+    creative_prompt: str = "",
+    source_dsp: DSPAnalysisReport | None = None,
+    cluster_dna: Mapping[str, Any] | None = None,
+    cluster_blueprint: str = "",
+    learned_profile: LearnedProducerProfile | None = None,
+    base_profile: ProducerTasteProfile | None = None,
+    auto_apply_taste: bool = True,
+    explicit_remix_strength: float | None = None,
+    explicit_pre_clean_vocals: bool | None = None,
+    explicit_stemfx_transfer: bool | None = None,
+    explicit_lora_adapter: str = "",
+    available_loras: Sequence[str] = (),
+    lyrics: str = "",
+) -> CompiledPromptResult:
+    """Compile a universal 3-block SCAPs prompt & safe taste-driven parameter recommendations."""
+    genre_key = (target_genre or "uk_garage").strip().lower()
+    resolved_base = base_profile if base_profile is not None else load_producer_taste_profile()
+    bpm_win = resolved_base.bpm_window_for(genre_key)
+    genre_priors = learned_profile.for_genre(genre_key) if learned_profile is not None else None
+    confidence_stage = (
+        learned_profile.confidence_stage if learned_profile is not None else "cold_start"
+    )
+
+    # 1. Resolve BPM / Key / Swing: Cluster DNA -> Source DSP -> Learned Genre -> YAML sweet spot
+    resolved_bpm = float(bpm_win.sweet_spot_bpm)
+    if genre_priors is not None and genre_priors.target_bpm is not None:
+        resolved_bpm = float(genre_priors.target_bpm)
+    if source_dsp is not None and float(source_dsp.bpm) > 0.0:
+        resolved_bpm = float(source_dsp.bpm)
+    if cluster_dna is not None and cluster_dna.get("target_bpm"):
+        resolved_bpm = float(cluster_dna["target_bpm"])
+    resolved_bpm = round(max(60.0, min(200.0, resolved_bpm)), 2)
+
+    resolved_camelot = "8A"
+    resolved_musical = "A minor"
+    if source_dsp is not None and source_dsp.key_camelot:
+        resolved_camelot = str(source_dsp.key_camelot).strip().upper()
+        resolved_musical = (
+            str(source_dsp.key_musical).strip()
+            if getattr(source_dsp, "key_musical", "")
+            else camelot_to_musical_key(resolved_camelot)
+        )
+    if cluster_dna is not None and cluster_dna.get("target_key_camelot"):
+        resolved_camelot = str(cluster_dna["target_key_camelot"]).strip().upper()
+        resolved_musical = str(
+            cluster_dna.get("target_key_musical") or ""
+        ).strip() or camelot_to_musical_key(resolved_camelot)
+
+    resolved_swing = float(bpm_win.target_swing_pct)
+    if genre_priors is not None and genre_priors.target_swing_pct is not None:
+        resolved_swing = float(genre_priors.target_swing_pct)
+    if source_dsp is not None:
+        resolved_swing = float(source_dsp.swing_ratio_pct)
+    if cluster_dna is not None and cluster_dna.get("target_swing_ratio"):
+        resolved_swing = float(cluster_dna["target_swing_ratio"])
+    resolved_swing = round(max(45.0, min(75.0, resolved_swing)), 2)
+
+    # 2. Compute safe auto-applied taste overrides (never overriding explicit user choices)
+    overrides: dict[str, Any] = {}
+    has_enough_signal = learned_profile is not None and (
+        learned_profile.total_ratings >= 2
+        or (genre_priors is not None and genre_priors.kept_count >= 2)
+    )
+    if auto_apply_taste and learned_profile is not None and has_enough_signal:
+        if (
+            explicit_remix_strength is None
+            and genre_priors is not None
+            and genre_priors.optimal_remix_strength is not None
+        ):
+            overrides["remix_strength"] = round(float(genre_priors.optimal_remix_strength), 3)
+
+        avoid_lower = {a.lower() for a in learned_profile.negative_avoidances}
+        wants_pre_clean = (
+            genre_priors is not None and genre_priors.recommended_pre_clean_vocals
+        ) or "vocal bleed" in avoid_lower
+        if explicit_pre_clean_vocals is None and wants_pre_clean:
+            overrides["pre_clean_vocals"] = True
+
+        if (
+            explicit_stemfx_transfer is None
+            and genre_priors is not None
+            and genre_priors.recommended_stemfx_transfer
+        ):
+            overrides["stemfx_transfer"] = True
+
+        available_set = {str(name).strip() for name in available_loras if str(name).strip()}
+        if (
+            not explicit_lora_adapter.strip()
+            and genre_priors is not None
+            and genre_priors.preferred_lora
+            and genre_priors.preferred_lora in available_set
+        ):
+            overrides["lora_adapter_name"] = genre_priors.preferred_lora
+
+    # 3. Assemble 3-block SCAPs caption
+    user_clean = " ".join((creative_prompt or "").split()).strip()
+    genre_label = genre_key.replace("_", " ")
+    genre_hint = _GENRE_STYLE_HINTS.get(
+        genre_key,
+        f"{genre_label} club production with tight mono sub-bass and crisp transients",
+    )
+
+    global_parts: list[str] = []
+    if user_clean:
+        global_parts.append(_strip_scaps_headers(user_clean)[:420])
+    global_parts.append(
+        f"{genre_label} ({genre_hint}); {resolved_bpm:.1f} BPM, {resolved_musical} "
+        f"({resolved_camelot}), {resolved_swing:.1f}% swing, strict mono sub <120 Hz, "
+        "club transient punch"
+    )
+    if cluster_blueprint.strip():
+        global_parts.append(f"Cluster Blueprint: {_strip_scaps_headers(cluster_blueprint)[:320]}")
+
+    positive_traits = (
+        learned_profile.positive_traits[:5]
+        if (auto_apply_taste and learned_profile is not None)
+        else ()
+    )
+    if positive_traits:
+        global_parts.append("Emphasize: " + ", ".join(positive_traits))
+
+    base_avoids = ["vocal bleed", "metallic artifacts", "muddy sub"]
+    learned_avoids = (
+        list(learned_profile.negative_avoidances[:5])
+        if (auto_apply_taste and learned_profile is not None)
+        else []
+    )
+    merged_avoids: list[str] = []
+    for item in (*learned_avoids, *base_avoids):
+        low = item.strip().lower()
+        if low and low not in merged_avoids:
+            merged_avoids.append(low)
+    avoid_tuple = tuple(merged_avoids[:6])
+    global_parts.append("Avoid: " + ", ".join(avoid_tuple))
+
+    clean_lyrics = (lyrics or "").strip()
+    is_instrumental = not bool(clean_lyrics)
+    resolved_lyrics = clean_lyrics if clean_lyrics else "[Instrumental]"
+    if is_instrumental:
+        vocal_block = (
+            "Instrumental or tight rhythmic vocal chops carved cleanly above 220 Hz; "
+            "dry foreground placement with zero ghost bleed or reverb wash into sub/drums."
+        )
+    else:
+        vocal_block = (
+            "Crisp, dry lead vocal performance locked tightly to the groove pocket above 220 Hz; "
+            "clear articulation, de-essed highs, zero metallic phasing or bleed."
+        )
+
+    arrangement_block = (
+        "16-bar DJ mix-in intro -> 8-bar rising tension build -> high-impact Drop 1 with "
+        "locked mono sub & crisp drum pocket -> 16-bar stripped breakdown -> elevated Drop 2 "
+        "switch-up -> clean 16-bar DJ mix-out outro."
+    )
+
+    global_text = ". ".join(part.rstrip(".") for part in global_parts if part.strip()) + "."
+    compiled = format_scaps_blueprint(
+        global_metadata=global_text,
+        vocal_details=vocal_block,
+        section_arrangement_evolution=arrangement_block,
+    )
+    if len(compiled) > MAX_COMPILED_SCAPS_CHARS:
+        # Trim only global_text so all 3 SCAPs section headers remain intact
+        overhead = len(compiled) - len(global_text)
+        allowed_global = max(120, MAX_COMPILED_SCAPS_CHARS - overhead - 4)
+        compiled = format_scaps_blueprint(
+            global_metadata=global_text[:allowed_global].rstrip(" .,;") + ".",
+            vocal_details=vocal_block,
+            section_arrangement_evolution=arrangement_block,
+        )
+
+    return CompiledPromptResult(
+        scaps_prompt=compiled,
+        resolved_bpm=resolved_bpm,
+        resolved_key_camelot=resolved_camelot,
+        resolved_key_musical=resolved_musical,
+        resolved_swing_pct=resolved_swing,
+        resolved_lyrics=resolved_lyrics,
+        is_instrumental=is_instrumental,
+        negative_avoidances=avoid_tuple,
+        taste_overrides_applied=overrides,
+        taste_confidence_stage=confidence_stage,
+    )

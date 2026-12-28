@@ -89,6 +89,7 @@ from packages.orchestrator.cluster_analyzer import (
     SoundClusterAnalysis,
     analyze_sound_cluster,
     apply_cluster_matchering,
+    compute_spectral_band_profile,
     parse_reference_cluster_json,
     score_cluster_match,
 )
@@ -96,6 +97,7 @@ from packages.orchestrator.palette_store import (
     DEFAULT_PALETTES_JSON_PATH,
     SoundPaletteStore,
 )
+from packages.orchestrator.prompt_compiler import compile_taste_scaps_prompt
 from packages.orchestrator.router import (
     ComputeQuotaState,
     RouteDecision,
@@ -103,6 +105,14 @@ from packages.orchestrator.router import (
     ZeroDollarComputeRouter,
     apply_route_to_ticket,
 )
+from packages.orchestrator.taste_learner import (
+    DEFAULT_LEARNED_PROFILE_PATH,
+    LearnedProducerProfile,
+    extract_dsp_signature,
+    load_learned_taste_profile,
+    score_candidate_taste_affinity,
+)
+from packages.orchestrator.taste_memory import TasteMemoryStore
 from packages.workers import (
     MODAL_APP_NAME,
     MODAL_INPAINT_FUNCTION_NAME,
@@ -116,6 +126,26 @@ from packages.workers import (
     render_symbolic_club_arrangement,
     validate_modal_config,
 )
+from packages.workers.stemfx_bridge import (
+    apply_stemfx_transfer,
+    restore_vocal_stem_lavasr,
+)
+
+QUALITY_MODE_PRESETS: dict[str, tuple[int, int]] = {
+    "fast": (1, 8),
+    "studio": (2, 10),
+    "master": (3, 12),
+}
+
+
+def _resolve_quality_mode(raw: str | None) -> tuple[str, int, int]:
+    """Return `(normalized_mode, num_candidates, inference_steps)`."""
+    cleaned = (raw or "fast").strip().lower()
+    if cleaned not in QUALITY_MODE_PRESETS:
+        cleaned = "fast"
+    cands, steps = QUALITY_MODE_PRESETS[cleaned]
+    return cleaned, cands, steps
+
 
 _SECRET_ENV_KEYS: tuple[str, ...] = (
     "NEON_DATABASE_URL",
@@ -865,6 +895,10 @@ def render_summary_markdown(
     stems_artifacts: Mapping[str, Any] | None = None,
     inpaint_window: Mapping[str, Any] | None = None,
     saved_palette: Mapping[str, Any] | None = None,
+    quality_mode: str = "fast",
+    candidate_ranking: Mapping[str, Any] | None = None,
+    taste_brain: Mapping[str, Any] | None = None,
+    stemfx_telemetry: Mapping[str, Any] | None = None,
     error_message: str | None = None,
     timestamp_utc: str | None = None,
 ) -> str:
@@ -1058,6 +1092,30 @@ def render_summary_markdown(
             ]
         )
 
+    if candidate_ranking or taste_brain or stemfx_telemetry or quality_mode != "fast":
+        lines.extend(["", "## Quality & Producer Taste Brain"])
+        lines.append(f"- **Quality Mode:** `{quality_mode}`")
+        if candidate_ranking:
+            sel_idx = int(candidate_ranking.get("selected_index", 0)) + 1
+            num_cands = int(candidate_ranking.get("num_candidates", 1))
+            sel_score = candidate_ranking.get("selected_score")
+            lines.append(
+                f"- **Best-of-N Rerank:** Picked `#{sel_idx}/{num_cands}` "
+                + (f"(score `{float(sel_score):.2f}/10`)" if sel_score is not None else "")
+            )
+        if taste_brain:
+            stage = taste_brain.get("confidence_stage", "cold_start")
+            aff = taste_brain.get("taste_affinity_score")
+            lines.append(
+                f"- **Taste Stage:** `{stage}`"
+                + (f" · Affinity `{float(aff):.2f}`" if aff is not None else "")
+            )
+        if stemfx_telemetry:
+            lines.append(
+                f"- **StemFX Transfer:** `{stemfx_telemetry.get('mode', 'applied')}` "
+                f"(chains: `{len(stemfx_telemetry.get('chains') or {})}`)"
+            )
+
     lines.extend(["", "## Output Artifacts"])
     if ticket.output_artifacts:
         for key, value in sorted(ticket.output_artifacts.items()):
@@ -1144,6 +1202,10 @@ def build_telemetry_payload(
     stems_artifacts: Mapping[str, Any] | None = None,
     inpaint_window: Mapping[str, Any] | None = None,
     saved_palette: Mapping[str, Any] | None = None,
+    quality_mode: str = "fast",
+    candidate_ranking: Mapping[str, Any] | None = None,
+    taste_brain: Mapping[str, Any] | None = None,
+    stemfx_telemetry: Mapping[str, Any] | None = None,
     b2_egress_guard: Mapping[str, Any] | None = None,
     error_message: str | None = None,
     started_utc: str | None = None,
@@ -1303,6 +1365,10 @@ def build_telemetry_payload(
         "stems_artifacts": dict(stems_artifacts) if stems_artifacts is not None else None,
         "inpaint_window": dict(inpaint_window) if inpaint_window is not None else None,
         "saved_palette": dict(saved_palette) if saved_palette is not None else None,
+        "quality_mode": quality_mode,
+        "candidate_ranking": (dict(candidate_ranking) if candidate_ranking is not None else None),
+        "taste_brain": dict(taste_brain) if taste_brain is not None else None,
+        "stemfx_telemetry": dict(stemfx_telemetry) if stemfx_telemetry is not None else None,
         "artifacts": {
             "status": artifacts.get("drive_output_status"),
             "mp3_link": artifacts.get("drive_output_mp3_link"),
@@ -1966,6 +2032,13 @@ def run_cli_orchestration(
     abc_reharmonize_mode: ReharmonizeMode = "keep_chords",
     abc_ins_track_mode: InsTrackMode = "clear_to_rests",
     abc_seed: int = 42,
+    quality_mode: str = "fast",
+    auto_apply_taste: bool = True,
+    stemfx_transfer: bool = False,
+    lavasr_vocal_restore: bool = False,
+    allow_noncommercial_private_prep: bool = False,
+    lyrics: str = "",
+    taste_memory_path: Path | None = None,
     require_live: bool = False,
     env: Mapping[str, str] | None = None,
     drive_client: GoogleDriveBYOSClient | None = None,
@@ -2007,9 +2080,28 @@ def run_cli_orchestration(
     cleaned_main_drive_id: str = main_drive_file_id.strip()
     cleaned_lora_adapter: str = lora_adapter_name.strip()
     cleaned_batch_id: str | None = batch_id.strip() or None
+    resolved_quality_mode, resolved_num_candidates, resolved_inference_steps = (
+        _resolve_quality_mode(quality_mode)
+    )
+    raw_remix_strength_str = str(remix_strength).strip()
     resolved_remix_strength = _parse_clamped_float(
         remix_strength, default=0.65, min_value=0.15, max_value=0.95
     )
+    learned_profile = LearnedProducerProfile()
+    if taste_memory_path is not None and taste_memory_path.is_file():
+        with contextlib.suppress(Exception):
+            learned_profile = TasteMemoryStore(
+                json_path=taste_memory_path, dsn=""
+            ).get_learned_profile()
+    else:
+        default_learned_path = (
+            DEFAULT_LEARNED_PROFILE_PATH
+            if summary_path == Path("SUMMARY.md")
+            else summary_path.parent / "docs" / "taste_profile_learned.json"
+        )
+        if default_learned_path.is_file():
+            learned_profile = load_learned_taste_profile(default_learned_path)
+    _ = allow_noncommercial_private_prep
     resolved_lora_scale = _parse_clamped_float(
         lora_scale, default=0.75, min_value=0.0, max_value=1.0
     )
@@ -2236,6 +2328,9 @@ def run_cli_orchestration(
     stems_artifacts_for_summary: dict[str, Any] | None = None
     inpaint_window_for_summary: dict[str, Any] | None = None
     saved_palette_for_summary: dict[str, Any] | None = loaded_palette_summary
+    candidate_ranking_for_summary: dict[str, Any] | None = None
+    taste_brain_for_summary: dict[str, Any] | None = None
+    stemfx_telemetry_for_summary: dict[str, Any] | None = None
     neural_synth_note: str | None = None
     neural_synth_status: str | None = None
     neural_synth_mode: str | None = None
@@ -2463,9 +2558,44 @@ def run_cli_orchestration(
                     )
                     saved_palette_for_summary = saved_pal.to_dict()
 
-            effective_creative_prompt = _merge_cluster_into_prompt(
-                creative_prompt,
-                cluster_analysis,
+            compiled_scaps = compile_taste_scaps_prompt(
+                target_genre=genre,
+                creative_prompt=creative_prompt,
+                source_dsp=source_dsp_report,
+                cluster_dna=cluster_analysis.cluster_dna if cluster_analysis is not None else None,
+                cluster_blueprint=(
+                    cluster_analysis.blueprint if cluster_analysis is not None else ""
+                ),
+                learned_profile=learned_profile,
+                auto_apply_taste=bool(auto_apply_taste),
+                explicit_remix_strength=(
+                    None
+                    if (auto_apply_taste and raw_remix_strength_str in ("", "0.65"))
+                    else resolved_remix_strength
+                ),
+                explicit_pre_clean_vocals=True if pre_clean_vocals else None,
+                explicit_stemfx_transfer=True if stemfx_transfer else None,
+                explicit_lora_adapter=cleaned_lora_adapter,
+                lyrics=lyrics,
+            )
+            taste_overrides = compiled_scaps.taste_overrides_applied
+            if "remix_strength" in taste_overrides:
+                resolved_remix_strength = _parse_clamped_float(
+                    taste_overrides["remix_strength"],
+                    default=resolved_remix_strength,
+                    min_value=0.15,
+                    max_value=0.95,
+                )
+            effective_pre_clean_vocals = bool(
+                pre_clean_vocals or taste_overrides.get("pre_clean_vocals", False)
+            )
+            effective_stemfx_transfer = bool(
+                stemfx_transfer or taste_overrides.get("stemfx_transfer", False)
+            )
+            effective_creative_prompt = (
+                compiled_scaps.scaps_prompt
+                if not extract_abc_from_text(creative_prompt)
+                else _merge_cluster_into_prompt(creative_prompt, cluster_analysis)
             )
 
             # 7b. Pass 4 Audio Surgery & Synthesis (BS-RoFormer, Stable Audio 3 Inpaint,
@@ -2521,7 +2651,7 @@ def run_cli_orchestration(
 
             # Optional `--pre-clean-vocals` pass before remix/MRT3 engines
             if (
-                pre_clean_vocals
+                effective_pre_clean_vocals
                 and engine in ("ace_music_v1_flash", "magenta_rt3_layer", "ace_step_15_xl")
                 and (modal_roformer_invoker is not None or readiness.modal_ready)
                 and modal_monthly_spend_usd < modal_policy.soft_cap_usd
@@ -2608,6 +2738,19 @@ def run_cli_orchestration(
                                 sz = int(voc_local.stat().st_size)
                                 b2_staged_bytes += sz
                                 b2_egress_bytes += sz
+                                if lavasr_vocal_restore:
+                                    with contextlib.suppress(Exception):
+                                        voc_restored = ws.path(
+                                            "stems", f"{stem_name}_vocals_lavasr_48k.wav"
+                                        )
+                                        lava_res = restore_vocal_stem_lavasr(
+                                            voc_local,
+                                            voc_restored,
+                                            stem_role="vocals",
+                                        )
+                                        if lava_res.output_path.is_file():
+                                            voc_local = lava_res.output_path
+                                            synth_artifacts["lavasr_vocal_restore"] = lava_res.mode
                                 stem_drive_upload_files["vocals"] = voc_local
                         if clean_inst_key:
                             inst_local = ws.path("stems", f"{stem_name}_instrumental.wav")
@@ -2876,9 +3019,19 @@ def run_cli_orchestration(
                         "text_prompt": merged_text_prompt,
                         "creative_prompt": effective_creative_prompt,
                         "requested_engine": engine,
+                        "target_genre": genre,
                         "remix_strength": resolved_remix_strength,
                         "lora_adapter_name": cleaned_lora_adapter,
                         "lora_scale": resolved_lora_scale,
+                        "quality_mode": resolved_quality_mode,
+                        "num_candidates": resolved_num_candidates,
+                        "inference_steps": resolved_inference_steps,
+                        "bpm": compiled_scaps.resolved_bpm,
+                        "key_camelot": compiled_scaps.resolved_key_camelot,
+                        "key_musical": compiled_scaps.resolved_key_musical,
+                        "lyrics": compiled_scaps.resolved_lyrics,
+                        "instrumental": compiled_scaps.is_instrumental,
+                        "taste_profile": learned_profile.to_dict(),
                     }
                     abc_remix_result: ABCRemixResult | None = None
                     raw_abc_input = abc_score.strip() or (
@@ -2926,10 +3079,26 @@ def run_cli_orchestration(
                         conditioning_dict["key_camelot"] = cluster_analysis.cluster_dna[
                             "target_key_camelot"
                         ]
+                        if cluster_analysis.cluster_dna.get("target_key_musical"):
+                            conditioning_dict["key_musical"] = cluster_analysis.cluster_dna[
+                                "target_key_musical"
+                            ]
                         conditioning_dict["swing_ratio_pct"] = cluster_analysis.cluster_dna[
                             "target_swing_ratio"
                         ]
                         conditioning_dict["cluster_blueprint"] = cluster_analysis.blueprint
+                        if cluster_analysis.reference_wavs:
+                            primary_ref_wav = cluster_analysis.reference_wavs[0]
+                            if primary_ref_wav.is_file():
+                                with contextlib.suppress(Exception):
+                                    b2_ref_key = f"refs/{track_id}/primary_ref_48k.wav"
+                                    resolved_b2.upload_file(
+                                        primary_ref_wav,
+                                        b2_ref_key,
+                                        content_type="audio/wav",
+                                    )
+                                    b2_staged_bytes += int(primary_ref_wav.stat().st_size)
+                                    conditioning_dict["b2_reference_audio_key"] = b2_ref_key
                     if parsed_retake_sec is not None:
                         conditioning_dict["retake_at_sec"] = parsed_retake_sec
                     b2_synth_output_key = f"synth/{track_id}/{stem_name}_{genre}_synth.wav"
@@ -2995,6 +3164,9 @@ def run_cli_orchestration(
                         )
                         if modal_result.get("elapsed_sec") is not None:
                             neural_synth_elapsed_sec = float(modal_result["elapsed_sec"])
+                        raw_rank = modal_result.get("candidate_ranking")
+                        if isinstance(raw_rank, Mapping):
+                            candidate_ranking_for_summary = dict(raw_rank)
                         modal_is_fallback = bool(
                             modal_result.get(
                                 "is_fallback",
@@ -3027,6 +3199,7 @@ def run_cli_orchestration(
                             "synth_engine_used": engine_used,
                             "synth_gpu_type": neural_synth_gpu,
                             "synth_model_mode": neural_synth_mode,
+                            "quality_mode": resolved_quality_mode,
                         }
                         if parsed_retake_sec is not None:
                             synth_artifacts["retake_at_sec"] = f"{parsed_retake_sec:g}"
@@ -3062,10 +3235,41 @@ def run_cli_orchestration(
                                 raise StrictNeuralExecutionError(sanitized_modal_err) from modal_exc
                             raise
 
-            # 8. Optional Matchering 2.0 weighted EQ/dynamics match -> Club Mid/Side Mastering
+            # 8. Optional StemFX Transfer -> Matchering 2.0 -> Club Mid/Side Mastering
             ticket = resolved_store.upsert_job_ticket(
                 ticket.model_copy(update={"status": "mastering"})
             )
+            if (
+                effective_stemfx_transfer
+                and cluster_analysis is not None
+                and cluster_analysis.reference_wavs
+            ):
+                with contextlib.suppress(Exception):
+                    stemfx_out = ws.path("output", f"{stem_name}_{genre}_stemfx.wav")
+                    four_stems = ("drums", "bass", "vocals", "other")
+                    if engine_used == "stem_lab_roformer" and all(
+                        k in stem_drive_upload_files and stem_drive_upload_files[k].is_file()
+                        for k in four_stems
+                    ):
+                        stem_bundle: dict[str, Path] = {
+                            k: stem_drive_upload_files[k] for k in four_stems
+                        }
+                    else:
+                        # Full stereo mix: route through club-safe drums bus (32 Hz HPF)
+                        # to preserve sub-bass and avoid double-layering vocals.
+                        stem_bundle = {"drums": master_input_wav}
+                    sfx_res = apply_stemfx_transfer(
+                        stem_bundle,
+                        cluster_analysis.reference_wavs,
+                        cluster_analysis.normalized_weights,
+                        stemfx_out,
+                        target_genre=genre,
+                    )
+                    stemfx_telemetry_for_summary = sfx_res.to_dict()
+                    if sfx_res.applied and sfx_res.output_mix_path.is_file():
+                        master_input_wav = sfx_res.output_mix_path
+                        synth_artifacts["stemfx_transfer_mode"] = sfx_res.mode
+
             matchering_applied = False
             matchering_note: str | None = None
             if (
@@ -3099,6 +3303,23 @@ def run_cli_orchestration(
                 ceiling_dbtp=_DSP_MASTER_ONLY_CEILING_DBTP,
             )
             dsp_report_for_summary = master_result.dsp_report
+
+            with contextlib.suppress(Exception):
+                master_spec = compute_spectral_band_profile(master_result.output_path)
+                master_sig = extract_dsp_signature(
+                    master_result.dsp_report,
+                    spectral_profile=master_spec,
+                )
+                master_affinity = score_candidate_taste_affinity(master_sig, learned_profile, genre)
+                taste_brain_for_summary = {
+                    "confidence_stage": learned_profile.confidence_stage,
+                    "auto_apply_taste": bool(auto_apply_taste),
+                    "taste_affinity_score": master_affinity,
+                    "overrides_applied": dict(compiled_scaps.taste_overrides_applied),
+                    "resolved_bpm": compiled_scaps.resolved_bpm,
+                    "resolved_key_musical": compiled_scaps.resolved_key_musical,
+                    "dsp_signature": master_sig,
+                }
 
             if cluster_analysis is not None:
                 cluster_score = score_cluster_match(
@@ -3354,6 +3575,10 @@ def run_cli_orchestration(
             stems_artifacts=stems_artifacts_for_summary,
             inpaint_window=inpaint_window_for_summary,
             saved_palette=saved_palette_for_summary,
+            quality_mode=resolved_quality_mode,
+            candidate_ranking=candidate_ranking_for_summary,
+            taste_brain=taste_brain_for_summary,
+            stemfx_telemetry=stemfx_telemetry_for_summary,
             timestamp_utc=updated_utc,
         )
         written_path = write_summary_markdown(summary_path, summary_md)
@@ -3388,6 +3613,10 @@ def run_cli_orchestration(
             stems_artifacts=stems_artifacts_for_summary,
             inpaint_window=inpaint_window_for_summary,
             saved_palette=saved_palette_for_summary,
+            quality_mode=resolved_quality_mode,
+            candidate_ranking=candidate_ranking_for_summary,
+            taste_brain=taste_brain_for_summary,
+            stemfx_telemetry=stemfx_telemetry_for_summary,
             b2_egress_guard=b2_egress_guard,
             started_utc=started_utc,
             timestamp_utc=updated_utc,
@@ -3635,11 +3864,47 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Optional local .abc score file path for ACE Music V1 Flash --score conditioning",
     )
     parser.add_argument(
+        "--quality-mode",
+        default="",
+        help="Synthesis quality mode (fast=1x, studio=Best-of-2, master=Best-of-3)",
+    )
+    parser.add_argument(
+        "--auto-apply-taste",
+        default="",
+        help="Auto-inject learned producer taste traits and per-genre defaults (true/false)",
+    )
+    parser.add_argument(
+        "--stemfx-transfer",
+        default="",
+        help="Apply StemFX per-stem mixing FX transfer from Sound Cluster refs (true/false)",
+    )
+    parser.add_argument(
+        "--lavasr-vocal-restore",
+        default="",
+        help="Apply LavaSR v2 48 kHz restoration exclusively to isolated vocal stems (true/false)",
+    )
+    parser.add_argument(
+        "--allow-noncommercial-private-prep",
+        default="",
+        help="Explicit opt-in for quarantined CC-BY-NC private DJ prep tools (true/false)",
+    )
+    parser.add_argument(
+        "--lyrics",
+        default="",
+        help="Optional vocal lyrics text passed to ACE-Step 1.5 XL",
+    )
+    parser.add_argument(
+        "--taste-memory-path",
+        default="",
+        help="Optional path to docs/taste_memory.json for learned taste profile loading",
+    )
+    parser.add_argument(
         "--extra-options-json",
         default="{}",
         help=(
             "Optional JSON object overriding advanced flags when unset "
-            "(e.g. main_drive_file_id, retake_at_sec, lora_adapter_name, batch_id, abc_score)"
+            "(e.g. main_drive_file_id, retake_at_sec, lora_adapter_name, batch_id, abc_score, "
+            "quality_mode, auto_apply_taste, stemfx_transfer, lavasr_vocal_restore)"
         ),
     )
     parser.add_argument("--palettes-json-path", default="")
@@ -3667,6 +3932,39 @@ def main(argv: Sequence[str] | None = None) -> int:
     pre_clean_ok = _parse_bool(args.pre_clean_vocals)
     auto_hotcues_ok = _parse_bool(args.auto_serato_hotcues)
     strict_neural_ok = _parse_bool(args.strict_neural)
+    auto_apply_taste_ok = _resolve_bool_override(
+        args.auto_apply_taste,
+        extra_opts,
+        "auto_apply_taste",
+        default=True,
+    )
+    stemfx_ok = _resolve_bool_override(
+        args.stemfx_transfer,
+        extra_opts,
+        "stemfx_transfer",
+        default=False,
+    )
+    lavasr_ok = _resolve_bool_override(
+        args.lavasr_vocal_restore,
+        extra_opts,
+        "lavasr_vocal_restore",
+        default=False,
+    )
+    noncommercial_ok = _resolve_bool_override(
+        args.allow_noncommercial_private_prep,
+        extra_opts,
+        "allow_noncommercial_private_prep",
+        default=False,
+    )
+
+    resolved_quality_mode = (
+        _resolve_str_override(args.quality_mode, extra_opts, "quality_mode") or "fast"
+    )
+    resolved_lyrics = _resolve_str_override(args.lyrics, extra_opts, "lyrics")
+    resolved_taste_mem_str = _resolve_str_override(
+        args.taste_memory_path, extra_opts, "taste_memory_path"
+    )
+    resolved_taste_mem_path = Path(resolved_taste_mem_str) if resolved_taste_mem_str else None
 
     resolved_tutorial_url = _resolve_str_override(
         args.tutorial_youtube_url, extra_opts, "tutorial_youtube_url"
@@ -3767,6 +4065,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             abc_reharmonize_mode=resolved_abc_reharm,
             abc_ins_track_mode=resolved_abc_ins,
             abc_seed=resolved_abc_seed,
+            quality_mode=resolved_quality_mode,
+            auto_apply_taste=auto_apply_taste_ok,
+            stemfx_transfer=stemfx_ok,
+            lavasr_vocal_restore=lavasr_ok,
+            allow_noncommercial_private_prep=noncommercial_ok,
+            lyrics=resolved_lyrics,
+            taste_memory_path=resolved_taste_mem_path,
             require_live=bool(args.require_live),
         )
     except Exception as exc:

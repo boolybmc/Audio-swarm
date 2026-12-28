@@ -32,6 +32,7 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from packages.contracts import TargetGenre
+from packages.mcp_dsp_analyzer import analyze_track
 from packages.mcp_gdrive_byos import GoogleDriveBYOSClient
 from packages.orchestrator.abc_remixer import (
     CONTOUR_STRATEGIES,
@@ -47,6 +48,7 @@ from packages.orchestrator.adversarial_critic import (
     clamp_remix_strength,
     evaluate_adversarial_critic,
 )
+from packages.orchestrator.cluster_analyzer import compute_spectral_band_profile
 from packages.orchestrator.runner import (
     DEFAULT_LATEST_STATUS_PATH,
     DEFAULT_RUN_HISTORY_PATH,
@@ -55,6 +57,10 @@ from packages.orchestrator.runner import (
     compute_free_tier_telemetry,
     run_cli_orchestration,
     sanitize_error_message,
+)
+from packages.orchestrator.taste_learner import (
+    extract_dsp_signature,
+    score_candidate_taste_affinity,
 )
 from packages.orchestrator.taste_memory import (
     DEFAULT_TASTE_MEMORY_JSON_PATH,
@@ -123,6 +129,8 @@ class AutopilotSessionConfig:
     lora_scale: float = 0.75
     auto_serato_hotcues: bool = True
     pre_clean_vocals: bool = False
+    quality_mode: str = "studio"
+    stemfx_transfer: bool = False
     abc_score: str = ""
     abc_contour_strategy: ContourStrategy = "core_preserving"
     abc_core_similarity: float = 0.30
@@ -379,6 +387,8 @@ def run_autopilot_session(
         else TasteMemoryStore(json_path=config.taste_memory_path, env=source_env)
     )
     taste_context = resolved_taste_store.summarize_taste_context(limit=20)
+    learned_profile = resolved_taste_store.get_learned_profile()
+    learned_genre_priors = learned_profile.for_genre(config.target_genre)
 
     mtd_modal_spend = _load_mtd_modal_spend_usd(
         config.run_history_path,
@@ -425,6 +435,9 @@ def run_autopilot_session(
             remix_strength=float(params["remix_strength"]),
             lora_adapter_name=str(params["lora_adapter_name"]),
             lora_scale=float(params["lora_scale"]),
+            quality_mode=str(params.get("quality_mode", config.quality_mode)),
+            stemfx_transfer=bool(params.get("stemfx_transfer", config.stemfx_transfer)),
+            taste_memory_path=config.taste_memory_path,
             abc_score=str(params.get("abc_score") or ""),
             abc_contour_strategy=params.get("abc_contour_strategy", config.abc_contour_strategy),
             abc_core_similarity=float(
@@ -510,6 +523,15 @@ def run_autopilot_session(
             raise FileNotFoundError(
                 "Candidate audio path unavailable for adversarial critic evaluation"
             )
+        cand_affinity: float | None = None
+        if learned_profile.total_ratings > 0:
+            with contextlib.suppress(Exception):
+                cand_dsp = analyze_track(outcome.audio_path)
+                cand_spec = compute_spectral_band_profile(outcome.audio_path)
+                cand_sig = extract_dsp_signature(cand_dsp, spectral_profile=cand_spec)
+                cand_affinity = score_candidate_taste_affinity(
+                    cand_sig, learned_profile, str(params["target_genre"])
+                )
         return evaluate_adversarial_critic(
             outcome.audio_path,
             target_genre=str(params["target_genre"]),
@@ -517,6 +539,7 @@ def run_autopilot_session(
             clap2_anchor_sim=outcome.clap2_anchor_sim,
             current_remix_strength=float(params["remix_strength"]),
             taste_context=taste_context,
+            taste_affinity_score=cand_affinity,
             profile=resolved_profile,
             pass_threshold=pass_threshold,
             env=source_env,
@@ -530,8 +553,28 @@ def run_autopilot_session(
         if halt_reason is not None or len(shortlist_winners) >= target_tracks:
             break
 
-        remix_strength = clamp_remix_strength(config.initial_remix_strength)
-        pre_clean = bool(config.pre_clean_vocals)
+        seed_strength = config.initial_remix_strength
+        if (
+            abs(float(config.initial_remix_strength) - 0.65) < 1e-6
+            and learned_genre_priors is not None
+            and learned_genre_priors.optimal_remix_strength is not None
+        ):
+            seed_strength = float(learned_genre_priors.optimal_remix_strength)
+        remix_strength = clamp_remix_strength(seed_strength)
+        pre_clean = bool(
+            config.pre_clean_vocals
+            or (
+                learned_genre_priors is not None
+                and learned_genre_priors.recommended_pre_clean_vocals
+            )
+        )
+        stemfx_enabled = bool(
+            config.stemfx_transfer
+            or (
+                learned_genre_priors is not None
+                and learned_genre_priors.recommended_stemfx_transfer
+            )
+        )
         retake_at_sec: float | None = None
         chain_mrt3_role: str | None = None
         base_abc = config.abc_score.strip()
@@ -592,6 +635,8 @@ def run_autopilot_session(
                 "is_private_unreleased": config.is_private_unreleased,
                 "remix_strength": remix_strength,
                 "pre_clean_vocals": pre_clean,
+                "stemfx_transfer": stemfx_enabled,
+                "quality_mode": config.quality_mode,
                 "retake_at_sec": retake_at_sec,
                 "chain_mrt3_role": chain_mrt3_role,
                 "creative_prompt": " | ".join(p for p in prompt_parts if p),
@@ -686,6 +731,7 @@ def run_autopilot_session(
                     "weak_section_start_sec": critique.weak_section_start_sec,
                     "mutations_next": critique.mutations.to_dict(),
                     "scorer_source": critique.scorer_source,
+                    "taste_affinity_score": critique.taste_affinity_score,
                 }
                 if active_abc_res is not None:
                     attempt_record["abc_remix"] = {
@@ -725,6 +771,49 @@ def run_autopilot_session(
                             **shortlist_links,
                         }
                     )
+                    with contextlib.suppress(Exception):
+                        winner_sig: dict[str, float] = {}
+                        if outcome.audio_path is not None and outcome.audio_path.is_file():
+                            w_dsp = analyze_track(outcome.audio_path)
+                            w_spec = compute_spectral_band_profile(outcome.audio_path)
+                            winner_sig = extract_dsp_signature(
+                                w_dsp,
+                                spectral_profile=w_spec,
+                                audiobox=(
+                                    critique.audiobox_aesthetics.to_dict()
+                                    if critique.audiobox_aesthetics is not None
+                                    else None
+                                ),
+                                clap2_anchor_sim=outcome.clap2_anchor_sim,
+                            )
+                        elif critique.diagnostics:
+                            diag = critique.diagnostics
+                            winner_sig = extract_dsp_signature(
+                                {
+                                    "bpm": diag.get("dsp_bpm"),
+                                    "integrated_lufs": diag.get("dsp_lufs"),
+                                    "crest_factor_db": diag.get("dsp_crest_factor_db"),
+                                    "sub_mono_corr": diag.get("dsp_sub_mono_120hz"),
+                                }
+                            )
+                        resolved_taste_store.record_feedback(
+                            job_id=outcome.job_id,
+                            track_filename=filename,
+                            verdict="keep",
+                            target_genre=config.target_genre,
+                            critic_score=critique.overall_score,
+                            notes=(f"Autopilot shortlist winner ({critique.overall_score:.2f}/10)"),
+                            engine=outcome.engine_used or config.engine,
+                            remix_strength=remix_strength,
+                            creative_prompt=config.creative_prompt,
+                            tags=("autopilot_shortlist", config.target_genre),
+                            dsp_signature=winner_sig,
+                            lora_adapter_name=config.lora_adapter_name,
+                            pre_clean_vocals=pre_clean,
+                            stemfx_transfer=stemfx_enabled,
+                            quality_mode=config.quality_mode,
+                            signal_source="autopilot_shortlist",
+                        )
                     break
             finally:
                 while attempt_scratch_dirs:
@@ -768,6 +857,7 @@ def run_autopilot_session(
         session_status = "partial" if shortlist_winners else "completed"
 
     updated_utc = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    refreshed_learned = resolved_taste_store.get_learned_profile()
     digest: dict[str, Any] = {
         "schema_version": "1.0",
         "session_id": session_id,
@@ -786,6 +876,7 @@ def run_autopilot_session(
         "modal_monthly_spend_usd": round(mtd_modal_spend + session_spend_usd, 4),
         "modal_soft_cap_usd": round(modal_soft_cap, 2),
         "taste_context_summary": taste_context,
+        "learned_taste_summary": refreshed_learned.to_dict(),
         "shortlist_winners": shortlist_winners,
         "tracks": tracks_report,
     }
@@ -899,6 +990,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         lora_adapter_name=str(extra.get("lora_adapter_name", args.lora_adapter_name)),
         lora_scale=float(extra.get("lora_scale", args.lora_scale)),
         pre_clean_vocals=_parse_bool(extra.get("pre_clean_vocals", False)),
+        quality_mode=str(extra.get("quality_mode", "studio")),
+        stemfx_transfer=_parse_bool(extra.get("stemfx_transfer", False)),
         abc_score=str(extra.get("abc_score", "")),
         abc_contour_strategy=abc_strategy,
         abc_core_similarity=float(extra.get("abc_core_similarity", 0.30)),
