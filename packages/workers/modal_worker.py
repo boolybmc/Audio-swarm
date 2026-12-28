@@ -1098,6 +1098,81 @@ def _ensure_acestep_v15_core_components(cache_dir: Path) -> Path:
     return core_dir
 
 
+def _reinitialize_acestep_v15_nonpersistent_buffers(handler: Any) -> dict[str, int]:
+    """Rebuild non-persistent RotaryEmbedding and ResidualFSQ buffers under transformers v5.
+
+    In `transformers` v5, `from_pretrained` leaves non-persistent buffers (which are absent
+    from `.safetensors` checkpoints) as uninitialized raw memory after moving off `meta`
+    device, causing `NaN` latents during ACE-Step 1.5 XL Turbo diffusion.
+    """
+    counts = {"rotary": 0, "fsq": 0}
+    try:
+        torch_mod: Any = importlib.import_module("torch")
+    except Exception:
+        return counts
+
+    vqp_residual_cls: Any = None
+    try:
+        vqp_mod: Any = importlib.import_module("vector_quantize_pytorch")
+        vqp_residual_cls = getattr(vqp_mod, "ResidualFSQ", None)
+    except Exception:
+        vqp_residual_cls = None
+
+    for root_model in (
+        getattr(handler, "model", None),
+        getattr(handler, "text_encoder", None),
+    ):
+        if root_model is None or not hasattr(root_model, "modules"):
+            continue
+        root_cfg = getattr(root_model, "config", None) or getattr(handler, "config", None)
+        for module in root_model.modules():
+            if "RotaryEmbedding" in type(module).__name__ and hasattr(module, "inv_freq"):
+                init_fn = getattr(module, "rope_init_fn", None) or getattr(
+                    module, "compute_default_rope_parameters", None
+                )
+                mod_cfg = getattr(module, "config", None) or root_cfg
+                if callable(init_fn) and mod_cfg is not None:
+                    try:
+                        inv_freq, scaling = init_fn(mod_cfg, module.inv_freq.device)
+                    except TypeError:
+                        inv_freq, scaling = init_fn(mod_cfg)
+                    with torch_mod.no_grad():
+                        module.inv_freq.copy_(
+                            inv_freq.to(module.inv_freq.device, module.inv_freq.dtype)
+                        )
+                        orig_inv = getattr(module, "original_inv_freq", None)
+                        if orig_inv is not None and torch_mod.is_tensor(orig_inv):
+                            orig_inv.copy_(inv_freq.to(orig_inv.device, orig_inv.dtype))
+                    module.attention_scaling = scaling
+                    counts["rotary"] += 1
+            elif (
+                vqp_residual_cls is not None
+                and isinstance(module, vqp_residual_cls)
+                and root_cfg is not None
+                and hasattr(root_cfg, "fsq_dim")
+            ):
+                with torch_mod.device("cpu"):
+                    fresh = vqp_residual_cls(
+                        dim=root_cfg.fsq_dim,
+                        levels=root_cfg.fsq_input_levels,
+                        num_quantizers=root_cfg.fsq_input_num_quantizers,
+                    )
+                with torch_mod.no_grad():
+                    for (_, buf), (_, ref) in zip(
+                        module.named_buffers(), fresh.named_buffers(), strict=False
+                    ):
+                        buf.copy_(ref.to(buf.device, buf.dtype))
+                counts["fsq"] += 1
+
+    if counts["rotary"] or counts["fsq"]:
+        _log_progress(
+            "model_cache",
+            f"Rebuilt transformers v5 non-persistent buffers "
+            f"(rotary={counts['rotary']}, fsq={counts['fsq']}).",
+        )
+    return counts
+
+
 def _run_acestep_v15_handler(
     *,
     model_dir: Path,
@@ -1193,6 +1268,8 @@ def _run_acestep_v15_handler(
                 "dsp_club_conditioning_warmup_fallback",
                 checkpoint_id,
             )
+
+        _reinitialize_acestep_v15_nonpersistent_buffers(handler)
 
         if lora_path is not None:
             add_lora = getattr(handler, "add_lora", None) or getattr(handler, "load_lora", None)
