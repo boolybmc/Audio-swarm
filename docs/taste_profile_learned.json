@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "updated_utc": "2026-12-28T21:37:27Z",
+  "total_ratings": 0,
+  "total_keeps": 0,
+  "total_kills": 0,
+  "confidence_stage": "cold_start",
+  "positive_traits": [],
+  "negative_avoidances": [],
+  "global_kept_centroid": [],
+  "global_killed_centroid": [],
+  "genres": {}
+}

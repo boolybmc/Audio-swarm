@@ -11,6 +11,7 @@ CLI:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -25,6 +26,11 @@ from typing import Any, Literal
 import yaml  # type: ignore[import-untyped]
 
 from packages.hive_mind.store import build_neon_conninfo, resolve_neon_dsn
+from packages.orchestrator.taste_learner import (
+    LearnedProducerProfile,
+    learn_producer_taste_profile,
+    save_learned_taste_profile,
+)
 
 TasteVerdict = Literal["keep", "kill"]
 
@@ -60,9 +66,14 @@ CREATE TABLE IF NOT EXISTS producer_taste_memory (
     remix_strength DOUBLE PRECISION,
     creative_prompt TEXT NOT NULL DEFAULT '',
     tags JSONB NOT NULL DEFAULT '[]'::jsonb,
-    recorded_utc TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    recorded_utc TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    meta JSONB NOT NULL DEFAULT '{}'::jsonb
 );
 """
+ALTER_TASTE_MEMORY_META_SQL = (
+    "ALTER TABLE producer_taste_memory "
+    "ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}'::jsonb;"
+)
 
 _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?:ghp_|github_pat_|AIzaSy|sk-)[A-Za-z0-9._-]{8,}", re.IGNORECASE),
@@ -216,6 +227,35 @@ def _compute_feedback_id(job_id: str, track_filename: str, verdict: str) -> str:
     return f"fb-{digest}-{verdict[:1]}" if not job_id.strip() else f"fb-{digest}"
 
 
+def _clean_dsp_signature(raw: Any) -> dict[str, float]:
+    if not isinstance(raw, Mapping):
+        return {}
+    cleaned: dict[str, float] = {}
+    for k, v in raw.items():
+        if isinstance(v, bool) or v is None:
+            continue
+        try:
+            num = float(v)
+        except (TypeError, ValueError):
+            continue
+        if num == num and abs(num) != float("inf"):
+            cleaned[_scrub_text(str(k), max_len=40)] = round(num, 5)
+    return cleaned
+
+
+def _parse_optional_bool(raw: Any) -> bool | None:
+    if raw is None or isinstance(raw, bool):
+        return raw
+    txt = str(raw).strip().lower()
+    if not txt:
+        return None
+    if txt in ("1", "true", "yes", "on"):
+        return True
+    if txt in ("0", "false", "no", "off"):
+        return False
+    return None
+
+
 @dataclass(frozen=True)
 class TasteFeedbackEntry:
     """Single secret-free producer Keep/Kill feedback item."""
@@ -232,9 +272,15 @@ class TasteFeedbackEntry:
     creative_prompt: str = ""
     tags: tuple[str, ...] = ()
     recorded_utc: str = ""
+    dsp_signature: dict[str, float] = field(default_factory=dict)
+    lora_adapter_name: str = ""
+    pre_clean_vocals: bool | None = None
+    stemfx_transfer: bool | None = None
+    quality_mode: str = ""
+    signal_source: str = "explicit_user"
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "feedback_id": self.feedback_id,
             "job_id": self.job_id,
             "track_filename": self.track_filename,
@@ -251,7 +297,19 @@ class TasteFeedbackEntry:
             "creative_prompt": _scrub_text(self.creative_prompt, max_len=300),
             "tags": [_scrub_text(t, max_len=40) for t in self.tags[:12]],
             "recorded_utc": self.recorded_utc,
+            "signal_source": _scrub_text(self.signal_source or "explicit_user", max_len=40),
         }
+        if self.dsp_signature:
+            payload["dsp_signature"] = _clean_dsp_signature(self.dsp_signature)
+        if self.lora_adapter_name:
+            payload["lora_adapter_name"] = _scrub_text(self.lora_adapter_name, max_len=80)
+        if self.pre_clean_vocals is not None:
+            payload["pre_clean_vocals"] = bool(self.pre_clean_vocals)
+        if self.stemfx_transfer is not None:
+            payload["stemfx_transfer"] = bool(self.stemfx_transfer)
+        if self.quality_mode:
+            payload["quality_mode"] = _scrub_text(self.quality_mode, max_len=32)
+        return payload
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> TasteFeedbackEntry:
@@ -288,6 +346,30 @@ class TasteFeedbackEntry:
         recorded_utc = str(
             data.get("recorded_utc") or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         )
+        raw_meta = data.get("meta")
+        meta: Mapping[str, Any] = raw_meta if isinstance(raw_meta, Mapping) else {}
+        dsp_sig = _clean_dsp_signature(data.get("dsp_signature") or meta.get("dsp_signature"))
+        lora_name = _scrub_text(
+            str(data.get("lora_adapter_name") or meta.get("lora_adapter_name") or ""),
+            max_len=80,
+        )
+        pre_clean = _parse_optional_bool(
+            data.get("pre_clean_vocals")
+            if "pre_clean_vocals" in data
+            else meta.get("pre_clean_vocals")
+        )
+        stemfx = _parse_optional_bool(
+            data.get("stemfx_transfer")
+            if "stemfx_transfer" in data
+            else meta.get("stemfx_transfer")
+        )
+        q_mode = _scrub_text(
+            str(data.get("quality_mode") or meta.get("quality_mode") or ""), max_len=32
+        )
+        sig_src = _scrub_text(
+            str(data.get("signal_source") or meta.get("signal_source") or "explicit_user"),
+            max_len=40,
+        )
         return cls(
             feedback_id=fb_id,
             job_id=job_id,
@@ -301,6 +383,12 @@ class TasteFeedbackEntry:
             creative_prompt=_scrub_text(str(data.get("creative_prompt") or ""), max_len=300),
             tags=tags_tuple,
             recorded_utc=recorded_utc,
+            dsp_signature=dsp_sig,
+            lora_adapter_name=lora_name,
+            pre_clean_vocals=pre_clean,
+            stemfx_transfer=stemfx,
+            quality_mode=q_mode,
+            signal_source=sig_src or "explicit_user",
         )
 
 
@@ -311,12 +399,19 @@ class TasteMemoryStore:
         self,
         *,
         json_path: Path = DEFAULT_TASTE_MEMORY_JSON_PATH,
+        learned_profile_path: Path | None = None,
         dsn: str | None = None,
         env: Mapping[str, str] | None = None,
         max_entries: int = MAX_TASTE_MEMORY_ENTRIES,
         neon_runner: Any = None,
     ) -> None:
         self.json_path = json_path
+        if learned_profile_path is not None:
+            self.learned_profile_path: Path | None = learned_profile_path
+        elif json_path.name == "taste_memory.json":
+            self.learned_profile_path = json_path.parent / "taste_profile_learned.json"
+        else:
+            self.learned_profile_path = None
         self.max_entries = max(1, int(max_entries))
         self._neon_runner = neon_runner
         if dsn is not None:
@@ -381,9 +476,16 @@ class TasteMemoryStore:
             conninfo = build_neon_conninfo(self._dsn)
             with psycopg.connect(conninfo, autocommit=True) as conn, conn.cursor() as cur:
                 cur.execute(CREATE_TASTE_MEMORY_TABLE_SQL)
+                with contextlib.suppress(Exception):
+                    cur.execute(ALTER_TASTE_MEMORY_META_SQL)
                 return fn(cur)
         except Exception:
             return None
+
+    def get_learned_profile(self, limit: int = MAX_TASTE_MEMORY_ENTRIES) -> LearnedProducerProfile:
+        """Compute the live quantitative `LearnedProducerProfile` from recorded feedback."""
+        entries = self.list_feedback(limit=limit)
+        return learn_producer_taste_profile(entries, base_profile=load_producer_taste_profile())
 
     def record_feedback(
         self,
@@ -400,6 +502,12 @@ class TasteMemoryStore:
         tags: Sequence[str] | str = (),
         feedback_id: str | None = None,
         recorded_utc: str | None = None,
+        dsp_signature: Mapping[str, float] | None = None,
+        lora_adapter_name: str = "",
+        pre_clean_vocals: bool | None = None,
+        stemfx_transfer: bool | None = None,
+        quality_mode: str = "",
+        signal_source: str = "explicit_user",
     ) -> TasteFeedbackEntry:
         """Persist a Keep/Kill rating idempotently to JSON (cap 50) & optional Neon Postgres."""
         raw_v = str(verdict or "").strip().lower()
@@ -428,26 +536,45 @@ class TasteMemoryStore:
                 "creative_prompt": creative_prompt,
                 "tags": tags,
                 "recorded_utc": ts,
+                "dsp_signature": dict(dsp_signature or {}),
+                "lora_adapter_name": lora_adapter_name,
+                "pre_clean_vocals": pre_clean_vocals,
+                "stemfx_transfer": stemfx_transfer,
+                "quality_mode": quality_mode,
+                "signal_source": signal_source,
             }
         )
 
         # Idempotent upsert in Neon Postgres using parameterized SQL (fail-soft)
         if self.neon_enabled:
+            meta_dict: dict[str, Any] = {"signal_source": entry.signal_source}
+            if entry.dsp_signature:
+                meta_dict["dsp_signature"] = entry.dsp_signature
+            if entry.lora_adapter_name:
+                meta_dict["lora_adapter_name"] = entry.lora_adapter_name
+            if entry.pre_clean_vocals is not None:
+                meta_dict["pre_clean_vocals"] = entry.pre_clean_vocals
+            if entry.stemfx_transfer is not None:
+                meta_dict["stemfx_transfer"] = entry.stemfx_transfer
+            if entry.quality_mode:
+                meta_dict["quality_mode"] = entry.quality_mode
 
             def _upsert(cur: Any) -> None:
                 try:
                     from psycopg.types.json import Jsonb
 
                     tags_param: Any = Jsonb(list(entry.tags))
+                    meta_param: Any = Jsonb(meta_dict)
                 except Exception:
                     tags_param = json.dumps(list(entry.tags))
+                    meta_param = json.dumps(meta_dict)
                 cur.execute(
                     """
                     INSERT INTO producer_taste_memory (
                         feedback_id, job_id, track_filename, target_genre, verdict,
                         critic_score, notes, engine, remix_strength, creative_prompt,
-                        tags, recorded_utc
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        tags, recorded_utc, meta
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (feedback_id) DO UPDATE SET
                         verdict = EXCLUDED.verdict,
                         critic_score = EXCLUDED.critic_score,
@@ -456,7 +583,8 @@ class TasteMemoryStore:
                         remix_strength = EXCLUDED.remix_strength,
                         creative_prompt = EXCLUDED.creative_prompt,
                         tags = EXCLUDED.tags,
-                        recorded_utc = EXCLUDED.recorded_utc
+                        recorded_utc = EXCLUDED.recorded_utc,
+                        meta = EXCLUDED.meta
                     """,
                     (
                         entry.feedback_id,
@@ -471,13 +599,25 @@ class TasteMemoryStore:
                         entry.creative_prompt,
                         tags_param,
                         entry.recorded_utc,
+                        meta_param,
                     ),
                 )
 
             self._run_neon_op(_upsert)
 
         existing = [e for e in self._read_json_entries() if e.feedback_id != entry.feedback_id]
-        self._write_json_entries([entry, *existing])
+        merged = [entry, *existing]
+        self._write_json_entries(merged)
+
+        # Auto-recompute and persist learned producer profile fail-soft
+        if self.learned_profile_path is not None:
+            try:
+                learned = learn_producer_taste_profile(
+                    merged, base_profile=load_producer_taste_profile()
+                )
+                save_learned_taste_profile(learned, self.learned_profile_path)
+            except Exception:
+                pass
         return entry
 
     def list_feedback(self, limit: int = MAX_TASTE_MEMORY_ENTRIES) -> list[TasteFeedbackEntry]:
@@ -492,7 +632,7 @@ class TasteMemoryStore:
                     """
                     SELECT feedback_id, job_id, track_filename, target_genre, verdict,
                            critic_score, notes, engine, remix_strength, creative_prompt,
-                           tags, recorded_utc
+                           tags, recorded_utc, meta
                     FROM producer_taste_memory
                     ORDER BY recorded_utc DESC
                     LIMIT %s
@@ -515,7 +655,13 @@ class TasteMemoryStore:
                         prompt,
                         tags,
                         recorded,
-                    ) = row
+                    ) = row[:12]
+                    raw_meta = row[12] if len(row) > 12 else {}
+                    meta_obj = (
+                        json.loads(raw_meta)
+                        if isinstance(raw_meta, str)
+                        else (raw_meta if isinstance(raw_meta, Mapping) else {})
+                    )
                     ts = (
                         recorded.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
                         if hasattr(recorded, "astimezone")
@@ -536,6 +682,7 @@ class TasteMemoryStore:
                                 "creative_prompt": str(prompt or ""),
                                 "tags": tags if isinstance(tags, list) else [],
                                 "recorded_utc": ts,
+                                "meta": meta_obj,
                             }
                         )
                     )

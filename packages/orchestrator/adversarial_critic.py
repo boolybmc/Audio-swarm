@@ -597,6 +597,7 @@ class AdversarialCritique:
     muse_critique_reasoning: dict[str, str] = field(default_factory=dict)
     audiobox_aesthetics: AudioboxAestheticsScores | None = None
     clap2_metrics: CLAP2Metrics | None = None
+    taste_affinity_score: float | None = None
     diagnostics: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -620,10 +621,27 @@ class AdversarialCritique:
             "clap2_metrics": (
                 self.clap2_metrics.to_dict() if self.clap2_metrics is not None else None
             ),
+            "taste_affinity_score": (
+                round(float(self.taste_affinity_score), 4)
+                if self.taste_affinity_score is not None
+                else None
+            ),
             "scorer_source": self.scorer_source,
             "model_used": self.model_used,
             "diagnostics": dict(self.diagnostics),
         }
+
+
+def _apply_taste_affinity_calibration(
+    overall: float,
+    taste_affinity_score: float | None,
+) -> tuple[float, float]:
+    """Apply bounded [-0.4, +0.4] producer acoustic taste calibration nudge to overall score."""
+    if taste_affinity_score is None or not math.isfinite(float(taste_affinity_score)):
+        return round(overall, 2), 0.0
+    clamped_affinity = max(0.0, min(1.0, float(taste_affinity_score)))
+    nudge = max(-0.4, min(0.4, (clamped_affinity - 0.5) * 0.8))
+    return clamp_score(overall + nudge, default=overall), round(nudge, 3)
 
 
 def compute_weighted_overall_score(
@@ -823,6 +841,7 @@ def _evaluate_deterministic_offline(
     current_remix_strength: float,
     profile: ProducerTasteProfile,
     pass_threshold: float,
+    taste_affinity_score: float | None = None,
     fallback_note: str | None = None,
 ) -> AdversarialCritique:
     """Deterministic offline DSP + Audiobox + CLAP2-L MuseCritic scorer (zero external calls)."""
@@ -920,7 +939,7 @@ def _evaluate_deterministic_offline(
         profile=profile,
     )
 
-    overall = compute_weighted_overall_score(
+    raw_overall = compute_weighted_overall_score(
         groove_pocket=groove_pocket,
         transformation_originality=transformation_originality,
         mix_artifact_audit=mix_artifact_audit,
@@ -928,6 +947,7 @@ def _evaluate_deterministic_offline(
         dj_playability=dj_playability,
         weights=profile.axis_weights,
     )
+    overall, affinity_nudge = _apply_taste_affinity_calibration(raw_overall, taste_affinity_score)
     passed = overall >= pass_threshold and len(hard_red_flags) == 0
 
     mutations = _derive_mutations_from_scores(
@@ -970,6 +990,9 @@ def _evaluate_deterministic_offline(
         "dsp_crest_factor_db": dsp_report.crest_factor_db,
         "dsp_sub_mono_120hz": dsp_report.sub_mono_correlation_120hz,
     }
+    if taste_affinity_score is not None:
+        diagnostics["taste_affinity_score"] = round(float(taste_affinity_score), 4)
+        diagnostics["taste_affinity_nudge"] = affinity_nudge
     if fallback_note:
         diagnostics["fallback_note"] = fallback_note
 
@@ -991,6 +1014,7 @@ def _evaluate_deterministic_offline(
         muse_critique_reasoning=muse_reasoning,
         audiobox_aesthetics=audiobox,
         clap2_metrics=clap2_metrics,
+        taste_affinity_score=taste_affinity_score,
         diagnostics=diagnostics,
     )
 
@@ -1170,6 +1194,7 @@ def evaluate_adversarial_critic(
     text_prompt: str = "",
     current_remix_strength: float = 0.65,
     taste_context: str = "",
+    taste_affinity_score: float | None = None,
     profile: ProducerTasteProfile | None = None,
     pass_threshold: float | None = None,
     env: Mapping[str, str] | None = None,
@@ -1223,6 +1248,7 @@ def evaluate_adversarial_critic(
             current_remix_strength=current_remix_strength,
             profile=resolved_profile,
             pass_threshold=threshold,
+            taste_affinity_score=taste_affinity_score,
             fallback_note="private_unreleased_local_only",
         )
 
@@ -1242,6 +1268,7 @@ def evaluate_adversarial_critic(
                 current_remix_strength=current_remix_strength,
                 profile=resolved_profile,
                 pass_threshold=threshold,
+                taste_affinity_score=taste_affinity_score,
                 fallback_note="gemini_api_key_missing",
             )
         try:
@@ -1259,10 +1286,16 @@ def evaluate_adversarial_critic(
                 current_remix_strength=current_remix_strength,
                 profile=resolved_profile,
                 pass_threshold=threshold,
+                taste_affinity_score=taste_affinity_score,
                 fallback_note=f"gemini_client_init_error:{type(exc).__name__}",
             )
 
     bpm_win = resolved_profile.bpm_window_for(target_genre)
+    affinity_line = (
+        f"Producer Acoustic Taste Affinity: {float(taste_affinity_score):.2f} / 1.00.\n"
+        if taste_affinity_score is not None
+        else ""
+    )
     prompt = (
         f"You are a ruthless London club A&R and mastering engineer auditing a "
         f"'{target_genre.replace('_', ' ')}' remix (target BPM {bpm_win.min_bpm:.0f}-"
@@ -1284,6 +1317,7 @@ def evaluate_adversarial_critic(
         f"Flag 'timid_remix' if clap2_anchor_sim > "
         f"{resolved_profile.timid_remix_clap2_threshold:.2f} "
         "or the track barely transforms the original.\n"
+        + affinity_line
         + (f"Producer Taste Memory: {taste_context}\n" if taste_context.strip() else "")
         + "Score all 5 axes strictly (0.0-10.0), identify weak_section_start_sec if any section "
         "loses energy, and output concrete next-attempt mutations "
@@ -1323,13 +1357,16 @@ def evaluate_adversarial_critic(
             existing_flags=llm_flags,
         )
 
-        overall = compute_weighted_overall_score(
+        raw_overall = compute_weighted_overall_score(
             groove_pocket=groove,
             transformation_originality=orig,
             mix_artifact_audit=mix_audit,
             arrangement_energy_arc=arc,
             dj_playability=dj_play,
             weights=resolved_profile.axis_weights,
+        )
+        overall, affinity_nudge = _apply_taste_affinity_calibration(
+            raw_overall, taste_affinity_score
         )
         passed = overall >= threshold and len(merged_flags) == 0
 
@@ -1349,6 +1386,21 @@ def evaluate_adversarial_critic(
             f"{'PASS' if passed else 'KILL'} ({overall:.2f}/{threshold:.1f})"
         )
 
+        diag: dict[str, Any] = {
+            **dsp_audit,
+            "clap2_anchor_sim": effective_anchor_sim,
+            "clap2_text_sim": clap2.text_sim,
+            "audiobox_mean": audiobox.mean_score,
+            "dsp_bpm": resolved_dsp.bpm,
+            "dsp_lufs": resolved_dsp.integrated_lufs,
+            "dsp_true_peak_dbtp": resolved_dsp.true_peak_dbtp,
+            "dsp_crest_factor_db": resolved_dsp.crest_factor_db,
+            "dsp_sub_mono_120hz": resolved_dsp.sub_mono_correlation_120hz,
+        }
+        if taste_affinity_score is not None:
+            diag["taste_affinity_score"] = round(float(taste_affinity_score), 4)
+            diag["taste_affinity_nudge"] = affinity_nudge
+
         return AdversarialCritique(
             groove_pocket=groove,
             transformation_originality=orig,
@@ -1367,17 +1419,8 @@ def evaluate_adversarial_critic(
             muse_critique_reasoning=muse_reasoning,
             audiobox_aesthetics=audiobox,
             clap2_metrics=clap2,
-            diagnostics={
-                **dsp_audit,
-                "clap2_anchor_sim": effective_anchor_sim,
-                "clap2_text_sim": clap2.text_sim,
-                "audiobox_mean": audiobox.mean_score,
-                "dsp_bpm": resolved_dsp.bpm,
-                "dsp_lufs": resolved_dsp.integrated_lufs,
-                "dsp_true_peak_dbtp": resolved_dsp.true_peak_dbtp,
-                "dsp_crest_factor_db": resolved_dsp.crest_factor_db,
-                "dsp_sub_mono_120hz": resolved_dsp.sub_mono_correlation_120hz,
-            },
+            taste_affinity_score=taste_affinity_score,
+            diagnostics=diag,
         )
     except Exception as exc:
         return _evaluate_deterministic_offline(
@@ -1390,5 +1433,6 @@ def evaluate_adversarial_critic(
             current_remix_strength=current_remix_strength,
             profile=resolved_profile,
             pass_threshold=threshold,
+            taste_affinity_score=taste_affinity_score,
             fallback_note=f"gemini_critic_fallback:{type(exc).__name__}",
         )

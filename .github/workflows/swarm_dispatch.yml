@@ -155,6 +155,11 @@ jobs:
           SWARM_LORA_ADAPTER_NAME: ${{ github.event.client_payload.job.lora_adapter_name || github.event.client_payload.lora_adapter_name || '' }}
           SWARM_LORA_SCALE: ${{ format('{0}', github.event.client_payload.job.lora_scale) || format('{0}', github.event.client_payload.lora_scale) || '' }}
           SWARM_BATCH_ID: ${{ github.event.client_payload.job.batch_id || github.event.client_payload.batch_id || '' }}
+          SWARM_STEMFX_TRANSFER: ${{ format('{0}', github.event.client_payload.job.stemfx_transfer) || format('{0}', github.event.client_payload.stemfx_transfer) || '' }}
+          SWARM_LAVASR_VOCAL_RESTORE: ${{ format('{0}', github.event.client_payload.job.lavasr_vocal_restore) || format('{0}', github.event.client_payload.lavasr_vocal_restore) || '' }}
+          SWARM_ALLOW_NONCOMMERCIAL_PREP: ${{ format('{0}', github.event.client_payload.job.allow_noncommercial_private_prep) || format('{0}', github.event.client_payload.allow_noncommercial_private_prep) || '' }}
+          SWARM_QUALITY_MODE: ${{ github.event.client_payload.job.quality_mode || github.event.client_payload.quality_mode || '' }}
+          SWARM_AUTO_APPLY_TASTE: ${{ format('{0}', github.event.client_payload.job.auto_apply_taste) || format('{0}', github.event.client_payload.auto_apply_taste) || '' }}
           SWARM_EXTRA_OPTIONS_JSON: ${{ inputs.extra_options_json || github.event.client_payload.job.extra_options_json || github.event.client_payload.extra_options_json || '{}' }}
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           B2_BUCKET_NAME: ${{ secrets.B2_BUCKET_NAME }}
@@ -197,6 +202,11 @@ jobs:
             --lora-adapter-name "$SWARM_LORA_ADAPTER_NAME" \
             --lora-scale "$SWARM_LORA_SCALE" \
             --batch-id "$SWARM_BATCH_ID" \
+            --stemfx-transfer "$SWARM_STEMFX_TRANSFER" \
+            --lavasr-vocal-restore "$SWARM_LAVASR_VOCAL_RESTORE" \
+            --allow-noncommercial-private-prep "$SWARM_ALLOW_NONCOMMERCIAL_PREP" \
+            --quality-mode "$SWARM_QUALITY_MODE" \
+            --auto-apply-taste "$SWARM_AUTO_APPLY_TASTE" \
             --extra-options-json "$SWARM_EXTRA_OPTIONS_JSON" \
             --require-live \
             --summary-path SUMMARY.md
@@ -211,10 +221,10 @@ jobs:
       - name: Commit and push updated SUMMARY.md, JSON telemetry, and sound palettes to main
         if: always()
         run: |
-          if [ -n "$(git status --porcelain SUMMARY.md docs/latest_status.json docs/run_history.json docs/sound_palettes.json)" ]; then
+          if [ -n "$(git status --porcelain SUMMARY.md docs/latest_status.json docs/run_history.json docs/sound_palettes.json docs/taste_profile_learned.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add SUMMARY.md docs/latest_status.json docs/run_history.json docs/sound_palettes.json
+            git add SUMMARY.md docs/latest_status.json docs/run_history.json docs/sound_palettes.json docs/taste_profile_learned.json
             git commit -m "chore(summary): update SUMMARY.md, studio telemetry, and sound palettes [skip ci]"
             git push origin HEAD:main
           else

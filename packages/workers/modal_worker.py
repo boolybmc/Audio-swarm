@@ -10,7 +10,9 @@ import argparse
 import contextlib
 import importlib
 import importlib.util
+import inspect
 import json
+import math
 import os
 import re
 import shutil
@@ -21,7 +23,7 @@ import threading
 import time
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, is_dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -1173,6 +1175,221 @@ def _reinitialize_acestep_v15_nonpersistent_buffers(handler: Any) -> dict[str, i
     return counts
 
 
+def _filter_supported_kwargs(target_cls: Any, raw_kwargs: Mapping[str, Any]) -> dict[str, Any]:
+    """Filter keyword arguments to those accepted by `target_cls` (dataclass or callable)."""
+    if target_cls is None:
+        return dict(raw_kwargs)
+    try:
+        if is_dataclass(target_cls):
+            allowed = {f.name for f in fields(target_cls)}
+            return {k: v for k, v in raw_kwargs.items() if k in allowed}
+        sig = inspect.signature(target_cls)
+        if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()):
+            return dict(raw_kwargs)
+        allowed = set(sig.parameters.keys())
+        return {k: v for k, v in raw_kwargs.items() if k in allowed}
+    except (TypeError, ValueError):
+        return dict(raw_kwargs)
+
+
+def _compute_simple_spectral_cosine(path_a: Path, path_b: Path) -> float | None:
+    """Fast deterministic spectral band cosine similarity between two WAV files."""
+    try:
+        from packages.orchestrator.cluster_analyzer import compute_spectral_band_profile
+
+        vec_a = np.asarray(compute_spectral_band_profile(path_a), dtype=np.float64)
+        vec_b = np.asarray(compute_spectral_band_profile(path_b), dtype=np.float64)
+        denom = float(np.linalg.norm(vec_a) * np.linalg.norm(vec_b))
+        if denom <= 1e-12:
+            return None
+        return float(max(0.0, min(1.0, float(np.dot(vec_a, vec_b) / denom))))
+    except Exception:
+        return None
+
+
+def rank_synthesis_candidates(
+    candidate_paths: Sequence[Path],
+    *,
+    source_wav_path: Path | None = None,
+    target_genre: str = "uk_garage",
+    target_bpm: float | None = None,
+    remix_strength: float = 0.65,
+    taste_profile: Mapping[str, Any] | None = None,
+    text_prompt: str = "",
+) -> tuple[int, Path, dict[str, Any]]:
+    """Score and rank Best-of-N synthesis candidates via DSP physics, Audiobox, and Taste Affinity.
+
+    Returns `(best_index, best_path, ranking_report)`.
+    """
+    valid_candidates = [
+        (idx, Path(p))
+        for idx, p in enumerate(candidate_paths)
+        if Path(p).is_file() and Path(p).stat().st_size > 0
+    ]
+    if not valid_candidates:
+        raise FileNotFoundError("No readable candidate WAVs provided to rank_synthesis_candidates")
+
+    from packages.mcp_dsp_analyzer import analyze_track
+    from packages.orchestrator.adversarial_critic import compute_audiobox_aesthetics
+    from packages.orchestrator.cluster_analyzer import compute_spectral_band_profile
+    from packages.orchestrator.taste_learner import (
+        extract_dsp_signature,
+        score_candidate_taste_affinity,
+    )
+
+    has_source = (
+        source_wav_path is not None
+        and source_wav_path.is_file()
+        and source_wav_path.stat().st_size > 0
+    )
+
+    scored_rows: list[dict[str, Any]] = []
+    best_tuple: tuple[float, int, Path] | None = None
+
+    for orig_idx, cand_path in valid_candidates:
+        try:
+            audio_arr, _sr = sf.read(str(cand_path), dtype="float64", always_2d=True)
+            peak_lin = float(np.max(np.abs(audio_arr))) if audio_arr.size else 0.0
+            rms_lin = float(np.sqrt(np.mean(np.square(audio_arr)))) if audio_arr.size else 0.0
+            rms_db = 20.0 * math.log10(max(rms_lin, 1e-9))
+            clipped_ratio = float(np.mean(np.abs(audio_arr) >= 0.999)) if audio_arr.size else 0.0
+        except Exception:
+            peak_lin = 0.0
+            rms_db = -90.0
+            clipped_ratio = 1.0
+
+        report = analyze_track(cand_path)
+        spec_vec = compute_spectral_band_profile(cand_path)
+        audiobox = compute_audiobox_aesthetics(cand_path, dsp_report=report)
+        anchor_sim = (
+            _compute_simple_spectral_cosine(cand_path, source_wav_path)
+            if has_source and source_wav_path is not None
+            else None
+        )
+
+        # 1. Club physics score (0-10)
+        sub_mono_score = max(0.0, min(10.0, (float(report.sub_mono_correlation_120hz) + 0.1) * 9.2))
+        crest_val = float(report.crest_factor_db)
+        crest_score = max(0.0, min(10.0, 10.0 - abs(crest_val - 8.2) * 1.1))
+        bpm_score = 8.5
+        if target_bpm is not None and target_bpm > 0.0:
+            bpm_diff = min(
+                abs(float(report.bpm) - float(target_bpm)),
+                abs(float(report.bpm) * 2.0 - float(target_bpm)),
+                abs(float(report.bpm) * 0.5 - float(target_bpm)),
+            )
+            bpm_score = max(0.0, min(10.0, 10.0 - bpm_diff * 0.65))
+        club_physics_score = round(0.45 * sub_mono_score + 0.35 * crest_score + 0.20 * bpm_score, 3)
+
+        # 2. Taste affinity (0.0-1.0)
+        dsp_sig = extract_dsp_signature(
+            report,
+            spectral_profile=spec_vec,
+            audiobox=audiobox.to_dict(),
+            clap2_anchor_sim=anchor_sim,
+        )
+        taste_affinity = score_candidate_taste_affinity(dsp_sig, taste_profile, target_genre)
+
+        # 3. Transformation originality (anti-timid check)
+        originality_score = 8.0
+        timid_penalized = False
+        if anchor_sim is not None and remix_strength >= 0.45:
+            if anchor_sim > 0.94:
+                originality_score = max(1.5, 8.0 - (anchor_sim - 0.94) * 90.0)
+                timid_penalized = True
+            else:
+                originality_score = min(10.0, 7.5 + (0.94 - anchor_sim) * 8.0)
+
+        # 4. Hard clipping / silence penalties
+        penalty = 0.0
+        penalties: list[str] = []
+        if rms_db < -42.0 or peak_lin < 1e-4:
+            penalty += 5.5
+            penalties.append("near_silent")
+        if clipped_ratio > 0.01:
+            penalty += min(4.0, 1.5 + clipped_ratio * 20.0)
+            penalties.append("hard_clipping")
+        elif peak_lin >= 0.998:
+            penalty += 1.0
+            penalties.append("ceiling_hot")
+        if timid_penalized:
+            penalties.append("timid_anchor_overlap")
+
+        composite = round(
+            max(
+                0.0,
+                min(
+                    10.0,
+                    0.30 * club_physics_score
+                    + 0.30 * float(audiobox.mean_score)
+                    + 0.25 * (taste_affinity * 10.0)
+                    + 0.15 * originality_score
+                    - penalty,
+                ),
+            ),
+            3,
+        )
+        row = {
+            "candidate_index": orig_idx,
+            "composite_score": composite,
+            "club_physics_score": club_physics_score,
+            "audiobox_mean": float(audiobox.mean_score),
+            "taste_affinity": taste_affinity,
+            "originality_score": round(originality_score, 3),
+            "rms_db": round(rms_db, 2),
+            "clipped_ratio": round(clipped_ratio, 5),
+            "penalties": penalties,
+            "bpm": round(float(report.bpm), 2),
+            "sub_mono_corr": round(float(report.sub_mono_correlation_120hz), 4),
+            "crest_factor_db": round(crest_val, 2),
+        }
+        scored_rows.append(row)
+        if best_tuple is None or composite > best_tuple[0]:
+            best_tuple = (composite, orig_idx, cand_path)
+
+    assert best_tuple is not None
+    best_score, best_idx, best_path = best_tuple
+    ranking_report = {
+        "num_candidates": len(scored_rows),
+        "selected_index": best_idx,
+        "selected_score": best_score,
+        "target_genre": target_genre,
+        "prompt_excerpt": text_prompt[:120],
+        "candidates": scored_rows,
+    }
+    return best_idx, best_path, ranking_report
+
+
+def _extract_audio_entry_to_wav(audio_item: Any, dest_path: Path) -> bool:
+    """Copy or write a single ACE-Step `result.audios` item to `dest_path`."""
+    saved_path_raw = (
+        str(audio_item.get("path") or "").strip() if isinstance(audio_item, dict) else ""
+    )
+    if (
+        saved_path_raw
+        and Path(saved_path_raw).is_file()
+        and Path(saved_path_raw).stat().st_size > 0
+    ):
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(saved_path_raw, dest_path)
+        return True
+    if isinstance(audio_item, dict) and audio_item.get("tensor") is not None:
+        audio_tensor = audio_item["tensor"]
+        sr_out = int(audio_item.get("sample_rate") or 48000)
+        arr = np.asarray(
+            audio_tensor.detach().cpu().float().numpy()
+            if hasattr(audio_tensor, "detach")
+            else audio_tensor,
+            dtype=np.float32,
+        )
+        if arr.ndim == 2 and arr.shape[0] <= 2 and arr.shape[1] > arr.shape[0]:
+            arr = arr.T
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        sf.write(str(dest_path), arr, sr_out, subtype="PCM_24")
+        return dest_path.is_file() and dest_path.stat().st_size > 0
+    return False
+
+
 def _run_acestep_v15_handler(
     *,
     model_dir: Path,
@@ -1188,11 +1405,14 @@ def _run_acestep_v15_handler(
     remix_strength: float,
     lora_path: Path | None,
     lora_scale: float,
+    conditioning: Mapping[str, Any] | None = None,
+    reference_wav_path: Path | None = None,
+    ranking_out: dict[str, Any] | None = None,
 ) -> tuple[bool, str | None, str, str] | None:
     """Run official ACE-Step 1.5 (`acestep.handler.AceStepHandler` + `generate_music`).
 
-    Returns `None` only when `acestep.handler` is not installed so legacy callers can try
-    alternate backends; otherwise returns `(used_neural, fallback_reason, model_mode, ckpt)`.
+    Supports native BPM, keyscale, timesignature, reference_audio timbre conditioning,
+    full 2000-char SCAPs captions, and Best-of-N (`batch_size` 1..3) taste reranking.
     """
     try:
         handler_mod: Any = importlib.import_module("acestep.handler")
@@ -1205,6 +1425,16 @@ def _run_acestep_v15_handler(
             return None
     except ImportError:
         return None
+
+    cond = dict(conditioning or {})
+    try:
+        num_candidates = max(1, min(3, int(cond.get("num_candidates") or 1)))
+    except (TypeError, ValueError):
+        num_candidates = 1
+    try:
+        inference_steps = max(8, min(16, int(cond.get("inference_steps") or 8)))
+    except (TypeError, ValueError):
+        inference_steps = 8
 
     staged_root = Path(tempfile.mkdtemp(prefix="acestep_v15_stage_"))
     try:
@@ -1222,6 +1452,8 @@ def _run_acestep_v15_handler(
             "model_cache",
             f"Initializing ACE-Step 1.5 AceStepHandler for '{checkpoint_id}' "
             f"(config_path={config_name}, remix_strength={remix_strength:g}, "
+            f"candidates={num_candidates}, steps={inference_steps}, "
+            f"ref_timbre={bool(reference_wav_path)}, "
             f"lora={lora_path.name if lora_path else 'none'}).",
         )
         handler = handler_cls()
@@ -1293,27 +1525,68 @@ def _run_acestep_v15_handler(
         else:
             task_type = "text2music"
 
-        gen_params = params_cls(
-            task_type=task_type,
-            caption=prompt[:500],
-            lyrics="[Instrumental]",
-            instrumental=True,
-            duration=float(duration_sec),
-            inference_steps=8,
-            shift=3.0,
-            src_audio=str(source_wav_path) if has_source_audio else None,
-            audio_cover_strength=float(remix_strength),
-            repainting_start=float(retake_at_sec) if retake_at_sec is not None else 0.0,
-            repainting_end=-1.0,
-            thinking=False,
-            use_cot_metas=False,
-            use_cot_caption=False,
-            use_cot_language=False,
-        )
+        clean_prompt = str(prompt or "UK garage club remix 132 BPM").strip()[:2000]
+        raw_lyrics = str(cond.get("lyrics") or "").strip()
+        is_inst = bool(cond.get("instrumental", not bool(raw_lyrics)))
+        resolved_lyrics = raw_lyrics if (raw_lyrics and not is_inst) else "[Instrumental]"
+
+        raw_gen_params: dict[str, Any] = {
+            "task_type": task_type,
+            "caption": clean_prompt,
+            "lyrics": resolved_lyrics,
+            "instrumental": is_inst,
+            "duration": float(duration_sec),
+            "inference_steps": inference_steps,
+            "shift": 3.0,
+            "src_audio": str(source_wav_path) if has_source_audio else None,
+            "audio_cover_strength": float(remix_strength),
+            "repainting_start": float(retake_at_sec) if retake_at_sec is not None else 0.0,
+            "repainting_end": -1.0,
+            "thinking": False,
+            "use_cot_metas": False,
+            "use_cot_caption": False,
+            "use_cot_language": False,
+            "timesignature": "4",
+            "infer_method": "sde" if num_candidates > 1 else "ode",
+        }
+
+        raw_bpm = cond.get("bpm")
+        if raw_bpm is not None:
+            try:
+                bpm_int = round(float(raw_bpm))
+                if 60 <= bpm_int <= 200:
+                    raw_gen_params["bpm"] = bpm_int
+            except (TypeError, ValueError):
+                pass
+
+        keyscale = str(cond.get("key_musical") or "").strip()
+        if not keyscale and cond.get("key_camelot"):
+            try:
+                from packages.orchestrator.prompt_compiler import camelot_to_musical_key
+
+                keyscale = camelot_to_musical_key(str(cond["key_camelot"]))
+            except Exception:
+                keyscale = ""
+        if keyscale:
+            raw_gen_params["keyscale"] = keyscale
+
+        if (
+            reference_wav_path is not None
+            and reference_wav_path.is_file()
+            and reference_wav_path.stat().st_size > 0
+        ):
+            raw_gen_params["reference_audio"] = str(reference_wav_path)
+
+        gen_params = params_cls(**_filter_supported_kwargs(params_cls, raw_gen_params))
         gen_config = config_cls(
-            batch_size=1,
-            audio_format="wav",
-            use_random_seed=True,
+            **_filter_supported_kwargs(
+                config_cls,
+                {
+                    "batch_size": num_candidates,
+                    "audio_format": "wav",
+                    "use_random_seed": True,
+                },
+            )
         )
         out_dir = staged_root / "outputs"
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -1332,31 +1605,47 @@ def _run_acestep_v15_handler(
             )
 
         audios = list(getattr(result, "audios", None) or [])
-        if audios:
-            first_audio = audios[0]
-            saved_path_raw = (
-                str(first_audio.get("path") or "").strip() if isinstance(first_audio, dict) else ""
+        cand_dir = staged_root / "candidates"
+        cand_dir.mkdir(parents=True, exist_ok=True)
+        candidate_wavs: list[Path] = []
+        for idx, audio_item in enumerate(audios):
+            cand_path = cand_dir / f"cand_{idx}.wav"
+            if _extract_audio_entry_to_wav(audio_item, cand_path):
+                candidate_wavs.append(cand_path)
+
+        if len(candidate_wavs) > 1:
+            target_genre = str(cond.get("target_genre") or "uk_garage")
+            target_bpm_val: float | None = None
+            if raw_bpm is not None:
+                with contextlib.suppress(TypeError, ValueError):
+                    target_bpm_val = float(raw_bpm)
+            taste_prof = (
+                cond.get("taste_profile")
+                if isinstance(cond.get("taste_profile"), Mapping)
+                else None
             )
-            if (
-                saved_path_raw
-                and Path(saved_path_raw).is_file()
-                and Path(saved_path_raw).stat().st_size > 0
-            ):
-                output_wav_path.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(saved_path_raw, output_wav_path)
-            elif isinstance(first_audio, dict) and first_audio.get("tensor") is not None:
-                audio_tensor = first_audio["tensor"]
-                sr_out = int(first_audio.get("sample_rate") or 48000)
-                arr = np.asarray(
-                    audio_tensor.detach().cpu().float().numpy()
-                    if hasattr(audio_tensor, "detach")
-                    else audio_tensor,
-                    dtype=np.float32,
-                )
-                if arr.ndim == 2 and arr.shape[0] <= 2 and arr.shape[1] > arr.shape[0]:
-                    arr = arr.T
-                output_wav_path.parent.mkdir(parents=True, exist_ok=True)
-                sf.write(str(output_wav_path), arr, sr_out, subtype="PCM_24")
+            best_idx, best_path, rank_report = rank_synthesis_candidates(
+                candidate_wavs,
+                source_wav_path=source_wav_path if has_source_audio else None,
+                target_genre=target_genre,
+                target_bpm=target_bpm_val,
+                remix_strength=float(remix_strength),
+                taste_profile=taste_prof,
+                text_prompt=clean_prompt,
+            )
+            output_wav_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(best_path, output_wav_path)
+            if ranking_out is not None:
+                ranking_out.clear()
+                ranking_out.update(rank_report)
+            _log_progress(
+                "synthesis",
+                f"Best-of-{len(candidate_wavs)} Taste Reranker selected candidate #{best_idx + 1} "
+                f"(score={rank_report['selected_score']:.2f}/10).",
+            )
+        elif len(candidate_wavs) == 1:
+            output_wav_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(candidate_wavs[0], output_wav_path)
 
         if output_wav_path.is_file() and output_wav_path.stat().st_size > 0:
             mode_label = (
@@ -1399,6 +1688,8 @@ def _try_run_ace_step_15_xl_gpu(
     remix_strength: float = 0.65,
     lora_adapter_name: str = "",
     lora_scale: float = 0.75,
+    reference_wav_path: Path | None = None,
+    ranking_out: dict[str, Any] | None = None,
 ) -> tuple[bool, str | None, str, str]:
     """Run real ACE-Step 1.5 XL Turbo / ACE-Music V1 Flash GPU inference from `/models_cache`.
 
@@ -1501,6 +1792,9 @@ def _try_run_ace_step_15_xl_gpu(
             remix_strength=remix_strength,
             lora_path=lora_path,
             lora_scale=lora_scale,
+            conditioning=conditioning,
+            reference_wav_path=reference_wav_path,
+            ranking_out=ranking_out,
         )
         if v15_outcome is not None:
             return v15_outcome
@@ -1898,6 +2192,28 @@ def execute_modal_synthesis(
             f"{time.monotonic() - decode_start:.2f}s.",
         )
 
+        reference_wav_path: Path | None = None
+        b2_ref_key = str(cond_dict.get("b2_reference_audio_key") or "").strip()
+        if b2_ref_key:
+            try:
+                local_ref_raw = tmp_dir / f"ref_timbre_{Path(b2_ref_key).name or 'ref.wav'}"
+                b2_client.download_file(b2_ref_key, local_ref_raw)
+                decoded_ref = tmp_dir / "ref_timbre_48k.wav"
+                ref_stereo, ref_sr = _decode_source_to_48k_stereo(local_ref_raw, decoded_ref)
+                if not decoded_ref.is_file():
+                    sf.write(str(decoded_ref), ref_stereo, ref_sr, subtype="PCM_24", format="WAV")
+                if decoded_ref.is_file() and decoded_ref.stat().st_size > 0:
+                    reference_wav_path = decoded_ref
+                    _log_progress(
+                        "b2_download",
+                        f"Prepared Sound Cluster reference_audio timbre '{b2_ref_key}'.",
+                    )
+            except Exception as ref_exc:
+                _log_progress(
+                    "b2_download",
+                    f"Optional reference_audio download skipped ({type(ref_exc).__name__}).",
+                )
+
         cache_before = _snapshot_cache_state(resolved_cache_dir)
         _log_progress(
             "model_cache",
@@ -1907,6 +2223,7 @@ def execute_modal_synthesis(
 
         synth_start = time.monotonic()
         output_wav = tmp_dir / "synthesized_remix.wav"
+        candidate_ranking: dict[str, Any] = {}
 
         def _default_neural_call() -> tuple[bool, str | None, str, str]:
             return _try_run_ace_step_15_xl_gpu(
@@ -1920,6 +2237,8 @@ def execute_modal_synthesis(
                 remix_strength=resolved_remix_strength,
                 lora_adapter_name=resolved_lora_name,
                 lora_scale=resolved_lora_scale,
+                reference_wav_path=reference_wav_path,
+                ranking_out=candidate_ranking,
             )
 
         used_neural, fallback_reason, neural_mode_hint, checkpoint_id = (
@@ -2030,7 +2349,7 @@ def execute_modal_synthesis(
             f"Uploaded {ul_bytes} bytes in {time.monotonic() - ul_start:.2f}s "
             f"(total={total_elapsed:.2f}s).",
         )
-        return {
+        result_payload: dict[str, Any] = {
             "engine_used": resolved_engine,
             "gpu_type": gpu_type,
             "compute_tier": compute_tier,
@@ -2048,7 +2367,11 @@ def execute_modal_synthesis(
             "cache_mount": str(resolved_cache_dir),
             "volume_committed": volume_committed,
             "elapsed_sec": total_elapsed,
+            "reference_timbre_used": bool(reference_wav_path),
         }
+        if candidate_ranking:
+            result_payload["candidate_ranking"] = candidate_ranking
+        return result_payload
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
