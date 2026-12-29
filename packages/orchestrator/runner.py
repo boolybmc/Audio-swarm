@@ -3893,10 +3893,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--separation-mode",
         default="four_stem",
-        choices=["vocals_inst", "four_stem", "dereverb_clean_inst", "subroformer_4stem_48k"],
+        choices=[
+            "vocals_inst",
+            "four_stem",
+            "dereverb_clean_inst",
+            "subroformer_4stem_48k",
+            "stem_fission_4stem",
+            "stem_fission_dereverb",
+        ],
         help=(
             "Stem separation mode "
-            "(vocals_inst, four_stem, dereverb_clean_inst, subroformer_4stem_48k)"
+            "(vocals_inst, four_stem, dereverb_clean_inst, subroformer_4stem_48k, "
+            "stem_fission_4stem, stem_fission_dereverb)"
         ),
     )
     parser.add_argument(
