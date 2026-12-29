@@ -283,6 +283,14 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
     assert '--cluster-matchering-enabled "$SWARM_CLUSTER_MATCHERING_ENABLED"' in run_cmd
     assert '--retake-at-sec "$SWARM_RETAKE_AT_SEC"' in run_cmd
     assert '--creative-prompt "$SWARM_CREATIVE_PROMPT"' in run_cmd
+
+    push_step = next(s for s in steps if "Commit and push" in s.get("name", ""))
+    assert "git pull --rebase --autostash" in push_step["run"]
+    assert "git push origin HEAD:main" in push_step["run"]
+    warmup_raw = (REPO_ROOT / ".github" / "workflows" / "warmup_modal_weights.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "git pull --rebase --autostash" in warmup_raw
     assert '--pre-clean-vocals "$SWARM_PRE_CLEAN_VOCALS"' in run_cmd
     assert '--separation-mode "$SWARM_SEPARATION_MODE"' in run_cmd
     assert '--inpaint-start-sec "$SWARM_INPAINT_START_SEC"' in run_cmd
