@@ -53,7 +53,7 @@ on:
         default: "0.65"
         type: string
       separation_mode:
-        description: "Stem separation mode (stem_fission_large, stem_fission_fast, stem_fission_dereverb, four_stem, subroformer_4stem_48k, vocals_inst, dereverb_clean_inst)"
+        description: "Stem separation mode (vocals_inst, four_stem, dereverb_clean_inst, subroformer_4stem_48k, stem_fission_4stem, stem_fission_large, stem_fission_fast, stem_fission_full_dereverb, stem_fission_dereverb)"
         required: false
         default: "four_stem"
         type: choice
@@ -62,8 +62,10 @@ on:
           - four_stem
           - dereverb_clean_inst
           - subroformer_4stem_48k
+          - stem_fission_4stem
           - stem_fission_large
           - stem_fission_fast
+          - stem_fission_full_dereverb
           - stem_fission_dereverb
       pre_clean_vocals:
         description: "Run BS-RoFormer / Stem Fission dereverb pre-pass before remix/MRT3"

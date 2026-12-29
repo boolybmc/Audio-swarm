@@ -164,7 +164,7 @@ def test_modal_warmup_and_inventory_for_stem_fission_and_xl_sft(tmp_path: Path) 
         hf_downloader=fake_downloader,
     )
     assert res_sf["warmup_results"]["stem_fission"] == "cached"
-    assert (MODAL_STEM_FISSION_REPO, "stem_fission") in downloaded
+    assert (MODAL_STEM_FISSION_REPO, "stem-fission") in downloaded
 
     res_sft = execute_modal_warmup_weights(
         target="ace_step_xl_sft",
@@ -222,10 +222,20 @@ def test_execute_modal_stem_separation_stem_fission_mock_and_strict_fallback(
     assert fb["is_fallback"] is True
     assert set(fb["stems_b2_keys"].keys()) >= {"drums", "bass", "vocals", "other", "instrumental"}
 
-    # 3. Mocked StemSeparator executes stem_fission_large & stem_fission_dereverb
+    # 3. Mocked StemSeparator executes stem_fission_large, stem_fission_dereverb (isolated vocal),
+    #    and stem_fission_full_dereverb (2-stage full mix + extracted vocal dereverb)
     cache_dir = tmp_path / "models_cache"
-    (cache_dir / "stem_fission").mkdir(parents=True, exist_ok=True)
-    (cache_dir / "stem_fission" / "model.pt").write_bytes(b"ok")
+    sf_cache = cache_dir / "stem-fission"
+    sf_cache.mkdir(parents=True, exist_ok=True)
+    for ckpt_name in (
+        "stem-fission-v1-Large-encoder-0.pt",
+        "stem-fission-v1-Large-vocals-0.pt",
+        "stem-fission-v1-Large-drums-0.pt",
+        "stem-fission-v1-Large-bass-0.pt",
+        "stem-fission-dereverb-v1-Large-encoder-0.pt",
+        "stem-fission-dereverb-v1-Large-separator-0.pt",
+    ):
+        (sf_cache / ckpt_name).write_bytes(b"ok")
 
     calls: list[str] = []
 
@@ -276,19 +286,47 @@ def test_execute_modal_stem_separation_stem_fission_mock_and_strict_fallback(
         "instrumental",
     }
 
-    res_derev = execute_modal_stem_separation(
+    # Direct isolated-vocal dereverb (matches main contract)
+    res_direct_derev = execute_modal_stem_separation(
         b2_source_key="input/src.wav",
-        b2_output_prefix="stems/test_derev",
+        b2_output_prefix="stems/test_direct_derev",
         separation_mode="stem_fission_dereverb",
         b2_config=b2_cfg,
         cache_dir=cache_dir,
         s3_client=s3,
         strict_neural=True,
     )
-    assert res_derev["is_fallback"] is False
-    assert res_derev["model_mode"] == "stem_fission_dereverb_gpu"
-    assert "clean_instrumental_b2_key" in res_derev
-    assert "v1-Large" in calls and "dereverb-v1-Large" in calls
+    assert res_direct_derev["is_fallback"] is False
+    assert res_direct_derev["model_mode"] == "stem_fission_dereverb_gpu"
+    assert set(res_direct_derev["stems_b2_keys"].keys()) == {
+        "vocals",
+        "reverb",
+        "instrumental",
+    }
+
+    # 2-stage full-mix 4-stem + vocal dereverb
+    calls.clear()
+    res_full_derev = execute_modal_stem_separation(
+        b2_source_key="input/src.wav",
+        b2_output_prefix="stems/test_full_derev",
+        separation_mode="stem_fission_full_dereverb",
+        b2_config=b2_cfg,
+        cache_dir=cache_dir,
+        s3_client=s3,
+        strict_neural=True,
+    )
+    assert res_full_derev["is_fallback"] is False
+    assert res_full_derev["model_mode"] == "stem_fission_full_dereverb_gpu"
+    assert "clean_instrumental_b2_key" in res_full_derev
+    assert set(res_full_derev["stems_b2_keys"].keys()) >= {
+        "vocals",
+        "vocal_reverb",
+        "drums",
+        "bass",
+        "other",
+        "instrumental",
+    }
+    assert calls == ["v1-Large", "dereverb-v1-Large"]
 
 
 def test_ace_step_15_xl_sft_handler_cfg_and_engine_membership(

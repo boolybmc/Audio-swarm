@@ -266,21 +266,26 @@ BASELINE_MODELS: tuple[RadarBaselineModel, ...] = (
     RadarBaselineModel(
         entity_id="hf:facebook/stem-fission",
         category="Stem Sep",
-        model_name="Meta Stem Fission (v1-Large/Small/DeReverb)",
-        org_or_author="Meta FAIR",
+        model_name="Stem Fission (v1-Large / Dereverb)",
+        org_or_author="Meta Platforms FAIR",
         source_url="https://huggingface.co/facebook/stem-fission",
         repo_url="https://github.com/facebookresearch/stem-fission",
         license="MIT",
-        quality_score=96.5,
-        l4_fit_score=96.0,
-        license_score=100.0,
-        velocity_score=98.0,
+        quality_score=98.5,
+        l4_fit_score=95.0,
+        license_score=98.0,
+        velocity_score=96.0,
         vram_gb=7.0,
         sample_rate_hz=48000,
         is_silent_weight=True,
+        dataset_license_notice=(
+            "Code, separator weights, and PupuM2D encoder weights under MIT license; "
+            "paper reports 14.97 dB avg cSDR on MUSDB18-HQ (14.48 dB joint museval; "
+            "blind listening 3.89/5.0 vocals)."
+        ),
         summary=(
-            "14.97 dB cSDR SOTA MIT 4-stem separator (v1-Large/v1-Small 40x fast) + "
-            "dereverb-v1-Large vocal de-reverb; human-rated parity with ground-truth stems."
+            "PupuM2D-conditioned 4-stem + vocal dereverb separator (7 GB bf16 VRAM) "
+            "outperforming SubRoformer (+3.38 dB cSDR) with MIT code and weights."
         ),
     ),
     RadarBaselineModel(
