@@ -1,8 +1,8 @@
 # SUMMARY.md — Audio-swarm Latest Job Status
 
-- **Updated (UTC):** `2026-12-29T18:01:41Z`
-- **Job ID:** `e5f0a548-c8be-4728-90dc-094a6e6dda89`
-- **Track ID:** `f431a85a-b819-464b-94d4-cbb218359545`
+- **Updated (UTC):** `2026-12-29T18:23:54Z`
+- **Job ID:** `38d2243c-eca1-4822-aa36-0bc493f2f163`
+- **Track ID:** `9cdaaec4-e9e9-426c-ae0b-b8eaa0482b06`
 - **Status:** `failed`
 - **Compute Tier:** `modal_l4`
 - **Retries:** `0`
@@ -19,7 +19,7 @@
 - **Error:** `TimeoutError: Modal remote call 'audio-swarm-synth.synthesize_remix' timed out after 480s`
 
 ## Track Manifest
-- **Filename:** `sammy_ipc_flash_v3`
+- **Filename:** `original_uk_garage.wav`
 - **Target Genre:** `uk_garage`
 - **Rights Attestation Confirmed:** `True`
 - **Private / Unreleased:** `False`
