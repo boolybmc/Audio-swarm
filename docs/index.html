@@ -1156,6 +1156,7 @@
               <div class="metric-tile">
                 <div class="metric-k metric-k-row">
                   <span>CLAP2</span>
+                  <span id="cClap2ModeBadge" class="micro-badge hidden"></span>
                   <button type="button" class="toggletip-btn" interestfor="tip-clap2" popovertarget="tip-clap2" popovertargetaction="show" aria-label="What is CLAP2?">?</button>
                   <div id="tip-clap2" popover="hint" class="toggletip-pop"><strong>CLAP2 Audio-Text Score</strong> checks two things: how closely the track matches your text prompt and (on remixes) whether it transformed enough instead of sounding timid.</div>
                 </div>
@@ -1179,7 +1180,9 @@
               <a id="btnListenInApp" class="btn btn-emerald hidden" href="./listen/" target="_blank" rel="noopener noreferrer">Listen Now (In-App) ↗</a>
               <a id="btnPlayMp3" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Open MP3 in Drive ↗</a>
               <a id="btnPlayDubMp3" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Open Club Dub MP3 ↗</a>
+              <a id="btnPlayAcapellaMp3" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Acapella MP3 ↗</a>
               <a id="btnDownloadAiff" class="btn btn-cyan hidden" href="#" target="_blank" rel="noopener noreferrer">Download AIFF Master ↗</a>
+              <a id="btnDownloadStemsPack" class="btn btn-emerald hidden" href="#" target="_blank" rel="noopener noreferrer">4-Stem FLAC Pack ↗</a>
               <a id="btnDownloadMidi" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Download MIDI ↗</a>
               <a id="btnDownloadStems" class="btn btn-emerald hidden" href="#" target="_blank" rel="noopener noreferrer">Download Separated Stems (ZIP) ↗</a>
               <a id="btnDownloadVocals" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Download Vocals WAV ↗</a>
@@ -3602,6 +3605,16 @@
             all.drive_output_dub_mp3_link ||
             short.dub_mp3_link ||
             null,
+          acapellaMp3:
+            out.drive_output_acapella_mp3_link ||
+            all.drive_output_acapella_mp3_link ||
+            short.acapella_mp3_link ||
+            null,
+          stemsPack:
+            out.drive_output_stems_pack_link ||
+            all.drive_output_stems_pack_link ||
+            short.stems_pack_link ||
+            null,
           aiff: out.drive_output_link || all.drive_output_link || short.aiff_link || null,
           midi: out.midi_link || all.drive_output_midi_link || short.midi_link || null,
           stems:
@@ -3881,12 +3894,25 @@
           $("criticBarFill").style.width = `${pct}%`;
           $("cDspPass").textContent = critic.dsp_hard_pass ? "PASS" : "FAIL";
           $("cDspPass").style.color = critic.dsp_hard_pass ? "var(--emerald)" : "var(--rose)";
-          const clapBase = `${Number(critic.clap2_anchor_sim || 0).toFixed(2)} / ${Number(critic.clap2_text_sim || 0).toFixed(2)}`;
+          const clapBase = `Anchor ${Number(critic.clap2_anchor_sim || 0).toFixed(2)} / Prompt ${Number(critic.clap2_text_sim || 0).toFixed(2)}`;
           const tjSuffix =
             critic.clap2_tunejury_score != null
-              ? ` · TJ ${Number(critic.clap2_tunejury_score).toFixed(1)}`
+              ? ` · TuneJury ${Number(critic.clap2_tunejury_score).toFixed(1)}`
               : "";
           $("cClap2").textContent = clapBase + tjSuffix;
+          if ($("cClap2ModeBadge")) {
+            if (critic.clap2_scorer_mode === "clap2_l_open_clip") {
+              $("cClap2ModeBadge").textContent = "GPU CLAP2-L";
+              $("cClap2ModeBadge").className = "micro-badge ok";
+              $("cClap2ModeBadge").classList.remove("hidden");
+            } else if (critic.clap2_scorer_mode) {
+              $("cClap2ModeBadge").textContent = String(critic.clap2_scorer_mode);
+              $("cClap2ModeBadge").className = "micro-badge";
+              $("cClap2ModeBadge").classList.remove("hidden");
+            } else {
+              $("cClap2ModeBadge").classList.add("hidden");
+            }
+          }
           $("cGemini").textContent =
             critic.gemini_structure_score != null
               ? Number(critic.gemini_structure_score).toFixed(2)
@@ -3907,6 +3933,7 @@
           $("criticBarFill").style.width = "0%";
           $("cDspPass").textContent = "—";
           $("cClap2").textContent = "—";
+          if ($("cClap2ModeBadge")) $("cClap2ModeBadge").classList.add("hidden");
           $("cGemini").textContent = "—";
           $("criticFeedback").textContent = "Critic evaluation pending or skipped.";
         }
@@ -3925,6 +3952,9 @@
           const params = new URLSearchParams();
           if (info.fileId) params.set("fileId", info.fileId);
           if (info.dubFileId) params.set("dubFileId", info.dubFileId);
+          if (info.acapellaFileId) params.set("acapellaFileId", info.acapellaFileId);
+          if (info.sourceFileId) params.set("sourceFileId", info.sourceFileId);
+          if (info.stemsPack) params.set("stemsPack", info.stemsPack);
           if (info.name) params.set("name", info.name);
           if (info.genre) params.set("genre", info.genre);
           if (info.engine) params.set("engine", info.engine);
@@ -3948,6 +3978,15 @@
         };
         const listenFileId = extractDriveFileId(links.mp3) || extractDriveFileId(links.aiff);
         const listenDubFileId = extractDriveFileId(links.dubMp3);
+        const listenAcapellaFileId = extractDriveFileId(links.acapellaMp3);
+        const rawSourceId = String(doc.source_drive_file_id || "").trim();
+        const listenSourceFileId =
+          rawSourceId &&
+          rawSourceId !== "create-from-scratch" &&
+          rawSourceId !== "pending-lookup" &&
+          !rawSourceId.startsWith("dispatch:")
+            ? rawSourceId
+            : "";
         const listenScore =
           critic && critic.composite_score != null
             ? (Number(critic.composite_score) * 10).toFixed(2)
@@ -3957,6 +3996,9 @@
             $("btnListenInApp").href = buildListenUrl({
               fileId: listenFileId,
               dubFileId: listenDubFileId,
+              acapellaFileId: listenAcapellaFileId,
+              sourceFileId: listenSourceFileId,
+              stemsPack: links.stemsPack || "",
               name: doc.original_filename || "latest_master.mp3",
               genre: doc.target_genre || state.genre,
               engine: engUsed,
@@ -3972,7 +4014,9 @@
         }
         setLinkBtn("btnPlayMp3", links.mp3);
         setLinkBtn("btnPlayDubMp3", links.dubMp3);
+        setLinkBtn("btnPlayAcapellaMp3", links.acapellaMp3);
         setLinkBtn("btnDownloadAiff", links.aiff);
+        setLinkBtn("btnDownloadStemsPack", links.stemsPack);
         setLinkBtn("btnDownloadMidi", links.midi);
         setLinkBtn("btnDownloadStems", links.stems);
         setLinkBtn("btnDownloadVocals", links.vocals);
@@ -3981,6 +4025,8 @@
         const anyLink = Boolean(
           links.mp3 ||
             links.dubMp3 ||
+            links.acapellaMp3 ||
+            links.stemsPack ||
             links.aiff ||
             links.midi ||
             links.stems ||

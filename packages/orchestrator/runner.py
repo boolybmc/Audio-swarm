@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 import inspect
 import json
+import math
 import os
 import re
 import shutil
@@ -15,6 +16,8 @@ import sys
 import tempfile
 import threading
 import time
+import xml.etree.ElementTree as ET
+import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -910,6 +913,245 @@ def _encode_tagged_mp3(
     return mp3_output_path
 
 
+def _parse_hex_rgb(raw_color: str | None) -> tuple[int, int, int]:
+    """Parse `#RRGGBB` hex string into `(R, G, B)` ints with club-emerald fallback."""
+    cleaned = str(raw_color or "").strip().lstrip("#")
+    if len(cleaned) == 6:
+        try:
+            return (
+                int(cleaned[0:2], 16),
+                int(cleaned[2:4], 16),
+                int(cleaned[4:6], 16),
+            )
+        except ValueError:
+            pass
+    return (16, 185, 129)
+
+
+def _build_rekordbox_cue_xml(
+    track_title: str,
+    bpm: float,
+    key_musical: str,
+    hotcues: Sequence[Mapping[str, Any]],
+) -> str:
+    """Generate a valid Rekordbox DJ XML containing BeatGrid tempo and color-matched hotcues."""
+    root = ET.Element("DJ_PLAYLISTS", Version="1.0.0")
+    ET.SubElement(root, "PRODUCT", Name="Audio-swarm", Version="4.0.0", Company="Booly Audio")
+    collection = ET.SubElement(root, "COLLECTION", Entries="1")
+    safe_bpm = max(60.0, min(200.0, float(bpm or 132.0)))
+    track_el = ET.SubElement(
+        collection,
+        "TRACK",
+        TrackID="1",
+        Name=str(track_title or "Audio-swarm Master"),
+        AverageBpm=f"{safe_bpm:.2f}",
+        Tonality=str(key_musical or "A minor"),
+    )
+    ET.SubElement(
+        track_el,
+        "TEMPO",
+        Inizio="0.000",
+        Bpm=f"{safe_bpm:.2f}",
+        Metro="4/4",
+        Battito="1",
+    )
+    for idx, cue in enumerate(list(hotcues)[:8]):
+        pos_ms = float(cue.get("position_ms", 0) or 0)
+        start_sec = max(0.0, pos_ms / 1000.0)
+        cue_name = str(cue.get("name") or f"Cue {idx + 1}")
+        cue_num = int(cue.get("index", idx)) if cue.get("index") is not None else idx
+        r, g, b = _parse_hex_rgb(str(cue.get("color_hex") or cue.get("color") or ""))
+        ET.SubElement(
+            track_el,
+            "POSITION_MARK",
+            Name=cue_name,
+            Type="0",
+            Start=f"{start_sec:.3f}",
+            Num=str(max(0, min(7, cue_num))),
+            Red=str(r),
+            Green=str(g),
+            Blue=str(b),
+        )
+    xml_body = ET.tostring(root, encoding="unicode")
+    return f'<?xml version="1.0" encoding="UTF-8"?>\n{xml_body}\n'
+
+
+def _measure_wav_rms_dbfs(wav_path: Path) -> float:
+    """Measure RMS level in dBFS of a WAV file cleanly without raising on silence."""
+    try:
+        data, _sr = sf.read(str(wav_path), dtype="float32", always_2d=True)
+        if data.size == 0:
+            return -120.0
+        rms = float(np.sqrt(np.mean(np.square(data, dtype=np.float64))))
+        if rms <= 1e-9:
+            return -120.0
+        return float(20.0 * math.log10(rms))
+    except Exception:
+        return -120.0
+
+
+def _export_dj_acapella_and_stems_pack(
+    *,
+    finisher_stems: Mapping[str, Path],
+    ws: ScratchWorkspace,
+    stem_name: str,
+    genre: TargetGenre,
+    metadata_plan: DJMetadataPlan,
+    dsp_report: DSPAnalysisReport,
+    hotcues_summary: Sequence[Mapping[str, Any]],
+    manifest: TrackManifest,
+    gdrive_server: GDriveBYOSMCPServer,
+    export_stems_pack: bool = True,
+) -> dict[str, str]:
+    """Export zero-extra-GPU DJ Vocal Acapella MP3 and lossless 4-Stem FLAC + Rekordbox ZIP."""
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if ffmpeg_bin is None or not finisher_stems:
+        return {}
+
+    exported: dict[str, str] = {}
+
+    # 1. Clean DJ Vocal Acapella MP3 (90 Hz HPF + -12 LUFS / -1 dBTP) when vocal stem is active
+    vocals_wav = finisher_stems.get("vocals")
+    if vocals_wav is not None and vocals_wav.is_file():
+        vocal_rms_dbfs = _measure_wav_rms_dbfs(vocals_wav)
+        exported["acapella_vocal_rms_dbfs"] = f"{vocal_rms_dbfs:.2f}"
+        if vocal_rms_dbfs > -42.0:
+            acapella_remote_name = f"{stem_name}_{genre}_acapella.mp3"
+            acapella_mp3_path = ws.path("output", acapella_remote_name)
+            acapella_mp3_path.parent.mkdir(parents=True, exist_ok=True)
+            proc = subprocess.run(
+                [
+                    ffmpeg_bin,
+                    "-y",
+                    "-v",
+                    "error",
+                    "-i",
+                    str(vocals_wav),
+                    "-af",
+                    "highpass=f=90,loudnorm=I=-12:TP=-1.0:LRA=9",
+                    "-ac",
+                    "2",
+                    "-ar",
+                    "48000",
+                    "-c:a",
+                    "libmp3lame",
+                    "-b:a",
+                    "320k",
+                    str(acapella_mp3_path),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=120,
+            )
+            if proc.returncode == 0 and acapella_mp3_path.is_file():
+                write_dj_metadata_tags(
+                    acapella_mp3_path,
+                    metadata_plan,
+                    downbeat_sec=dsp_report.downbeat_sec,
+                    autogain_db=0.0,
+                    bpm_lock=True,
+                    key_musical=dsp_report.key_musical,
+                    hotcues_summary=hotcues_summary,
+                )
+                pub_aca = gdrive_server.publish_output_to_drive(
+                    manifest,
+                    acapella_mp3_path,
+                    remote_name=acapella_remote_name,
+                )
+                aca_fid = str(pub_aca["file_id"])
+                aca_link = str(
+                    pub_aca.get("web_view_link")
+                    or f"https://drive.google.com/file/d/{aca_fid}/view"
+                )
+                exported["drive_output_acapella_mp3_filename"] = str(
+                    pub_aca.get("name", acapella_remote_name)
+                )
+                exported["drive_output_acapella_mp3_file_id"] = aca_fid
+                exported["drive_output_acapella_mp3_link"] = aca_link
+
+    # 2. Lossless 4-Stem 16-bit 48 kHz FLAC DJ Pack ZIP + serato_hotcues.json + rekordbox_cues.xml
+    stem_roles = ("drums", "bass", "vocals", "other")
+    present_roles = [
+        role for role in stem_roles if role in finisher_stems and finisher_stems[role].is_file()
+    ]
+    if export_stems_pack and len(present_roles) >= 3:
+        flac_dir = ws.root / "stems_pack_flac"
+        flac_dir.mkdir(parents=True, exist_ok=True)
+        flac_files: dict[str, Path] = {}
+        for role in present_roles:
+            flac_out = flac_dir / f"{role}.flac"
+            fproc = subprocess.run(
+                [
+                    ffmpeg_bin,
+                    "-y",
+                    "-v",
+                    "error",
+                    "-i",
+                    str(finisher_stems[role]),
+                    "-ac",
+                    "2",
+                    "-ar",
+                    "48000",
+                    "-c:a",
+                    "flac",
+                    "-sample_fmt",
+                    "s16",
+                    str(flac_out),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=120,
+            )
+            if fproc.returncode == 0 and flac_out.is_file():
+                flac_files[role] = flac_out
+
+        if len(flac_files) >= 3:
+            pack_remote_name = f"{stem_name}_{genre}_stems_pack.zip"
+            pack_zip_path = ws.path("output", pack_remote_name)
+            pack_zip_path.parent.mkdir(parents=True, exist_ok=True)
+            rekordbox_xml = _build_rekordbox_cue_xml(
+                track_title=f"{stem_name}_{genre}_master",
+                bpm=float(dsp_report.bpm),
+                key_musical=str(dsp_report.key_musical),
+                hotcues=hotcues_summary,
+            )
+            cues_json = json.dumps(
+                {
+                    "track_title": f"{stem_name}_{genre}_master",
+                    "bpm": round(float(dsp_report.bpm), 2),
+                    "key_camelot": str(dsp_report.key_camelot),
+                    "key_musical": str(dsp_report.key_musical),
+                    "hotcues": [dict(c) for c in hotcues_summary],
+                },
+                indent=2,
+            )
+            with zipfile.ZipFile(pack_zip_path, "w", compression=zipfile.ZIP_STORED) as zf:
+                for role, flac_path in flac_files.items():
+                    zf.write(flac_path, arcname=f"{role}.flac")
+                zf.writestr("serato_hotcues.json", cues_json)
+                zf.writestr("rekordbox_cues.xml", rekordbox_xml)
+            if pack_zip_path.is_file():
+                pub_pack = gdrive_server.publish_output_to_drive(
+                    manifest,
+                    pack_zip_path,
+                    remote_name=pack_remote_name,
+                )
+                pack_fid = str(pub_pack["file_id"])
+                pack_link = str(
+                    pub_pack.get("web_view_link")
+                    or f"https://drive.google.com/file/d/{pack_fid}/view"
+                )
+                exported["drive_output_stems_pack_filename"] = str(
+                    pub_pack.get("name", pack_remote_name)
+                )
+                exported["drive_output_stems_pack_file_id"] = pack_fid
+                exported["drive_output_stems_pack_link"] = pack_link
+
+    return exported
+
+
 def _find_input_track_entry(
     entries: Sequence[Mapping[str, object]],
     filename: str,
@@ -1456,6 +1698,13 @@ def build_telemetry_payload(
         "drive_output_instrumental_link"
     )
     dub_mp3_link = artifacts.get("drive_output_dub_mp3_link")
+    acapella_mp3_link = artifacts.get("drive_output_acapella_mp3_link")
+    stems_pack_link = artifacts.get("drive_output_stems_pack_link")
+    source_drive_file_id = (
+        manifest.source_drive_file_id
+        if manifest is not None and manifest.source_drive_file_id
+        else None
+    )
     output_obj: dict[str, Any] = {
         "drive_output_status": artifacts.get("drive_output_status"),
         "drive_output_filename": artifacts.get("drive_output_filename"),
@@ -1467,6 +1716,12 @@ def build_telemetry_payload(
         "drive_output_dub_mp3_filename": artifacts.get("drive_output_dub_mp3_filename"),
         "drive_output_dub_mp3_file_id": artifacts.get("drive_output_dub_mp3_file_id"),
         "drive_output_dub_mp3_link": dub_mp3_link,
+        "drive_output_acapella_mp3_filename": artifacts.get("drive_output_acapella_mp3_filename"),
+        "drive_output_acapella_mp3_file_id": artifacts.get("drive_output_acapella_mp3_file_id"),
+        "drive_output_acapella_mp3_link": acapella_mp3_link,
+        "drive_output_stems_pack_filename": artifacts.get("drive_output_stems_pack_filename"),
+        "drive_output_stems_pack_file_id": artifacts.get("drive_output_stems_pack_file_id"),
+        "drive_output_stems_pack_link": stems_pack_link,
         "midi_link": artifacts.get("drive_output_midi_link"),
         "stems_link": stems_link,
         "vocals_link": vocals_link,
@@ -1491,6 +1746,7 @@ def build_telemetry_payload(
         "engine_used": resolved_engine_used,
         "target_genre": manifest.target_genre if manifest is not None else target_genre,
         "original_filename": manifest.original_filename if manifest is not None else filename,
+        "source_drive_file_id": source_drive_file_id,
         "rights_attestation_confirmed": (
             manifest.rights_attestation_confirmed if manifest is not None else rights_confirmed
         ),
@@ -1576,6 +1832,8 @@ def build_telemetry_payload(
             "status": artifacts.get("drive_output_status"),
             "mp3_link": artifacts.get("drive_output_mp3_link"),
             "dub_mp3_link": dub_mp3_link,
+            "acapella_mp3_link": acapella_mp3_link,
+            "stems_pack_link": stems_pack_link,
             "aiff_link": artifacts.get("drive_output_link"),
             "midi_link": artifacts.get("drive_output_midi_link"),
             "stems_link": stems_link,
@@ -2421,6 +2679,7 @@ def run_cli_orchestration(
     club_humanizer: bool | None = None,
     club_humanize_stems: bool = False,
     dj_extended_mix: bool = False,
+    export_stems_pack: bool = True,
     create_duration_sec: float | None = None,
     allow_noncommercial_private_prep: bool = False,
     lyrics: str = "",
@@ -3077,7 +3336,27 @@ def run_cli_orchestration(
                     if (auto_apply_taste and raw_remix_strength_str in ("", "0.65"))
                     else resolved_remix_strength
                 ),
-                explicit_pre_clean_vocals=True if pre_clean_vocals else None,
+                explicit_pre_clean_vocals=(
+                    True
+                    if pre_clean_vocals
+                    else (
+                        False
+                        if (
+                            not zero_input_create
+                            and not any(
+                                cue in (creative_prompt or "").lower()
+                                for cue in (
+                                    "instrumental",
+                                    "no vocal",
+                                    "without vocal",
+                                    "dub mix",
+                                    "beats only",
+                                )
+                            )
+                        )
+                        else None
+                    )
+                ),
                 explicit_stemfx_transfer=True if stemfx_transfer else None,
                 explicit_lora_adapter=cleaned_lora_adapter,
                 lyrics=lyrics,
@@ -3516,6 +3795,8 @@ def run_cli_orchestration(
                         cluster_analysis.blueprint if cluster_analysis is not None else ""
                     ),
                     is_private_unreleased=private_unreleased,
+                    is_remix=not zero_input_create,
+                    pre_clean_vocals=effective_pre_clean_vocals,
                     env=source_env,
                     gemini_client=cluster_gemini_client,
                 )
@@ -3650,25 +3931,45 @@ def run_cli_orchestration(
                         "drop_preview_16bar" if workload == "drop_preview_16bar" else "full_render"
                     )
                     contract_engine = resolve_contract_synthesis_engine(engine)
+                    if (
+                        not zero_input_create
+                        and parsed_retake_sec is None
+                        and engine
+                        in (
+                            "ace_step_15_xl_sft",
+                            "ace_step_15_xl",
+                            "humaneness_jukebox_12",
+                            "ace_music_v1_flash",
+                        )
+                    ):
+                        if create_duration_sec is not None:
+                            synth_duration_sec = max(20.0, min(240.0, float(create_duration_sec)))
+                        else:
+                            remix_cap = 150.0 if resolved_quality_mode == "master" else 135.0
+                            synth_duration_sec = min(float(duration_sec), remix_cap)
+                    else:
+                        synth_duration_sec = min(float(duration_sec), 360.0)
                     conditioning = compile_synthesis_conditioning(
                         selected_recipe,
                         source_dsp_report,
                         stage=synth_stage,
                         engine=contract_engine,
-                        duration_sec=min(duration_sec, 360.0),
+                        duration_sec=synth_duration_sec,
                     )
                     songwriter_plan = plan_song_blueprint(
                         creative_prompt=creative_prompt or effective_creative_prompt,
                         target_genre=genre,
                         bpm=compiled_scaps.resolved_bpm,
                         key_musical=compiled_scaps.resolved_key_musical,
-                        duration_sec=min(duration_sec, 360.0),
+                        duration_sec=synth_duration_sec,
                         explicit_lyrics=lyrics,
                         taste_profile=learned_profile,
                         cluster_blueprint=(
                             cluster_analysis.blueprint if cluster_analysis is not None else ""
                         ),
                         is_private_unreleased=private_unreleased,
+                        is_remix=not zero_input_create,
+                        pre_clean_vocals=effective_pre_clean_vocals,
                         env=source_env,
                         gemini_client=cluster_gemini_client,
                     )
@@ -4534,6 +4835,30 @@ def run_cli_orchestration(
                     output_artifacts["club_dub_export_error"] = dub_err
                 phase_timer.mark("club_dub_export")
 
+            # 10c. Zero-extra-GPU DJ Vocal Acapella MP3 + Lossless 4-Stem FLAC & Rekordbox XML Pack
+            if finisher_stems:
+                try:
+                    dj_pack_artifacts = _export_dj_acapella_and_stems_pack(
+                        finisher_stems=finisher_stems,
+                        ws=ws,
+                        stem_name=stem_name,
+                        genre=genre,
+                        metadata_plan=metadata_plan,
+                        dsp_report=master_result.dsp_report,
+                        hotcues_summary=hotcues_for_summary,
+                        manifest=manifest,
+                        gdrive_server=gdrive_server,
+                        export_stems_pack=bool(export_stems_pack),
+                    )
+                    if dj_pack_artifacts:
+                        synth_artifacts.update(dj_pack_artifacts)
+                        output_artifacts.update(dj_pack_artifacts)
+                except Exception as dj_pack_exc:
+                    dj_pack_err = sanitize_error_message(dj_pack_exc, source_env)[:240]
+                    synth_artifacts["dj_stems_pack_error"] = dj_pack_err
+                    output_artifacts["dj_stems_pack_error"] = dj_pack_err
+                phase_timer.mark("dj_stems_and_acapella")
+
             if export_dettato_midi and symbolic_midi_path is None:
                 dettato_midi_out = ws.path("output", f"{stem_name}_{genre}_dettato.mid")
                 dettato_conf_out = ws.path("output", f"{stem_name}_{genre}_dettato_conf.json")
@@ -5024,6 +5349,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--export-stems-pack",
+        default="",
+        help=(
+            "Export zero-extra-GPU DJ Vocal Acapella MP3 + lossless 4-Stem FLAC & "
+            "Rekordbox XML ZIP whenever 4 stems are available (true/false, default true)"
+        ),
+    )
+    parser.add_argument(
         "--studio-mode",
         default="",
         help="Optional Studio workflow mode (create, remix, flow, master, autopilot)",
@@ -5051,7 +5384,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "(e.g. main_drive_file_id, retake_at_sec, lora_adapter_name, batch_id, abc_score, "
             "quality_mode, auto_apply_taste, stemfx_transfer, lavasr_vocal_restore, "
             "universr_pre_restore, export_dettato_midi, club_humanizer, club_humanize_stems, "
-            "dj_extended_mix, studio_mode)"
+            "dj_extended_mix, export_stems_pack, studio_mode)"
         ),
     )
     parser.add_argument("--palettes-json-path", default="")
@@ -5125,6 +5458,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         extra_opts,
         "dj_extended_mix",
         default=False,
+    )
+    export_stems_pack_ok = _resolve_bool_override(
+        args.export_stems_pack,
+        extra_opts,
+        "export_stems_pack",
+        default=True,
     )
     resolved_studio_mode = _resolve_str_override(args.studio_mode, extra_opts, "studio_mode")
     noncommercial_ok = _resolve_bool_override(
@@ -5263,6 +5602,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             club_humanizer=club_humanizer_opt,
             club_humanize_stems=club_humanize_stems_ok,
             dj_extended_mix=dj_extended_mix_ok,
+            export_stems_pack=export_stems_pack_ok,
             create_duration_sec=resolved_create_duration_sec,
             studio_mode=resolved_studio_mode,
             allow_noncommercial_private_prep=noncommercial_ok,

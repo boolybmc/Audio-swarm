@@ -947,3 +947,22 @@
   - Inline `<script>` Node syntax checks (`docs/index.html` & `docs/listen/index.html`): passed inside `test_wave3_clap2_dub_and_listen_room.py`.
   - `git diff main -- packages/contracts/`: empty (`0` changes); Modal cached Docker base layers untouched.
 - **Next Queued Action:** Merge Wave 3 PR into `main`, verify fast `Deploy Modal GPU Worker` & Cloudflare Pages deploy, execute LIVE Wave 3 UKG verification confirming real GPU `clap2_l_open_clip` + `clap2_tunejury_score` and ultra-clean Club Dub breakdowns via direct `view_file` listening + live browser audit, then proceed to Wave 4 (Live Remix verification on Drive `/Input`).
+
+## 2026-12-29T21:37:00Z — Wave 4: Live GPU CLAP2-L NaFlex Fix, Vocal-Aware Pro Remix, Zero-Extra-GPU DJ Acapella & 4-Stem FLAC Pack, & Upgraded DJ Booth (`feat/wave4-live-clap2-remix-dj-stems-booth`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave4-live-clap2-remix-dj-stems-booth` (from `main`)
+- **Upgrades Shipped:**
+  1. **Live GPU `CLAP2-L` + `TuneJury B1L` Unpack Fix (`packages/workers/clap2_scorer.py`, `.github/workflows/deploy_modal.yml`):** Fixed `ValueError: too many values to unpack (expected 2)` by passing `(torch.from_numpy(mono_2d), 32000)` to `open_clip` `AudioNaFlexPatchify.__call__` (with `str` fallback for mocks), added 2- or 3-tuple `create_model_from_pretrained` unpacking, `local-dir:` -> `hf-hub:` tokenizer fallback, `Exc@file.py:line` diagnostics, and added `packages/workers/clap2_scorer.py` to `deploy_modal.yml` auto-deploy paths (zero cached Modal image layer rebuilds!).
+  2. **Vocal-Aware, Source-Faithful Remix Pipeline (`packages/orchestrator/songwriter_planner.py`, `packages/orchestrator/runner.py`):** Added `is_remix` & `pre_clean_vocals` awareness to `plan_song_blueprint` — locks BPM & key strictly to source DSP on remixes and strips/avoids invented conflicting sung lyrics; added remix duration safety cap (`<=135s` studio / `<=150s` master unless explicit `duration_sec`) and guarded vocal remixes from silent taste-override vocal stripping.
+  3. **Zero-Extra-GPU DJ Acapella MP3 + Lossless 4-Stem FLAC & Rekordbox XML Pack (`packages/orchestrator/runner.py`):** Whenever 4 stems already exist from Meta `Stem Fission`, auto-exports a clean 320 kbps tagged Vocal Acapella MP3 (90 Hz HPF + -12 LUFS loudnorm) and a lossless 16-bit 48 kHz 4-Stem FLAC ZIP bundled with `serato_hotcues.json` and color-matched `rekordbox_cues.xml` at $0 extra GPU cost; propagated `drive_output_acapella_mp3_*`, `drive_output_stems_pack_*`, and `source_drive_file_id` into telemetry.
+  4. **DJ Booth Listening Room (`docs/listen/index.html`) & Studio UI (`docs/index.html`):** Upgraded `/listen/` with 4-way phase-synced deck switcher (`Vocal Master` / `Club Instrumental Dub` / `Vocal Acapella` / `Original Source`), accessible native-slider Cue Timeline Bar with color-coded Serato hotcue pins & cyan Retake pin (zero `<canvas>`), and 4-Stem FLAC Pack button; wired Acapella MP3, 4-Stem FLAC Pack, Remix `sourceFileId` deep-link, and `GPU CLAP2-L` Critic badge into `docs/index.html` (zero Web Audio/`<audio`/`<canvas`/`webgl`/secrets).
+- **Files Created / Modified:** `packages/workers/clap2_scorer.py`, `packages/orchestrator/songwriter_planner.py`, `packages/orchestrator/runner.py`, `.github/workflows/deploy_modal.yml`, `docs/listen/index.html`, `docs/index.html`, `tests/unit/test_wave4_clap2_remix_and_dj_pack.py` (NEW), `tests/unit/test_hub_and_dispatch.py`, `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `110 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 66 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `274 passed` (0 skipped)
+  - `npm --prefix workers/radar_edge run typecheck && test`: `22 passed (22)`
+  - `npm --prefix apps/live-studio run typecheck && test`: `14 passed (14)`
+  - `git diff main -- packages/contracts/`: empty (`0` changes); Modal cached Docker base layers untouched.
+- **Next Queued Action:** Merge Wave 4 PR into `main`, verify fast `Deploy Modal GPU Worker` & Cloudflare Pages deploy, execute LIVE Remix verification on `Diffrent - A Little Closer (Extended).mp3` (`ace_step_15_xl_sft`) verifying live `clap2_l_open_clip` + `clap2_tunejury_score`, DJ Acapella MP3, and 4-Stem FLAC Pack, then listen directly via `view_file` + browser audit.

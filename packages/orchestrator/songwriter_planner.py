@@ -711,20 +711,41 @@ def _build_deterministic_blueprint(
     explicit_lyrics: str,
     taste_profile: LearnedProducerProfile | None,
     cluster_blueprint: str,
+    is_remix: bool = False,
+    pre_clean_vocals: bool = False,
 ) -> SongwriterPlan:
     template = _GENRE_PRODUCER_TEMPLATES.get(genre_key, _GENRE_PRODUCER_TEMPLATES["uk_garage"])
-    is_instrumental = _detect_wants_instrumental(creative_prompt, explicit_lyrics)
+    has_explicit_lyrics = bool(explicit_lyrics.strip())
+    explicit_inst_requested = _INSTRUMENTAL_CUES_RE.search(creative_prompt or "") is not None
+    explicit_vocal_requested = _VOCAL_CUES_RE.search(creative_prompt or "") is not None
+
+    if is_remix:
+        if has_explicit_lyrics:
+            is_instrumental = explicit_lyrics.strip().lower() in ("[instrumental]", "instrumental")
+        elif explicit_inst_requested or (pre_clean_vocals and not explicit_vocal_requested):
+            is_instrumental = True
+        else:
+            # Keep vocal-aware remix mode without inventing conflicting new sung lyrics
+            is_instrumental = False
+    else:
+        is_instrumental = _detect_wants_instrumental(creative_prompt, explicit_lyrics)
 
     scrubbed_user = _strip_dsp_jargon(scrub_artist_names_to_sonic_physics(creative_prompt))
     parts: list[str] = []
     if scrubbed_user:
         parts.append(scrubbed_user[:240])
     parts.append(template["caption_base"])
-    parts.append(
-        template["instrumental_addition"].lstrip(", ")
-        if is_instrumental
-        else template["vocal_addition"].lstrip(", ")
-    )
+    if is_remix and not has_explicit_lyrics and not is_instrumental and not pre_clean_vocals:
+        parts.append(
+            "re-groove drums, rolling sub-bass, and warm chords tightly around the original "
+            "vocal hook"
+        )
+    else:
+        parts.append(
+            template["instrumental_addition"].lstrip(", ")
+            if is_instrumental
+            else template["vocal_addition"].lstrip(", ")
+        )
 
     if cluster_blueprint.strip():
         clean_cluster = _strip_dsp_jargon(scrub_artist_names_to_sonic_physics(cluster_blueprint))
@@ -742,9 +763,12 @@ def _build_deterministic_blueprint(
     # Final defense: strip any residual DSP jargon or artist names
     caption = _trim_caption_cleanly(_strip_dsp_jargon(scrub_artist_names_to_sonic_physics(caption)))
 
-    if explicit_lyrics.strip() and not is_instrumental:
+    if has_explicit_lyrics and not is_instrumental:
         lyrics = _wrap_explicit_lyrics(explicit_lyrics, genre_key)
-    elif is_instrumental:
+    elif is_instrumental or (is_remix and not has_explicit_lyrics):
+        # On remixes without explicit lyrics, emit clean structural arrangement tags ONLY so
+        # the model preserves the original track's vocal hook instead of hallucinating clashing
+        # second-vocal lyrics over it.
         lyrics = template["lyrics_instrumental"]
     else:
         lyrics = _sanitize_meta_lyrics(template["lyrics_vocal"], genre_key)
@@ -781,6 +805,8 @@ def plan_song_blueprint(
     taste_profile: LearnedProducerProfile | None = None,
     cluster_blueprint: str = "",
     is_private_unreleased: bool = True,
+    is_remix: bool = False,
+    pre_clean_vocals: bool = False,
     env: Mapping[str, str] | None = None,
     gemini_client: Any | None = None,
 ) -> SongwriterPlan:
@@ -814,6 +840,8 @@ def plan_song_blueprint(
         explicit_lyrics=explicit_lyrics,
         taste_profile=taste_profile,
         cluster_blueprint=cluster_blueprint,
+        is_remix=is_remix,
+        pre_clean_vocals=pre_clean_vocals,
     )
 
     source_env = env if env is not None else os.environ
@@ -837,11 +865,46 @@ def plan_song_blueprint(
         else ""
     )
     want_instrumental = fallback_plan.is_instrumental
+    has_explicit_lyrics = bool(explicit_lyrics.strip())
+
+    if is_remix and not has_explicit_lyrics:
+        lyrics_rule = (
+            "This is a REMIX of an existing audio track. Lock bpm and keyscale strictly to the "
+            "supplied Target BPM and Target key so there is zero tempo or harmonic clash with "
+            "the source audio. Emit ONLY square-bracket section tags with arrangement notes "
+            "([Intro - ...], [Build - ...], [Drop 1 - ...], [Breakdown - ...], [Drop 2 - ...], "
+            "[Outro - ...]) and ZERO invented new sung lyrics so the original track's vocals stay "
+            "clean without vocal-doubling clashes. "
+            + (
+                "Set is_instrumental=true."
+                if want_instrumental
+                else "Keep vocal-aware club production wording in producer_caption (re-grooving "
+                "drums, rolling sub-bass, and warm chords tightly around the original vocal hook) "
+                "and set is_instrumental=false."
+            )
+        )
+    elif want_instrumental:
+        lyrics_rule = (
+            "The user requested an INSTRUMENTAL track: emit ONLY bracketed section tags with "
+            "arrangement notes and ZERO sung lines, and set is_instrumental=true."
+        )
+    else:
+        lyrics_rule = (
+            "Write short, catchy, singable club vocal hook lines + (ad-libs) matching "
+            "modern underground UKG/House cadence (no cheesy pop cliches), and set "
+            "is_instrumental=false.\n"
+            "2b. ZERO META PRODUCTION BUZZWORDS IN SUNG LYRICS: Technical arrangement terms "
+            "(2-step, wobble, Reese, sub-bass, reload) belong ONLY inside [Bracketed Section "
+            "Headers]. Sung lyric lines and (ad-libs) MUST read like authentic human R&B/soul "
+            "or late-night club songwriting about emotion, desire, memory, or city nights — "
+            "NEVER sing genre names or production/gear words like 'two-step', 'wobble', "
+            "'bassline', 'sub-bass', 'BPM', 'Reese', '808', 'DJ', or 'reload'."
+        )
 
     instruction = (
         "You are a Grammy-level underground UK Garage, Speed Garage, Bassline, and Tech House "
-        "record producer and songwriter writing a structured prompt for ACE-Music V1 Flash and "
-        "Google Lyria 4.\n"
+        "record producer and songwriter writing a structured prompt for ACE-Music V1 Flash, "
+        "ACE-Step 1.5 XL-SFT, and Google Lyria 4.\n"
         "Return ONLY valid JSON with exact keys: producer_caption, lyrics_with_tags, "
         "is_instrumental, bpm, keyscale, negative_prompt.\n"
         "STRICT RULES:\n"
@@ -853,22 +916,10 @@ def plan_song_blueprint(
         "2. lyrics_with_tags: Use square-bracket section tags with arrangement notes like "
         "[Intro - ...], [Verse 1 - ...], [Build - ...], [Drop 1 - ...], [Breakdown - ...], "
         "[Drop 2 - ...], [Outro - ...]. "
-        + (
-            "The user requested an INSTRUMENTAL track: emit ONLY bracketed section tags with "
-            "arrangement notes and ZERO sung lines, and set is_instrumental=true."
-            if want_instrumental
-            else "Write short, catchy, singable club vocal hook lines + (ad-libs) matching "
-            "modern underground UKG/House cadence (no cheesy pop cliches), and set "
-            "is_instrumental=false.\n"
-            "2b. ZERO META PRODUCTION BUZZWORDS IN SUNG LYRICS: Technical arrangement terms "
-            "(2-step, wobble, Reese, sub-bass, reload) belong ONLY inside [Bracketed Section "
-            "Headers]. Sung lyric lines and (ad-libs) MUST read like authentic human R&B/soul "
-            "or late-night club songwriting about emotion, desire, memory, or city nights — "
-            "NEVER sing genre names or production/gear words like 'two-step', 'wobble', "
-            "'bassline', 'sub-bass', 'BPM', 'Reese', '808', 'DJ', or 'reload'."
-        )
+        + lyrics_rule
         + "\n3. negative_prompt: comma-separated list excluding cheesy 80s brass/sax/disco/funk "
         "and static/metallic artifacts.\n"
+        f"Mode: {'REMIX of existing audio track' if is_remix else 'Create Original track'}\n"
         f"Target genre: {genre_key.replace('_', ' ')}\n"
         f"Target BPM: {resolved_bpm}\n"
         f"Target key: {resolved_key}\n"
@@ -876,7 +927,7 @@ def plan_song_blueprint(
         f"Producer vibe: {scrubbed_vibe or genre_key.replace('_', ' ') + ' club banger'}\n"
         + (
             f"Explicit user lyrics to incorporate:\n{explicit_lyrics.strip()}\n"
-            if explicit_lyrics.strip()
+            if has_explicit_lyrics
             else ""
         )
         + (
@@ -924,13 +975,16 @@ def plan_song_blueprint(
         sanitized_caption = fallback_plan.producer_caption
 
     parsed_inst = bool(parsed.get("is_instrumental", want_instrumental))
-    if explicit_lyrics.strip() and not want_instrumental:
+    if has_explicit_lyrics and not want_instrumental:
         parsed_inst = False
     elif want_instrumental:
         parsed_inst = True
+    elif is_remix and not has_explicit_lyrics:
+        # Preserve vocal-aware remix flag consistently with fallback_plan
+        parsed_inst = want_instrumental
 
     raw_lyrics = str(parsed.get("lyrics_with_tags") or "").strip()
-    if explicit_lyrics.strip() and not parsed_inst:
+    if has_explicit_lyrics and not parsed_inst:
         final_lyrics = (
             raw_lyrics
             if (
@@ -939,22 +993,35 @@ def plan_song_blueprint(
             )
             else _wrap_explicit_lyrics(explicit_lyrics, genre_key)
         )
+    elif is_remix and not has_explicit_lyrics:
+        # Strictly strip any invented sung lyric lines on remixes — keep ONLY bracketed
+        # section arrangement tags so original vocals are never clashed with hallucinated text.
+        tag_lines = [
+            ln.strip()
+            for ln in raw_lyrics.splitlines()
+            if ln.strip().startswith("[") and ln.strip().endswith("]")
+        ]
+        final_lyrics = (
+            "\n\n".join(tag_lines) if len(tag_lines) >= 2 else fallback_plan.lyrics_with_tags
+        )
     elif raw_lyrics and "[" in raw_lyrics:
         final_lyrics = raw_lyrics if parsed_inst else _sanitize_meta_lyrics(raw_lyrics, genre_key)
     else:
         final_lyrics = fallback_plan.lyrics_with_tags
 
     out_bpm = resolved_bpm
-    if parsed.get("bpm") is not None:
+    if not is_remix and parsed.get("bpm") is not None:
         with contextlib.suppress(TypeError, ValueError):
             cand_bpm = round(float(parsed["bpm"]))
             if 60 <= cand_bpm <= 200:
                 out_bpm = cand_bpm
 
-    out_key = str(parsed.get("keyscale") or "").strip() or resolved_key
-    # Guard against Camelot code sneaking into keyscale
-    if re.fullmatch(r"\d{1,2}[ABab]", out_key):
-        out_key = resolved_key
+    out_key = resolved_key
+    if not is_remix:
+        cand_key = str(parsed.get("keyscale") or "").strip()
+        # Guard against Camelot code sneaking into keyscale
+        if cand_key and not re.fullmatch(r"\d{1,2}[ABab]", cand_key):
+            out_key = cand_key
 
     out_negative = _merge_negative_prompts(
         genre_key,

@@ -14,6 +14,7 @@ import math
 import shutil
 import subprocess
 import tempfile
+import traceback
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -244,6 +245,44 @@ def _move_to_device(obj: Any, device: str) -> Any:
     return obj
 
 
+def _prepare_clap2_preprocess_input(
+    seg: np.ndarray,
+    seg_path: Path,
+    torch_mod: Any,
+) -> tuple[Any, Any]:
+    """Build `(primary, fallback)` inputs matching `open_clip` `AudioNaFlexPatchify.__call__`.
+
+    `open_clip` 4.2.1+ expects `(waveform_tensor[channels, samples], sample_rate)` (the exact
+    return tuple of `open_clip.audio.io.load_audio`). Lightweight offline unit-test mocks may
+    accept a path `str`, so we return both and retry cleanly on `(TypeError, ValueError)`.
+    """
+    mono_2d = np.ascontiguousarray(np.asarray(seg, dtype=np.float32)[None, :])
+    from_numpy = getattr(torch_mod, "from_numpy", None) if torch_mod is not None else None
+    if callable(from_numpy):
+        tuple_input: Any = (from_numpy(mono_2d), CLAP2_SAMPLE_RATE_HZ)
+        return tuple_input, str(seg_path)
+    return str(seg_path), (mono_2d, CLAP2_SAMPLE_RATE_HZ)
+
+
+def _unpack_pretrained_model(loaded: Any) -> tuple[Any, Any]:
+    """Unpack 2-tuple `(model, preprocess)` or 3-tuple `(model, train_tf, val_tf)` returns."""
+    if isinstance(loaded, tuple) and len(loaded) >= 2:
+        return loaded[0], loaded[-1]
+    raise ValueError(f"Unexpected open_clip pretrained return type: {type(loaded).__name__}")
+
+
+def _format_exception_with_location(exc: BaseException) -> str:
+    """Format an exception with innermost `file.py:line` for instant Modal diagnostics."""
+    tb = exc.__traceback__
+    frames = traceback.extract_tb(tb) if tb is not None else []
+    if frames:
+        last = frames[-1]
+        loc = f"@{Path(last.filename).name}:{last.lineno}"
+    else:
+        loc = ""
+    return f"{type(exc).__name__}{loc}: {str(exc)[:140]}"
+
+
 def _encode_clap2_audio_embedding(
     audio_path: Path,
     *,
@@ -287,7 +326,13 @@ def _encode_clap2_audio_embedding(
         for idx, seg in enumerate(segments):
             seg_path = tmp_dir / f"{audio_path.stem}_seg_{idx}.wav"
             sf.write(str(seg_path), seg, CLAP2_SAMPLE_RATE_HZ, subtype="FLOAT", format="WAV")
-            feat = proc(str(seg_path))
+            primary_input, fallback_input = _prepare_clap2_preprocess_input(
+                seg, seg_path, torch_mod
+            )
+            try:
+                feat = proc(primary_input)
+            except (TypeError, ValueError):
+                feat = proc(fallback_input)
             batched: Any
             if isinstance(feat, Mapping):
                 batched = {
@@ -344,11 +389,17 @@ def _score_clap2_open_clip(
         if local_dir.is_dir() and any(local_dir.iterdir()):
             model_ref = f"local-dir:{local_dir}"
 
+    active_ref = model_ref
     try:
-        model, preprocess = open_clip_mod.create_model_from_pretrained(model_ref)
+        model, preprocess = _unpack_pretrained_model(
+            open_clip_mod.create_model_from_pretrained(model_ref)
+        )
     except Exception:
         if model_ref != hub_id:
-            model, preprocess = open_clip_mod.create_model_from_pretrained(hub_id)
+            active_ref = hub_id
+            model, preprocess = _unpack_pretrained_model(
+                open_clip_mod.create_model_from_pretrained(hub_id)
+            )
         else:
             raise
     if device != "cpu" and hasattr(model, "to") and callable(model.to):
@@ -394,7 +445,13 @@ def _score_clap2_open_clip(
         text_sim: float | None = None
         normalized_prompt = _normalize_clap2_text_prompt(text_prompt)
         if cand_vec is not None and normalized_prompt:
-            tokenizer = open_clip_mod.get_tokenizer(model_ref)
+            try:
+                tokenizer = open_clip_mod.get_tokenizer(active_ref)
+            except Exception:
+                if active_ref != hub_id:
+                    tokenizer = open_clip_mod.get_tokenizer(hub_id)
+                else:
+                    raise
             no_grad_ctx = (
                 torch_mod.no_grad()
                 if torch_mod is not None and hasattr(torch_mod, "no_grad")
@@ -452,7 +509,7 @@ def compute_clap2_metrics(
                 )
             open_clip_fallback_reason = "open_clip_empty_metrics"
         except Exception as exc:
-            open_clip_fallback_reason = f"{type(exc).__name__}: {str(exc)[:180]}"
+            open_clip_fallback_reason = _format_exception_with_location(exc)
 
     if explicit_anchor_sim is not None and anchor_audio_path is None:
         cand = _band_profile_for_clap2(candidate_audio_path)
