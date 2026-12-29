@@ -2227,6 +2227,71 @@ def _generate_5hz_lm_audio_codes(
                 torch_mod_cleanup.cuda.synchronize()
 
 
+def _slice_cover_source_window(
+    source_wav_path: Path,
+    dest_wav_path: Path,
+    max_duration_sec: float,
+) -> tuple[Path, float, float]:
+    """Trim a long remix source to its highest-energy ``max_duration_sec`` core window.
+
+    ACE-Step 1.5 ``cover`` mode sizes diffusion latents from ``src_audio`` length rather
+    than ``duration`` — slicing 5+ minute DJ Extended Mixes to the peak-energy core
+    prevents 24 GB L4 VRAM OOM while skipping sparse 16-bar beat-match intros.
+    """
+    info = sf.info(str(source_wav_path))
+    src_dur = float(info.duration or 0.0)
+    if max_duration_sec <= 0.0 or src_dur <= max_duration_sec + 1.0:
+        return source_wav_path, src_dur, 0.0
+
+    audio, sr = sf.read(str(source_wav_path), dtype="float32", always_2d=True)
+    if audio.shape[0] == 0 or sr <= 0:
+        return source_wav_path, src_dur, 0.0
+
+    total_samples = int(audio.shape[0])
+    target_samples = min(total_samples, max(sr, round(max_duration_sec * sr)))
+    if total_samples <= target_samples:
+        return source_wav_path, float(total_samples) / float(sr), 0.0
+
+    mono = np.mean(audio.astype(np.float64), axis=1)
+    n_secs = max(1, total_samples // sr)
+    trimmed = mono[: n_secs * sr].reshape(n_secs, sr)
+    sec_rms = np.sqrt(np.mean(trimmed * trimmed, axis=1) + 1e-12)
+
+    win_secs = max(1, min(n_secs, round(max_duration_sec)))
+    max_start_sec = max(0, n_secs - win_secs)
+    min_start_sec = int(min(src_dur * 0.10, float(max_start_sec)))
+
+    best_start_sec = min_start_sec
+    best_energy = -1.0
+    step_sec = 2 if (max_start_sec - min_start_sec) >= 4 else 1
+    for candidate_sec in range(min_start_sec, max_start_sec + 1, step_sec):
+        energy = float(np.sum(sec_rms[candidate_sec : candidate_sec + win_secs]))
+        if energy > best_energy:
+            best_energy = energy
+            best_start_sec = candidate_sec
+
+    start_sample = min(best_start_sec * sr, total_samples - target_samples)
+    window = np.array(audio[start_sample : start_sample + target_samples], dtype=np.float32)
+
+    fade_in_samples = min(round(0.25 * sr), window.shape[0] // 4)
+    if fade_in_samples > 1:
+        ramp_in = (0.5 * (1.0 - np.cos(np.linspace(0.0, np.pi, fade_in_samples)))).astype(
+            np.float32
+        )
+        window[:fade_in_samples] *= ramp_in[:, None]
+
+    fade_out_samples = min(round(0.40 * sr), window.shape[0] // 4)
+    if fade_out_samples > 1:
+        ramp_out = (0.5 * (1.0 + np.cos(np.linspace(0.0, np.pi, fade_out_samples)))).astype(
+            np.float32
+        )
+        window[-fade_out_samples:] *= ramp_out[:, None]
+
+    dest_wav_path.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(str(dest_wav_path), window, sr, subtype="PCM_24", format="WAV")
+    return dest_wav_path, float(window.shape[0]) / float(sr), float(start_sample) / float(sr)
+
+
 def _run_acestep_v15_handler(
     *,
     model_dir: Path,
@@ -2485,6 +2550,22 @@ def _run_acestep_v15_handler(
                 3,
             )
 
+        effective_cover_source = source_wav_path
+        if has_source_audio and task_type == "cover" and source_wav_path.is_file():
+            orig_cover_dur = float(sf.info(str(source_wav_path)).duration or 0.0)
+            sliced_path, sliced_dur, slice_start = _slice_cover_source_window(
+                source_wav_path,
+                staged_root / "cover_source_window.wav",
+                float(duration_sec),
+            )
+            if sliced_path != source_wav_path:
+                effective_cover_source = sliced_path
+                _log_progress(
+                    "model_cache",
+                    f"Sliced {orig_cover_dur:.1f}s cover source to peak-energy {sliced_dur:.1f}s "
+                    f"window (start={slice_start:.1f}s) for 24 GB L4 VRAM safety.",
+                )
+
         resolved_shift = 1.0 if is_sft_cfg_model else 3.0
         raw_gen_params: dict[str, Any] = {
             "task_type": task_type,
@@ -2503,7 +2584,7 @@ def _run_acestep_v15_handler(
             "cfg_interval_start": 0.0,
             "cfg_interval_end": 1.0,
             "cover_noise_strength": 0.0,
-            "src_audio": str(source_wav_path) if has_source_audio else None,
+            "src_audio": str(effective_cover_source) if has_source_audio else None,
             "audio_cover_strength": resolved_cover_strength,
             "repainting_start": float(retake_at_sec) if retake_at_sec is not None else 0.0,
             "repainting_end": float(repaint_end_sec) if repaint_end_sec is not None else -1.0,
@@ -2543,40 +2624,121 @@ def _run_acestep_v15_handler(
         ):
             raw_gen_params["reference_audio"] = str(reference_wav_path)
 
-        def _execute_and_select(
-            attempt_params: dict[str, Any],
-            attempt_tag: str,
-        ) -> tuple[bool, str | None]:
-            gen_params = params_cls(**_filter_supported_kwargs(params_cls, attempt_params))
+        def _clear_cuda_cache_best_effort() -> None:
+            gc.collect()
+            with contextlib.suppress(Exception):
+                torch_mod_c: Any = importlib.import_module("torch")
+                if bool(torch_mod_c.cuda.is_available()):
+                    torch_mod_c.cuda.empty_cache()
+
+        def _run_single_batch(
+            params_dict: dict[str, Any],
+            batch_sz: int,
+            out_subdir: Path,
+        ) -> tuple[list[Any], str | None]:
+            gen_params = params_cls(**_filter_supported_kwargs(params_cls, params_dict))
             gen_config = config_cls(
                 **_filter_supported_kwargs(
                     config_cls,
                     {
-                        "batch_size": num_candidates,
+                        "batch_size": max(1, int(batch_sz)),
                         "audio_format": "wav",
                         "use_random_seed": True,
                     },
                 )
             )
-            out_dir = staged_root / f"outputs_{attempt_tag}"
-            out_dir.mkdir(parents=True, exist_ok=True)
-            result = generate_fn(handler, None, gen_params, gen_config, save_dir=str(out_dir))
+            out_subdir.mkdir(parents=True, exist_ok=True)
+            result = generate_fn(handler, None, gen_params, gen_config, save_dir=str(out_subdir))
             if not getattr(result, "success", False):
                 err_msg = str(
                     getattr(result, "error", None)
                     or getattr(result, "status_message", None)
                     or "generation_failed"
                 )
-                return False, f"acestep_v15_generate_failed:{err_msg[:200]}"
+                return [], err_msg
+            return list(getattr(result, "audios", None) or []), None
 
-            audios = list(getattr(result, "audios", None) or [])
+        def _run_sequential_candidates(
+            attempt_params: dict[str, Any],
+            out_dir: Path,
+            cand_dir: Path,
+        ) -> tuple[list[Path], str | None]:
+            candidate_wavs: list[Path] = []
+            last_err: str | None = None
+            for cand_idx in range(num_candidates):
+                cand_params = dict(attempt_params)
+                raw_codes = cand_params.get("audio_codes")
+                if isinstance(raw_codes, list) and cand_idx < len(raw_codes):
+                    cand_params["audio_codes"] = raw_codes[cand_idx]
+                audios, err_msg = _run_single_batch(cand_params, 1, out_dir / f"seq_{cand_idx}")
+                _clear_cuda_cache_best_effort()
+                if err_msg is not None:
+                    last_err = err_msg
+                    if candidate_wavs:
+                        _log_progress(
+                            "synthesis",
+                            f"Sequential candidate {cand_idx + 1}/{num_candidates} failed "
+                            f"({err_msg[:120]}); continuing with {len(candidate_wavs)} valid "
+                            "candidate(s).",
+                        )
+                        break
+                    return [], err_msg
+                for sub_idx, audio_item in enumerate(audios):
+                    cand_path = cand_dir / f"cand_{cand_idx}_{sub_idx}.wav"
+                    if _extract_audio_entry_to_wav(audio_item, cand_path):
+                        candidate_wavs.append(cand_path)
+            return candidate_wavs, last_err
+
+        def _execute_and_select(
+            attempt_params: dict[str, Any],
+            attempt_tag: str,
+        ) -> tuple[bool, str | None]:
+            out_dir = staged_root / f"outputs_{attempt_tag}"
             cand_dir = staged_root / f"candidates_{attempt_tag}"
             cand_dir.mkdir(parents=True, exist_ok=True)
+            use_sequential_vram_safe = num_candidates > 1 and (
+                float(duration_sec) >= 90.0 or is_sft_cfg_model
+            )
+
             candidate_wavs: list[Path] = []
-            for idx, audio_item in enumerate(audios):
-                cand_path = cand_dir / f"cand_{idx}.wav"
-                if _extract_audio_entry_to_wav(audio_item, cand_path):
-                    candidate_wavs.append(cand_path)
+            if use_sequential_vram_safe:
+                candidate_wavs, seq_err = _run_sequential_candidates(
+                    attempt_params, out_dir, cand_dir
+                )
+                if not candidate_wavs:
+                    return (
+                        False,
+                        f"acestep_v15_generate_failed:{(seq_err or 'generation_failed')[:200]}",
+                    )
+            else:
+                audios, err_msg = _run_single_batch(attempt_params, num_candidates, out_dir)
+                if err_msg is not None:
+                    is_vram_oom = any(
+                        tok in err_msg.lower()
+                        for tok in ("insufficient free vram", "out of memory", "cuda oom")
+                    )
+                    if num_candidates > 1 and is_vram_oom:
+                        _log_progress(
+                            "synthesis",
+                            f"Batched generation hit VRAM pressure ({err_msg[:120]}); retrying "
+                            f"{num_candidates} candidates sequentially with batch_size=1.",
+                        )
+                        _clear_cuda_cache_best_effort()
+                        candidate_wavs, seq_err = _run_sequential_candidates(
+                            attempt_params, out_dir, cand_dir
+                        )
+                        if not candidate_wavs:
+                            return (
+                                False,
+                                f"acestep_v15_generate_failed:{(seq_err or err_msg)[:200]}",
+                            )
+                    else:
+                        return False, f"acestep_v15_generate_failed:{err_msg[:200]}"
+                else:
+                    for idx, audio_item in enumerate(audios):
+                        cand_path = cand_dir / f"cand_{idx}.wav"
+                        if _extract_audio_entry_to_wav(audio_item, cand_path):
+                            candidate_wavs.append(cand_path)
 
             if len(candidate_wavs) > 1:
                 target_genre = str(cond.get("target_genre") or "uk_garage")
@@ -2594,7 +2756,7 @@ def _run_acestep_v15_handler(
                 )
                 best_idx, best_path, rank_report = rank_synthesis_candidates(
                     candidate_wavs,
-                    source_wav_path=source_wav_path if has_source_audio else None,
+                    source_wav_path=effective_cover_source if has_source_audio else None,
                     target_genre=target_genre,
                     target_bpm=target_bpm_val,
                     remix_strength=float(remix_strength),
