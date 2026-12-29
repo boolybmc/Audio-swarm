@@ -2226,28 +2226,45 @@ def execute_modal_synthesis(
     )
     tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-modal-"))
     try:
-        source_name = Path(b2_source_key).name or "source.wav"
-        local_source = tmp_dir / source_name
-
-        dl_start = time.monotonic()
-        _log_progress("b2_download", f"Downloading '{b2_source_key}' from B2 staging.")
-        b2_client.download_file(b2_source_key, local_source)
-        dl_bytes = local_source.stat().st_size if local_source.is_file() else 0
-        _log_progress(
-            "b2_download",
-            f"Downloaded {dl_bytes} bytes in {time.monotonic() - dl_start:.2f}s.",
-        )
-
-        decode_start = time.monotonic()
+        cleaned_source_key = (b2_source_key or "").strip()
         decoded_wav = tmp_dir / "source_48k.wav"
-        stereo, sample_rate = _decode_source_to_48k_stereo(local_source, decoded_wav)
-        if not decoded_wav.is_file():
-            sf.write(str(decoded_wav), stereo, sample_rate, subtype="PCM_24", format="WAV")
-        _log_progress(
-            "decode",
-            f"Decoded {stereo.shape[0]} samples @ {sample_rate}Hz in "
-            f"{time.monotonic() - decode_start:.2f}s.",
-        )
+        if cleaned_source_key:
+            source_name = Path(cleaned_source_key).name or "source.wav"
+            local_source = tmp_dir / source_name
+
+            dl_start = time.monotonic()
+            _log_progress("b2_download", f"Downloading '{cleaned_source_key}' from B2 staging.")
+            b2_client.download_file(cleaned_source_key, local_source)
+            dl_bytes = local_source.stat().st_size if local_source.is_file() else 0
+            _log_progress(
+                "b2_download",
+                f"Downloaded {dl_bytes} bytes in {time.monotonic() - dl_start:.2f}s.",
+            )
+
+            decode_start = time.monotonic()
+            stereo, sample_rate = _decode_source_to_48k_stereo(local_source, decoded_wav)
+            if not decoded_wav.is_file():
+                sf.write(str(decoded_wav), stereo, sample_rate, subtype="PCM_24", format="WAV")
+            _log_progress(
+                "decode",
+                f"Decoded {stereo.shape[0]} samples @ {sample_rate}Hz in "
+                f"{time.monotonic() - decode_start:.2f}s.",
+            )
+        else:
+            # Pure text-to-music (Create Original): keep decoded_wav absent so neural engines
+            # enter task_type="text2music" cleanly without any Drive/B2 input track.
+            decoded_wav = tmp_dir / "no_source_audio.wav"
+            sample_rate = 48000
+            seed_dur = max(4.0, min(30.0, float(effective_req.duration_sec)))
+            t_arr = np.linspace(0.0, seed_dur, int(sample_rate * seed_dur), endpoint=False)
+            seed_wave = 0.25 * np.sin(2.0 * np.pi * 55.0 * t_arr) + 0.12 * np.sin(
+                2.0 * np.pi * 220.0 * t_arr
+            )
+            stereo = np.column_stack([seed_wave, seed_wave]).astype(np.float64)
+            _log_progress(
+                "b2_download",
+                "Zero-input text-to-music mode active (b2_source_key empty; skipped B2 download).",
+            )
 
         reference_wav_path: Path | None = None
         b2_ref_key = str(cond_dict.get("b2_reference_audio_key") or "").strip()

@@ -1,8 +1,9 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 import {
   DEFAULT_DAILY_BUDGET_CAP_USD,
   JWT_TTL_SECONDS,
+  STUDIO_JWT_TTL_SECONDS,
   createRadarCorsMiddleware,
   enforceRateLimit,
   getDailySpendSnapshot,
@@ -19,6 +20,14 @@ import {
   verifyHuggingFaceWebhookSecret,
   type HuggingFaceWebhookPayload,
 } from "./sources";
+import {
+  getStudioCapabilities,
+  handleStudioDispatch,
+  handleStudioDriveFiles,
+  handleStudioDriveUpload,
+  handleStudioFile,
+  handleStudioRuns,
+} from "./studio_proxy";
 import {
   deduplicateTelegramUpdate,
   extractChatIdFromUpdate,
@@ -62,6 +71,16 @@ export function createRadarApp(deps: { fetchImpl?: typeof fetch } = {}) {
         active_cursors: Number(cursorCount?.cnt ?? 0),
       },
       daily_budget: budget,
+      studio: getStudioCapabilities(c.env),
+      timestamp_utc: new Date().toISOString(),
+    });
+  });
+
+  app.get("/api/studio/status", (c) => {
+    return c.json({
+      status: "ok",
+      neon_queried: false,
+      ...getStudioCapabilities(c.env),
       timestamp_utc: new Date().toISOString(),
     });
   });
@@ -110,8 +129,11 @@ export function createRadarApp(deps: { fetchImpl?: typeof fetch } = {}) {
     });
   });
 
-  // 3. Passphrase Auth -> 7-day HMAC-HS256 JWT (PBKDF2 + timingSafeEqual)
-  app.post("/api/radar/auth", async (c) => {
+  // 3. Passphrase Auth -> HMAC-HS256 JWT (PBKDF2 + timingSafeEqual)
+  const handlePassphraseLogin = async (
+    c: Context<{ Bindings: RadarEnv }>,
+    ttlSeconds: number
+  ) => {
     const rateOk = await enforceRateLimit(c, "radar_auth");
     if (!rateOk) {
       return c.json({ error: "Rate limit exceeded (30 req/60s)" }, 429);
@@ -132,20 +154,28 @@ export function createRadarApp(deps: { fetchImpl?: typeof fetch } = {}) {
     const expectedHash = (c.env.RADAR_PASSPHRASE_HASH || "").trim();
     const jwtSecret = (c.env.RADAR_JWT_SECRET || "").trim();
     if (!salt || !expectedHash || !jwtSecret) {
-      return c.json({ error: "Radar auth secrets not configured" }, 503);
+      return c.json({ error: "Studio auth secrets not configured" }, 503);
     }
 
     const valid = await verifyPassphrase(parsed.data.passphrase, salt, expectedHash);
     if (!valid) {
-      return c.json({ error: "Invalid passphrase" }, 401);
+      return c.json({ error: "Invalid password" }, 401);
     }
 
-    const token = await signRadarJwt(jwtSecret, "audio-swarm-studio", JWT_TTL_SECONDS);
+    const token = await signRadarJwt(jwtSecret, "audio-swarm-studio", ttlSeconds);
     return c.json({
       token,
       token_type: "Bearer",
-      expires_in_sec: JWT_TTL_SECONDS,
+      expires_in_sec: ttlSeconds,
+      studio: getStudioCapabilities(c.env),
     });
+  };
+
+  app.post("/api/radar/auth", (c) => handlePassphraseLogin(c, JWT_TTL_SECONDS));
+  app.post("/api/studio/auth", (c) => {
+    const customTtl = Number.parseInt(c.env.STUDIO_JWT_TTL_SEC || "", 10);
+    const ttl = Number.isFinite(customTtl) && customTtl >= 3600 ? customTtl : STUDIO_JWT_TTL_SECONDS;
+    return handlePassphraseLogin(c, ttl);
   });
 
   // 4. Hugging Face Webhook (`X-Webhook-Secret` verbatim constant-time verification)
@@ -262,12 +292,26 @@ export function createRadarApp(deps: { fetchImpl?: typeof fetch } = {}) {
     return c.json({ ok: true, accepted: true }, 200);
   });
 
-  // 6. JWT-protected Studio Research Chat & Manual Dive routes
+  // 6. JWT-protected Studio Research Chat, Manual Dive & Zero-Workaround Studio Backend Proxy
   app.use("/api/radar/chat/*", requireRadarJwtMiddleware());
   app.use("/api/radar/dive", requireRadarJwtMiddleware());
+  app.use("/api/studio/dispatch", requireRadarJwtMiddleware());
+  app.use("/api/studio/runs", requireRadarJwtMiddleware());
+  app.use("/api/studio/file", requireRadarJwtMiddleware());
+  app.use("/api/studio/drive/*", requireRadarJwtMiddleware());
 
   app.post("/api/radar/chat/stream", (c) => handleChatStream(c, { fetchImpl: deps.fetchImpl }));
   app.post("/api/radar/dive", (c) => handleManualDive(c));
+
+  app.post("/api/studio/dispatch", (c) => handleStudioDispatch(c, { fetchImpl: deps.fetchImpl }));
+  app.get("/api/studio/runs", (c) => handleStudioRuns(c, { fetchImpl: deps.fetchImpl }));
+  app.get("/api/studio/file", (c) => handleStudioFile(c, { fetchImpl: deps.fetchImpl }));
+  app.get("/api/studio/drive/files", (c) =>
+    handleStudioDriveFiles(c, { fetchImpl: deps.fetchImpl })
+  );
+  app.put("/api/studio/drive/upload", (c) =>
+    handleStudioDriveUpload(c, { fetchImpl: deps.fetchImpl })
+  );
 
   return app;
 }

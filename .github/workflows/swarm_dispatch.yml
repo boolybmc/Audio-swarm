@@ -165,6 +165,7 @@ jobs:
           SWARM_ALLOW_NONCOMMERCIAL_PREP: ${{ format('{0}', github.event.client_payload.job.allow_noncommercial_private_prep) || format('{0}', github.event.client_payload.allow_noncommercial_private_prep) || '' }}
           SWARM_QUALITY_MODE: ${{ github.event.client_payload.job.quality_mode || github.event.client_payload.quality_mode || '' }}
           SWARM_AUTO_APPLY_TASTE: ${{ format('{0}', github.event.client_payload.job.auto_apply_taste) || format('{0}', github.event.client_payload.auto_apply_taste) || '' }}
+          SWARM_STUDIO_MODE: ${{ github.event.client_payload.job.studio_mode || github.event.client_payload.studio_mode || '' }}
           SWARM_EXTRA_OPTIONS_JSON: ${{ inputs.extra_options_json || github.event.client_payload.job.extra_options_json || github.event.client_payload.extra_options_json || '{}' }}
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           B2_BUCKET_NAME: ${{ secrets.B2_BUCKET_NAME }}
@@ -214,6 +215,7 @@ jobs:
             --auto-apply-taste "$SWARM_AUTO_APPLY_TASTE" \
             --universr-pre-restore "$SWARM_UNIVERSR_PRE_RESTORE" \
             --export-dettato-midi "$SWARM_EXPORT_DETTATO_MIDI" \
+            --studio-mode "$SWARM_STUDIO_MODE" \
             --extra-options-json "$SWARM_EXTRA_OPTIONS_JSON" \
             --require-live \
             --summary-path SUMMARY.md

@@ -674,3 +674,52 @@
   - AST/compile + workflow guardrails + `surgery_image` layer order + `seed_baseline` + isolated `stem_fission` logic smoke tests: `AST_COMPILE_OK: 6`, `WORKFLOWS_NO_SCHEDULE_OK`, `WORKFLOW_OPTIONS_OK`, `SURGERY_LAYER_ORDER_AND_BANNED_DEPS_OK`, `SEED_BASELINE_OK: 97.15 11.65`, `STEM_FISSION_LOGIC_SMOKE_OK`, `SCRATCH_CLEANUP_OK`
   - `uv run pytest tests/unit tests/contracts -q`: blocked by sandbox DNS (`pypi.org` / `files.pythonhosted.org` unreachable; no pre-built `.venv`); run on Mac/CI before merging Draft PR.
 - **Next Task:** Run full `uv run pytest tests/unit tests/contracts -q` and `uv run mypy packages/` on Mac/CI, merge Draft PR `feat/radar-upgrade-stem-fission` into `main` (auto-deploys Modal), then run manual `warmup_modal_weights.yml` (`target: stem_fission`) to populate `/models_cache/stem-fission`. Follow-up fix PR recommended for `packages/workers/stemfx_bridge.py` (`YatharthS/LavaSR` + `LavaEnhance2`, `barry-mir/stemfx-bsfilm` metadata).
+
+### True Zero-Input Create Original & Purpose-Built Desktop + Mobile Studio UX (`2026-12-29T02:34:00Z`)
+- **Agent / Model:** Antigravity (devbox Linux)
+- **Branch:** `feat/producer-ux-zero-input-create` (branched from `main` `7e92808`)
+- **Files Created / Modified:**
+  - `packages/workers/modal_worker.py` (ZERO Modal Docker base-layer changes) — updated `execute_modal_synthesis` so empty `b2_source_key` skips B2 download cleanly and leaves `decoded_wav` absent so neural engines enter pure `task_type="text2music"` (`has_source_audio=False`), with synthetic seed reserved strictly for non-strict DSP fallback.
+  - `packages/orchestrator/runner.py` & `.github/workflows/swarm_dispatch.yml` — added `--studio-mode` (`SWARM_STUDIO_MODE`, env-quoted, `15 <= 25` workflow_dispatch inputs, zero `schedule:`), `_is_zero_input_create_request`, and `_build_zero_input_dsp_report` so **Create Original** (`studio_mode="create"`, empty filename, or absent legacy `original_<genre>.wav` placeholder) skips Google Drive `/Input` lookup & B2 source download completely, guards `enforce_rights_attestation` + offline `TrackManifest` against empty filename, masters, and uploads AIFF/MP3/MIDI straight to Drive `/Output` (while genuine missing remix tracks still raise `FileNotFoundError`).
+  - `docs/index.html` & `docs/studio.css` — overhauled `boolyaudio.com` into a sleek, producer-first **Desktop Studio** (`>= 1024px`) and native-feeling **Mobile App** (`< 960px`):
+    - Defaults directly to `#studio` in **Create Original** mode (sending `original_filename: ""`, zero fallback track needed) with a clean 4-step above-the-fold flow (Mode Rail → Genre + Prompt + 1-tap starter pills → Render Quality + compact Taste/Rights → dynamic primary CTA button).
+    - Collapses all 8 AI Engine cards + Remix/Stem/Inpaint/MRT3/Retake controls into `#engineRackDrawer` below the Launch row with smooth `::details-content` motion, adds a calm auto-hiding `#setupConnectStrip` when GitHub PAT isn't saved yet, tucks manual Drive filename inside a subtle inline disclosure, and fixes Settings PAT guidance (`Contents: Read & Write + Actions: Read & Write` + direct GitHub token creation link).
+    - Adds a dedicated fixed frosted-glass **Mobile Bottom Tab Bar** (`nav#mobileTabbar`, `env(safe-area-inset-bottom)`, 5 icon+label tabs: Studio, Autopilot, Radar, Activity, Settings; hides desktop nav/menu on `< 960px`), slim 52px mobile header (`BOOLY AUDIO` + `Live ↗` + `Drive`), horizontal snap-scrolling pill rails, `max(1rem, 1em)` anti-iOS-zoom inputs, and `52px` coarse-pointer CTAs. Strictly zero `AudioContext`, `<audio`, `<canvas`, `webgl`, or hardcoded secrets; every dispatch keeps 1-key `client_payload: { job }`.
+  - `tests/unit/test_zero_input_create_and_ux.py` — added 5 unit test suites covering zero-input `runner.py` end-to-end live execution, legacy placeholder fallback vs missing remix `FileNotFoundError`, Modal `b2_source_key=""` skipping B2 download, and Desktop/Mobile Studio UX + workflow guardrails.
+- **Verification Outputs (devbox Linux):**
+  - `node` inline JS check (`docs/index.html`): `JS OK` (exit 0)
+  - `uv run --no-sync ruff check .`: `All checks passed!` (exit 0)
+  - `uv run --no-sync ruff format --check .`: `92 files already formatted` (exit 0)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 58 source files` (exit 0)
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `212 passed, 25 warnings in 70.75s` (exit 0)
+  - `workers/radar_edge` (`tsc --noEmit` + Vitest): `11 passed` (exit 0)
+  - `apps/live-studio` (`tsc --noEmit` + Vitest): `14 passed` (exit 0)
+  - `git diff main -- packages/contracts/`: empty (`0` changes); Modal Docker base layers untouched.
+- **Next Task:** Merge PR for `feat/producer-ux-zero-input-create` into `main` (auto-deploys Modal via `.github/workflows/deploy_modal.yml`), then launch a zero-input **Create Original** track right from `https://boolyaudio.com/` on Mac or phone.
+
+### Normal-Website 1-Login Studio Backend & Zero-OAuth Frontend (`2026-12-29T03:13:00Z`)
+- **Agent / Model:** Antigravity (devbox Linux)
+- **Branch:** `feat/normal-website-studio-backend` (branched from `main` `b5c7eb0`)
+- **Files Created / Modified:**
+  - `workers/radar_edge/src/studio_proxy.ts` (NEW), `workers/radar_edge/src/index.ts`, `workers/radar_edge/src/auth_guard.ts`, `workers/radar_edge/src/types.ts`, `workers/radar_edge/wrangler.toml` — added `$0/month` server-side Studio backend routes on `audio-swarm-radar-edge` (`https://radar.boolyaudio.com/`): public `GET /api/studio/status` (zero Neon queries), `POST /api/studio/auth` (PBKDF2 + `timingSafeEqual` issuing 30-day HMAC-HS256 JWT `STUDIO_JWT_TTL_SECONDS`), and JWT-protected `POST /api/studio/dispatch` (strict event allowlist + 1-key `client_payload.job` check), `GET /api/studio/runs`, `GET /api/studio/file` (strict path allowlist), `GET /api/studio/drive/files`, and `PUT /api/studio/drive/upload` (server-side Google Drive OAuth refresh-token exchange with isolate token cache, audio extension validation, `.lock` block, `<= 95 MB` resumable upload). Added `PUT` to CORS `Access-Control-Allow-Methods` strictly before auth middleware.
+  - `docs/index.html` & `docs/studio.css` — converted `https://boolyaudio.com/` to a normal 1-login website: hid the `Connect Google Drive` header OAuth button, added single `Sign In` button + native `<dialog id="studioSignInModal">` (30-day `localStorage` session synced with Silent Radar JWT), upgraded `#page-settings` into a clean **Booly Audio Account** card (`Session`, `Cloud Drive`, `Cloud Dispatch`) with all legacy manual PAT/OAuth/Radar inputs tucked inside collapsed `<details id="legacyManualCredsDrawer">`, and transparently routed Drive uploads/browsing, GitHub dispatches, workflow polling, and repo file reads through `/api/studio/*` when signed in. Strictly zero `AudioContext`, `<audio`, `<canvas`, `webgl`, or hardcoded secrets; every dispatch keeps literal 1-key `client_payload: { job }`.
+  - `workers/radar_edge/test/studio_proxy.test.ts` (NEW) & `tests/unit/test_zero_input_create_and_ux.py` — added 5 Vitest suites for `/api/studio/*` and Python assertions for 1-login Studio UI tokens and CSS.
+- **Verification Outputs (devbox Linux):**
+  - `node` inline JS syntax check (`docs/index.html`): `Inline script #0 syntax OK` (exit 0)
+  - `workers/radar_edge` (`tsc --noEmit` + Vitest): `16 passed` (`2 test files`, exit 0)
+  - `apps/live-studio` (`tsc --noEmit` + Vitest): `14 passed` (exit 0)
+  - `uv run --no-sync ruff check .`: `All checks passed!` (exit 0)
+  - `uv run --no-sync ruff format --check .`: `92 files already formatted` (exit 0)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 58 source files` (exit 0)
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `213 passed, 25 warnings in 68.50s` (exit 0)
+  - `git diff main -- packages/contracts/`: empty (`CONTRACTS_CLEAN`).
+- **Live Cloud Deployment & Audit Verified:**
+  - Cloudflare Worker `audio-swarm-radar-edge` deployed (`Version ID: d3d1a3e7-978c-4b0d-9759-2319b26173c4`); `GET https://radar.boolyaudio.com/api/studio/status` returned `200` (`studio_backend: true`, `auth_configured: true`, `neon_queried: false`); `OPTIONS /api/studio/drive/upload` returned `204` allowing `PUT` from `https://boolyaudio.com`.
+  - Cloudflare Pages `audio-swarm-studio` deployed (`https://dd1ed9f3.audio-swarm-studio.pages.dev` -> `https://boolyaudio.com/`); live Desktop (`1440×900`) and Mobile (`390×844`) browser audit passed with 0 console errors and 0 horizontal overflow.
+- **Next Task:** Push `GITHUB_TOKEN`, `GDRIVE_CLIENT_ID`, `GDRIVE_CLIENT_SECRET`, and `GDRIVE_REFRESH_TOKEN` once into Cloudflare Worker `audio-swarm-radar-edge` via `wrangler secret put` so server-side Drive & GitHub proxy flips to `drive_configured: true` and `github_configured: true` permanently, then merge PR into `main`.
+
+### Base Integration (`2026-12-29T05:01:00Z`)
+- **Agent / Model:** GitHub Copilot Agent Merge
+- **Branch:** PR #37; integrated `main` and retained both branches' handoff entries in `BUILD_LOG.md`.
+- **Verification:** `uv sync --group dev --group hub`: `Checked 128 packages`; `uv run ruff check .`: `All checks passed!`; `uv run ruff format --check .`: `93 files already formatted`; `uv run mypy packages/`: `Success: no issues found in 58 source files`; `uv run pytest tests/unit tests/contracts -q`: `216 passed, 25 warnings in 93.68s`.
+- **Next Task:** Evaluate the integrated PR's checks and mergeability.

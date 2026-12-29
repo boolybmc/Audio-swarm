@@ -2387,7 +2387,203 @@ dialog.studio-dialog::backdrop {
 }
 
 /* ==========================================================================
-   Accessibility & Responsive Breakpoints
+   Producer-First Studio Composer & Smooth Accordion Motion
+   ========================================================================== */
+
+.header-inner {
+  min-block-size: 58px;
+}
+
+.mobile-live-link {
+  display: none;
+}
+
+.setup-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-block-end: 20px;
+  border-radius: var(--radius);
+  border: 1px solid var(--amber-border);
+  background: rgba(245, 158, 11, 0.08);
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.setup-strip-copy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-inline-size: 0;
+}
+
+.studio-page-header {
+  margin-block-end: 20px;
+  padding-block-end: 16px;
+}
+
+.studio-grid {
+  grid-template-columns: minmax(0, 1.35fr) minmax(360px, 410px);
+  gap: 24px;
+}
+
+.studio-composer {
+  padding: 24px;
+  box-shadow: var(--highlight-top), var(--shadow-card);
+}
+
+.composer-block {
+  margin-block-start: 18px;
+}
+
+.zero-input-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-block-end: 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  background: rgba(16, 185, 129, 0.07);
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+.zero-input-hint .dot {
+  margin-block-start: 6px;
+}
+
+.dropzone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.inline-disclosure {
+  margin-block-start: 10px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.inline-disclosure > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 500;
+  padding-block: 4px;
+}
+.inline-disclosure > summary:hover {
+  color: var(--text);
+}
+.inline-disclosure-body {
+  margin-block-start: 8px;
+}
+
+.prompt-starter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-start: 10px;
+}
+
+.starter-pill {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+.starter-pill:hover {
+  border-color: var(--border-strong);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+
+.quality-card {
+  padding: 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg-well);
+}
+
+.compact-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-block-start: 14px;
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--border);
+}
+
+.compact-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+.compact-check strong {
+  color: var(--text);
+}
+.compact-check input[type="checkbox"] {
+  margin-block-start: 2px;
+  inline-size: 17px;
+  block-size: 17px;
+  accent-color: var(--emerald);
+  flex-shrink: 0;
+}
+
+.launch-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  margin-block-start: 20px;
+}
+.launch-row .btn-cta {
+  min-block-size: 50px;
+  font-size: 0.96rem;
+}
+.launch-row .btn-ghost {
+  min-block-size: 50px;
+  padding-inline: 18px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rack-drawer {
+    interpolate-size: allow-keywords;
+  }
+  .rack-drawer::details-content {
+    block-size: 0;
+    overflow: clip;
+    contain: layout;
+    transition:
+      block-size 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      content-visibility 0.24s allow-discrete;
+  }
+  .rack-drawer[open]::details-content {
+    block-size: auto;
+  }
+}
+
+/* Dedicated Native-Feel Mobile Bottom Tab Bar (Hidden on Desktop) */
+.mobile-tabbar {
+  display: none;
+}
+
+.btn-label-short {
+  display: none;
+}
+
+/* ==========================================================================
+   Accessibility & Dedicated Desktop / Mobile Breakpoints
    ========================================================================== */
 
 @media (max-width: 1080px) {
@@ -2410,8 +2606,154 @@ dialog.studio-dialog::backdrop {
   }
 }
 
-.btn-label-short {
-  display: none;
+/* Dedicated Mobile App Experience (< 960px) */
+@media (max-width: 960px) {
+  .site-nav,
+  #navMenuBtn,
+  #settingsToggleBtn,
+  .status-pill {
+    display: none !important;
+  }
+
+  .mobile-live-link {
+    display: inline-flex;
+  }
+
+  .header-inner {
+    min-block-size: 52px;
+    padding-inline: 14px;
+    gap: 8px;
+  }
+
+  .site-brand {
+    gap: 8px;
+    font-size: 0.88rem;
+    letter-spacing: 0.05em;
+  }
+
+  .brand-mark {
+    inline-size: 27px;
+    block-size: 27px;
+  }
+
+  .btn-label-full {
+    display: none;
+  }
+  .btn-label-short {
+    display: inline;
+  }
+
+  .site-main {
+    padding: 16px 14px calc(92px + env(safe-area-inset-bottom));
+  }
+
+  .site-footer {
+    padding-block: 18px calc(86px + env(safe-area-inset-bottom));
+  }
+
+  .mobile-tabbar {
+    position: fixed;
+    inset-inline: 0;
+    inset-block-end: 0;
+    z-index: 60;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    background: rgba(11, 13, 17, 0.94);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-block-start: 1px solid var(--border-strong);
+  }
+
+  .mobile-tabbar a {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-block-size: 52px;
+    padding: 4px 2px;
+    border-radius: var(--radius-xs);
+    color: var(--muted);
+    font-size: 0.68rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: color 0.14s ease, background-color 0.14s ease;
+  }
+
+  .mobile-tabbar a:hover {
+    text-decoration: none;
+    color: var(--text);
+  }
+
+  .mobile-tabbar a[aria-current="page"] {
+    color: var(--emerald-bright);
+    background: rgba(16, 185, 129, 0.1);
+  }
+
+  .mobile-tabbar a[aria-current="page"]::before {
+    content: "";
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 22%;
+    block-size: 2px;
+    border-radius: 2px;
+    background: var(--emerald-bright);
+  }
+
+  .page-header {
+    gap: 10px;
+    margin-block-end: 16px;
+    padding-block-end: 14px;
+  }
+
+  .page-subtitle {
+    font-size: 0.86rem;
+  }
+
+  .studio-composer,
+  .panel {
+    padding: 16px;
+  }
+
+  /* Horizontal snap-scrolling rails for pills & mode tabs on mobile */
+  .mode-tabs,
+  .rail-scroll,
+  .prompt-starter-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding-block-end: 2px;
+  }
+  .mode-tabs::-webkit-scrollbar,
+  .rail-scroll::-webkit-scrollbar,
+  .prompt-starter-row::-webkit-scrollbar {
+    display: none;
+  }
+  .rail-scroll .chip,
+  .prompt-starter-row .starter-pill {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+  }
+
+  /* Anti-iOS Safari auto-zoom on mobile inputs (always >= 16px) */
+  input[type="text"],
+  input[type="url"],
+  input[type="password"],
+  input[type="number"],
+  textarea,
+  select {
+    font-size: max(1rem, 1em);
+    min-block-size: 46px;
+    padding: 11px 13px;
+  }
+  textarea {
+    min-block-size: 96px;
+  }
 }
 
 @media (max-width: 720px) {
@@ -2429,40 +2771,94 @@ dialog.studio-dialog::backdrop {
   .cluster-compare-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .status-pill {
-    display: none;
+  .studio-header-tools {
+    inline-size: 100%;
+    justify-content: flex-start;
   }
-  .header-inner {
-    padding-inline: 12px;
-    gap: 6px;
-    min-block-size: 56px;
+  .setup-strip {
+    flex-direction: column;
+    align-items: flex-start;
   }
-  .site-brand {
-    gap: 6px;
-    font-size: 0.84rem;
-    letter-spacing: 0.04em;
+  .setup-strip .btn {
+    inline-size: 100%;
   }
-  .brand-mark {
-    inline-size: 26px;
-    block-size: 26px;
+  .launch-row .btn-cta,
+  .launch-row .btn-ghost {
+    inline-size: 100%;
+    min-block-size: 52px;
   }
-  .menu-button {
-    padding: 6px 9px;
-    font-size: 0.76rem;
-    gap: 5px;
+  .dropzone-actions {
+    inline-size: 100%;
   }
-  .header-utils {
-    gap: 6px;
+  .dropzone-actions .btn {
+    flex: 1 1 130px;
+    min-block-size: 44px;
   }
-  .header-utils .btn-sm {
-    padding: 6px 9px;
-    font-size: 0.74rem;
+  .radar-audit-row {
+    grid-template-columns: 1fr;
   }
-  .btn-label-full {
-    display: none;
+  .radar-audit-row .btn {
+    inline-size: 100%;
+    min-block-size: 46px;
   }
-  .btn-label-short {
-    display: inline;
+}
+
+/* ==========================================================================
+   1-Login Studio Account Card & Sign-In Dialog
+   ========================================================================== */
+
+.studio-signin-dialog {
+  inline-size: min(92dvw, 440px);
+}
+
+.studio-signin-dialog .modal-body {
+  padding: 20px;
+}
+
+.account-hero-card {
+  grid-column: 1 / -1;
+}
+
+.account-status-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-block-end: 16px;
+}
+
+.account-signin-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.account-signin-row input[type="password"] {
+  flex: 1 1 240px;
+}
+
+@media (max-width: 960px) {
+  #studioSignInHeaderBtn {
+    padding: 6px 12px;
+    font-size: 0.78rem;
+    min-block-size: 34px;
+  }
+}
+
+@media (max-width: 720px) {
+  .account-status-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (pointer: coarse) {
+  .btn-cta,
+  .chip,
+  .mode-tab {
+    min-block-size: 44px;
+  }
+  .btn-cta {
+    min-block-size: 52px;
   }
 }
 
@@ -2486,6 +2882,7 @@ dialog.studio-dialog::backdrop {
 
 @media (forced-colors: active) {
   .site-menu a[aria-current="page"],
+  .mobile-tabbar a[aria-current="page"],
   .mode-tab[aria-selected="true"] {
     outline: 2px solid Highlight;
     forced-color-adjust: auto;
