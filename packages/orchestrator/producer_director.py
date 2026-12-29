@@ -16,9 +16,10 @@ CRITICAL ORIGINALITY & ANTI-AI GUARANTEE:
   micro-timing swing %, bass topology, chord voicings, arrangement phrasing, mix
   texture) + an Originality Twist — NEVER pasting artist names into neural synth
   prompts so outputs stay 100% original, legally clean, and human-sounding.
-- Defaults to studio-fidelity low-shimmer engines (`ace_step_15_xl_sft` 50-step CFG or
-  `humaneness_jukebox_12` MixGRPO) + `club_humanizer=True` + `club_humanize_stems=True`
-  + `dj_extended_mix=True` so masters sound club-played rather than AI-generated.
+- Defaults to studio-fidelity low-shimmer engines (`ace_music_v1_flash` for originals,
+  `ace_step_15_xl_sft` 50-step CFG or `humaneness_jukebox_12` MixGRPO for remixes) +
+  `club_humanizer=True` + `club_humanize_stems=True` + `dj_extended_mix=True` so masters
+  sound club-played rather than AI-generated.
 
 CLI:
     python -m packages.orchestrator.producer_director catalog

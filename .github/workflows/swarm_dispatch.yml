@@ -242,10 +242,10 @@ jobs:
       - name: Commit and push updated SUMMARY.md, JSON telemetry, and sound palettes to main
         if: always()
         run: |
-          if [ -n "$(git status --porcelain SUMMARY.md docs/latest_status.json docs/run_history.json docs/sound_palettes.json docs/taste_profile_learned.json)" ]; then
+          if [ -n "$(git status --porcelain SUMMARY.md docs/latest_status.json docs/run_history.json docs/sound_palettes.json docs/taste_profile_learned.json docs/crate_dna.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add SUMMARY.md docs/latest_status.json docs/run_history.json docs/sound_palettes.json docs/taste_profile_learned.json
+            git add SUMMARY.md docs/latest_status.json docs/run_history.json docs/sound_palettes.json docs/taste_profile_learned.json docs/crate_dna.json
             git commit -m "chore(summary): update SUMMARY.md, studio telemetry, and sound palettes [skip ci]"
             pushed=0
             for attempt in 1 2 3 4 5; do

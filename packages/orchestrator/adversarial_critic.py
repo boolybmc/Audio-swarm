@@ -206,6 +206,7 @@ class CLAP2Metrics:
     model_id: str = CLAP2_MODEL_ID
     source: str = "deterministic_spectral_fallback"
     tunejury_preference_score: float | None = None
+    fallback_reason: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -216,6 +217,8 @@ class CLAP2Metrics:
         }
         if self.tunejury_preference_score is not None:
             payload["tunejury_preference_score"] = round(float(self.tunejury_preference_score), 2)
+        if self.fallback_reason:
+            payload["fallback_reason"] = self.fallback_reason
         return payload
 
 
@@ -422,6 +425,19 @@ def _to_numpy_vector(raw: Any) -> np.ndarray:
     return vec / norm if norm > 1e-12 else vec
 
 
+def _move_to_device(obj: Any, device: str) -> Any:
+    """Safely move a tensor or mapping of tensors to `device` without breaking offline mocks."""
+    if not device or device == "cpu":
+        return obj
+    if isinstance(obj, Mapping):
+        return {k: _move_to_device(v, device) for k, v in obj.items()}
+    to_fn = getattr(obj, "to", None)
+    if callable(to_fn):
+        with contextlib.suppress(Exception):
+            return to_fn(device)
+    return obj
+
+
 def _encode_clap2_audio_embedding(
     audio_path: Path,
     *,
@@ -430,6 +446,8 @@ def _encode_clap2_audio_embedding(
     torch_mod: Any,
     tmp_dir: Path,
     max_segment_sec: float = CLAP2_MAX_SEGMENT_SEC,
+    device: str = "cpu",
+    max_segments: int = 3,
 ) -> np.ndarray | None:
     """Pool normalized `open_clip` CLAP2-L embeddings across <=30s segments of a track."""
     import soundfile as sf  # type: ignore[import-untyped]
@@ -438,8 +456,23 @@ def _encode_clap2_audio_embedding(
     segments = _split_audio_for_clap2(mono_32k, max_segment_sec=max_segment_sec)
     if not segments:
         return None
+    if max_segments > 0 and len(segments) > max_segments:
+        # Pick evenly spaced segments centered on the musical core/drops
+        if max_segments == 1:
+            segments = [segments[len(segments) // 2]]
+        else:
+            last_idx = len(segments) - 1
+            indices = sorted(
+                {round(i * last_idx / float(max_segments - 1)) for i in range(max_segments)}
+            )
+            segments = [segments[i] for i in indices[:max_segments]]
 
-    proc = preprocess() if callable(preprocess) else preprocess
+    proc = preprocess
+    if callable(preprocess):
+        try:
+            proc = preprocess()
+        except TypeError:
+            proc = preprocess
     seg_vecs: list[np.ndarray] = []
     no_grad_ctx = (
         torch_mod.no_grad()
@@ -459,6 +492,7 @@ def _encode_clap2_audio_embedding(
                 }
             else:
                 batched = feat
+            batched = _move_to_device(batched, device)
             emb = model.encode_audio(batched, normalize=True)
             vec = _to_numpy_vector(emb)
             if vec.size > 0 and float(np.linalg.norm(vec)) > 0.0:
@@ -479,6 +513,7 @@ def _score_clap2_open_clip(
     open_clip_module: Any = None,
     torch_module: Any = None,
     max_segment_sec: float = CLAP2_MAX_SEGMENT_SEC,
+    max_segments: int = 3,
     tunejury_out: dict[str, float | None] | None = None,
 ) -> tuple[float | None, float | None]:
     """Run real `laion/clap2-large-audioxl-s1B` inference via `open_clip_torch>=4.2.1`.
@@ -490,6 +525,13 @@ def _score_clap2_open_clip(
         open_clip_module if open_clip_module is not None else importlib.import_module("open_clip")
     )
     torch_mod = torch_module if torch_module is not None else importlib.import_module("torch")
+    cuda_mod = getattr(torch_mod, "cuda", None)
+    use_cuda = bool(
+        cuda_mod is not None
+        and callable(getattr(cuda_mod, "is_available", None))
+        and cuda_mod.is_available()
+    )
+    device = "cuda" if use_cuda else "cpu"
 
     hub_id = f"hf-hub:{CLAP2_HF_REPO_ID}"
     model_ref = hub_id
@@ -505,6 +547,9 @@ def _score_clap2_open_clip(
             model, preprocess = open_clip_mod.create_model_from_pretrained(hub_id)
         else:
             raise
+    if device != "cpu" and hasattr(model, "to") and callable(model.to):
+        with contextlib.suppress(Exception):
+            model = model.to(device)
     if hasattr(model, "eval"):
         model.eval()
 
@@ -517,6 +562,8 @@ def _score_clap2_open_clip(
             torch_mod=torch_mod,
             tmp_dir=tmp_dir,
             max_segment_sec=max_segment_sec,
+            device=device,
+            max_segments=max_segments,
         )
         if cand_vec is not None and cache_dir is not None and tunejury_out is not None:
             tj_ckpt = cache_dir / "clap2-l" / TUNEJURY_B1L_FILENAME
@@ -534,6 +581,8 @@ def _score_clap2_open_clip(
                 torch_mod=torch_mod,
                 tmp_dir=tmp_dir,
                 max_segment_sec=max_segment_sec,
+                device=device,
+                max_segments=max_segments,
             )
             if anchor_vec is not None and anchor_vec.shape == cand_vec.shape:
                 anchor_sim = round(max(0.0, min(1.0, float(np.dot(cand_vec, anchor_vec)))), 4)
@@ -548,7 +597,8 @@ def _score_clap2_open_clip(
                 else contextlib.nullcontext()
             )
             with no_grad_ctx:
-                text_emb = model.encode_text(tokenizer([normalized_prompt]), normalize=True)
+                tokens = _move_to_device(tokenizer([normalized_prompt]), device)
+                text_emb = model.encode_text(tokens, normalize=True)
             text_vec = _to_numpy_vector(text_emb)
             if text_vec.shape == cand_vec.shape:
                 text_sim = round(max(0.0, min(1.0, float(np.dot(cand_vec, text_vec)))), 4)
@@ -577,6 +627,7 @@ def compute_clap2_metrics(
         )
 
     # Optional real Apache-2.0 `laion/clap2-large-audioxl-s1B` via `open_clip_torch>=4.2.1`
+    open_clip_fallback_reason: str | None = None
     if cache_dir is not None and (cache_dir / "clap2-l").is_dir():
         try:
             tj_box: dict[str, float | None] = {}
@@ -595,8 +646,9 @@ def compute_clap2_metrics(
                     source="clap2_l_open_clip",
                     tunejury_preference_score=tj_box.get("score"),
                 )
-        except Exception:
-            pass
+            open_clip_fallback_reason = "open_clip_empty_metrics"
+        except Exception as exc:
+            open_clip_fallback_reason = f"{type(exc).__name__}: {str(exc)[:180]}"
 
     if explicit_anchor_sim is not None and anchor_audio_path is None:
         cand = _band_profile_for_clap2(candidate_audio_path)
@@ -609,6 +661,7 @@ def compute_clap2_metrics(
             text_sim=t_sim,
             model_id=CLAP2_MODEL_ID,
             source="clap2_l_upstream_fused",
+            fallback_reason=open_clip_fallback_reason,
         )
 
     cand = _band_profile_for_clap2(candidate_audio_path)
@@ -628,6 +681,7 @@ def compute_clap2_metrics(
         text_sim=text_sim,
         model_id=CLAP2_MODEL_ID,
         source="deterministic_spectral_fallback",
+        fallback_reason=open_clip_fallback_reason,
     )
 
 

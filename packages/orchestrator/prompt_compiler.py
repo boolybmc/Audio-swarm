@@ -128,6 +128,7 @@ def compile_taste_scaps_prompt(
     cluster_blueprint: str = "",
     learned_profile: LearnedProducerProfile | None = None,
     base_profile: ProducerTasteProfile | None = None,
+    crate_dna: Mapping[str, Any] | None = None,
     auto_apply_taste: bool = True,
     explicit_remix_strength: float | None = None,
     explicit_pre_clean_vocals: bool | None = None,
@@ -144,9 +145,19 @@ def compile_taste_scaps_prompt(
     confidence_stage = (
         learned_profile.confidence_stage if learned_profile is not None else "cold_start"
     )
+    crate_genre_map: Mapping[str, Any] | None = None
+    if isinstance(crate_dna, Mapping):
+        if isinstance(crate_dna.get("genres"), Mapping):
+            raw_g = crate_dna["genres"].get(genre_key)
+            if isinstance(raw_g, Mapping):
+                crate_genre_map = raw_g
+        elif crate_dna.get("target_bpm") or crate_dna.get("target_swing_pct"):
+            crate_genre_map = crate_dna
 
-    # 1. Resolve BPM / Key / Swing: Cluster DNA -> Source DSP -> Learned Genre -> YAML sweet spot
+    # 1. Resolve BPM / Key / Swing: Cluster DNA -> Source DSP -> Learned Genre -> Crate DNA -> YAML
     resolved_bpm = float(bpm_win.sweet_spot_bpm)
+    if crate_genre_map is not None and crate_genre_map.get("target_bpm"):
+        resolved_bpm = float(crate_genre_map["target_bpm"])
     if genre_priors is not None and genre_priors.target_bpm is not None:
         resolved_bpm = float(genre_priors.target_bpm)
     if source_dsp is not None and float(source_dsp.bpm) > 0.0:
@@ -171,6 +182,8 @@ def compile_taste_scaps_prompt(
         ).strip() or camelot_to_musical_key(resolved_camelot)
 
     resolved_swing = float(bpm_win.target_swing_pct)
+    if crate_genre_map is not None and crate_genre_map.get("target_swing_pct"):
+        resolved_swing = float(crate_genre_map["target_swing_pct"])
     if genre_priors is not None and genre_priors.target_swing_pct is not None:
         resolved_swing = float(genre_priors.target_swing_pct)
     if source_dsp is not None:
