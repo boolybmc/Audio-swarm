@@ -8,8 +8,11 @@ import json
 import re
 import shutil
 import subprocess
+import sys
+import types
 import xml.etree.ElementTree as ET
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -42,7 +45,11 @@ from packages.orchestrator.runner import (
 from packages.orchestrator.songwriter_planner import plan_song_blueprint
 from packages.orchestrator.taste_learner import GenreLearnedPriors, LearnedProducerProfile
 from packages.workers import clap2_scorer
-from packages.workers.modal_worker import _resolve_b2_config_for_worker
+from packages.workers.modal_worker import (
+    _resolve_b2_config_for_worker,
+    _run_acestep_v15_handler,
+    _slice_cover_source_window,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -944,3 +951,166 @@ def test_wave4c_readiness_and_egress_guard_prefer_modal_volume_over_b2_and_keep_
     studio_html = (REPO_ROOT / "docs" / "index.html").read_text(encoding="utf-8")
     assert 'prov === "modal_volume"' in studio_html
     assert "Modal Volume v2 ($0 egress · zero daily cap)" in studio_html
+
+
+def test_wave4d_slice_cover_source_window_selects_peak_energy_core_and_skips_short_tracks(
+    tmp_path: Path,
+) -> None:
+    """Confirm long cover sources slice to peak-energy core while short tracks stay untouched."""
+    sr = 16000
+    t = np.linspace(0.0, 12.0, sr * 12, endpoint=False)
+    env = np.full_like(t, 0.04)
+    env[(t >= 4.0) & (t < 9.0)] = 0.55
+    mono = env * (0.65 * np.sin(2.0 * np.pi * 65.0 * t) + 0.35 * np.sin(2.0 * np.pi * 440.0 * t))
+    stereo = np.column_stack([mono, mono]).astype(np.float32)
+
+    long_wav = tmp_path / "long_extended_mix.wav"
+    sf.write(str(long_wav), stereo, sr, subtype="PCM_24", format="WAV")
+
+    dest_wav = tmp_path / "cover_window.wav"
+    out_path, out_dur, start_sec = _slice_cover_source_window(long_wav, dest_wav, 5.0)
+    assert out_path == dest_wav
+    assert dest_wav.is_file()
+    assert 4.9 <= out_dur <= 5.1
+    assert 2.0 <= start_sec <= 5.5
+
+    sliced, sliced_sr = sf.read(str(dest_wav), dtype="float32", always_2d=True)
+    assert sliced_sr == sr
+    assert float(np.max(np.abs(sliced[:10]))) < 0.05
+    assert float(np.max(np.abs(sliced[-10:]))) < 0.05
+    assert float(np.sqrt(np.mean(sliced * sliced))) > 0.20
+
+    short_wav = tmp_path / "short_radio_edit.wav"
+    sf.write(str(short_wav), stereo[: sr * 4], sr, subtype="PCM_24", format="WAV")
+    untouched, short_dur, short_start = _slice_cover_source_window(
+        short_wav, tmp_path / "unused.wav", 5.0
+    )
+    assert untouched == short_wav
+    assert 3.9 <= short_dur <= 4.1
+    assert short_start == 0.0
+
+
+def test_wave4d_acestep_xl_sft_runs_sequential_batch1_and_slices_long_cover_source(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Confirm XL SFT cover slices long sources and executes sequential batch_size=1 Best-of-2."""
+    sr = 16000
+    t = np.linspace(0.0, 12.0, sr * 12, endpoint=False)
+    env = np.where((t >= 4.0) & (t < 9.0), 0.45, 0.05)
+    tone = env * (0.6 * np.sin(2.0 * np.pi * 60.0 * t) + 0.4 * np.sin(2.0 * np.pi * 330.0 * t))
+    long_source = tmp_path / "extended_source.wav"
+    sf.write(str(long_source), np.column_stack([tone, tone]).astype(np.float32), sr)
+
+    observed_calls: list[dict[str, Any]] = []
+
+    class _FakeHandler:
+        def initialize_service(self, **_kwargs: Any) -> tuple[str, bool]:
+            return ("initialized", True)
+
+    @dataclass
+    class _FakeGenParams:
+        task_type: str = "cover"
+        caption: str = ""
+        lyrics: str = ""
+        duration: float = 10.0
+        inference_steps: int = 8
+        guidance_scale: float = 6.0
+        src_audio: str | None = None
+        audio_cover_strength: float = 0.5
+        bpm: int | None = None
+        keyscale: str = ""
+        timesignature: str = ""
+        infer_method: str = "ode"
+        thinking: bool = False
+        use_cot_caption: bool = False
+        use_cot_metas: bool = False
+        use_cot_language: bool = False
+        repainting_start: float = 0.0
+        repainting_end: float = -1.0
+
+    @dataclass
+    class _FakeGenConfig:
+        batch_size: int = 1
+        use_random_seed: bool = True
+        audio_format: str = "wav"
+
+    def _fake_generate_music(
+        _handler: Any,
+        _llm: Any,
+        params: Any,
+        config: Any,
+        save_dir: str | None = None,
+    ) -> Any:
+        idx = len(observed_calls)
+        src_dur = float(sf.info(str(params.src_audio)).duration) if params.src_audio else 0.0
+        observed_calls.append(
+            {
+                "src_audio": params.src_audio,
+                "src_dur": src_dur,
+                "batch_size": config.batch_size,
+            }
+        )
+        out_dir = Path(save_dir or tmp_path)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        cand_wav = out_dir / f"cand_{idx}.wav"
+        _write_tone_wav(cand_wav, sr=48000, duration_sec=4.0, amp=0.28 + 0.04 * idx)
+        return SimpleNamespace(success=True, error=None, audios=[{"path": str(cand_wav)}])
+
+    fake_pkg = types.ModuleType("acestep")
+    fake_handler_mod = types.ModuleType("acestep.handler")
+    fake_handler_mod.AceStepHandler = _FakeHandler  # type: ignore[attr-defined]
+    fake_inf_mod = types.ModuleType("acestep.inference")
+    fake_inf_mod.GenerationParams = _FakeGenParams  # type: ignore[attr-defined]
+    fake_inf_mod.GenerationConfig = _FakeGenConfig  # type: ignore[attr-defined]
+    fake_inf_mod.generate_music = _fake_generate_music  # type: ignore[attr-defined]
+
+    monkeypatch.setitem(sys.modules, "acestep", fake_pkg)
+    monkeypatch.setitem(sys.modules, "acestep.handler", fake_handler_mod)
+    monkeypatch.setitem(sys.modules, "acestep.inference", fake_inf_mod)
+
+    cache_dir = tmp_path / "cache"
+    model_dir = cache_dir / "acestep-v15-xl-sft"
+    core_dir = cache_dir / "acestep-v15-core"
+    for d in (model_dir, core_dir / "vae", core_dir / "Qwen3-Embedding-0.6B"):
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "config.json").write_text("{}", encoding="utf-8")
+
+    out_wav = tmp_path / "xl_sft_winner.wav"
+    ranking_out: dict[str, Any] = {}
+    res = _run_acestep_v15_handler(
+        model_dir=model_dir,
+        cache_dir=cache_dir,
+        source_wav_path=long_source,
+        output_wav_path=out_wav,
+        prompt="Underground UK garage club remix, warm rolling sub bass, crisp 2-step drums",
+        duration_sec=5.0,
+        checkpoint_id="ACE-Music/acestep-v15-xl-sft",
+        routed_flash_to_xl_turbo=False,
+        has_source_audio=True,
+        retake_at_sec=None,
+        remix_strength=0.68,
+        lora_path=None,
+        lora_scale=0.75,
+        conditioning={
+            "target_genre": "uk_garage",
+            "bpm": 144.0,
+            "key_musical": "G minor",
+            "num_candidates": 2,
+            "inference_steps": 32,
+        },
+        ranking_out=ranking_out,
+        effective_engine="ace_step_15_xl_sft",
+    )
+    assert res is not None
+    ran_ok, fb_reason, _mode, _ckpt = res
+    assert ran_ok is True
+    assert fb_reason is None
+    assert out_wav.is_file()
+    assert len(observed_calls) == 2
+    assert all(call["batch_size"] == 1 for call in observed_calls)
+    assert all(
+        str(call["src_audio"]).endswith("cover_source_window.wav") for call in observed_calls
+    )
+    assert all(4.9 <= call["src_dur"] <= 5.1 for call in observed_calls)
+    assert ranking_out["num_candidates"] == 2

@@ -1000,3 +1000,20 @@
   - `npm --prefix apps/live-studio run typecheck && test`: `14 passed (14)`
   - `git diff main -- packages/contracts/`: empty (`0` changes); Modal cached Docker base layers untouched.
 - **Next Queued Action:** Merge Wave 4c PR #54 into `main`, confirm fast Modal & Cloudflare Pages auto-deploys, execute LIVE Wave 4c Remix on `Diffrent - A Little Closer (Extended).mp3` over `modal_volume` staging verifying live GPU `clap2_l_open_clip` + `clap2_tunejury_score` + Vocal Acapella MP3 + 4-Stem FLAC Pack, listen directly via `view_file`, and run Desktop/Mobile browser audit.
+
+## 2026-12-29T22:19:00Z — Wave 4d: Peak-Energy Cover Source Window Trim & 24 GB L4 Sequential VRAM Guard (`feat/wave4d-remix-window-and-l4-vram-guard`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave4d-remix-window-and-l4-vram-guard` (from `main`)
+- **Fixes Shipped:**
+  1. **Peak-Energy Cover Source Window Trim (`packages/workers/modal_worker.py`):** Added `_slice_cover_source_window()` before ACE-Step 1.5 `cover` synthesis so 5+ minute DJ Extended Mixes (e.g. 319s) automatically trim to their highest-energy `duration_sec` core window (skipping sparse 16-bar beat-match intros, cosine fade-in/out boundaries, leaving short tracks and `repaint` untouched) so diffusion latents never balloon beyond L4 24 GB VRAM.
+  2. **24 GB L4 Sequential `batch_size=1` Best-of-N Guard (`packages/workers/modal_worker.py`):** Updated `_execute_and_select()` to execute `num_candidates > 1` sequentially with `batch_size=1` and `torch.cuda.empty_cache()` between candidates for `duration_sec >= 90s` or `xl-sft` models (cutting peak activation VRAM in half while keeping Best-of-2 / Best-of-3 Taste Reranking intact), plus automatic OOM fallback to sequential `batch_size=1` on any batched VRAM error.
+- **Files Modified:** `packages/workers/modal_worker.py`, `tests/unit/test_wave4_clap2_remix_and_dj_pack.py`, `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `110 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 66 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `282 passed` (0 skipped)
+  - `npm --prefix workers/radar_edge run typecheck && test`: `22 passed (22)`
+  - `npm --prefix apps/live-studio run typecheck && test`: `14 passed (14)`
+  - `git diff main -- packages/contracts/`: empty (`0` changes); Modal cached Docker base layers untouched.
+- **Next Queued Action:** Merge Wave 4d PR #55 into `main`, verify fast `Deploy Modal GPU Worker`, run LIVE Wave 4d Remix on `Diffrent - A Little Closer (Extended).mp3`, verify live GPU `clap2_l_open_clip` + `clap2_tunejury_score` + Vocal Acapella MP3 + 4-Stem FLAC Pack, listen directly via `view_file`, and run Desktop/Mobile browser audit.
