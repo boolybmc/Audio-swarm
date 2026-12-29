@@ -861,3 +861,19 @@
   - `npm --prefix apps/live-studio run typecheck && test`: `14 passed (14)`
   - `docs/index.html` JS syntax: `2 script block(s) OK`; `git diff main -- packages/contracts/`: empty.
 - **Next Queued Action:** Merge PR into `main`, verify `Deploy Modal GPU Worker` (`v0.4.3`), run `Warmup Modal Model Weights` (`target=scragvae`), execute LIVE `Audio Swarm Dispatch` UKG Create Original on `ace_music_v1_flash`, download `.mp3`, and perform direct listening & DSP verification.
+
+## 2026-12-29T18:13:00Z — ACE-Music Flash `nanovllm` + `lm-int8` L4 Speed & Wall-Clock Guard Fix (`fix/acemusic-flash-nanovllm-l4-speed`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `fix/acemusic-flash-nanovllm-l4-speed` (from `main` `bd4859d`)
+- **Root Cause & Fix:**
+  - Live `Audio Swarm Dispatch` run `52579474458` (`engine=ace_music_v1_flash`, `studio`, `num_candidates=2`, `120s`) hit Modal's `480s` remote call timeout because `_run_acemusic_flash_cli` hardcoded `--lm-backend transformers` (eager unbatched Python token-by-token baseline) instead of Flash `v0.4.3`'s CUDA-graph captured `nanovllm` runtime.
+  - Updated `_run_acemusic_flash_cli` in `packages/workers/modal_worker.py` (ZERO cached Docker `.pip_install` or container guardrail changes) to launch `--lm-backend nanovllm` with `--target <model_dir>/lm-int8` when `lm-int8/config.json` is cached (else `--bits 8`), set `ACEMUSIC_AUTO_CONFIG=0`, add automatic fallback to `--lm-backend transformers --staged` if `nanovllm` startup fails, emit per-stage elapsed seconds via `_log_progress`, and enforce a Best-of-N wall-clock budget guard (`260.0s` default, `flash_max_wall_sec` override) so multi-seed runs return the best valid take cleanly well inside Modal's `480s` timeout.
+- **Files Modified:** `packages/workers/modal_worker.py`, `tests/unit/test_gpu_workers.py`, `tests/unit/test_frontier_songwriter_flash_lyria.py`, `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `104 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 64 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `251 passed`
+  - `git diff main -- packages/contracts/`: empty (`0` changes).
+- **Next Queued Action:** Merge PR into `main`, verify `Deploy Modal GPU Worker` succeeds, execute LIVE `Audio Swarm Dispatch` UKG Create Original on `ace_music_v1_flash`, download Drive `.mp3`, and perform DSP + direct audio listening verification.
+

@@ -280,6 +280,123 @@ def test_acemusic_flash_cli_lyrics_plan_best_of_n_integrity_retry_and_license_ga
     assert "--hissyfilter" in nc_run_cmd
 
 
+def test_acemusic_flash_cli_nanovllm_int8_target_fallback_and_wall_budget(
+    tmp_path: Path,
+) -> None:
+    model_dir = tmp_path / "ace-music-v1-flash"
+    lm_int8_dir = model_dir / "lm-int8"
+    lm_int8_dir.mkdir(parents=True)
+    (model_dir / "config.json").write_text("{}", encoding="utf-8")
+    (lm_int8_dir / "config.json").write_text("{}", encoding="utf-8")
+    src_wav = tmp_path / "missing.wav"
+
+    # 1. Cached lm-int8/config.json -> nanovllm + --target <lm-int8> and NO --bits flag
+    seen_int8: list[list[str]] = []
+    seen_envs: list[dict[str, str]] = []
+
+    def _runner_int8(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen_int8.append(list(cmd))
+        if isinstance(kwargs.get("env"), dict):
+            seen_envs.append(dict(kwargs["env"]))
+        if len(cmd) > 1 and cmd[1] == "run":
+            out_path = Path(cmd[cmd.index("-o") + 1])
+            _write_clean_club_wav(out_path, duration_sec=3.0)
+        return subprocess.CompletedProcess(cmd, 0, stdout='{"ok": true}', stderr="")
+
+    out_int8 = tmp_path / "out_int8" / "flash.wav"
+    out_int8.parent.mkdir(parents=True)
+    ok_1, reason_1, mode_1, _ = modal_worker_mod._run_acemusic_flash_cli(
+        acemusic_bin="/usr/local/bin/acemusic",
+        model_dir=model_dir,
+        source_wav_path=src_wav,
+        output_wav_path=out_int8,
+        prompt="Dark UK garage 132 BPM",
+        duration_sec=90.0,
+        checkpoint_id=modal_worker_mod.MODAL_ACE_MUSIC_FLASH_REPO,
+        conditioning={"bpm": 132},
+        run_cmd=_runner_int8,
+    )
+    assert ok_1 is True
+    assert reason_1 is None
+    assert mode_1 == "ace_music_v1_flash_gpu"
+    start_cmd_1 = seen_int8[0]
+    assert start_cmd_1[1:3] == ["service", "start"]
+    assert "--lm-backend" in start_cmd_1
+    assert start_cmd_1[start_cmd_1.index("--lm-backend") + 1] == "nanovllm"
+    assert "--target" in start_cmd_1
+    assert start_cmd_1[start_cmd_1.index("--target") + 1] == str(lm_int8_dir)
+    assert "--bits" not in start_cmd_1
+    assert seen_envs and seen_envs[0].get("ACEMUSIC_AUTO_CONFIG") == "0"
+
+    # 2. Primary nanovllm start exits 1 -> stops and falls back to transformers --staged
+    seen_fb: list[list[str]] = []
+
+    def _runner_fallback(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        _ = kwargs
+        seen_fb.append(list(cmd))
+        if cmd[1:3] == ["service", "start"] and "nanovllm" in cmd:
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="nanovllm init failed")
+        if len(cmd) > 1 and cmd[1] == "run":
+            out_path = Path(cmd[cmd.index("-o") + 1])
+            _write_clean_club_wav(out_path, duration_sec=3.0)
+        return subprocess.CompletedProcess(cmd, 0, stdout='{"ok": true}', stderr="")
+
+    out_fb = tmp_path / "out_fb" / "flash_fb.wav"
+    out_fb.parent.mkdir(parents=True)
+    ok_2, reason_2, mode_2, _ = modal_worker_mod._run_acemusic_flash_cli(
+        acemusic_bin="/usr/local/bin/acemusic",
+        model_dir=model_dir,
+        source_wav_path=src_wav,
+        output_wav_path=out_fb,
+        prompt="Dark UK garage 132 BPM",
+        duration_sec=90.0,
+        checkpoint_id=modal_worker_mod.MODAL_ACE_MUSIC_FLASH_REPO,
+        conditioning={"bpm": 132},
+        run_cmd=_runner_fallback,
+    )
+    assert ok_2 is True
+    assert reason_2 is None
+    assert mode_2 == "ace_music_v1_flash_gpu"
+    start_cmds_2 = [c for c in seen_fb if c[1:3] == ["service", "start"]]
+    assert len(start_cmds_2) == 2
+    assert "nanovllm" in start_cmds_2[0]
+    assert "transformers" in start_cmds_2[1]
+    assert "--staged" in start_cmds_2[1]
+
+    # 3. Wall-clock guard: num_candidates=3 with flash_max_wall_sec=0.0 stops after 1 valid take
+    seen_wall: list[list[str]] = []
+
+    def _runner_wall(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        _ = kwargs
+        seen_wall.append(list(cmd))
+        if len(cmd) > 1 and cmd[1] == "run":
+            out_path = Path(cmd[cmd.index("-o") + 1])
+            _write_clean_club_wav(out_path, duration_sec=3.0)
+        return subprocess.CompletedProcess(cmd, 0, stdout='{"ok": true}', stderr="")
+
+    out_wall = tmp_path / "out_wall" / "flash_wall.wav"
+    out_wall.parent.mkdir(parents=True)
+    rank_wall: dict[str, Any] = {}
+    ok_3, reason_3, mode_3, _ = modal_worker_mod._run_acemusic_flash_cli(
+        acemusic_bin="/usr/local/bin/acemusic",
+        model_dir=model_dir,
+        source_wav_path=src_wav,
+        output_wav_path=out_wall,
+        prompt="Dark UK garage 132 BPM",
+        duration_sec=90.0,
+        checkpoint_id=modal_worker_mod.MODAL_ACE_MUSIC_FLASH_REPO,
+        conditioning={"bpm": 132, "num_candidates": 3, "flash_max_wall_sec": 0.0},
+        ranking_out=rank_wall,
+        run_cmd=_runner_wall,
+    )
+    assert ok_3 is True
+    assert reason_3 is None
+    assert mode_3 == "ace_music_v1_flash_gpu"
+    wall_runs = [c for c in seen_wall if len(c) > 1 and c[1] == "run"]
+    assert len(wall_runs) == 1
+    assert rank_wall.get("num_candidates") == 1
+
+
 def test_scragvae_warmup_inventory_and_handler_symlink_activation(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
