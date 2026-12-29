@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import inspect
 import json
 import os
@@ -202,6 +203,56 @@ DEFAULT_RUN_HISTORY_PATH = Path("docs/run_history.json")
 MAX_RUN_HISTORY_ENTRIES = 15
 _DSP_MASTER_ONLY_TARGET_LUFS = -8.9
 _DSP_MASTER_ONLY_CEILING_DBTP = -1.0
+_ZERO_INPUT_CREATE_ENGINES: frozenset[str] = frozenset(
+    {
+        "ace_music_v1_flash",
+        "ace_step_15_xl",
+        "humaneness_jukebox_12",
+        "symbolic_music_skill",
+    }
+)
+_ZERO_INPUT_GENRE_DEFAULTS: dict[str, tuple[float, float]] = {
+    "uk_garage": (132.0, 58.0),
+    "speed_garage": (136.0, 56.0),
+    "bassline": (138.0, 54.0),
+    "tech_house": (128.0, 52.0),
+}
+
+
+def _is_zero_input_create_request(
+    *,
+    engine: str,
+    filename: str,
+    main_drive_file_id: str,
+    studio_mode: str,
+) -> bool:
+    """Return True when the job should generate an original track without any Drive /Input file."""
+    if engine not in _ZERO_INPUT_CREATE_ENGINES:
+        return False
+    if main_drive_file_id.strip():
+        return False
+    cleaned_mode = (studio_mode or "").strip().lower()
+    cleaned_name = (filename or "").strip()
+    return cleaned_mode == "create" or not cleaned_name
+
+
+def _build_zero_input_dsp_report(genre: TargetGenre) -> DSPAnalysisReport:
+    """Create a genre-calibrated baseline DSP report for pure text-to-music Create Original."""
+    bpm, swing = _ZERO_INPUT_GENRE_DEFAULTS.get(genre, (132.0, 56.0))
+    beat_interval = 60.0 / bpm
+    return DSPAnalysisReport(
+        bpm=bpm,
+        bpm_confidence=0.98,
+        downbeat_sec=0.0,
+        beat_grid_sec=[round(i * beat_interval, 4) for i in range(16)],
+        key_camelot="8A",
+        key_musical="A minor",
+        swing_ratio_pct=swing,
+        integrated_lufs=-9.0,
+        true_peak_dbtp=-1.0,
+        crest_factor_db=8.0,
+        sub_mono_correlation_120hz=0.99,
+    )
 
 
 def _parse_optional_nonneg_sec(raw: float | int | str | None, *, field_name: str) -> float | None:
@@ -2072,6 +2123,7 @@ def run_cli_orchestration(
     lavasr_vocal_restore: bool = False,
     universr_pre_restore: bool = False,
     export_dettato_midi: bool = False,
+    studio_mode: str = "",
     allow_noncommercial_private_prep: bool = False,
     lyrics: str = "",
     taste_memory_path: Path | None = None,
@@ -2306,12 +2358,13 @@ def run_cli_orchestration(
             )
             offline_saved_palette = saved_pal.to_dict()
 
+        offline_filename = filename.strip() or f"original_{genre}.wav"
         manifest = TrackManifest(
             track_id=track_id,
-            source_drive_file_id=cleaned_main_drive_id or f"dispatch:{filename}",
+            source_drive_file_id=cleaned_main_drive_id or f"dispatch:{offline_filename}",
             source_sha256="0" * 64,
-            original_filename=filename,
-            staging_b2_key=f"staging/{track_id}/{filename}",
+            original_filename=offline_filename,
+            staging_b2_key=f"staging/{track_id}/{offline_filename}",
             duration_sec=180.0,
             rights_attestation_confirmed=rights_confirmed,
             is_private_unreleased=private_unreleased,
@@ -2392,13 +2445,14 @@ def run_cli_orchestration(
 
     try:
         # 1. Enforce rights attestation gate before any Drive download or B2 upload
+        rights_filename = filename.strip() or f"original_{genre}.wav"
         enforce_rights_attestation(
             {
                 "track_id": str(track_id),
                 "source_drive_file_id": "pending-lookup",
                 "source_sha256": "0" * 64,
-                "original_filename": filename,
-                "staging_b2_key": f"staging/{track_id}/{filename}",
+                "original_filename": rights_filename,
+                "staging_b2_key": f"staging/{track_id}/{rights_filename}",
                 "duration_sec": 1.0,
                 "rights_attestation_confirmed": rights_confirmed,
                 "is_private_unreleased": private_unreleased,
@@ -2477,70 +2531,104 @@ def run_cli_orchestration(
             )
             priority_recipes.append(extracted_recipe)
 
-        # 4. Find track by main_drive_file_id when provided, else Google Drive Audio-swarm/Input
-        if cleaned_main_drive_id:
+        # 4. Resolve input track OR enter Zero-Input Create Original (text-to-music) mode
+        zero_input_create = _is_zero_input_create_request(
+            engine=engine,
+            filename=filename,
+            main_drive_file_id=cleaned_main_drive_id,
+            studio_mode=studio_mode,
+        )
+        if zero_input_create:
+            drive_file_id = "create-from-scratch"
+            matched_name = filename.strip() or f"original_{genre}.wav"
+            staging_b2_key = ""
+        elif cleaned_main_drive_id:
             drive_file_id = cleaned_main_drive_id
             matched_name = filename.strip() or f"{cleaned_main_drive_id}.wav"
             with contextlib.suppress(Exception):
                 meta_entry = resolved_drive.get_file_metadata(cleaned_main_drive_id)
                 if meta_entry.name.strip():
                     matched_name = meta_entry.name
+            staging_b2_key = f"staging/{track_id}/{matched_name}"
         else:
             entries = gdrive_server.list_input_tracks()
-            matched = _find_input_track_entry(entries, filename)
-            drive_file_id = str(matched["file_id"])
-            matched_name = str(matched["name"])
-        staging_b2_key = f"staging/{track_id}/{matched_name}"
+            try:
+                matched = _find_input_track_entry(entries, filename)
+                drive_file_id = str(matched["file_id"])
+                matched_name = str(matched["name"])
+                staging_b2_key = f"staging/{track_id}/{matched_name}"
+            except FileNotFoundError:
+                is_legacy_placeholder = (
+                    engine in _ZERO_INPUT_CREATE_ENGINES
+                    and filename.strip().lower() == f"original_{genre}.wav"
+                )
+                if not is_legacy_placeholder:
+                    raise
+                zero_input_create = True
+                drive_file_id = "create-from-scratch"
+                matched_name = filename.strip() or f"original_{genre}.wav"
+                staging_b2_key = ""
 
         with ScratchWorkspace(job_id, base_dir=scratch_base_dir) as ws:
-            # 5. Download from Drive /Input and stage raw source to Backblaze B2
-            local_raw = ws.path("input", matched_name)
-            downloaded_path, sha256_hex = resolved_drive.download_track(
-                drive_file_id,
-                local_raw,
-                rights_attestation_confirmed=rights_confirmed,
-            )
-            if downloaded_path.is_file():
-                b2_staged_bytes += int(downloaded_path.stat().st_size)
-            resolved_b2.upload_file(
-                downloaded_path,
-                staging_b2_key,
-                metadata={
-                    "track_id": str(track_id),
-                    "source_sha256": sha256_hex,
-                },
-            )
+            if zero_input_create:
+                # Zero-input Create Original: skip Drive /Input download & B2 source staging
+                wav_path = ws.path("input", "no_source_audio.wav")
+                sample_rate = 48000
+                duration_sec = 32.0 if engine == "symbolic_music_skill" else 45.0
+                sha256_hex = hashlib.sha256(
+                    f"create:{genre}:{creative_prompt}:{job_id}".encode()
+                ).hexdigest()
+            else:
+                # 5. Download from Drive /Input and stage raw source to Backblaze B2
+                local_raw = ws.path("input", matched_name)
+                downloaded_path, sha256_hex = resolved_drive.download_track(
+                    drive_file_id,
+                    local_raw,
+                    rights_attestation_confirmed=rights_confirmed,
+                )
+                if downloaded_path.is_file():
+                    b2_staged_bytes += int(downloaded_path.stat().st_size)
+                resolved_b2.upload_file(
+                    downloaded_path,
+                    staging_b2_key,
+                    metadata={
+                        "track_id": str(track_id),
+                        "source_sha256": sha256_hex,
+                    },
+                )
 
-            # 6. Decode .mp3/.wav/.aiff cleanly to 48 kHz stereo PCM WAV via ffmpeg
-            wav_path, sample_rate, duration_sec = _decode_to_48k_stereo_wav(
-                downloaded_path,
-                ws.path("input", f"{Path(matched_name).stem}_48k.wav"),
-            )
+                # 6. Decode .mp3/.wav/.aiff cleanly to 48 kHz stereo PCM WAV via ffmpeg
+                wav_path, sample_rate, duration_sec = _decode_to_48k_stereo_wav(
+                    downloaded_path,
+                    ws.path("input", f"{Path(matched_name).stem}_48k.wav"),
+                )
 
-            # 6a. Optional UniverSR 48 kHz full-mix super-resolution pre-restore (CC-BY 4.0)
-            if universr_pre_restore:
-                restored_wav = ws.path("input", f"{Path(matched_name).stem}_universr_48k.wav")
-                uni_res = restore_full_mix_universr(wav_path, restored_wav)
-                if uni_res.applied and restored_wav.is_file():
-                    wav_path = restored_wav
-                    sample_rate = uni_res.output_sample_rate
-                    restored_b2_key = f"staging/{track_id}/{Path(matched_name).stem}_universr.wav"
-                    resolved_b2.upload_file(
-                        restored_wav,
-                        restored_b2_key,
-                        content_type="audio/wav",
-                        metadata={"track_id": str(track_id), "universr_mode": uni_res.mode},
-                    )
-                    b2_staged_bytes += int(restored_wav.stat().st_size)
-                    staging_b2_key = restored_b2_key
-                universr_telemetry_for_summary = uni_res.to_dict()
+                # 6a. Optional UniverSR 48 kHz full-mix super-resolution pre-restore (CC-BY 4.0)
+                if universr_pre_restore:
+                    restored_wav = ws.path("input", f"{Path(matched_name).stem}_universr_48k.wav")
+                    uni_res = restore_full_mix_universr(wav_path, restored_wav)
+                    if uni_res.applied and restored_wav.is_file():
+                        wav_path = restored_wav
+                        sample_rate = uni_res.output_sample_rate
+                        restored_b2_key = (
+                            f"staging/{track_id}/{Path(matched_name).stem}_universr.wav"
+                        )
+                        resolved_b2.upload_file(
+                            restored_wav,
+                            restored_b2_key,
+                            content_type="audio/wav",
+                            metadata={"track_id": str(track_id), "universr_mode": uni_res.mode},
+                        )
+                        b2_staged_bytes += int(restored_wav.stat().st_size)
+                        staging_b2_key = restored_b2_key
+                    universr_telemetry_for_summary = uni_res.to_dict()
 
             manifest = TrackManifest(
                 track_id=track_id,
                 source_drive_file_id=drive_file_id,
                 source_sha256=sha256_hex,
                 original_filename=matched_name,
-                staging_b2_key=staging_b2_key,
+                staging_b2_key=staging_b2_key or f"create/{track_id}/{matched_name}",
                 sample_rate=sample_rate,
                 duration_sec=duration_sec,
                 rights_attestation_confirmed=rights_confirmed,
@@ -2556,7 +2644,7 @@ def run_cli_orchestration(
                     lease_acquired = False
                 return run_orchestrated_job(
                     manifest=manifest,
-                    source_audio_path=wav_path,
+                    source_audio_path=wav_path if wav_path.is_file() else None,
                     workload=workload,
                     swarm_deps=swarm_deps,
                     hive_mind_store=resolved_store,
@@ -2578,7 +2666,11 @@ def run_cli_orchestration(
             ticket = resolved_store.upsert_job_ticket(
                 ticket.model_copy(update={"status": "analyzing"})
             )
-            source_dsp_report = analyze_track(wav_path)
+            source_dsp_report = (
+                _build_zero_input_dsp_report(genre)
+                if zero_input_create
+                else analyze_track(wav_path)
+            )
             dsp_report_for_summary = source_dsp_report
             selected_recipe = _select_live_genre_recipe(
                 genre,
@@ -2708,6 +2800,7 @@ def run_cli_orchestration(
             # Optional `--pre-clean-vocals` pass before remix/MRT3 engines
             if (
                 effective_pre_clean_vocals
+                and not zero_input_create
                 and engine
                 in (
                     "ace_music_v1_flash",
@@ -3101,6 +3194,7 @@ def run_cli_orchestration(
                         "instrumental": compiled_scaps.is_instrumental,
                         "negative_prompt": compiled_scaps.negative_prompt,
                         "guidance_method": compiled_scaps.guidance_method,
+                        "create_from_scratch": bool(zero_input_create),
                         "taste_profile": learned_profile.to_dict(),
                     }
                     abc_remix_result: ABCRemixResult | None = None
@@ -3306,6 +3400,22 @@ def run_cli_orchestration(
                             raise
 
             # 8. Optional StemFX Transfer -> Matchering 2.0 -> Club Mid/Side Mastering
+            if zero_input_create and not master_input_wav.is_file():
+                sym_fallback = render_symbolic_club_arrangement(
+                    ws.root / "symbolic_fallback",
+                    genre=genre,
+                    creative_prompt=effective_creative_prompt,
+                    target_bpm=source_dsp_report.bpm,
+                    target_key_camelot=source_dsp_report.key_camelot,
+                    target_swing_ratio=source_dsp_report.swing_ratio_pct,
+                    export_stems_and_midi=True,
+                    duration_sec=min(duration_sec, 32.0),
+                )
+                master_input_wav = sym_fallback.mix_wav_path
+                if symbolic_midi_path is None:
+                    symbolic_midi_path = sym_fallback.midi_path
+                synth_artifacts["zero_input_fallback_mode"] = "symbolic_music_skill_cpu"
+
             ticket = resolved_store.upsert_job_ticket(
                 ticket.model_copy(update={"status": "mastering"})
             )
@@ -3427,6 +3537,7 @@ def run_cli_orchestration(
             )
             genre_label = genre.replace("_", " ")
             critic_prompt = f"{genre_label} club master target {selected_recipe.target_lufs} LUFS"
+            critic_anchor_path = wav_path if wav_path.is_file() else None
             try:
                 verdict = critic.evaluate(
                     master_result.output_path,
@@ -3434,7 +3545,7 @@ def run_cli_orchestration(
                     manifest,
                     target_bpm=source_dsp_report.bpm,
                     text_prompt=critic_prompt,
-                    anchor_audio_path=wav_path,
+                    anchor_audio_path=critic_anchor_path,
                 )
             except Exception as gemini_exc:
                 if active_gemini_critic is None:
@@ -3450,7 +3561,7 @@ def run_cli_orchestration(
                     manifest,
                     target_bpm=source_dsp_report.bpm,
                     text_prompt=critic_prompt,
-                    anchor_audio_path=wav_path,
+                    anchor_audio_path=critic_anchor_path,
                 )
                 verdict = fallback_verdict.model_copy(
                     update={
@@ -3985,6 +4096,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Export Dettato Apache-2.0 4-track MIDI (.mid) to Drive /Output (true/false)",
     )
     parser.add_argument(
+        "--studio-mode",
+        default="",
+        help="Optional Studio workflow mode (create, remix, flow, master, autopilot)",
+    )
+    parser.add_argument(
         "--allow-noncommercial-private-prep",
         default="",
         help="Explicit opt-in for quarantined CC-BY-NC private DJ prep tools (true/false)",
@@ -4006,7 +4122,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "Optional JSON object overriding advanced flags when unset "
             "(e.g. main_drive_file_id, retake_at_sec, lora_adapter_name, batch_id, abc_score, "
             "quality_mode, auto_apply_taste, stemfx_transfer, lavasr_vocal_restore, "
-            "universr_pre_restore, export_dettato_midi)"
+            "universr_pre_restore, export_dettato_midi, studio_mode)"
         ),
     )
     parser.add_argument("--palettes-json-path", default="")
@@ -4064,6 +4180,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "export_dettato_midi",
         default=False,
     )
+    resolved_studio_mode = _resolve_str_override(args.studio_mode, extra_opts, "studio_mode")
     noncommercial_ok = _resolve_bool_override(
         args.allow_noncommercial_private_prep,
         extra_opts,
@@ -4185,6 +4302,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             lavasr_vocal_restore=lavasr_ok,
             universr_pre_restore=universr_ok,
             export_dettato_midi=dettato_midi_ok,
+            studio_mode=resolved_studio_mode,
             allow_noncommercial_private_prep=noncommercial_ok,
             lyrics=resolved_lyrics,
             taste_memory_path=resolved_taste_mem_path,
