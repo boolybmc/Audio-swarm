@@ -1,20 +1,20 @@
 {
   "schema_version": "1.0",
-  "started_utc": "2026-12-29T01:51:31Z",
-  "updated_utc": "2026-12-29T01:51:36Z",
-  "job_id": "67170c59-aff0-4ab1-a6a1-baeb0809afbc",
-  "track_id": "f39420e6-e999-49b1-997d-2304f3fa5d99",
+  "started_utc": "2026-12-29T15:26:13Z",
+  "updated_utc": "2026-12-29T15:35:35Z",
+  "job_id": "f1d37427-f9a7-4b5f-95e7-5aa4fc0f8749",
+  "track_id": "76f8fbf0-fdbf-4b76-a23c-bac2fadac482",
   "status": "failed",
   "execution_mode": "live",
   "compute_tier": "modal_l4",
   "retries": 0,
   "estimated_cost_usd": 0.0,
-  "engine_requested": "humaneness_jukebox_12",
-  "engine_used": "humaneness_jukebox_12",
-  "target_genre": "tech_house",
-  "original_filename": "original_tech_house.wav",
+  "engine_requested": "ace_step_15_xl_sft",
+  "engine_used": "ace_step_15_xl_sft",
+  "target_genre": "uk_garage",
+  "original_filename": "original_uk_garage.wav",
   "rights_attestation_confirmed": true,
-  "is_private_unreleased": true,
+  "is_private_unreleased": false,
   "tutorial_youtube_url": null,
   "flow_music_source_url": null,
   "routing_reason": "Selected Modal Starter L4 (spend $0.00/$28.00, active 0/2).",
@@ -27,18 +27,18 @@
     "summary": "drive=set, b2=set, neon=set, gemini=set, modal=set"
   },
   "neural_synthesis": {
-    "status": "not_run",
-    "engine": "humaneness_jukebox_12",
-    "model_mode": null,
-    "gpu_type": null,
-    "elapsed_sec": null,
+    "status": "completed",
+    "engine": "ace_step_15_xl_sft",
+    "model_mode": "ace_step_15_xl_sft_gpu",
+    "gpu_type": "NVIDIA A10",
+    "elapsed_sec": 118.849,
     "retake_at_sec": null,
-    "note": null
+    "note": "completed (modal_l4)"
   },
   "neural_execution": {
-    "mode": "dsp_only",
+    "mode": "neural",
     "is_fallback": false,
-    "checkpoint": "",
+    "checkpoint": "ACE-Music/acestep-v15-xl-sft",
     "fallback_reason": null,
     "remix_strength": 0.65,
     "lora_adapter_name": null
@@ -47,7 +47,38 @@
   "staging_provider": "backblaze_b2",
   "retake_at_sec": null,
   "sound_cluster": null,
-  "hotcues": [],
+  "hotcues": [
+    {
+      "name": "Intro",
+      "position_ms": 43,
+      "bar_index": 0,
+      "color_hex": "#00CCFF"
+    },
+    {
+      "name": "Drop 1",
+      "position_ms": 14603,
+      "bar_index": 8,
+      "color_hex": "#FF2222"
+    },
+    {
+      "name": "Breakdown",
+      "position_ms": 28779,
+      "bar_index": 16,
+      "color_hex": "#AA44FF"
+    },
+    {
+      "name": "Drop 2",
+      "position_ms": 36075,
+      "bar_index": 20,
+      "color_hex": "#FF6600"
+    },
+    {
+      "name": "Outro",
+      "position_ms": 43264,
+      "bar_index": 24,
+      "color_hex": "#00CC66"
+    }
+  ],
   "stems_artifacts": null,
   "inpaint_window": null,
   "saved_palette": null,
@@ -67,17 +98,38 @@
     "instrumental_link": null
   },
   "b2_egress_guard": {
-    "staged_bytes_this_run": 0,
-    "egress_bytes_this_run": 0,
-    "staged_mb_this_run": 0.0,
-    "egress_mb_this_run": 0.0,
-    "egress_to_storage_ratio": 0.0,
+    "staged_bytes_this_run": 90720378,
+    "egress_bytes_this_run": 77760276,
+    "staged_mb_this_run": 86.518,
+    "egress_mb_this_run": 74.158,
+    "egress_to_storage_ratio": 0.857,
     "free_tier_rule": "3x_stored_data_daily_egress",
     "staging_provider": "backblaze_b2",
     "status": "ok"
   },
-  "dsp_physics": null,
-  "critic_gates": null,
+  "dsp_physics": {
+    "bpm": 125.0,
+    "key_camelot": "2B",
+    "key_musical": "F# major",
+    "swing_ratio_pct": 62.02,
+    "sub_mono_correlation_120hz": 0.9998,
+    "integrated_lufs": -8.61,
+    "true_peak_dbtp": -1.05,
+    "crest_factor_db": 12.22
+  },
+  "critic_gates": {
+    "accepted": false,
+    "dsp_hard_pass": false,
+    "dsp_failures": [
+      "bpm_drift (0.0530, got 125.00 vs 132.00) > 0.05"
+    ],
+    "clap2_anchor_sim": 0.85,
+    "clap2_text_sim": 0.9,
+    "gemini_structure_score": 0.5,
+    "gemini_fallback_note": null,
+    "composite_score": 0.7725,
+    "feedback": "DSP gate failures: bpm_drift (0.0530, got 125.00 vs 132.00) > 0.05 | Gemini audio critic: The mix maintains a consistent garage aesthetic with solid energy, though the atmospheric elements could be tighter to avoid minor harmonic clashes."
+  },
   "output_artifacts": {
     "drive_output_status": null,
     "drive_output_filename": null,
@@ -94,14 +146,14 @@
     "version_hash": null,
     "all": {}
   },
-  "error": "FileNotFoundError: Track 'original_tech_house.wav' not found in Google Drive Audio-swarm/Input (found 6 file(s): Diffrent - A Little Closer (Extended).mp3, 03_juiced 2 (new flavours) - conducta & sammy virji_whippet (jeftuz remix).flac, Sammy Virji & Interplanetary Criminal - Damager (Quartz Edit) 140.mp3, Sammy Virji - If U Need It (Original To Footwurk & Guest Who Remix) (TMU Flip Edit) (Clean) 3A 130.mp3, test_track.mp3, B.O.T.A. (Baddest Of Them All) copy.mp3)",
+  "error": "RefreshError: ('invalid_client: The provided client secret is invalid.', {'error': 'invalid_client', 'error_description': 'The provided client secret is invalid.'})",
   "free_tier_telemetry": {
     "month_utc": "2026-12",
-    "modal_est_spend_usd": 0.3093,
+    "modal_est_spend_usd": 0.3357,
     "modal_soft_cap_usd": 28.0,
     "github_actions_runs_mtd": 16,
-    "b2_staged_mb_mtd": 217.065,
-    "b2_egress_mb_mtd": 183.618,
+    "b2_staged_mb_mtd": 303.583,
+    "b2_egress_mb_mtd": 257.776,
     "b2_egress_warning": false,
     "staging_provider": "backblaze_b2"
   }
