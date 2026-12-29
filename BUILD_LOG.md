@@ -927,3 +927,23 @@
   - `uv run --no-sync pytest tests/unit tests/contracts -q`: `264 passed`
   - `git diff main -- packages/contracts/`: empty (`0` changes).
 - **Next Queued Action:** Merge Wave 2 PR into `main`, verify `Deploy Modal GPU Worker` succeeds, run LIVE `Audio Swarm Dispatch` UKG verification (`ace_music_v1_flash`, `studio`, 4-stem humanizer + DJ extended mix + auto Crate DNA calibration + clean Club Dub MP3), listen directly via `view_file`, then launch Wave 3 (Self-Healing Section Surgery + Next-Level Listen Room & Studio UI).
+
+## 2026-12-29T20:52:00Z — Wave 3: Live GPU CLAP2-L + TuneJury B1L, Breakdown-Clean Club Dub, DJ Booth Listening Room & Studio Crate DNA UI (`feat/wave3-live-clap2-clean-dub-listen-room`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave3-live-clap2-clean-dub-listen-room` (from `main` `de6dcde`)
+- **Upgrades Shipped:**
+  1. **Unlock Real Live GPU CLAP2-L + TuneJury B1L on Modal `surgery_image` (`packages/workers/clap2_scorer.py`, `packages/workers/modal_worker.py`, `packages/workers/__init__.py`, `packages/orchestrator/adversarial_critic.py`):** Extracted the CLAP2-L (`laion/clap2-large-audioxl-s1B`) + TuneJury B1L scorer into a zero-`google-genai`/zero-`psycopg`/zero-`pyloudnorm` module (`packages/workers/clap2_scorer.py`), re-exported seamlessly from `adversarial_critic.py` with lazy Gemini imports, and switched `execute_modal_clap2_score()` to import directly from `packages.workers.clap2_scorer` — ZERO cached Modal Docker layer rebuilds!
+  2. **Ultra-Clean Breakdown Club Dub Polish (`packages/club_midside_master/club_finisher.py`):** Upgraded `suppress_dub_vocal_bleed()` with optional `drums_stereo` + `max_breakdown_side_duck_db=8.5` (wired from `humanize_club_stems_mixdown`) to duck 350–3800 Hz stereo Side vocal reverb tails strictly during stripped kick-free breakdowns while keeping stereo Side Rhodes/pads 100% untouched during full drum drops.
+  3. **DJ Booth Listening Room (`docs/listen/index.html`):** Upgraded `/listen/` with phase-synced **Vocal Master ⇄ Club Instrumental Dub** A/B toggle (`role="toolbar"`, `focusgroup="toolbar wrap"`, `aria-pressed`, cached Blob URLs preserving exact `currentTime`), color-coded **Serato Hotcue Jump Bar** (keys `1`–`5` + `Space`), live **DSP / Crate DNA / TuneJury B1L / Gemini Critic** telemetry strip hydrated from `latest_status.json`/`run_history.json`/`crate_dna.json`, and 1-click **Surgical Retake from Current Cue** (`ace_music_v1_flash`, `retake_at_sec`, `main_drive_file_id`).
+  4. **Studio Control Panel (`docs/index.html` — zero Web Audio/`<audio`/`<canvas`/`webgl`/secrets):** Fixed `rankInfo.selected_score` & `tbInfo.taste_affinity_score` key lookups, wired Club Dub MP3 (`#btnPlayDubMp3`, Recent Jobs `Dub ↗`, `dubFileId` deep-link), added **Personal Crate Sound DNA** card (`docs/crate_dna.json`), **Stage Timings** pill strip (`stage_timings_sec`), and TuneJury B1L / GPU CLAP2-L display in the 3-Gate Critic card.
+- **Files Created / Modified:** `packages/workers/clap2_scorer.py` (NEW), `packages/workers/modal_worker.py`, `packages/workers/__init__.py`, `packages/orchestrator/adversarial_critic.py`, `packages/club_midside_master/club_finisher.py`, `docs/listen/index.html`, `docs/index.html`, `tests/unit/test_wave3_clap2_dub_and_listen_room.py` (NEW), `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `109 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 66 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `269 passed`
+  - `npm --prefix workers/radar_edge run typecheck && test`: `22 passed (22)`
+  - `npm --prefix apps/live-studio run typecheck && test`: `14 passed (14)`
+  - Inline `<script>` Node syntax checks (`docs/index.html` & `docs/listen/index.html`): passed inside `test_wave3_clap2_dub_and_listen_room.py`.
+  - `git diff main -- packages/contracts/`: empty (`0` changes); Modal cached Docker base layers untouched.
+- **Next Queued Action:** Merge Wave 3 PR into `main`, verify fast `Deploy Modal GPU Worker` & Cloudflare Pages deploy, execute LIVE Wave 3 UKG verification confirming real GPU `clap2_l_open_clip` + `clap2_tunejury_score` and ultra-clean Club Dub breakdowns via direct `view_file` listening + live browser audit, then proceed to Wave 4 (Live Remix verification on Drive `/Input`).

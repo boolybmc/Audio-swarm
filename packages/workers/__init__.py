@@ -1,5 +1,16 @@
 """$0/month cloud GPU worker specifications and guardrail validators."""
 
+from packages.workers.clap2_scorer import (
+    CLAP2_HF_REPO_ID,
+    CLAP2_LICENSE,
+    CLAP2_MAX_SEGMENT_SEC,
+    CLAP2_MODEL_ID,
+    CLAP2_SAMPLE_RATE_HZ,
+    TUNEJURY_B1L_FILENAME,
+    CLAP2Metrics,
+    compute_clap2_metrics,
+    score_tunejury_clap2_head,
+)
 from packages.workers.colab_manual import (
     ColabManualBundle,
     ColabPolicyViolationError,
@@ -154,6 +165,11 @@ from packages.workers.stemfx_bridge import (
 
 __all__ = [
     "ALLOWED_LAVASR_VOCAL_ROLES",
+    "CLAP2_HF_REPO_ID",
+    "CLAP2_LICENSE",
+    "CLAP2_MAX_SEGMENT_SEC",
+    "CLAP2_MODEL_ID",
+    "CLAP2_SAMPLE_RATE_HZ",
     "DEFAULT_MIDI_TICKS_PER_BEAT",
     "DEFAULT_ONSET_CONFIDENCE",
     "DETTATO_LICENSE",
@@ -216,9 +232,11 @@ __all__ = [
     "NONCOMMERCIAL_PRIVATE_PREP_STAMP",
     "STEMFX_REPO_ID",
     "STEMFX_STEM_ROLES",
+    "TUNEJURY_B1L_FILENAME",
     "UNIVERSR_LICENSE",
     "UNIVERSR_REPO_ID",
     "AudioSurgeryWorker",
+    "CLAP2Metrics",
     "ColabManualBundle",
     "ColabPolicyViolationError",
     "DettatoMIDIResult",
@@ -252,6 +270,7 @@ __all__ = [
     "build_modal_function_kwargs",
     "build_modal_surgery_deploy_spec",
     "compile_symbolic_groove_params",
+    "compute_clap2_metrics",
     "enforce_lavasr_vocal_stem_only",
     "enforce_noncommercial_private_prep_guard",
     "execute_modal_clap2_score",
@@ -279,6 +298,7 @@ __all__ = [
     "restore_vocal_stem_lavasr_modal",
     "run_remote_warmup_cli",
     "score_clap2_similarity_modal",
+    "score_tunejury_clap2_head",
     "separate_stems_roformer",
     "surgery_image",
     "synthesize_remix",

@@ -658,16 +658,22 @@ def suppress_dub_vocal_bleed(
     sample_rate: int,
     *,
     max_mid_duck_db: float = 14.0,
+    drums_stereo: NDArray[np.float64] | None = None,
+    max_breakdown_side_duck_db: float = 8.5,
 ) -> tuple[NDArray[np.float64], float]:
     """Suppress vocal bleed inside `other` Mid 280-4200 Hz keyed by extracted `vocals` stem.
 
-    Preserves stereo Side energy (Rhodes, pads, reverb tails) and sub/air frequencies while
-    carving center-panned vocal ghosting during vocal phrases for clean Club Instrumental Dubs.
+    Preserves stereo Side energy (Rhodes, pads) during active drum sections and sub/air
+    frequencies everywhere while carving center-panned vocal ghosting during vocal phrases.
+    When `drums_stereo` is provided, also applies gentle breakdown-aware stereo Side reverb
+    ducking (350-3800 Hz, up to `max_breakdown_side_duck_db`) strictly when kick energy drops
+    out so floating stereo vocal reverb tails vanish cleanly in stripped Club Dub breakdowns.
     """
     other = _ensure_stereo(other_stereo)
     vocals = _ensure_stereo(vocals_stereo)
     n_samples = min(other.shape[0], vocals.shape[0])
     clamped_duck = max(0.0, min(24.0, float(max_mid_duck_db)))
+    clamped_side_duck = max(0.0, min(18.0, float(max_breakdown_side_duck_db)))
     nyquist = 0.5 * float(sample_rate)
     if (
         clamped_duck <= 0.0
@@ -703,9 +709,59 @@ def suppress_dub_vocal_bleed(
     mid_gain = np.power(10.0, duck_db_curve / 20.0)
     mid_cleaned = (mid - mid_band) + mid_band * mid_gain
 
+    side_cleaned = side
+    if drums_stereo is not None and clamped_side_duck > 0.0:
+        drums = _ensure_stereo(drums_stereo)
+        d_len = min(n_samples, drums.shape[0])
+        if d_len > 64:
+            breakdown_mask = np.zeros(n_samples, dtype=np.float64)
+            k_lo = max(0.001, min(0.85, 35.0 / nyquist))
+            k_hi = max(k_lo + 0.005, min(0.92, 130.0 / nyquist))
+            sos_kick = np.asarray(
+                signal.butter(2, [k_lo, k_hi], btype="bandpass", output="sos"),
+                dtype=np.float64,
+            )
+            kick_band = _safe_sos_apply(sos_kick, drums[:d_len])
+            kick_abs = np.abs(0.5 * (kick_band[:, 0] + kick_band[:, 1]))
+            win = max(32, min(round(2.0 * float(sample_rate)), max(32, d_len // 4)))
+            kick_slow = np.asarray(
+                ndimage.uniform_filter1d(kick_abs, size=win, mode="nearest"),
+                dtype=np.float64,
+            )
+            p75_kick = float(np.percentile(kick_slow, 75))
+            if p75_kick > 1e-4:
+                bd_thresh = 0.30 * p75_kick
+                breakdown_mask[:d_len] = np.clip(
+                    (bd_thresh - kick_slow) / max(bd_thresh, 1e-6),
+                    0.0,
+                    1.0,
+                )
+            else:
+                breakdown_mask[:d_len] = 1.0
+
+            reverb_activity = _compute_vocal_activity_mask(
+                vocals[:n_samples],
+                sample_rate,
+                low_hz=250.0,
+                high_hz=4500.0,
+                hold_ms=25.0,
+                release_ms=260.0,
+            )
+            side_mask = breakdown_mask * reverb_activity
+            if float(np.max(side_mask)) > 1e-4:
+                s_lo = max(0.002, min(0.88, 350.0 / nyquist))
+                s_hi = max(s_lo + 0.01, min(0.94, min(3800.0, 0.46 * float(sample_rate)) / nyquist))
+                sos_side = np.asarray(
+                    signal.butter(2, [s_lo, s_hi], btype="bandpass", output="sos"),
+                    dtype=np.float64,
+                )
+                side_band = _safe_sos_apply(sos_side, np.column_stack([side, side]))[:, 0]
+                side_gain = np.power(10.0, (-clamped_side_duck * side_mask) / 20.0)
+                side_cleaned = (side - side_band) + side_band * side_gain
+
     out = other.copy()
-    out[:n_samples, 0] = mid_cleaned + side
-    out[:n_samples, 1] = mid_cleaned - side
+    out[:n_samples, 0] = mid_cleaned + side_cleaned
+    out[:n_samples, 1] = mid_cleaned - side_cleaned
     max_duck_applied = round(float(-np.min(duck_db_curve)), 3)
     return np.ascontiguousarray(out), max_duck_applied
 
@@ -1118,6 +1174,7 @@ def humanize_club_stems_mixdown(
             processed["other"],
             ref_vocals,
             sample_rate,
+            drums_stereo=drums_proc,
         )
         processed["other"] = cleaned_other
 

@@ -5190,7 +5190,7 @@ def execute_modal_clap2_score(
     Uses `open_clip_torch>=4.2.1` (32 kHz mono resample, 30 s segment pooling, <=2.8 GB VRAM on
     Modal L4) with clean deterministic spectral fallback and guaranteed `try/finally` cleanup.
     """
-    from packages.orchestrator.adversarial_critic import (
+    from packages.workers.clap2_scorer import (
         CLAP2_MAX_SEGMENT_SEC,
         CLAP2_SAMPLE_RATE_HZ,
         compute_clap2_metrics,
