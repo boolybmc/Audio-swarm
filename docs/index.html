@@ -1072,7 +1072,37 @@
               </div>
               <div id="hotcuesPillStrip" class="hotcue-strip"></div>
             </div>
+            <div id="stageTimingsWrap" class="hidden" style="margin-top:10px;">
+              <div class="field-label" style="margin:0 0 4px;">
+                <span style="letter-spacing:0.06em;text-transform:uppercase;color:var(--muted);">STAGE TIMINGS</span>
+                <span id="stageTotalTimeBadge" class="micro-badge">—</span>
+              </div>
+              <div id="stageTimingsPillStrip" class="hotcue-strip"></div>
+            </div>
             <div id="mFailureBox" class="feedback-note hidden" style="margin-top:10px;border-color:var(--rose-border);color:var(--rose-text);"></div>
+          </section>
+
+          <!-- Personal Crate Sound DNA Card (docs/crate_dna.json) -->
+          <section id="crateDnaCard" class="panel hidden">
+            <div class="panel-head">
+              <h2 class="panel-title" style="color:var(--cyan-text);">Personal Crate Sound DNA</h2>
+              <span id="crateDnaCountBadge" class="micro-badge ok">—</span>
+            </div>
+            <div class="cluster-compare-grid">
+              <div class="metric-tile">
+                <div class="metric-k">Target BPM</div>
+                <div id="crateTargetBpm" class="metric-v" style="font-size:0.86rem;">—</div>
+              </div>
+              <div class="metric-tile">
+                <div class="metric-k">16th Swing</div>
+                <div id="crateTargetSwing" class="metric-v" style="font-size:0.86rem;">—</div>
+              </div>
+              <div class="metric-tile">
+                <div class="metric-k">Crest / Sub</div>
+                <div id="crateTargetCrest" class="metric-v" style="font-size:0.86rem;">—</div>
+              </div>
+            </div>
+            <div id="crateDnaSummary" class="metric-sub" style="white-space:normal;margin-top:6px;">—</div>
           </section>
 
           <!-- Sound Cluster Target Card -->
@@ -1148,6 +1178,7 @@
             <div class="output-actions">
               <a id="btnListenInApp" class="btn btn-emerald hidden" href="./listen/" target="_blank" rel="noopener noreferrer">Listen Now (In-App) ↗</a>
               <a id="btnPlayMp3" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Open MP3 in Drive ↗</a>
+              <a id="btnPlayDubMp3" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Open Club Dub MP3 ↗</a>
               <a id="btnDownloadAiff" class="btn btn-cyan hidden" href="#" target="_blank" rel="noopener noreferrer">Download AIFF Master ↗</a>
               <a id="btnDownloadMidi" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Download MIDI ↗</a>
               <a id="btnDownloadStems" class="btn btn-emerald hidden" href="#" target="_blank" rel="noopener noreferrer">Download Separated Stems (ZIP) ↗</a>
@@ -3566,6 +3597,11 @@
         return {
           status: out.drive_output_status || short.status || null,
           mp3: out.drive_output_mp3_link || all.drive_output_mp3_link || short.mp3_link || null,
+          dubMp3:
+            out.drive_output_dub_mp3_link ||
+            all.drive_output_dub_mp3_link ||
+            short.dub_mp3_link ||
+            null,
           aiff: out.drive_output_link || all.drive_output_link || short.aiff_link || null,
           midi: out.midi_link || all.drive_output_midi_link || short.midi_link || null,
           stems:
@@ -3702,7 +3738,8 @@
           if (rankInfo && Number(rankInfo.num_candidates || 0) > 1) {
             const selIdx = Number(rankInfo.selected_index || 0) + 1;
             const totalC = Number(rankInfo.num_candidates || 1);
-            const winScore = rankInfo.winner_score != null ? ` (${Number(rankInfo.winner_score).toFixed(2)})` : "";
+            const rawWinScore = rankInfo.selected_score ?? rankInfo.winner_score;
+            const winScore = rawWinScore != null ? ` (${Number(rawWinScore).toFixed(2)})` : "";
             parts.push(`Best-of-${totalC} #${selIdx}${winScore}`);
           }
           const candList = Array.isArray(rankInfo && rankInfo.candidates) ? rankInfo.candidates : [];
@@ -3716,8 +3753,9 @@
           if (selCand && selCand.kurt6k != null) {
             parts.push(`Kurt6k: ${Number(selCand.kurt6k).toFixed(1)}`);
           }
-          if (tbInfo && tbInfo.affinity_score != null) {
-            parts.push(`Taste Affinity: ${Math.round(Number(tbInfo.affinity_score) * 100)}%`);
+          const rawAff = tbInfo ? tbInfo.taste_affinity_score ?? tbInfo.affinity_score : null;
+          if (rawAff != null) {
+            parts.push(`Taste Affinity: ${Math.round(Number(rawAff) * 100)}%`);
           }
           $("mTasteQualityNote").textContent = parts.join(" · ") || "Adaptive Quality Active";
           const tqBadge = $("mTasteQualityBadge");
@@ -3751,6 +3789,46 @@
           });
         } else {
           hcWrap.classList.add("hidden");
+        }
+
+        // Stage Timings Pill Strip
+        const timings = doc.stage_timings_sec && typeof doc.stage_timings_sec === "object" ? doc.stage_timings_sec : null;
+        const stWrap = $("stageTimingsWrap");
+        const stStrip = $("stageTimingsPillStrip");
+        if (stWrap && stStrip && timings && Object.keys(timings).length > 0) {
+          const fmtSec = (v) => {
+            const n = Number(v || 0);
+            if (!Number.isFinite(n) || n <= 0) return null;
+            if (n >= 60) {
+              const m = Math.floor(n / 60);
+              const s = Math.round(n % 60);
+              return `${m}m${String(s).padStart(2, "0")}s`;
+            }
+            return `${n.toFixed(1)}s`;
+          };
+          const stagePairs = [
+            ["Synth", timings.modal_synth],
+            ["Stems", timings.stem_fission_4stem],
+            ["Humanizer", timings.club_humanizer],
+            ["Critic", timings.critic_3gate],
+            ["Dub", timings.club_dub_export],
+          ];
+          stStrip.innerHTML = "";
+          stagePairs.forEach(([label, sec]) => {
+            const formatted = fmtSec(sec);
+            if (!formatted) return;
+            const pill = document.createElement("span");
+            pill.className = "hotcue-pill";
+            pill.textContent = `${label} ${formatted}`;
+            stStrip.appendChild(pill);
+          });
+          const totalFmt = fmtSec(timings.total_sec);
+          if ($("stageTotalTimeBadge")) {
+            $("stageTotalTimeBadge").textContent = totalFmt ? `Total ${totalFmt}` : "Timed";
+          }
+          stWrap.classList.toggle("hidden", stStrip.children.length === 0 && !totalFmt);
+        } else if (stWrap) {
+          stWrap.classList.add("hidden");
         }
 
         // Failure Box
@@ -3803,16 +3881,27 @@
           $("criticBarFill").style.width = `${pct}%`;
           $("cDspPass").textContent = critic.dsp_hard_pass ? "PASS" : "FAIL";
           $("cDspPass").style.color = critic.dsp_hard_pass ? "var(--emerald)" : "var(--rose)";
-          $("cClap2").textContent =
-            `${Number(critic.clap2_anchor_sim || 0).toFixed(2)} / ${Number(critic.clap2_text_sim || 0).toFixed(2)}`;
+          const clapBase = `${Number(critic.clap2_anchor_sim || 0).toFixed(2)} / ${Number(critic.clap2_text_sim || 0).toFixed(2)}`;
+          const tjSuffix =
+            critic.clap2_tunejury_score != null
+              ? ` · TJ ${Number(critic.clap2_tunejury_score).toFixed(1)}`
+              : "";
+          $("cClap2").textContent = clapBase + tjSuffix;
           $("cGemini").textContent =
             critic.gemini_structure_score != null
               ? Number(critic.gemini_structure_score).toFixed(2)
               : critic.gemini_fallback_note
                 ? "Fallback"
                 : "Skipped";
+          const clapModeLabel =
+            critic.clap2_scorer_mode === "clap2_l_open_clip"
+              ? " [GPU CLAP2-L]"
+              : critic.clap2_scorer_mode
+                ? ` [${critic.clap2_scorer_mode}]`
+                : "";
           $("criticFeedback").textContent =
-            critic.feedback || critic.gemini_fallback_note || "All active critic gates evaluated.";
+            (critic.feedback || critic.gemini_fallback_note || "All active critic gates evaluated.") +
+            clapModeLabel;
         } else {
           $("criticCompositeText").textContent = "Composite: —";
           $("criticBarFill").style.width = "0%";
@@ -3835,6 +3924,7 @@
         const buildListenUrl = (info) => {
           const params = new URLSearchParams();
           if (info.fileId) params.set("fileId", info.fileId);
+          if (info.dubFileId) params.set("dubFileId", info.dubFileId);
           if (info.name) params.set("name", info.name);
           if (info.genre) params.set("genre", info.genre);
           if (info.engine) params.set("engine", info.engine);
@@ -3857,6 +3947,7 @@
           }
         };
         const listenFileId = extractDriveFileId(links.mp3) || extractDriveFileId(links.aiff);
+        const listenDubFileId = extractDriveFileId(links.dubMp3);
         const listenScore =
           critic && critic.composite_score != null
             ? (Number(critic.composite_score) * 10).toFixed(2)
@@ -3865,6 +3956,7 @@
           if (listenFileId) {
             $("btnListenInApp").href = buildListenUrl({
               fileId: listenFileId,
+              dubFileId: listenDubFileId,
               name: doc.original_filename || "latest_master.mp3",
               genre: doc.target_genre || state.genre,
               engine: engUsed,
@@ -3879,6 +3971,7 @@
           }
         }
         setLinkBtn("btnPlayMp3", links.mp3);
+        setLinkBtn("btnPlayDubMp3", links.dubMp3);
         setLinkBtn("btnDownloadAiff", links.aiff);
         setLinkBtn("btnDownloadMidi", links.midi);
         setLinkBtn("btnDownloadStems", links.stems);
@@ -3887,6 +3980,7 @@
 
         const anyLink = Boolean(
           links.mp3 ||
+            links.dubMp3 ||
             links.aiff ||
             links.midi ||
             links.stems ||
@@ -3974,6 +4068,7 @@
           meta.appendChild(tsSpan);
 
           const histFileId = extractDriveFileIdFromUrl(links.mp3) || extractDriveFileIdFromUrl(links.aiff);
+          const histDubFileId = extractDriveFileIdFromUrl(links.dubMp3);
           if (histFileId) {
             const p = new URLSearchParams({
               fileId: histFileId,
@@ -3982,6 +4077,7 @@
               engine: engId,
               jobId: run.job_id || ""
             });
+            if (histDubFileId) p.set("dubFileId", histDubFileId);
             if (links.aiff) p.set("aiff", links.aiff);
             const a = document.createElement("a");
             a.href = `./listen/?${p.toString()}`;
@@ -3997,6 +4093,14 @@
             a.target = "_blank";
             a.rel = "noopener noreferrer";
             a.textContent = "MP3 ↗";
+            meta.appendChild(a);
+          }
+          if (links.dubMp3) {
+            const a = document.createElement("a");
+            a.href = links.dubMp3;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.textContent = "Dub ↗";
             meta.appendChild(a);
           }
           if (links.aiff) {
@@ -4154,6 +4258,37 @@
         });
       }
 
+      function renderCrateDnaProfile(doc) {
+        const card = $("crateDnaCard");
+        if (!card) return;
+        const genres = doc && doc.genres && typeof doc.genres === "object" ? doc.genres : {};
+        const genreKeys = Object.keys(genres);
+        if (!genreKeys.length) {
+          card.classList.add("hidden");
+          return;
+        }
+        const activeGenre =
+          (state.latestStatusDoc && state.latestStatusDoc.target_genre) || state.genre || "uk_garage";
+        const dna = genres[activeGenre] || genres[genreKeys[0]];
+        if (!dna) {
+          card.classList.add("hidden");
+          return;
+        }
+        card.classList.remove("hidden");
+        const count = Number(dna.track_count || 0);
+        const label = String(dna.genre || activeGenre).replace(/_/g, " ");
+        $("crateDnaCountBadge").textContent = `${count} ref${count === 1 ? "" : "s"} · ${label}`;
+        $("crateTargetBpm").textContent =
+          dna.target_bpm != null ? `${Number(dna.target_bpm).toFixed(1)} BPM` : "—";
+        $("crateTargetSwing").textContent =
+          dna.target_swing_pct != null ? `${Number(dna.target_swing_pct).toFixed(1)}%` : "—";
+        const crestStr = dna.target_crest_db != null ? `${Number(dna.target_crest_db).toFixed(1)} dB` : "—";
+        const subStr = dna.target_sub_mono_corr != null ? Number(dna.target_sub_mono_corr).toFixed(3) : "—";
+        $("crateTargetCrest").textContent = `${crestStr} / ${subStr}`;
+        $("crateDnaSummary").textContent =
+          dna.sonic_summary || `Calibrated ${label} crate physics from ${count} reference tracks.`;
+      }
+
       async function loadTelemetryFiles() {
         try {
           const latestText = await fetchRepoFileRaw("docs/latest_status.json");
@@ -4199,6 +4334,12 @@
           renderLearnedTasteProfile(JSON.parse(learnedText));
         } catch (_err) {
           // Optional before learned producer profile is generated
+        }
+        try {
+          const crateText = await fetchRepoFileRaw("docs/crate_dna.json");
+          renderCrateDnaProfile(JSON.parse(crateText));
+        } catch (_err) {
+          // Optional before first crate calibration
         }
       }
 
