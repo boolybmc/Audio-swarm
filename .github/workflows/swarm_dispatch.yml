@@ -245,21 +245,19 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add SUMMARY.md docs/latest_status.json docs/run_history.json docs/sound_palettes.json docs/taste_profile_learned.json
             git commit -m "chore(summary): update SUMMARY.md, studio telemetry, and sound palettes [skip ci]"
-            for attempt in 1 2 3; do
-              git pull --rebase --autostash -X theirs origin main || {
-                git rebase --abort || true
-                sleep 3
-                continue
-              }
-              if git push origin HEAD:main; then
+            pushed=0
+            for attempt in 1 2 3 4 5; do
+              if git pull --rebase --autostash -X theirs origin main && git push origin HEAD:main; then
+                pushed=1
                 break
               fi
-              if [ "$attempt" -eq 3 ]; then
-                echo "Failed to push SUMMARY.md telemetry after 3 attempts" >&2
-                exit 1
-              fi
-              sleep 3
+              git rebase --abort 2>/dev/null || true
+              sleep $((attempt * 3))
             done
+            if [ "$pushed" -ne 1 ]; then
+              echo "Failed to push after 5 attempts" >&2
+              exit 1
+            fi
           else
             echo "SUMMARY.md, telemetry JSON, and sound palettes unchanged; skipping commit."
           fi
