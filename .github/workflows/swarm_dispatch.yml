@@ -23,7 +23,7 @@ on:
           - bassline
           - tech_house
       engine:
-        description: "Synthesis / audio surgery engine (7 selectable engines)"
+        description: "Synthesis / audio surgery engine (8 selectable engines)"
         required: false
         default: "ace_music_v1_flash"
         type: choice
@@ -32,6 +32,7 @@ on:
           - magenta_rt3_layer
           - symbolic_music_skill
           - ace_step_15_xl
+          - humaneness_jukebox_12
           - dsp_master_only
           - stem_lab_roformer
           - stable_audio_3_inpaint
@@ -96,7 +97,7 @@ on:
         default: true
         type: boolean
       extra_options_json:
-        description: "Optional JSON overrides for mrt3_role, mrt3_mirror, flow_music_source_url, export_stems_and_midi, main_drive_file_id, cluster_matchering_enabled, retake_at_sec, inpaint_start_sec, inpaint_end_sec, lora_adapter_name, lora_scale, batch_id, tutorial_youtube_url"
+        description: "Optional JSON overrides for mrt3_role, mrt3_mirror, flow_music_source_url, export_stems_and_midi, export_dettato_midi, universr_pre_restore, main_drive_file_id, cluster_matchering_enabled, retake_at_sec, inpaint_start_sec, inpaint_end_sec, lora_adapter_name, lora_scale, batch_id, tutorial_youtube_url"
         required: false
         default: "{}"
         type: string
@@ -138,6 +139,8 @@ jobs:
           SWARM_FLOW_MUSIC_SOURCE_URL: ${{ github.event.client_payload.job.flow_music_source_url || github.event.client_payload.flow_music_source_url || '' }}
           SWARM_TUTORIAL_YOUTUBE_URL: ${{ github.event.client_payload.job.tutorial_youtube_url || github.event.client_payload.tutorial_youtube_url || '' }}
           SWARM_EXPORT_STEMS_AND_MIDI: ${{ format('{0}', github.event.client_payload.job.export_stems_and_midi) || format('{0}', github.event.client_payload.export_stems_and_midi) || '' }}
+          SWARM_EXPORT_DETTATO_MIDI: ${{ format('{0}', github.event.client_payload.job.export_dettato_midi) || format('{0}', github.event.client_payload.export_dettato_midi) || '' }}
+          SWARM_UNIVERSR_PRE_RESTORE: ${{ format('{0}', github.event.client_payload.job.universr_pre_restore) || format('{0}', github.event.client_payload.universr_pre_restore) || '' }}
           SWARM_REFERENCE_CLUSTER_JSON: ${{ inputs.reference_cluster_json || github.event.client_payload.job.reference_cluster_json || github.event.client_payload.reference_cluster_json || '[]' }}
           SWARM_CLUSTER_MATCHERING_ENABLED: ${{ format('{0}', github.event.client_payload.job.cluster_matchering_enabled) || format('{0}', github.event.client_payload.cluster_matchering_enabled) || '' }}
           SWARM_RETAKE_AT_SEC: ${{ format('{0}', github.event.client_payload.job.retake_at_sec) || format('{0}', github.event.client_payload.retake_at_sec) || '' }}
@@ -207,6 +210,8 @@ jobs:
             --allow-noncommercial-private-prep "$SWARM_ALLOW_NONCOMMERCIAL_PREP" \
             --quality-mode "$SWARM_QUALITY_MODE" \
             --auto-apply-taste "$SWARM_AUTO_APPLY_TASTE" \
+            --universr-pre-restore "$SWARM_UNIVERSR_PRE_RESTORE" \
+            --export-dettato-midi "$SWARM_EXPORT_DETTATO_MIDI" \
             --extra-options-json "$SWARM_EXTRA_OPTIONS_JSON" \
             --require-live \
             --summary-path SUMMARY.md

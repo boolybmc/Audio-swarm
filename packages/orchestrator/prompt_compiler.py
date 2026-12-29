@@ -87,6 +87,8 @@ class CompiledPromptResult:
     resolved_lyrics: str
     is_instrumental: bool
     negative_avoidances: tuple[str, ...] = ()
+    negative_prompt: str = ""
+    guidance_method: str = "apg"
     taste_overrides_applied: dict[str, Any] = field(default_factory=dict)
     taste_confidence_stage: str = "cold_start"
 
@@ -98,6 +100,8 @@ class CompiledPromptResult:
             "resolved_swing_pct": round(float(self.resolved_swing_pct), 2),
             "is_instrumental": bool(self.is_instrumental),
             "negative_avoidances": list(self.negative_avoidances),
+            "negative_prompt": self.negative_prompt,
+            "guidance_method": self.guidance_method,
             "taste_overrides_applied": dict(self.taste_overrides_applied),
             "taste_confidence_stage": self.taste_confidence_stage,
             "scaps_char_len": len(self.scaps_prompt),
@@ -239,7 +243,13 @@ def compile_taste_scaps_prompt(
     if positive_traits:
         global_parts.append("Emphasize: " + ", ".join(positive_traits))
 
-    base_avoids = ["vocal bleed", "metallic artifacts", "muddy sub"]
+    base_avoids = [
+        "vocal bleed",
+        "metallic artifacts",
+        "muddy sub",
+        "harsh 6khz crackle",
+        "dull low-pass wash",
+    ]
     learned_avoids = (
         list(learned_profile.negative_avoidances[:5])
         if (auto_apply_taste and learned_profile is not None)
@@ -250,8 +260,10 @@ def compile_taste_scaps_prompt(
         low = item.strip().lower()
         if low and low not in merged_avoids:
             merged_avoids.append(low)
-    avoid_tuple = tuple(merged_avoids[:6])
-    global_parts.append("Avoid: " + ", ".join(avoid_tuple))
+    avoid_tuple = tuple(merged_avoids[:8])
+    # Route Kill avoidances strictly to Text-Slice-Only Negative CFG (LAION Jukebox 1.2
+    # pink-elephant cure) rather than injecting negative words into the positive DiT prompt.
+    negative_prompt = ", ".join(avoid_tuple)
 
     clean_lyrics = (lyrics or "").strip()
     is_instrumental = not bool(clean_lyrics)
@@ -259,12 +271,12 @@ def compile_taste_scaps_prompt(
     if is_instrumental:
         vocal_block = (
             "Instrumental or tight rhythmic vocal chops carved cleanly above 220 Hz; "
-            "dry foreground placement with zero ghost bleed or reverb wash into sub/drums."
+            "dry foreground studio presence locked tightly to the groove."
         )
     else:
         vocal_block = (
             "Crisp, dry lead vocal performance locked tightly to the groove pocket above 220 Hz; "
-            "clear articulation, de-essed highs, zero metallic phasing or bleed."
+            "clear articulation, smooth de-essed highs, studio-clean vocal imaging."
         )
 
     arrangement_block = (
@@ -298,6 +310,8 @@ def compile_taste_scaps_prompt(
         resolved_lyrics=resolved_lyrics,
         is_instrumental=is_instrumental,
         negative_avoidances=avoid_tuple,
+        negative_prompt=negative_prompt,
+        guidance_method="apg",
         taste_overrides_applied=overrides,
         taste_confidence_stage=confidence_stage,
     )

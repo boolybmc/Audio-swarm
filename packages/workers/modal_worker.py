@@ -112,14 +112,26 @@ MODAL_SHEETSAGE2_LICENSE_NOTICE = (
     "m-a-p/SheetSage2 and m-a-p/MERT-v2-FullSong weights are CC-BY-NC-4.0 "
     "(non-commercial / private DJ prep only)."
 )
+MODAL_HUMANENESS_JUKEBOX_12_REPO = "laion/Humaneness-Jukebox-1.2"
+MODAL_HUMANENESS_JUKEBOX_12_LICENSE_NOTICE = (
+    "laion/Humaneness-Jukebox-1.2 (MixGRPO 4.17B DiT + On-Policy DPO 4.2B 5-Hz LM built on "
+    "ACE-Step 1.5 XL; MITNC-1.1 license, 100% synthetic audio provenance)."
+)
+MODAL_LAION_497_AESTHETICS_REPO = "laion/clap2m-497-subgenre-aesthetics"
+MODAL_UNIVERSR_REPO = "woongzip1/universr-audio"
+MODAL_DETTATO_REPO = "kobimusic/dettato"
 MODAL_WARMUP_TARGETS: tuple[str, ...] = (
     "roformer",
     "subroformer",
     "ace_step_xl_turbo",
     "ace_music_v1_flash",
+    "humaneness_jukebox_12",
     "mrt3",
     "sheetsage2",
     "clap2_l",
+    "laion_497_aesthetics",
+    "universr_48k",
+    "dettato_midi",
     "all_core",
 )
 NONCOMMERCIAL_PRIVATE_PREP_STAMP = "NON_COMMERCIAL_PRIVATE_PREP_ONLY"
@@ -143,6 +155,7 @@ MODAL_SUPPORTED_ENGINES: tuple[str, ...] = (
     "ace_step_15_xl",
     "ace_step_15_xl_sft",
     "ace_step_15_xl_base",
+    "humaneness_jukebox_12",
     "diffrhythm_plus",
     "stable_audio_sfx",
     "stem_lab_roformer",
@@ -674,6 +687,8 @@ def _resolve_modal_engine(
 def _resolve_engine_cache_dir(resolved_engine: str, cache_dir: Path) -> Path:
     if resolved_engine == "ace_music_v1_flash":
         return cache_dir / "ace-music-v1-flash"
+    if resolved_engine == "humaneness_jukebox_12":
+        return cache_dir / "humaneness-jukebox-1.2"
     if resolved_engine == "magenta_rt3_layer":
         return cache_dir / "mrt3"
     turbo_dir = cache_dir / "acestep-v15-xl-turbo"
@@ -1232,6 +1247,7 @@ def rank_synthesis_candidates(
     from packages.mcp_dsp_analyzer import analyze_track
     from packages.orchestrator.adversarial_critic import compute_audiobox_aesthetics
     from packages.orchestrator.cluster_analyzer import compute_spectral_band_profile
+    from packages.orchestrator.reward_engine import evaluate_three_pillar_reward
     from packages.orchestrator.taste_learner import (
         extract_dsp_signature,
         score_candidate_taste_affinity,
@@ -1261,6 +1277,12 @@ def rank_synthesis_candidates(
         report = analyze_track(cand_path)
         spec_vec = compute_spectral_band_profile(cand_path)
         audiobox = compute_audiobox_aesthetics(cand_path, dsp_report=report)
+        reward3 = evaluate_three_pillar_reward(
+            cand_path,
+            target_genre=target_genre,
+            dsp_report=report,
+            audiobox_mean=float(audiobox.mean_score),
+        )
         anchor_sim = (
             _compute_simple_spectral_cosine(cand_path, source_wav_path)
             if has_source and source_wav_path is not None
@@ -1300,18 +1322,22 @@ def rank_synthesis_candidates(
             else:
                 originality_score = min(10.0, 7.5 + (0.94 - anchor_sim) * 8.0)
 
-        # 4. Hard clipping / silence penalties
+        # 4. Hard clipping / silence / Kurt6k HF crackle penalties
         penalty = 0.0
-        penalties: list[str] = []
+        penalties: list[str] = list(reward3.artifact_flags)
         if rms_db < -42.0 or peak_lin < 1e-4:
             penalty += 5.5
-            penalties.append("near_silent")
+            if "near_silent" not in penalties:
+                penalties.append("near_silent")
         if clipped_ratio > 0.01:
             penalty += min(4.0, 1.5 + clipped_ratio * 20.0)
-            penalties.append("hard_clipping")
+            if "hard_clipping" not in penalties:
+                penalties.append("hard_clipping")
         elif peak_lin >= 0.998:
             penalty += 1.0
             penalties.append("ceiling_hot")
+        if reward3.kurt6k > 180.0:
+            penalty += min(2.5, (reward3.kurt6k - 180.0) / 160.0 + 0.8)
         if timid_penalized:
             penalties.append("timid_anchor_overlap")
 
@@ -1320,10 +1346,11 @@ def rank_synthesis_candidates(
                 0.0,
                 min(
                     10.0,
-                    0.30 * club_physics_score
-                    + 0.30 * float(audiobox.mean_score)
-                    + 0.25 * (taste_affinity * 10.0)
-                    + 0.15 * originality_score
+                    0.22 * club_physics_score
+                    + 0.33 * float(reward3.composite_reward_score)
+                    + 0.10 * float(audiobox.mean_score)
+                    + 0.22 * (taste_affinity * 10.0)
+                    + 0.13 * originality_score
                     - penalty,
                 ),
             ),
@@ -1334,6 +1361,10 @@ def rank_synthesis_candidates(
             "composite_score": composite,
             "club_physics_score": club_physics_score,
             "audiobox_mean": float(audiobox.mean_score),
+            "subgenre_aesthetic_score": reward3.subgenre_aesthetic_score,
+            "songeval_score": reward3.songeval_score,
+            "kurt6k": reward3.kurt6k,
+            "hf_air_ratio": reward3.hf_air_ratio,
             "taste_affinity": taste_affinity,
             "originality_score": round(originality_score, 3),
             "rms_db": round(rms_db, 2),
@@ -1526,6 +1557,8 @@ def _run_acestep_v15_handler(
             task_type = "text2music"
 
         clean_prompt = str(prompt or "UK garage club remix 132 BPM").strip()[:2000]
+        negative_prompt = str(cond.get("negative_prompt") or "").strip()[:600]
+        guidance_method = str(cond.get("guidance_method") or "apg").strip().lower()
         raw_lyrics = str(cond.get("lyrics") or "").strip()
         is_inst = bool(cond.get("instrumental", not bool(raw_lyrics)))
         resolved_lyrics = raw_lyrics if (raw_lyrics and not is_inst) else "[Instrumental]"
@@ -1533,6 +1566,10 @@ def _run_acestep_v15_handler(
         raw_gen_params: dict[str, Any] = {
             "task_type": task_type,
             "caption": clean_prompt,
+            "negative_prompt": negative_prompt or None,
+            "lm_negative_prompt": negative_prompt or None,
+            "use_adg": guidance_method == "apg",
+            "guidance_method": guidance_method,
             "lyrics": resolved_lyrics,
             "instrumental": is_inst,
             "duration": float(duration_sec),
@@ -1698,7 +1735,7 @@ def _try_run_ace_step_15_xl_gpu(
     active_engine = resolved_engine or request.engine
     if not (
         active_engine.startswith("ace_step_15")
-        or active_engine in ("ace_music_v1_flash", "magenta_rt3_layer")
+        or active_engine in ("ace_music_v1_flash", "magenta_rt3_layer", "humaneness_jukebox_12")
     ):
         _log_progress(
             "model_cache",
@@ -1719,6 +1756,8 @@ def _try_run_ace_step_15_xl_gpu(
     model_dir = _resolve_engine_cache_dir(effective_engine, cache_dir)
     if effective_engine == "ace_music_v1_flash":
         checkpoint_id = MODAL_ACE_MUSIC_FLASH_REPO
+    elif effective_engine == "humaneness_jukebox_12":
+        checkpoint_id = MODAL_HUMANENESS_JUKEBOX_12_REPO
     elif effective_engine == "magenta_rt3_layer":
         checkpoint_id = MODAL_MRT3_REPO
     else:
@@ -3239,6 +3278,27 @@ def inspect_model_cache_inventory(
             "repo_id": MODAL_CLAP2_REPO,
             "license_notice": MODAL_CLAP2_LICENSE_NOTICE,
         },
+        "humaneness_jukebox_12": {
+            "label": "LAION Humaneness-Jukebox 1.2 (MixGRPO + DPO)",
+            "path": root / "humaneness-jukebox-1.2",
+            "repo_id": MODAL_HUMANENESS_JUKEBOX_12_REPO,
+            "license_notice": MODAL_HUMANENESS_JUKEBOX_12_LICENSE_NOTICE,
+        },
+        "laion_497_aesthetics": {
+            "label": "LAION CLAP2-M 497 Subgenre Aesthetics",
+            "path": root / "laion-497-aesthetics",
+            "repo_id": MODAL_LAION_497_AESTHETICS_REPO,
+        },
+        "universr_48k": {
+            "label": "UniverSR 48kHz Full-Mix Restoration (CC-BY 4.0)",
+            "path": root / "universr",
+            "repo_id": MODAL_UNIVERSR_REPO,
+        },
+        "dettato_midi": {
+            "label": "Dettato Multi-Track Audio-to-MIDI (Apache-2.0)",
+            "path": root / "dettato",
+            "repo_id": MODAL_DETTATO_REPO,
+        },
     }
 
     models_inventory: dict[str, Any] = {}
@@ -3385,6 +3445,26 @@ def execute_modal_warmup_weights(
             _log_progress("warmup_hf", f"Downloading {MODAL_CLAP2_REPO} -> {dest}")
             dl_fn(MODAL_CLAP2_REPO, dest, token)
             results["clap2_l"] = "cached"
+        elif item == "humaneness_jukebox_12":
+            dest = resolved_cache_dir / "humaneness-jukebox-1.2"
+            _log_progress("warmup_hf", f"Downloading {MODAL_HUMANENESS_JUKEBOX_12_REPO} -> {dest}")
+            dl_fn(MODAL_HUMANENESS_JUKEBOX_12_REPO, dest, token)
+            results["humaneness_jukebox_12"] = "cached"
+        elif item == "laion_497_aesthetics":
+            dest = resolved_cache_dir / "laion-497-aesthetics"
+            _log_progress("warmup_hf", f"Downloading {MODAL_LAION_497_AESTHETICS_REPO} -> {dest}")
+            dl_fn(MODAL_LAION_497_AESTHETICS_REPO, dest, token)
+            results["laion_497_aesthetics"] = "cached"
+        elif item == "universr_48k":
+            dest = resolved_cache_dir / "universr"
+            _log_progress("warmup_hf", f"Downloading {MODAL_UNIVERSR_REPO} -> {dest}")
+            dl_fn(MODAL_UNIVERSR_REPO, dest, token)
+            results["universr_48k"] = "cached"
+        elif item == "dettato_midi":
+            dest = resolved_cache_dir / "dettato"
+            _log_progress("warmup_hf", f"Downloading {MODAL_DETTATO_REPO} -> {dest}")
+            dl_fn(MODAL_DETTATO_REPO, dest, token)
+            results["dettato_midi"] = "cached"
 
     commit_fn = getattr(volume, "commit", None)
     volume_committed = False

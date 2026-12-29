@@ -126,8 +126,10 @@ from packages.workers import (
     render_symbolic_club_arrangement,
     validate_modal_config,
 )
+from packages.workers.dettato_midi import transcribe_audio_to_multitrack_midi
 from packages.workers.stemfx_bridge import (
     apply_stemfx_transfer,
+    restore_full_mix_universr,
     restore_vocal_stem_lavasr,
 )
 
@@ -179,6 +181,7 @@ SynthEngineChoice = Literal[
     "magenta_rt3_layer",
     "symbolic_music_skill",
     "ace_step_15_xl",
+    "humaneness_jukebox_12",
     "dsp_master_only",
     "stem_lab_roformer",
     "stable_audio_3_inpaint",
@@ -189,6 +192,7 @@ SYNTH_ENGINE_CHOICES: tuple[SynthEngineChoice, ...] = (
     "magenta_rt3_layer",
     "symbolic_music_skill",
     "ace_step_15_xl",
+    "humaneness_jukebox_12",
     "dsp_master_only",
     "stem_lab_roformer",
     "stable_audio_3_inpaint",
@@ -899,6 +903,8 @@ def render_summary_markdown(
     candidate_ranking: Mapping[str, Any] | None = None,
     taste_brain: Mapping[str, Any] | None = None,
     stemfx_telemetry: Mapping[str, Any] | None = None,
+    universr_telemetry: Mapping[str, Any] | None = None,
+    dettato_midi_telemetry: Mapping[str, Any] | None = None,
     error_message: str | None = None,
     timestamp_utc: str | None = None,
 ) -> str:
@@ -1092,7 +1098,14 @@ def render_summary_markdown(
             ]
         )
 
-    if candidate_ranking or taste_brain or stemfx_telemetry or quality_mode != "fast":
+    if (
+        candidate_ranking
+        or taste_brain
+        or stemfx_telemetry
+        or universr_telemetry
+        or dettato_midi_telemetry
+        or quality_mode != "fast"
+    ):
         lines.extend(["", "## Quality & Producer Taste Brain"])
         lines.append(f"- **Quality Mode:** `{quality_mode}`")
         if candidate_ranking:
@@ -1114,6 +1127,19 @@ def render_summary_markdown(
             lines.append(
                 f"- **StemFX Transfer:** `{stemfx_telemetry.get('mode', 'applied')}` "
                 f"(chains: `{len(stemfx_telemetry.get('chains') or {})}`)"
+            )
+        if universr_telemetry:
+            lines.append(
+                f"- **UniverSR 48k Pre-Restore:** `{universr_telemetry.get('mode', 'applied')}` "
+                f"(`{universr_telemetry.get('input_sample_rate', 48000)}` Hz -> "
+                f"`{universr_telemetry.get('output_sample_rate', 48000)}` Hz)"
+            )
+        if dettato_midi_telemetry:
+            mode_str = dettato_midi_telemetry.get("mode", "applied")
+            lines.append(
+                f"- **Dettato Multi-Track MIDI:** `{mode_str}` "
+                f"(`{dettato_midi_telemetry.get('total_notes', 0)}` notes, "
+                f"`{dettato_midi_telemetry.get('license', 'Apache-2.0')}`)"
             )
 
     lines.extend(["", "## Output Artifacts"])
@@ -1206,6 +1232,8 @@ def build_telemetry_payload(
     candidate_ranking: Mapping[str, Any] | None = None,
     taste_brain: Mapping[str, Any] | None = None,
     stemfx_telemetry: Mapping[str, Any] | None = None,
+    universr_telemetry: Mapping[str, Any] | None = None,
+    dettato_midi_telemetry: Mapping[str, Any] | None = None,
     b2_egress_guard: Mapping[str, Any] | None = None,
     error_message: str | None = None,
     started_utc: str | None = None,
@@ -1369,6 +1397,12 @@ def build_telemetry_payload(
         "candidate_ranking": (dict(candidate_ranking) if candidate_ranking is not None else None),
         "taste_brain": dict(taste_brain) if taste_brain is not None else None,
         "stemfx_telemetry": dict(stemfx_telemetry) if stemfx_telemetry is not None else None,
+        "universr_telemetry": (
+            dict(universr_telemetry) if universr_telemetry is not None else None
+        ),
+        "dettato_midi_telemetry": (
+            dict(dettato_midi_telemetry) if dettato_midi_telemetry is not None else None
+        ),
         "artifacts": {
             "status": artifacts.get("drive_output_status"),
             "mp3_link": artifacts.get("drive_output_mp3_link"),
@@ -2036,6 +2070,8 @@ def run_cli_orchestration(
     auto_apply_taste: bool = True,
     stemfx_transfer: bool = False,
     lavasr_vocal_restore: bool = False,
+    universr_pre_restore: bool = False,
+    export_dettato_midi: bool = False,
     allow_noncommercial_private_prep: bool = False,
     lyrics: str = "",
     taste_memory_path: Path | None = None,
@@ -2331,6 +2367,8 @@ def run_cli_orchestration(
     candidate_ranking_for_summary: dict[str, Any] | None = None
     taste_brain_for_summary: dict[str, Any] | None = None
     stemfx_telemetry_for_summary: dict[str, Any] | None = None
+    universr_telemetry_for_summary: dict[str, Any] | None = None
+    dettato_midi_telemetry_for_summary: dict[str, Any] | None = None
     neural_synth_note: str | None = None
     neural_synth_status: str | None = None
     neural_synth_mode: str | None = None
@@ -2478,6 +2516,24 @@ def run_cli_orchestration(
                 downloaded_path,
                 ws.path("input", f"{Path(matched_name).stem}_48k.wav"),
             )
+
+            # 6a. Optional UniverSR 48 kHz full-mix super-resolution pre-restore (CC-BY 4.0)
+            if universr_pre_restore:
+                restored_wav = ws.path("input", f"{Path(matched_name).stem}_universr_48k.wav")
+                uni_res = restore_full_mix_universr(wav_path, restored_wav)
+                if uni_res.applied and restored_wav.is_file():
+                    wav_path = restored_wav
+                    sample_rate = uni_res.output_sample_rate
+                    restored_b2_key = f"staging/{track_id}/{Path(matched_name).stem}_universr.wav"
+                    resolved_b2.upload_file(
+                        restored_wav,
+                        restored_b2_key,
+                        content_type="audio/wav",
+                        metadata={"track_id": str(track_id), "universr_mode": uni_res.mode},
+                    )
+                    b2_staged_bytes += int(restored_wav.stat().st_size)
+                    staging_b2_key = restored_b2_key
+                universr_telemetry_for_summary = uni_res.to_dict()
 
             manifest = TrackManifest(
                 track_id=track_id,
@@ -2652,7 +2708,13 @@ def run_cli_orchestration(
             # Optional `--pre-clean-vocals` pass before remix/MRT3 engines
             if (
                 effective_pre_clean_vocals
-                and engine in ("ace_music_v1_flash", "magenta_rt3_layer", "ace_step_15_xl")
+                and engine
+                in (
+                    "ace_music_v1_flash",
+                    "magenta_rt3_layer",
+                    "ace_step_15_xl",
+                    "humaneness_jukebox_12",
+                )
                 and (modal_roformer_invoker is not None or readiness.modal_ready)
                 and modal_monthly_spend_usd < modal_policy.soft_cap_usd
             ):
@@ -2683,7 +2745,13 @@ def run_cli_orchestration(
                     )
 
             should_invoke_modal_synth = (
-                engine in ("ace_music_v1_flash", "magenta_rt3_layer", "ace_step_15_xl")
+                engine
+                in (
+                    "ace_music_v1_flash",
+                    "magenta_rt3_layer",
+                    "ace_step_15_xl",
+                    "humaneness_jukebox_12",
+                )
                 and (modal_synth_invoker is not None or readiness.modal_ready)
                 and decision.compute_tier in ("modal_l4", "modal_a10g", "modal_a100")
             )
@@ -3031,6 +3099,8 @@ def run_cli_orchestration(
                         "key_musical": compiled_scaps.resolved_key_musical,
                         "lyrics": compiled_scaps.resolved_lyrics,
                         "instrumental": compiled_scaps.is_instrumental,
+                        "negative_prompt": compiled_scaps.negative_prompt,
+                        "guidance_method": compiled_scaps.guidance_method,
                         "taste_profile": learned_profile.to_dict(),
                     }
                     abc_remix_result: ABCRemixResult | None = None
@@ -3482,8 +3552,25 @@ def run_cli_orchestration(
                 output_artifacts["drive_output_mp3_file_id"] = mp3_file_id
                 output_artifacts["drive_output_mp3_link"] = mp3_link
 
+            if export_dettato_midi and symbolic_midi_path is None:
+                dettato_midi_out = ws.path("output", f"{stem_name}_{genre}_dettato.mid")
+                dettato_conf_out = ws.path("output", f"{stem_name}_{genre}_dettato_conf.json")
+                dettato_res = transcribe_audio_to_multitrack_midi(
+                    master_result.output_path,
+                    dettato_midi_out,
+                    confidence_json_path=dettato_conf_out,
+                    bpm_hint=float(master_result.dsp_report.bpm),
+                )
+                if dettato_res.applied and dettato_midi_out.is_file():
+                    symbolic_midi_path = dettato_midi_out
+                dettato_midi_telemetry_for_summary = dettato_res.to_dict()
+
             if symbolic_midi_path is not None and symbolic_midi_path.is_file():
-                midi_remote_name = f"{stem_name}_{genre}_groove.mid"
+                midi_remote_name = (
+                    f"{stem_name}_{genre}_dettato.mid"
+                    if dettato_midi_telemetry_for_summary is not None
+                    else f"{stem_name}_{genre}_groove.mid"
+                )
                 published_midi = gdrive_server.publish_output_to_drive(
                     manifest,
                     symbolic_midi_path,
@@ -3579,6 +3666,8 @@ def run_cli_orchestration(
             candidate_ranking=candidate_ranking_for_summary,
             taste_brain=taste_brain_for_summary,
             stemfx_telemetry=stemfx_telemetry_for_summary,
+            universr_telemetry=universr_telemetry_for_summary,
+            dettato_midi_telemetry=dettato_midi_telemetry_for_summary,
             timestamp_utc=updated_utc,
         )
         written_path = write_summary_markdown(summary_path, summary_md)
@@ -3617,6 +3706,8 @@ def run_cli_orchestration(
             candidate_ranking=candidate_ranking_for_summary,
             taste_brain=taste_brain_for_summary,
             stemfx_telemetry=stemfx_telemetry_for_summary,
+            universr_telemetry=universr_telemetry_for_summary,
+            dettato_midi_telemetry=dettato_midi_telemetry_for_summary,
             b2_egress_guard=b2_egress_guard,
             started_utc=started_utc,
             timestamp_utc=updated_utc,
@@ -3884,6 +3975,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Apply LavaSR v2 48 kHz restoration exclusively to isolated vocal stems (true/false)",
     )
     parser.add_argument(
+        "--universr-pre-restore",
+        default="",
+        help="Run UniverSR 48 kHz full-mix super-resolution before remixing (true/false)",
+    )
+    parser.add_argument(
+        "--export-dettato-midi",
+        default="",
+        help="Export Dettato Apache-2.0 4-track MIDI (.mid) to Drive /Output (true/false)",
+    )
+    parser.add_argument(
         "--allow-noncommercial-private-prep",
         default="",
         help="Explicit opt-in for quarantined CC-BY-NC private DJ prep tools (true/false)",
@@ -3904,7 +4005,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         help=(
             "Optional JSON object overriding advanced flags when unset "
             "(e.g. main_drive_file_id, retake_at_sec, lora_adapter_name, batch_id, abc_score, "
-            "quality_mode, auto_apply_taste, stemfx_transfer, lavasr_vocal_restore)"
+            "quality_mode, auto_apply_taste, stemfx_transfer, lavasr_vocal_restore, "
+            "universr_pre_restore, export_dettato_midi)"
         ),
     )
     parser.add_argument("--palettes-json-path", default="")
@@ -3948,6 +4050,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.lavasr_vocal_restore,
         extra_opts,
         "lavasr_vocal_restore",
+        default=False,
+    )
+    universr_ok = _resolve_bool_override(
+        args.universr_pre_restore,
+        extra_opts,
+        "universr_pre_restore",
+        default=False,
+    )
+    dettato_midi_ok = _resolve_bool_override(
+        args.export_dettato_midi,
+        extra_opts,
+        "export_dettato_midi",
         default=False,
     )
     noncommercial_ok = _resolve_bool_override(
@@ -4069,6 +4183,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             auto_apply_taste=auto_apply_taste_ok,
             stemfx_transfer=stemfx_ok,
             lavasr_vocal_restore=lavasr_ok,
+            universr_pre_restore=universr_ok,
+            export_dettato_midi=dettato_midi_ok,
             allow_noncommercial_private_prep=noncommercial_ok,
             lyrics=resolved_lyrics,
             taste_memory_path=resolved_taste_mem_path,
