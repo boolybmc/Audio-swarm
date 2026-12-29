@@ -4,6 +4,7 @@ import type { RadarEnv } from "./types";
 export const DEFAULT_ALLOWED_ORIGIN = "https://boolybmc.github.io";
 export const DEFAULT_DAILY_BUDGET_CAP_USD = 2.0;
 export const JWT_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
+export const STUDIO_JWT_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days persistent Studio login
 export const PBKDF2_ITERATIONS = 100_000; // Cloudflare Workers Web Crypto max supported iterations
 
 const encoder = new TextEncoder();
@@ -245,7 +246,7 @@ export function createRadarCorsMiddleware(): MiddlewareHandler<{ Bindings: Radar
 
     c.header("Access-Control-Allow-Origin", matchedOrigin);
     c.header("Vary", "Origin");
-    c.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    c.header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
     c.header(
       "Access-Control-Allow-Headers",
       "Authorization, Content-Type, X-Webhook-Secret, X-Telegram-Bot-Api-Secret-Token"
