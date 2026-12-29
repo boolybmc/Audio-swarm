@@ -1398,7 +1398,16 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
     modal_calls: list[tuple[str, str]] = []
 
     class _FakeModalRemoteFn:
+        def __init__(self, fn_name: str) -> None:
+            self._fn_name = fn_name
+
         def remote(self, **kwargs: Any) -> dict[str, Any]:
+            if self._fn_name == "score_clap2_similarity":
+                return {
+                    "anchor_sim": 0.84,
+                    "text_sim": 0.78,
+                    "model_mode": "clap2_l_open_clip",
+                }
             meta = execute_modal_synthesis(
                 kwargs["synthesis_request"],
                 b2_source_key=kwargs["b2_source_key"],
@@ -1414,7 +1423,7 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
 
     def _fake_from_name(app_name: str, fn_name: str) -> _FakeModalRemoteFn:
         modal_calls.append((app_name, fn_name))
-        return _FakeModalRemoteFn()
+        return _FakeModalRemoteFn(fn_name)
 
     monkeypatch.setattr(modal.Function, "from_name", staticmethod(_fake_from_name))
 
@@ -1457,7 +1466,10 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
         scratch_base_dir=tmp_path / "scratch_public",
     )
 
-    assert modal_calls == [("audio-swarm-synth", "synthesize_remix")]
+    assert modal_calls == [
+        ("audio-swarm-synth", "synthesize_remix"),
+        ("audio-swarm-synth", "score_clap2_similarity"),
+    ]
     assert gemini_call_count == 1
     assert gemini_models_seen == ["gemini-3.5-flash-lite"]
     assert result_public.ticket.status == "completed"
@@ -1470,6 +1482,8 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
         "completed",
     ]
     assert result_public.verdict is not None
+    assert result_public.verdict.clap2_anchor_sim == pytest.approx(0.84)
+    assert result_public.verdict.clap2_text_sim == pytest.approx(0.78)
     assert result_public.verdict.gemini_structure_score == pytest.approx(0.88)
     assert "synth_b2_key" in result_public.ticket.output_artifacts
     assert result_public.ticket.output_artifacts["synth_gpu_type"] == "L4"
@@ -1495,7 +1509,16 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
     )
 
     class _FakeModalRemoteFnB:
+        def __init__(self, fn_name: str) -> None:
+            self._fn_name = fn_name
+
         def remote(self, **kwargs: Any) -> dict[str, Any]:
+            if self._fn_name == "score_clap2_similarity":
+                return {
+                    "anchor_sim": 0.84,
+                    "text_sim": 0.78,
+                    "model_mode": "clap2_l_open_clip",
+                }
             meta = execute_modal_synthesis(
                 kwargs["synthesis_request"],
                 b2_source_key=kwargs["b2_source_key"],
@@ -1512,7 +1535,7 @@ def test_runner_live_modal_synth_and_gemini_critic_privacy_gate(
     monkeypatch.setattr(
         modal.Function,
         "from_name",
-        staticmethod(lambda _a, _f: _FakeModalRemoteFnB()),
+        staticmethod(lambda _a, fn_name: _FakeModalRemoteFnB(fn_name)),
     )
 
     summary_private = tmp_path / "SUMMARY_private.md"

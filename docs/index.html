@@ -19,7 +19,7 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./studio.css" />
+  <link rel="stylesheet" href="./studio.css?v=20261229" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -336,6 +336,9 @@
             <button type="button" class="mode-tab" data-mode="master" role="tab" aria-selected="false">Club Master</button>
             <button type="button" class="mode-tab" data-mode="autopilot" role="tab" aria-selected="false">Autopilot Session</button>
           </div>
+          <div id="modeExplainerLine" class="mode-explainer">
+            <strong>Create Original:</strong> Best for making a brand-new club track from scratch using just a prompt—no audio upload required.
+          </div>
 
           <!-- Zero-Input Hint Pill (visible in Create Original mode) -->
           <div id="createZeroInputHint" class="zero-input-hint">
@@ -450,12 +453,12 @@
           <div id="qualityTasteWrap" class="composer-block quality-card">
             <div class="field-label" style="margin-top:0;">
               <span>Render Quality</span>
-              <span id="qualityModeBadge" class="micro-badge ok">Studio Best-of-2</span>
+              <span id="qualityModeBadge" class="micro-badge ok">Studio Pick · Best of 2</span>
             </div>
             <div class="chip-row rail-scroll" id="qualityModeChips" role="group" aria-label="Render Quality Mode">
-              <button type="button" class="chip" data-quality-mode="fast">Fast · 1x</button>
-              <button type="button" class="chip active" data-quality-mode="studio">Studio · Best of 2</button>
-              <button type="button" class="chip" data-quality-mode="master">Master · Best of 3</button>
+              <button type="button" class="chip" data-quality-mode="fast">Fast Draft · 1 take</button>
+              <button type="button" class="chip active" data-quality-mode="studio">Studio Pick · Best of 2</button>
+              <button type="button" class="chip" data-quality-mode="master">Master Grade · Best of 3</button>
             </div>
             <div class="compact-checks">
               <label class="compact-check">
@@ -482,76 +485,76 @@
                 <span class="rack-chevron" aria-hidden="true">▸</span>
                 <span>AI Engine &amp; Mix Controls</span>
               </span>
-              <span id="selectedEngineBadge" class="micro-badge ok">ace_music_v1_flash</span>
+              <span id="selectedEngineBadge" class="micro-badge ok">ACE-Step 1.5 XL · Best Overall</span>
             </summary>
             <div class="rack-drawer-body">
               <div class="field-label" style="margin-top:0;">
-                <span>Cloud Engine Router ($0/month Guardrail · 8 Engines)</span>
+                <span>Choose AI Engine (8 Models · Plain-English Guide)</span>
                 <span class="micro-badge">Modal L4 / CPU</span>
               </div>
               <div class="engine-grid" id="engineCards">
-                <button type="button" class="engine-card active" data-engine="ace_music_v1_flash">
-                  <div class="engine-name">
-                    <span>ACE Music Flash</span>
-                    <span class="engine-tag">Modal L4</span>
-                  </div>
-                  <div class="engine-sub"><code>ace_music_v1_flash</code> · Fast 48 kHz neural generation &amp; remix</div>
-                </button>
-
-                <button type="button" class="engine-card" data-engine="ace_step_15_xl">
+                <button type="button" class="engine-card active" data-engine="ace_step_15_xl">
                   <div class="engine-name">
                     <span>ACE-Step 1.5 XL Turbo</span>
-                    <span class="engine-tag">Modal L4</span>
+                    <span class="engine-tag">Best Overall</span>
                   </div>
-                  <div class="engine-sub"><code>ace_step_15_xl</code> · Full-song &amp; audio-to-audio remix with LoRA + SCAPs</div>
+                  <div class="engine-best"><strong>Best for:</strong> Full original club tracks, reliable remixes, custom LoRAs &amp; SCAPs structure. Fast &amp; cached on L4.</div>
                 </button>
 
                 <button type="button" class="engine-card" data-engine="humaneness_jukebox_12">
                   <div class="engine-name">
                     <span>LAION Jukebox 1.2</span>
-                    <span class="engine-tag">MixGRPO + DPO</span>
+                    <span class="engine-tag">Richest Groove</span>
                   </div>
-                  <div class="engine-sub"><code>humaneness_jukebox_12</code> · 4.17B DiT + APG Negative CFG · MITNC-1.1</div>
+                  <div class="engine-best"><strong>Best for:</strong> Natural human pocket, warmer transients, and less "AI-shiny" club percussion (28–50 step DiT).</div>
                 </button>
 
-                <button type="button" class="engine-card" data-engine="magenta_rt3_layer">
+                <button type="button" class="engine-card" data-engine="ace_music_v1_flash">
                   <div class="engine-name">
-                    <span>Magenta RT3 Layer</span>
-                    <span class="engine-tag">Modal L4</span>
+                    <span>ACE Music Flash</span>
+                    <span class="engine-tag">Fastest / Retake</span>
                   </div>
-                  <div class="engine-sub"><code>magenta_rt3_layer</code> · Phase-locked drum, bass &amp; top layering</div>
+                  <div class="engine-best"><strong>Best for:</strong> Quick remix ideas, ABC melody recomposition, and keeping your intro while regenerating the drop.</div>
                 </button>
 
                 <button type="button" class="engine-card" data-engine="stem_lab_roformer">
                   <div class="engine-name">
                     <span>Stem Lab (SubRoformer 48k)</span>
-                    <span class="engine-tag">Modal L4</span>
+                    <span class="engine-tag">Split Stems</span>
                   </div>
-                  <div class="engine-sub"><code>stem_lab_roformer</code> · 4-stem split, SubRoformer 48k &amp; dereverb clean inst</div>
+                  <div class="engine-best"><strong>Best for:</strong> Pulling clean vocals, drums, bass &amp; other stems, or stripping reverb for DJ acapellas &amp; instrumentals.</div>
                 </button>
 
                 <button type="button" class="engine-card" data-engine="stable_audio_3_inpaint">
                   <div class="engine-name">
-                    <span>Stable Audio 3 Inpaint</span>
-                    <span class="engine-tag">Modal L4</span>
+                    <span>Section Repaint / Inpaint</span>
+                    <span class="engine-tag">Fix a Section</span>
                   </div>
-                  <div class="engine-sub"><code>stable_audio_3_inpaint</code> · Bar-accurate masked section fill &amp; bridge</div>
+                  <div class="engine-best"><strong>Best for:</strong> Replacing only a weak breakdown, bridge, or drop between Start &amp; End seconds while keeping the rest.</div>
+                </button>
+
+                <button type="button" class="engine-card" data-engine="magenta_rt3_layer">
+                  <div class="engine-name">
+                    <span>Magenta RT3 Layer</span>
+                    <span class="engine-tag exp">Experimental</span>
+                  </div>
+                  <div class="engine-best"><strong>Best for:</strong> Adding beat-locked extra drums or bass on top of an existing groove (experimental — still tuning).</div>
                 </button>
 
                 <button type="button" class="engine-card" data-engine="symbolic_music_skill">
                   <div class="engine-name">
                     <span>Symbolic Composer</span>
-                    <span class="engine-tag cpu">CPU $0 GPU</span>
+                    <span class="engine-tag cpu">Free CPU · MIDI</span>
                   </div>
-                  <div class="engine-sub"><code>symbolic_music_skill</code> · Original score + multi-track MIDI &amp; stems</div>
+                  <div class="engine-best"><strong>Best for:</strong> Exporting clean editable MIDI + separated stems for Ableton/Logic at $0 GPU cost.</div>
                 </button>
 
                 <button type="button" class="engine-card" data-engine="dsp_master_only">
                   <div class="engine-name">
                     <span>Club Master Only</span>
-                    <span class="engine-tag cpu">CPU · ~30s</span>
+                    <span class="engine-tag cpu">Fast ~30s · CPU</span>
                   </div>
-                  <div class="engine-sub"><code>dsp_master_only</code> · -8.9 LUFS, -1.0 dBTP, &lt;120 Hz mono + Serato tags</div>
+                  <div class="engine-best"><strong>Best for:</strong> Polishing an already-finished track to -8.9 LUFS, -1.0 dBTP, mono sub &lt;120 Hz + Serato hotcues.</div>
                 </button>
               </div>
 
@@ -571,7 +574,7 @@
               <!-- ACE Music V1 Flash Retake From (sec) Control -->
               <div id="retakeAtSecWrap" class="sub-box hidden">
                 <div class="sub-box-title">
-                  <span>Partial-Song Retake (<code>retake_at_sec</code>)</span>
+                  <span>Keep Intro, Redo Drop From (seconds)</span>
                   <span class="micro-badge cyan">Optional</span>
                 </div>
                 <input
@@ -586,24 +589,24 @@
               <!-- Stem Lab (BS-RoFormer / SubRoformer 48k) Controls -->
               <div id="stemLabControls" class="sub-box hidden">
                 <div class="sub-box-title">
-                  <span>Stem Lab Separation Mode</span>
+                  <span>Stem Split Mode</span>
                   <span class="micro-badge cyan">Modal L4</span>
                 </div>
                 <div class="chip-row" id="separationModeChips">
-                  <button type="button" class="chip active" data-sep-mode="four_stem">4-Stem Split</button>
-                  <button type="button" class="chip" data-sep-mode="subroformer_4stem_48k">SubRoformer 48k (Single-Pass)</button>
-                  <button type="button" class="chip" data-sep-mode="vocals_inst">Vocals + Inst</button>
-                  <button type="button" class="chip" data-sep-mode="dereverb_clean_inst">Dereverb Clean Inst</button>
+                  <button type="button" class="chip active" data-sep-mode="four_stem">4-Stem Split (Vocals/Drums/Bass/Other)</button>
+                  <button type="button" class="chip" data-sep-mode="subroformer_4stem_48k">SubRoformer 48k (Single-Pass 48 kHz)</button>
+                  <button type="button" class="chip" data-sep-mode="vocals_inst">Vocals + Instrumental</button>
+                  <button type="button" class="chip" data-sep-mode="dereverb_clean_inst">Clean Instrumental (De-Reverb)</button>
                 </div>
                 <div id="subroformerNotice" class="metric-sub hidden" style="white-space:normal;margin-top:8px;color:var(--amber-text);">
                   <strong>Dataset License Notice:</strong> <code>archimickey/SubRoformer</code> runs native single-pass 48 kHz 4-stem separation; review upstream MUSDB18-HQ research dataset terms before commercial release.
                 </div>
               </div>
 
-              <!-- Stable Audio 3 Inpaint Window Controls -->
+              <!-- Section Repaint / Inpaint Window Controls -->
               <div id="inpaintControls" class="sub-box hidden">
                 <div class="sub-box-title">
-                  <span>Masked Inpaint Window</span>
+                  <span>Section Repaint Window</span>
                   <span class="micro-badge cyan">Bar-Accurate</span>
                 </div>
                 <div class="inpaint-grid">
@@ -625,18 +628,18 @@
               <!-- Magenta RT3 Controls -->
               <div id="mrt3Controls" class="sub-box hidden">
                 <div class="sub-box-title">
-                  <span>Magenta RT3 Phase-Locked Layering</span>
-                  <span class="micro-badge cyan">Role &amp; Mirror</span>
+                  <span>Magenta RT3 Experimental Layering</span>
+                  <span class="micro-badge warn">Experimental</span>
                 </div>
-                <div class="field-label" style="margin-top:4px;"><span>Target Layer Role</span></div>
+                <div class="field-label" style="margin-top:4px;"><span>Instrument Layer to Add</span></div>
                 <div class="chip-row" id="mrt3RoleChips">
-                  <button type="button" class="chip active" data-role="drums">drums</button>
-                  <button type="button" class="chip" data-role="bass">bass</button>
-                  <button type="button" class="chip" data-role="bass_and_drums">bass_and_drums</button>
-                  <button type="button" class="chip" data-role="other">other</button>
+                  <button type="button" class="chip active" data-role="drums">Drums</button>
+                  <button type="button" class="chip" data-role="bass">Bass</button>
+                  <button type="button" class="chip" data-role="bass_and_drums">Bass + Drums</button>
+                  <button type="button" class="chip" data-role="other">Synth / Other</button>
                 </div>
                 <div class="field-label">
-                  <span>Mirror Strength</span>
+                  <span>Follow Original Groove (Mirror)</span>
                 </div>
                 <div class="range-row">
                   <input id="mrt3MirrorSlider" type="range" min="0" max="1" step="0.05" value="0.35" />
@@ -666,7 +669,7 @@
             <summary>
               <span class="rack-summary-left">
                 <span class="rack-chevron" aria-hidden="true">▸</span>
-                <span>Sound Cluster &amp; Style Transfer (Matchering 2.0 · StemFX · LavaSR)</span>
+                <span>Reference Tracks &amp; Mix Polish (Matchering · StemFX · Restore)</span>
               </span>
               <span id="clusterDrawerCount" class="micro-badge ok">0 refs</span>
             </summary>
@@ -689,7 +692,7 @@
                 <div id="clusterUploadProgressList" class="stack" style="gap:6px;margin-bottom:8px;"></div>
                 <div style="margin-bottom:8px;">
                   <div class="field-label" style="margin:0 0 4px;">
-                    <span>Saved Sound Palettes (<code>docs/sound_palettes.json</code> · <code>load_palette_id</code>)</span>
+                    <span>Saved Sound Palettes</span>
                     <span id="savedPalettesCount" class="micro-badge">0 saved</span>
                   </div>
                   <div id="savedPalettesBar" class="palette-pill-row">
@@ -703,48 +706,48 @@
                 </div>
                 <div style="margin-top:8px;">
                   <label class="field-label" for="savePaletteNameInput" style="margin:0 0 4px;">
-                    <span>Save Cluster as Palette (<code>save_palette_name</code>)</span>
+                    <span>Save Reference Cluster as Reusable Palette</span>
                     <span class="micro-badge">Optional</span>
                   </label>
                   <input
                     id="savePaletteNameInput"
                     type="text"
-                    placeholder="Optional — e.g. Dark 2-Step UKG (saves references + DNA to Neon &amp; Studio)"
+                    placeholder="Optional — e.g. Dark 2-Step UKG (saves references + DNA for 1-click reuse)"
                   />
                 </div>
                 <label class="toggle-item" style="margin:8px 0 0;">
                   <input id="clusterMatcheringCheck" type="checkbox" checked />
                   <span>
-                    <strong>Matchering 2.0 Weighted EQ &amp; Dynamics Match (<code>cluster_matchering_enabled</code>)</strong>
-                    <span class="toggle-hint">Applies weighted cluster frequency &amp; RMS matching immediately before Club Mid/Side Mastering (-1.0 dBTP &amp; &lt;120 Hz mono).</span>
+                    <strong>Match Reference EQ &amp; Loudness (Matchering 2.0)</strong>
+                    <span class="toggle-hint">Best when you added reference tracks: matches their tone and punch right before Club Mastering (-1.0 dBTP &amp; mono sub &lt;120 Hz).</span>
                   </span>
                 </label>
                 <label class="toggle-item" style="margin:8px 0 0;">
                   <input id="stemfxTransferCheck" type="checkbox" />
                   <span>
-                    <strong>StemFX + MultiAFx Per-Stem Mixing FX Transfer (<code>stemfx_transfer</code>)</strong>
-                    <span class="toggle-hint">Extracts 4-stem mixing style embeddings (<code>barry-mir/stemfx</code>, Apache-2.0) and applies auditable FX chains across drums, bass (mono), vocals, and other before Matchering 2.0.</span>
+                    <strong>Copy Per-Stem Mix FX from References (StemFX)</strong>
+                    <span class="toggle-hint">Transfers drum, bass, vocal, and synth mixing style from your reference tracks before final mastering.</span>
                   </span>
                 </label>
                 <label class="toggle-item" style="margin:8px 0 0;">
                   <input id="lavasrVocalCheck" type="checkbox" />
                   <span>
-                    <strong>LavaSR v2 Vocal-Only 48 kHz Restoration (<code>lavasr_vocal_restore</code>)</strong>
-                    <span class="toggle-hint">Wired EXCLUSIVELY to isolated vocal stems (<code>ysharma3501/LavaSR</code>, Apache-2.0, &lt;500 MB VRAM) — strictly blocked from full club mixes.</span>
+                    <strong>Crisp Up Muffled Vocals Only (LavaSR v2 48 kHz)</strong>
+                    <span class="toggle-hint">Restores clarity on isolated vocal stems only — automatically blocked from full club mixes so drums stay punchy.</span>
                   </span>
                 </label>
                 <label class="toggle-item" style="margin:8px 0 0;">
                   <input id="universrRestoreCheck" type="checkbox" />
                   <span>
-                    <strong>UniverSR 48k Full-Mix Pre-Restore (<code>universr_pre_restore</code>)</strong>
-                    <span class="toggle-hint">Full-mix / degraded sample 48 kHz super-resolution (<code>woongzip1/universr-audio</code>, CC-BY 4.0) run before DSP &amp; neural remixing.</span>
+                    <strong>Restore Old / Low-Bitrate Source Track (UniverSR 48k)</strong>
+                    <span class="toggle-hint">Best for vinyl rips or compressed MP3s: upscales a degraded source track to crisp 48 kHz before remixing.</span>
                   </span>
                 </label>
                 <label class="toggle-item" style="margin:8px 0 0;">
                   <input id="dettatoMidiCheck" type="checkbox" />
                   <span>
-                    <strong>Dettato Multi-Track MIDI Export (<code>export_dettato_midi</code>)</strong>
-                    <span class="toggle-hint">Commercial-safe 4-track Audio-to-MIDI (<code>kobimusic/dettato</code>, Apache-2.0 CPU) preserving swing/micro-timing with onset confidence filtering.</span>
+                    <strong>Export Editable Multi-Track MIDI (Dettato)</strong>
+                    <span class="toggle-hint">Extracts commercial-safe 4-track MIDI with swing preserved so you can edit notes in Ableton or Logic.</span>
                   </span>
                 </label>
                 <div class="nc-warn-box">
@@ -755,8 +758,8 @@
                   <label class="toggle-item" style="margin:0;border-color:var(--amber-border);">
                     <input id="noncommercialPrepCheck" type="checkbox" />
                     <span>
-                      <strong>Enable Non-Commercial Experimental Tools (<code>allow_noncommercial_private_prep</code>)</strong>
-                      <span class="toggle-hint">Refused by default. Strictly for private DJ prep ONLY (never commercial release): unlocks <code>facebook/DeFormer</code> 12-stem &amp; <code>MuScriptor</code> Audio-to-MIDI and stamps outputs <code>NON_COMMERCIAL_PRIVATE_PREP_ONLY</code>.</span>
+                      <strong>Unlock Non-Commercial Experimental Tools (Private DJ Prep Only)</strong>
+                      <span class="toggle-hint">Refused by default. Strictly for private DJ prep ONLY (never commercial release): unlocks 12-stem <code>DeFormer</code> &amp; <code>MuScriptor</code> MIDI and stamps outputs <code>NON_COMMERCIAL_PRIVATE_PREP_ONLY</code>.</span>
                     </span>
                   </label>
                 </div>
@@ -769,7 +772,7 @@
             <summary>
               <span class="rack-summary-left">
                 <span class="rack-chevron" aria-hidden="true">▸</span>
-                <span>Advanced Processing, Custom LoRA &amp; Governance</span>
+                <span>Advanced Controls, Custom Voice/Style LoRA &amp; Privacy</span>
               </span>
               <span class="micro-badge">Strict Neural · Hotcues</span>
             </summary>
@@ -778,15 +781,15 @@
                 <label class="toggle-item" style="margin:0;">
                   <input id="preCleanVocalsCheck" type="checkbox" />
                   <span>
-                    <strong>Pre-Clean Vocal Bleed (BS-RoFormer) (<code>pre_clean_vocals</code>)</strong>
-                    <span class="toggle-hint">Runs <code>separate_stems_roformer</code> in <code>dereverb_clean_inst</code> mode before remixing or MRT3 layering to strip vocal bleed.</span>
+                    <strong>Strip Original Vocals Before Remixing (BS-RoFormer)</strong>
+                    <span class="toggle-hint">Best when remixing a song with vocals you don't want bleeding into the new instrumental.</span>
                   </span>
                 </label>
               </div>
 
               <div id="customLoraWrap" class="sub-box emerald">
                 <div class="sub-box-title">
-                  <span>Custom LoRA Adapter (<code>lora_adapter_name</code> · <code>lora_scale</code>)</span>
+                  <span>Personal Sound LoRA Adapter (Optional)</span>
                   <a
                     id="trainLoraNotebookLink"
                     href="https://github.com/boolybmc/Audio-swarm/blob/main/notebooks/train_ace_step_lora_kaggle.ipynb"
@@ -799,11 +802,11 @@
                   id="loraAdapterInput"
                   type="text"
                   list="loraAdapterList"
-                  placeholder="Optional — select or type cached LoRA adapter name from docs/model_cache_status.json"
+                  placeholder="Optional — select a trained personal LoRA adapter"
                 />
                 <datalist id="loraAdapterList"></datalist>
                 <div class="field-label" style="margin-top:8px;">
-                  <span>LoRA Strength (<code>lora_scale</code>)</span>
+                  <span>LoRA Influence Strength</span>
                   <span id="loraScaleVal" class="range-val">0.75</span>
                 </div>
                 <div class="range-row" style="margin-top:2px;">
@@ -815,7 +818,7 @@
 
               <div id="flowUrlFieldWrap" class="hidden">
                 <label class="field-label" for="flowUrlInput">
-                  <span>Optional Flow Music Source URL (<code>flow_music_source_url</code>)</span>
+                  <span>Optional Flow Music Source URL</span>
                   <span class="micro-badge">Metadata</span>
                 </label>
                 <input id="flowUrlInput" type="url" placeholder="https://www.flowmusic.app/ShowSolar70/..." />
@@ -823,7 +826,7 @@
 
               <div id="tutorialUrlFieldWrap">
                 <label class="field-label" for="tutorialUrlInput">
-                  <span>Optional YouTube Tutorial Reference URL (<code>tutorial_youtube_url</code>)</span>
+                  <span>Optional YouTube Production Tutorial URL</span>
                   <span class="micro-badge">Gemini Vision</span>
                 </label>
                 <input id="tutorialUrlInput" type="url" placeholder="https://www.youtube.com/watch?v=..." />
@@ -833,22 +836,22 @@
                 <label class="toggle-item">
                   <input id="strictNeuralToggle" type="checkbox" checked />
                   <span>
-                    <strong>Strict Neural Mode (<code>strict_neural</code>)</strong>
-                    <span class="toggle-hint">Fail loudly instead of silently falling back to DSP if model weights aren't warmed up.</span>
+                    <strong>Require Real AI GPU Render (No Silent DSP Fallback)</strong>
+                    <span class="toggle-hint">Recommended ON: fails loudly instead of silently outputting a basic DSP edit if GPU weights aren't warmed up.</span>
                   </span>
                 </label>
                 <label class="toggle-item">
                   <input id="autoHotcuesToggle" type="checkbox" checked />
                   <span>
-                    <strong>Auto Serato Hotcues (Beat This!) (<code>auto_serato_hotcues</code>)</strong>
-                    <span class="toggle-hint">Snaps up to 5 DJ phrase hotcues (Intro, Drop 1, Breakdown, Drop 2, Outro) to 8/16-bar downbeats in Serato Markers2 tags.</span>
+                    <strong>Auto-Write Serato DJ Hotcues (Intro / Drop / Outro)</strong>
+                    <span class="toggle-hint">Snaps up to 5 DJ phrase hotcues (Intro, Drop 1, Breakdown, Drop 2, Outro) to downbeats in Serato tags.</span>
                   </span>
                 </label>
                 <label class="toggle-item">
-                  <input id="privateToggle" type="checkbox" checked />
+                  <input id="privateToggle" type="checkbox" />
                   <span>
-                    <strong>Private / Unreleased (<code>is_private_unreleased</code>)</strong>
-                    <span class="toggle-hint">When ON, skips external Gemini Gate 3 critic so unreleased tracks never leave your private cloud pipeline.</span>
+                    <strong>Private / Unreleased Track Mode (Skip External AI Listening)</strong>
+                    <span class="toggle-hint">Auto-OFF for brand-new Originals so Gemini Gate 3 + Cluster Blueprints can score your track; auto-ON for Remixes so unreleased uploads stay private.</span>
                   </span>
                 </label>
               </div>
@@ -950,17 +953,29 @@
                 <div id="mFile" class="metric-sub">—</div>
               </div>
               <div class="metric-tile">
-                <div class="metric-k">Integrated LUFS</div>
+                <div class="metric-k metric-k-row">
+                  <span>Integrated LUFS</span>
+                  <button type="button" class="toggletip-btn" interestfor="tip-lufs" popovertarget="tip-lufs" popovertargetaction="show" aria-label="What is Integrated LUFS?">?</button>
+                  <div id="tip-lufs" popover="hint" class="toggletip-pop"><strong>Integrated LUFS</strong> measures overall club loudness. Booly Audio masters to roughly -8.9 LUFS so tracks hit hard on club PAs without squashing punch.</div>
+                </div>
                 <div id="mLufs" class="metric-v">—</div>
                 <div class="metric-sub">Club target -8.9</div>
               </div>
               <div class="metric-tile">
-                <div class="metric-k">True Peak dBTP</div>
+                <div class="metric-k metric-k-row">
+                  <span>True Peak dBTP</span>
+                  <button type="button" class="toggletip-btn" interestfor="tip-peak" popovertarget="tip-peak" popovertargetaction="show" aria-label="What is True Peak dBTP?">?</button>
+                  <div id="tip-peak" popover="hint" class="toggletip-pop"><strong>True Peak (dBTP)</strong> is the highest digital peak after DAC reconstruction. Keeping it &le; -1.00 dBTP prevents distortion on CDJs, Serato, and MP3 encoders.</div>
+                </div>
                 <div id="mPeak" class="metric-v">—</div>
                 <div class="metric-sub">Ceiling &le; -1.00</div>
               </div>
               <div class="metric-tile">
-                <div class="metric-k">Sub Mono &lt;120Hz</div>
+                <div class="metric-k metric-k-row">
+                  <span>Sub Mono &lt;120Hz</span>
+                  <button type="button" class="toggletip-btn" interestfor="tip-sub" popovertarget="tip-sub" popovertargetaction="show" aria-label="What is Sub Mono correlation?">?</button>
+                  <div id="tip-sub" popover="hint" class="toggletip-pop"><strong>Sub Mono Correlation</strong> checks if bass below 120 Hz is mono-locked (&ge; 0.85). Club subwoofers sum to mono, so wide sub-bass cancels out on big systems.</div>
+                </div>
                 <div id="mSub" class="metric-v">—</div>
                 <div class="metric-sub">Gate &ge; 0.85</div>
               </div>
@@ -1032,7 +1047,11 @@
                 <div id="cDspPass" class="metric-v">—</div>
               </div>
               <div class="metric-tile">
-                <div class="metric-k">CLAP2</div>
+                <div class="metric-k metric-k-row">
+                  <span>CLAP2</span>
+                  <button type="button" class="toggletip-btn" interestfor="tip-clap2" popovertarget="tip-clap2" popovertargetaction="show" aria-label="What is CLAP2?">?</button>
+                  <div id="tip-clap2" popover="hint" class="toggletip-pop"><strong>CLAP2 Audio-Text Score</strong> checks two things: how closely the track matches your text prompt and (on remixes) whether it transformed enough instead of sounding timid.</div>
+                </div>
                 <div id="cClap2" class="metric-v">—</div>
               </div>
               <div class="metric-tile">
@@ -1050,12 +1069,28 @@
               <span id="outputStatusBadge" class="micro-badge">—</span>
             </div>
             <div class="output-actions">
-              <a id="btnPlayMp3" class="btn btn-emerald hidden" href="#" target="_blank" rel="noopener noreferrer">Play MP3 in Drive ↗</a>
+              <a id="btnListenInApp" class="btn btn-emerald hidden" href="./listen/" target="_blank" rel="noopener noreferrer">Listen Now (In-App) ↗</a>
+              <a id="btnPlayMp3" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Open MP3 in Drive ↗</a>
               <a id="btnDownloadAiff" class="btn btn-cyan hidden" href="#" target="_blank" rel="noopener noreferrer">Download AIFF Master ↗</a>
               <a id="btnDownloadMidi" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Download MIDI ↗</a>
               <a id="btnDownloadStems" class="btn btn-emerald hidden" href="#" target="_blank" rel="noopener noreferrer">Download Separated Stems (ZIP) ↗</a>
               <a id="btnDownloadVocals" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Download Vocals WAV ↗</a>
               <a id="btnDownloadInst" class="btn hidden" href="#" target="_blank" rel="noopener noreferrer">Download Clean Inst WAV ↗</a>
+            </div>
+            <div id="studioDeliverableRateBox" class="deliverable-rate-box hidden">
+              <div class="field-label">
+                <span>Quick Rate &rarr; Train Your Taste</span>
+                <span class="micro-badge cyan">Updates Brain</span>
+              </div>
+              <input
+                id="studioQuickNoteInput"
+                type="text"
+                placeholder="Optional note (e.g. tight 2-step pocket, clean sub, vocal crisp)"
+              />
+              <div class="deliverable-rate-row">
+                <button type="button" class="btn btn-keep btn-sm" id="studioQuickKeepBtn">👍 Keep Winner</button>
+                <button type="button" class="btn btn-kill btn-sm" id="studioQuickKillBtn">👎 Kill / Reject</button>
+              </div>
             </div>
             <div id="outputEmptyNote" class="metric-sub" style="margin-top:6px;">Connect your repo or complete a run to unlock Google Drive links.</div>
           </section>
@@ -1089,18 +1124,18 @@
                 <span class="micro-badge ok">Shortlist Auto-Upload</span>
               </div>
               <div class="poll-meta" style="margin-bottom:12px;">
-                <span id="autopilotContextSummary">Genre: UK Garage · Engine: ace_music_v1_flash</span>
+                <span id="autopilotContextSummary">Genre: UK Garage · Engine: ACE-Step 1.5 XL</span>
                 <span class="micro-badge cyan">audio-swarm-autopilot</span>
               </div>
 
               <label class="field-label" for="autopilotTrackInput" style="margin-top:0;">
-                <span>Source Track in <code>Audio-swarm/Input</code></span>
+                <span>Source Track (Optional — leave blank to create original tracks)</span>
                 <button type="button" class="btn btn-sm" id="autopilotPickDriveBtn">Pick from Drive</button>
               </label>
               <input
                 id="autopilotTrackInput"
                 type="text"
-                placeholder="e.g. my_demo.wav (synced with Studio source track)"
+                placeholder="Optional — leave empty to generate original tracks, or pick a track from Drive /Input"
               />
 
               <div class="autopilot-grid" style="margin-top:14px;">
@@ -1804,17 +1839,61 @@
         }
       };
 
+      const ENGINE_META = {
+        ace_step_15_xl: {
+          name: "ACE-Step 1.5 XL",
+          short: "Best Overall",
+          bestFor: "Full original club tracks, reliable remixes, custom LoRAs & SCAPs structure"
+        },
+        humaneness_jukebox_12: {
+          name: "LAION Jukebox 1.2",
+          short: "Richest Groove",
+          bestFor: "Natural human pocket, warmer transients & realistic club percussion"
+        },
+        ace_music_v1_flash: {
+          name: "ACE Music Flash",
+          short: "Fastest / Retake",
+          bestFor: "Quick remix drafts, ABC melody recomposition & intro-preserving retakes"
+        },
+        stem_lab_roformer: {
+          name: "Stem Lab (SubRoformer 48k)",
+          short: "Split Stems",
+          bestFor: "Clean vocals, drums, bass, other stems & de-reverbed instrumentals"
+        },
+        stable_audio_3_inpaint: {
+          name: "Section Repaint",
+          short: "Fix a Section",
+          bestFor: "Replacing only a weak breakdown, bridge, or drop window"
+        },
+        magenta_rt3_layer: {
+          name: "Magenta RT3 Layer",
+          short: "Experimental",
+          bestFor: "Beat-locked extra drum or bass layers on top of an existing track"
+        },
+        symbolic_music_skill: {
+          name: "Symbolic Composer",
+          short: "Free CPU · MIDI",
+          bestFor: "Editable multi-track MIDI & separated stems at $0 GPU cost"
+        },
+        dsp_master_only: {
+          name: "Club Master Only",
+          short: "Fast ~30s · CPU",
+          bestFor: "Club loudness (-8.9 LUFS), mono sub <120 Hz & Serato DJ hotcues"
+        }
+      };
+
       const MODE_CONFIG = {
         remix: {
-          label: "Remix Drive Track",
-          defaultEngine: "ace_music_v1_flash",
+          label: "Remix Track",
+          explainer: "Best for transforming an existing song or vocal from Google Drive into a new club genre.",
+          defaultEngine: "ace_step_15_xl",
           preferredEngines: [
-            "ace_music_v1_flash",
+            "ace_step_15_xl",
             "humaneness_jukebox_12",
-            "magenta_rt3_layer",
+            "ace_music_v1_flash",
             "stem_lab_roformer",
             "stable_audio_3_inpaint",
-            "ace_step_15_xl"
+            "magenta_rt3_layer"
           ],
           requireFilename: true,
           showFilename: true,
@@ -1823,11 +1902,12 @@
         },
         create: {
           label: "Create Original",
-          defaultEngine: "ace_music_v1_flash",
+          explainer: "Best for making a brand-new club track from scratch using just a prompt—no audio upload required.",
+          defaultEngine: "ace_step_15_xl",
           preferredEngines: [
-            "ace_music_v1_flash",
             "ace_step_15_xl",
             "humaneness_jukebox_12",
+            "ace_music_v1_flash",
             "symbolic_music_skill"
           ],
           requireFilename: false,
@@ -1837,13 +1917,15 @@
         },
         flow: {
           label: "From Flow Music",
+          explainer: "Best for polishing or remixing a 48 kHz Lyria 4 sketch exported from flowmusic.app/ShowSolar70.",
           defaultEngine: "dsp_master_only",
           preferredEngines: [
             "dsp_master_only",
-            "magenta_rt3_layer",
+            "ace_step_15_xl",
             "stem_lab_roformer",
             "stable_audio_3_inpaint",
-            "ace_music_v1_flash"
+            "ace_music_v1_flash",
+            "magenta_rt3_layer"
           ],
           requireFilename: true,
           showFilename: true,
@@ -1851,7 +1933,8 @@
           showTutorial: false
         },
         master: {
-          label: "Club Master Only",
+          label: "Club Master",
+          explainer: "Best for taking a finished track straight to club loudness (-8.9 LUFS), mono sub <120 Hz & Serato hotcues in ~30s.",
           defaultEngine: "dsp_master_only",
           preferredEngines: ["dsp_master_only", "stem_lab_roformer"],
           requireFilename: true,
@@ -1861,16 +1944,17 @@
         },
         autopilot: {
           label: "Autopilot Session",
+          explainer: "Best for hands-off Generate → Listen → Critique → Mutate sessions that shortlist only winners (source track optional).",
           defaultEngine: "ace_step_15_xl",
           preferredEngines: [
             "ace_step_15_xl",
             "humaneness_jukebox_12",
             "ace_music_v1_flash",
-            "magenta_rt3_layer",
             "symbolic_music_skill",
-            "dsp_master_only"
+            "dsp_master_only",
+            "magenta_rt3_layer"
           ],
-          requireFilename: true,
+          requireFilename: false,
           showFilename: true,
           showFlow: false,
           showTutorial: false
@@ -1897,7 +1981,8 @@
       const state = {
         mode: "create",
         genre: "uk_garage",
-        engine: "ace_music_v1_flash",
+        engine: "ace_step_15_xl",
+        privateToggleManual: false,
         separationMode: "four_stem",
         mrt3Role: "drums",
         mrt3Mirror: 0.35,
@@ -2048,7 +2133,9 @@
         const el = $("autopilotContextSummary");
         if (!el) return;
         const preset = GENRE_PRESETS[state.genre] || GENRE_PRESETS.uk_garage;
-        el.textContent = `Genre: ${preset.label} (${preset.bpm} BPM) · Engine: ${state.engine}`;
+        const engMeta = ENGINE_META[state.engine];
+        const engLabel = engMeta ? `${engMeta.name} (${engMeta.short})` : state.engine;
+        el.textContent = `Genre: ${preset.label} (${preset.bpm} BPM) · Engine: ${engLabel}`;
       }
 
       function setupResponsiveNavbar() {
@@ -2987,6 +3074,16 @@
         $("activeModeBadge").textContent = cfg.label;
         $("activeModeBadge").className = `micro-badge ${mode === "create" ? "ok" : "cyan"}`;
 
+        if ($("modeExplainerLine") && cfg.explainer) {
+          $("modeExplainerLine").innerHTML = `<strong>${cfg.label}:</strong> ${cfg.explainer}`;
+        }
+
+        // Smart privacy default: OFF for Create Original & Autopilot so Gemini Gate 3 + Cluster Blueprints run;
+        // ON for Remix / Flow / Master so uploaded unreleased tracks stay private (unless user toggled manually).
+        if (!state.privateToggleManual && $("privateToggle")) {
+          $("privateToggle").checked = ["remix", "flow", "master"].includes(mode);
+        }
+
         document.querySelectorAll(".mode-tab").forEach((btn) => {
           const isSelected = btn.dataset.mode === mode;
           btn.classList.toggle("active", isSelected);
@@ -3050,18 +3147,20 @@
         const badge = $("qualityModeBadge");
         if (badge) {
           const labels = {
-            fast: "Fast (1x)",
-            studio: "Studio Best-of-2",
-            master: "Master Best-of-3"
+            fast: "Fast Draft · 1 take",
+            studio: "Studio Pick · Best of 2",
+            master: "Master Grade · Best of 3"
           };
-          badge.textContent = labels[clean] || "Studio Best-of-2";
+          badge.textContent = labels[clean] || "Studio Pick · Best of 2";
           badge.className = `micro-badge ${clean === "fast" ? "cyan" : "ok"}`;
         }
       }
 
       function setEngine(engine) {
         state.engine = engine;
-        $("selectedEngineBadge").textContent = engine;
+        const meta = ENGINE_META[engine];
+        $("selectedEngineBadge").textContent = meta ? `${meta.name} · ${meta.short}` : engine;
+        $("selectedEngineBadge").className = `micro-badge ${engine === "magenta_rt3_layer" ? "warn" : "ok"}`;
         document.querySelectorAll(".engine-card").forEach((card) => {
           card.classList.toggle("active", card.dataset.engine === engine);
         });
@@ -3466,10 +3565,32 @@
           $("criticFeedback").textContent = "Critic evaluation pending or skipped.";
         }
 
-        // Output Buttons
+        // Output Buttons + In-App Listen Link + Inline Keep/Kill
+        const extractDriveFileId = (url) => {
+          const raw = String(url || "").trim();
+          if (!raw) return "";
+          const mPath = /\/file\/d\/([A-Za-z0-9_-]{8,128})/i.exec(raw);
+          if (mPath && mPath[1]) return mPath[1];
+          const mQuery = /[?&]id=([A-Za-z0-9_-]{8,128})/i.exec(raw);
+          if (mQuery && mQuery[1]) return mQuery[1];
+          return "";
+        };
+        const buildListenUrl = (info) => {
+          const params = new URLSearchParams();
+          if (info.fileId) params.set("fileId", info.fileId);
+          if (info.name) params.set("name", info.name);
+          if (info.genre) params.set("genre", info.genre);
+          if (info.engine) params.set("engine", info.engine);
+          if (info.jobId) params.set("jobId", info.jobId);
+          if (info.score) params.set("score", info.score);
+          if (info.aiff) params.set("aiff", info.aiff);
+          return `./listen/?${params.toString()}`;
+        };
+
         const links = resolveArtifactLinks(doc);
         const setLinkBtn = (id, url) => {
           const el = $(id);
+          if (!el) return;
           if (url) {
             el.href = url;
             el.classList.remove("hidden");
@@ -3478,6 +3599,28 @@
             el.classList.add("hidden");
           }
         };
+        const listenFileId = extractDriveFileId(links.mp3) || extractDriveFileId(links.aiff);
+        const listenScore =
+          critic && critic.composite_score != null
+            ? (Number(critic.composite_score) * 10).toFixed(2)
+            : "";
+        if ($("btnListenInApp")) {
+          if (listenFileId) {
+            $("btnListenInApp").href = buildListenUrl({
+              fileId: listenFileId,
+              name: doc.original_filename || "latest_master.mp3",
+              genre: doc.target_genre || state.genre,
+              engine: engUsed,
+              jobId: doc.job_id || "",
+              score: listenScore,
+              aiff: links.aiff || ""
+            });
+            $("btnListenInApp").classList.remove("hidden");
+          } else {
+            $("btnListenInApp").href = "./listen/";
+            $("btnListenInApp").classList.add("hidden");
+          }
+        }
         setLinkBtn("btnPlayMp3", links.mp3);
         setLinkBtn("btnDownloadAiff", links.aiff);
         setLinkBtn("btnDownloadMidi", links.midi);
@@ -3493,6 +3636,9 @@
             links.vocals ||
             links.instrumental
         );
+        if ($("studioDeliverableRateBox")) {
+          $("studioDeliverableRateBox").classList.toggle("hidden", !anyLink);
+        }
         $("outputEmptyNote").classList.toggle("hidden", anyLink);
         $("outputStatusBadge").textContent = links.status || (anyLink ? "ready" : "none");
         $("outputStatusBadge").className = `micro-badge ${anyLink ? "ok" : ""}`;
@@ -3510,6 +3656,16 @@
           }
           $("pollInfo").textContent = `Updated ${doc.updated_utc || "—"}`;
         }
+      }
+
+      function extractDriveFileIdFromUrl(url) {
+        const raw = String(url || "").trim();
+        if (!raw) return "";
+        const mPath = /\/file\/d\/([A-Za-z0-9_-]{8,128})/i.exec(raw);
+        if (mPath && mPath[1]) return mPath[1];
+        const mQuery = /[?&]id=([A-Za-z0-9_-]{8,128})/i.exec(raw);
+        if (mQuery && mQuery[1]) return mQuery[1];
+        return "";
       }
 
       function renderRunHistory(historyDoc) {
@@ -3540,11 +3696,13 @@
           const left = document.createElement("div");
           left.innerHTML = `<strong>${run.original_filename || "untitled"}</strong> · <span style="color:var(--muted)">${run.target_genre || "—"} · ${bpm}</span>`;
 
+          const engId = run.engine_used || run.engine_requested || "—";
+          const engLabel = (ENGINE_META[engId] && ENGINE_META[engId].name) || engId;
           const badges = document.createElement("div");
           badges.style.display = "flex";
           badges.style.gap = "5px";
           badges.innerHTML = `
-            <span class="micro-badge cyan">${run.engine_used || run.engine_requested || "—"}</span>
+            <span class="micro-badge cyan">${engLabel}</span>
             <span class="micro-badge ${statusCls}">${run.status || "—"}</span>
           `;
           top.appendChild(left);
@@ -3557,6 +3715,24 @@
           tsSpan.style.color = "var(--dim)";
           tsSpan.textContent = run.updated_utc || "";
           meta.appendChild(tsSpan);
+
+          const histFileId = extractDriveFileIdFromUrl(links.mp3) || extractDriveFileIdFromUrl(links.aiff);
+          if (histFileId) {
+            const p = new URLSearchParams({
+              fileId: histFileId,
+              name: run.original_filename || "master.mp3",
+              genre: run.target_genre || state.genre,
+              engine: engId,
+              jobId: run.job_id || ""
+            });
+            if (links.aiff) p.set("aiff", links.aiff);
+            const a = document.createElement("a");
+            a.href = `./listen/?${p.toString()}`;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.textContent = "Listen ↗";
+            meta.appendChild(a);
+          }
 
           if (links.mp3) {
             const a = document.createElement("a");
@@ -3590,6 +3766,43 @@
             a.textContent = "Stems ↗";
             meta.appendChild(a);
           }
+
+          if (run.status === "completed") {
+            const rateWrap = document.createElement("span");
+            rateWrap.className = "history-rate-row";
+            const keepBtn = document.createElement("button");
+            keepBtn.type = "button";
+            keepBtn.className = "history-mini-btn keep";
+            keepBtn.textContent = "👍 Keep";
+            keepBtn.addEventListener("click", () =>
+              dispatchTasteFeedback({
+                job_id: run.job_id || "history",
+                track_filename: run.original_filename || "master.wav",
+                verdict: "keep",
+                target_genre: run.target_genre || state.genre,
+                engine: engId,
+                creative_prompt: run.creative_prompt || ""
+              })
+            );
+            const killBtn = document.createElement("button");
+            killBtn.type = "button";
+            killBtn.className = "history-mini-btn kill";
+            killBtn.textContent = "👎 Kill";
+            killBtn.addEventListener("click", () =>
+              dispatchTasteFeedback({
+                job_id: run.job_id || "history",
+                track_filename: run.original_filename || "master.wav",
+                verdict: "kill",
+                target_genre: run.target_genre || state.genre,
+                engine: engId,
+                creative_prompt: run.creative_prompt || ""
+              })
+            );
+            rateWrap.appendChild(keepBtn);
+            rateWrap.appendChild(killBtn);
+            meta.appendChild(rateWrap);
+          }
+
           item.appendChild(meta);
           list.appendChild(item);
         });
@@ -4321,7 +4534,10 @@
 
       async function dispatchTasteFeedback(payload) {
         if (!ensureDispatchReady(() => dispatchTasteFeedback(payload))) return;
-        const notes = ($("tasteQuickNoteInput").value || "").trim();
+        const notes =
+          payload.notes != null && String(payload.notes).trim() !== ""
+            ? String(payload.notes).trim()
+            : ($("tasteQuickNoteInput") && $("tasteQuickNoteInput").value || "").trim();
         const strengthVal =
           payload.remix_strength != null && String(payload.remix_strength).trim() !== ""
             ? String(payload.remix_strength)
@@ -4351,7 +4567,8 @@
             `Recorded ${tasteJob.verdict === "keep" ? "👍 Keep" : "👎 Kill"} for ${tasteJob.track_filename} via audio-swarm-taste-feedback.`,
             "ok"
           );
-          $("tasteQuickNoteInput").value = "";
+          if ($("tasteQuickNoteInput")) $("tasteQuickNoteInput").value = "";
+          if ($("studioQuickNoteInput")) $("studioQuickNoteInput").value = "";
         } catch (err) {
           showToast(`Taste feedback dispatch failed: ${err.message}`, "err");
         }
@@ -4364,11 +4581,11 @@
           showToast("Rights attestation must be confirmed before launching an Autopilot Session.", "err");
           return;
         }
-        const filename = ($("filenameInput").value || "").trim();
-        if (!filename) {
-          showToast("Select or enter a main track filename in Google Drive /Input first.", "err");
-          return;
-        }
+        const filename = (
+          ($("autopilotTrackInput") && $("autopilotTrackInput").value) ||
+          ($("filenameInput") && $("filenameInput").value) ||
+          ""
+        ).trim();
         const autopilotJob = {
           original_filename: filename,
           target_genre: state.genre,
@@ -4407,8 +4624,9 @@
             event_type: "audio-swarm-autopilot",
             client_payload: { job: autopilotJob }
           });
+          const modeNote = filename ? `on ${filename}` : "Create Original (zero-input)";
           showToast(
-            `Dispatched Autopilot Session (${autopilotJob.target_tracks} tracks · ${autopilotJob.max_attempts} attempts · cap $${autopilotJob.session_budget_cap_usd}).`,
+            `Dispatched Autopilot Session ${modeNote} (${autopilotJob.target_tracks} tracks · ${autopilotJob.max_attempts} attempts · cap $${autopilotJob.session_budget_cap_usd}).`,
             "ok"
           );
         } catch (err) {
@@ -5008,13 +5226,47 @@
           });
         }
         if ($("autopilotRightsToggle")) {
-          $("autopilotRightsToggle").addEventListener("change", () => {
-            $("rightsToggle").checked = $("autopilotRightsToggle").checked;
-          });
-          $("rightsToggle").addEventListener("change", () => {
-            $("autopilotRightsToggle").checked = $("rightsToggle").checked;
+          const savedRights = localStorage.getItem("cas_rights_confirmed") === "1";
+          if (savedRights) {
+            $("rightsToggle").checked = true;
+            $("autopilotRightsToggle").checked = true;
+          }
+          const syncRights = (checked) => {
+            $("rightsToggle").checked = checked;
+            $("autopilotRightsToggle").checked = checked;
+            localStorage.setItem("cas_rights_confirmed", checked ? "1" : "0");
+          };
+          $("autopilotRightsToggle").addEventListener("change", () => syncRights($("autopilotRightsToggle").checked));
+          $("rightsToggle").addEventListener("change", () => syncRights($("rightsToggle").checked));
+        }
+        if ($("privateToggle")) {
+          $("privateToggle").addEventListener("change", () => {
+            state.privateToggleManual = true;
           });
         }
+
+        // Modern Web Guidance progressive enhancement for popover="hint" toggletips
+        const hintProbe = document.createElement("div");
+        hintProbe.setAttribute("popover", "hint");
+        const supportsHintPopover = hintProbe.popover === "hint";
+        document.querySelectorAll('.toggletip-pop[popover="hint"]').forEach((pop) => {
+          if (!supportsHintPopover) {
+            pop.setAttribute("popover", "auto");
+          }
+          pop.setAttribute("role", "tooltip");
+        });
+        document.addEventListener(
+          "toggle",
+          (ev) => {
+            const target = ev.target;
+            if (!target || !target.classList || !target.classList.contains("toggletip-pop")) return;
+            const isOpen = ev.newState === "open";
+            document.querySelectorAll(`[popovertarget="${target.id}"]`).forEach((btn) => {
+              btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+            });
+          },
+          true
+        );
 
         // Main Track Upload & Dropzone
         const dropzone = $("mainDropzone");
@@ -5166,8 +5418,9 @@
         $("loadRawRunsBtn").addEventListener("click", loadRawRuns);
 
         // Quick Keep / Kill taste buttons for latest Studio master
-        const rateLatest = (verdict) => {
+        const rateLatest = (verdict, noteInputId = "tasteQuickNoteInput") => {
           const doc = state.latestStatusDoc || {};
+          const noteEl = $(noteInputId);
           dispatchTasteFeedback({
             job_id: doc.job_id || "latest",
             track_filename: doc.original_filename || ($("filenameInput").value || "").trim() || "latest_master.wav",
@@ -5177,14 +5430,21 @@
               doc.critic_gates && doc.critic_gates.composite_score != null
                 ? String((Number(doc.critic_gates.composite_score) * 10).toFixed(2))
                 : "",
+            notes: noteEl ? (noteEl.value || "").trim() : "",
             engine: doc.engine_used || doc.engine_requested || state.engine,
             remix_strength:
               doc.remix_strength != null ? String(doc.remix_strength) : String(Number(state.remixStrength).toFixed(2)),
             creative_prompt: doc.creative_prompt || ($("creativePromptInput").value || "").trim()
           });
         };
-        $("quickKeepBtn").addEventListener("click", () => rateLatest("keep"));
-        $("quickKillBtn").addEventListener("click", () => rateLatest("kill"));
+        $("quickKeepBtn").addEventListener("click", () => rateLatest("keep", "tasteQuickNoteInput"));
+        $("quickKillBtn").addEventListener("click", () => rateLatest("kill", "tasteQuickNoteInput"));
+        if ($("studioQuickKeepBtn")) {
+          $("studioQuickKeepBtn").addEventListener("click", () => rateLatest("keep", "studioQuickNoteInput"));
+        }
+        if ($("studioQuickKillBtn")) {
+          $("studioQuickKillBtn").addEventListener("click", () => rateLatest("kill", "studioQuickNoteInput"));
+        }
 
         // Silent Radar & Research interactions
         document.querySelectorAll("#radarCategoryChips .chip").forEach((chip) => {

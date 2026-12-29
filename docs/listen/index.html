@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Listen &amp; Rate — Booly Audio Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../studio.css?v=20261229" />
+  <style>
+    .listen-shell {
+      max-width: 1120px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 1.5rem 1.25rem 3rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+      flex: 1;
+    }
+    .listen-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .listen-brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .listen-brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, var(--emerald), #059669);
+      color: #03150e;
+      font-family: var(--font-display);
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.95rem;
+    }
+    .listen-title-block h1 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 1.15rem;
+      letter-spacing: -0.02em;
+    }
+    .listen-title-block p {
+      margin: 0;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .listen-nav-links {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+    }
+    .listen-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(290px, 0.9fr);
+      gap: 1.25rem;
+      align-items: start;
+    }
+    @media (max-width: 860px) {
+      .listen-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    .listen-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 1.25rem;
+      box-shadow: var(--shadow-card), var(--highlight-top);
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .listen-figure {
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+    }
+    .listen-figure figcaption {
+      font-family: var(--font-display);
+      font-size: 1.2rem;
+      font-weight: 700;
+      line-height: 1.3;
+      word-break: break-word;
+    }
+    .listen-meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+    }
+    .listen-pill {
+      font-size: 0.75rem;
+      font-family: var(--font-mono);
+      padding: 0.22rem 0.55rem;
+      border-radius: 999px;
+      background: var(--bg-well);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+    .listen-pill.good {
+      background: var(--emerald-soft);
+      border-color: var(--emerald-border);
+      color: var(--emerald-text);
+    }
+    .listen-audio-wrap {
+      background: var(--bg-well);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      padding: 0.9rem;
+    }
+    .listen-audio-wrap audio {
+      width: 100%;
+      display: block;
+      height: 44px;
+    }
+    .listen-status {
+      font-size: 0.84rem;
+      color: var(--muted);
+      min-height: 1.25em;
+    }
+    .listen-status.error {
+      color: var(--rose-text);
+    }
+    .listen-status.ok {
+      color: var(--emerald-text);
+    }
+    .listen-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+    }
+    .listen-rate-panel {
+      background: var(--bg-well);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.7rem;
+    }
+    .listen-rate-panel h2 {
+      margin: 0;
+      font-size: 0.92rem;
+      font-weight: 600;
+    }
+    .listen-rate-panel p {
+      margin: 0;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .listen-rate-input {
+      width: 100%;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      color: var(--text);
+      padding: 0.6rem 0.75rem;
+      font: inherit;
+      font-size: 0.88rem;
+    }
+    .listen-rate-buttons {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.65rem;
+    }
+    .listen-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.45rem;
+      padding: 0.62rem 0.95rem;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text);
+      font-weight: 600;
+      font-size: 0.86rem;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 140ms ease, border-color 140ms ease;
+    }
+    .listen-btn:hover {
+      background: var(--bg-surface-hover);
+      text-decoration: none;
+    }
+    .listen-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .listen-btn.keep {
+      background: var(--emerald-soft);
+      border-color: var(--emerald-border);
+      color: var(--emerald-text);
+    }
+    .listen-btn.kill {
+      background: var(--rose-soft);
+      border-color: var(--rose-border);
+      color: var(--rose-text);
+    }
+    .listen-btn.primary {
+      background: var(--emerald);
+      border-color: var(--emerald-bright);
+      color: #03150e;
+    }
+    .playlist-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    .playlist-head h2 {
+      margin: 0;
+      font-size: 0.98rem;
+      font-family: var(--font-display);
+    }
+    .playlist-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      max-height: 520px;
+      overflow-y: auto;
+    }
+    .playlist-item {
+      width: 100%;
+      text-align: left;
+      background: var(--bg-well);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0.68rem 0.8rem;
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 0.22rem;
+      font: inherit;
+    }
+    .playlist-item:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-surface-hover);
+    }
+    .playlist-item.active {
+      border-color: var(--emerald-border);
+      background: var(--emerald-soft);
+    }
+    .playlist-item-name {
+      font-size: 0.85rem;
+      font-weight: 600;
+      word-break: break-word;
+    }
+    .playlist-item-sub {
+      font-size: 0.74rem;
+      color: var(--muted);
+      font-family: var(--font-mono);
+    }
+    .signin-card {
+      max-width: 440px;
+      margin: 2rem auto;
+      width: 100%;
+    }
+    .signin-form {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="listen-shell">
+    <header class="listen-topbar">
+      <div class="listen-brand">
+        <span class="listen-brand-mark" aria-hidden="true">BA</span>
+        <div class="listen-title-block">
+          <h1>Booly Audio — Listening Room</h1>
+          <p>Private in-app audio streaming &amp; 1-tap Keep / Kill taste training</p>
+        </div>
+      </div>
+      <nav class="listen-nav-links" aria-label="Listening room navigation">
+        <a class="listen-btn" href="../#studio">&larr; Back to Studio</a>
+        <a class="listen-btn" href="../#activity">Recent Jobs</a>
+        <button id="btnSignOut" type="button" class="listen-btn hidden">Sign Out</button>
+      </nav>
+    </header>
+
+    <section id="signInSection" class="listen-card signin-card hidden" aria-label="Sign in to listen">
+      <h2 style="margin:0; font-family:var(--font-display); font-size:1.1rem;">Sign in to stream private masters</h2>
+      <p style="margin:0; font-size:0.86rem; color:var(--muted);">
+        Enter your Studio password once to stream your private Google Drive masters right here in your browser.
+      </p>
+      <form id="listenLoginForm" class="signin-form">
+        <label for="listenPassphrase" class="sr-only">Studio password</label>
+        <input
+          id="listenPassphrase"
+          type="password"
+          class="listen-rate-input"
+          placeholder="Studio password"
+          autocomplete="current-password"
+          required
+        />
+        <button id="btnListenLogin" type="submit" class="listen-btn primary">Sign In &amp; Load Audio</button>
+        <div id="listenLoginStatus" class="listen-status" role="status" aria-live="polite"></div>
+      </form>
+    </section>
+
+    <main id="playerSection" class="listen-grid hidden">
+      <section class="listen-card" aria-label="Audio player and rating">
+        <figure class="listen-figure">
+          <figcaption id="trackTitle">Select a rendered master from Output</figcaption>
+          <div id="trackMetaRow" class="listen-meta-row"></div>
+          <div class="listen-audio-wrap">
+            <audio id="masterAudio" controls preload="metadata" aria-labelledby="trackTitle"></audio>
+          </div>
+        </figure>
+        <div id="streamStatus" class="listen-status" role="status" aria-live="polite"></div>
+        <div class="listen-actions">
+          <a id="btnDownloadAudio" class="listen-btn hidden" download>Download Audio</a>
+          <a id="btnOpenAiff" class="listen-btn hidden" target="_blank" rel="noopener noreferrer">Open 24-bit AIFF in Drive &#8599;</a>
+          <button id="btnCopyLink" type="button" class="listen-btn">Copy Player Link</button>
+        </div>
+
+        <div class="listen-rate-panel">
+          <h2>Rate this master &rarr; Train Your Producer Brain</h2>
+          <p>
+            Every <strong>Keep</strong> or <strong>Kill</strong> immediately updates your taste weights for future renders and Autopilot runs.
+          </p>
+          <label for="rateNoteInput" class="sr-only">Optional producer note</label>
+          <input
+            id="rateNoteInput"
+            type="text"
+            class="listen-rate-input"
+            placeholder="Optional note (e.g. tight 2-step pocket, sub hits clean, vocal slightly metallic)"
+          />
+          <div class="listen-rate-buttons">
+            <button id="btnKeepTrack" type="button" class="listen-btn keep">&#128077; Keep Winner</button>
+            <button id="btnKillTrack" type="button" class="listen-btn kill">&#128078; Kill / Reject</button>
+          </div>
+          <div id="rateStatus" class="listen-status" role="status" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <aside class="listen-card" aria-label="Rendered masters in Google Drive Output">
+        <div class="playlist-head">
+          <h2>Audio-swarm / Output</h2>
+          <button id="btnRefreshPlaylist" type="button" class="listen-btn">Refresh</button>
+        </div>
+        <div id="playlistStatus" class="listen-status" role="status" aria-live="polite">Loading your Drive Output folder...</div>
+        <div id="playlistContainer" class="playlist-list"></div>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const DEFAULT_BACKEND_URL = "https://radar.boolyaudio.com";
+      const STORAGE_KEYS = {
+        studioJwt: "cas_studio_jwt",
+        radarJwt: "cas_radar_jwt",
+        radarUrl: "cas_radar_url",
+      };
+
+      const params = new URLSearchParams(window.location.search);
+      const state = {
+        workerUrl: (localStorage.getItem(STORAGE_KEYS.radarUrl) || DEFAULT_BACKEND_URL).replace(/\/+$/, ""),
+        jwt: (localStorage.getItem(STORAGE_KEYS.studioJwt) || localStorage.getItem(STORAGE_KEYS.radarJwt) || "").trim(),
+        fileId: (params.get("fileId") || "").trim(),
+        name: (params.get("name") || "").trim(),
+        genre: (params.get("genre") || "uk_garage").trim(),
+        engine: (params.get("engine") || "ace_step_15_xl").trim(),
+        jobId: (params.get("jobId") || "").trim(),
+        score: (params.get("score") || "").trim(),
+        aiff: (params.get("aiff") || "").trim(),
+        objectUrl: "",
+        outputFiles: [],
+      };
+
+      const els = {
+        signInSection: document.getElementById("signInSection"),
+        playerSection: document.getElementById("playerSection"),
+        btnSignOut: document.getElementById("btnSignOut"),
+        loginForm: document.getElementById("listenLoginForm"),
+        passphrase: document.getElementById("listenPassphrase"),
+        loginBtn: document.getElementById("btnListenLogin"),
+        loginStatus: document.getElementById("listenLoginStatus"),
+        trackTitle: document.getElementById("trackTitle"),
+        trackMetaRow: document.getElementById("trackMetaRow"),
+        masterAudio: document.getElementById("masterAudio"),
+        streamStatus: document.getElementById("streamStatus"),
+        btnDownloadAudio: document.getElementById("btnDownloadAudio"),
+        btnOpenAiff: document.getElementById("btnOpenAiff"),
+        btnCopyLink: document.getElementById("btnCopyLink"),
+        rateNoteInput: document.getElementById("rateNoteInput"),
+        btnKeepTrack: document.getElementById("btnKeepTrack"),
+        btnKillTrack: document.getElementById("btnKillTrack"),
+        rateStatus: document.getElementById("rateStatus"),
+        btnRefreshPlaylist: document.getElementById("btnRefreshPlaylist"),
+        playlistStatus: document.getElementById("playlistStatus"),
+        playlistContainer: document.getElementById("playlistContainer"),
+      };
+
+      function setStatus(el, msg, tone) {
+        if (!el) return;
+        el.textContent = msg || "";
+        el.className = "listen-status" + (tone ? " " + tone : "");
+      }
+
+      function formatSize(bytes) {
+        const n = Number(bytes || 0);
+        if (!Number.isFinite(n) || n <= 0) return "";
+        if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
+        return Math.round(n / 1024) + " KB";
+      }
+
+      function formatTime(iso) {
+        if (!iso) return "";
+        try {
+          return new Date(iso).toLocaleString([], {
+            month: "short",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+        } catch {
+          return String(iso);
+        }
+      }
+
+      function renderMeta() {
+        els.trackTitle.textContent = state.name || (state.fileId ? "Drive File " + state.fileId : "Select a rendered master from Output");
+        els.trackMetaRow.innerHTML = "";
+        const pills = [];
+        if (state.genre) pills.push({ text: state.genre.replace(/_/g, " ").toUpperCase() });
+        if (state.engine) pills.push({ text: state.engine });
+        if (state.score) pills.push({ text: "Score " + state.score + "/10", cls: "good" });
+        if (state.jobId) pills.push({ text: "Job " + state.jobId.slice(0, 14) });
+        pills.forEach((p) => {
+          const span = document.createElement("span");
+          span.className = "listen-pill" + (p.cls ? " " + p.cls : "");
+          span.textContent = p.text;
+          els.trackMetaRow.appendChild(span);
+        });
+        if (state.aiff && /^https?:\/\//i.test(state.aiff)) {
+          els.btnOpenAiff.href = state.aiff;
+          els.btnOpenAiff.classList.remove("hidden");
+        } else {
+          els.btnOpenAiff.classList.add("hidden");
+        }
+      }
+
+      function showSignedOut(msg) {
+        els.signInSection.classList.remove("hidden");
+        els.playerSection.classList.add("hidden");
+        els.btnSignOut.classList.add("hidden");
+        if (msg) setStatus(els.loginStatus, msg, "error");
+      }
+
+      function showSignedIn() {
+        els.signInSection.classList.add("hidden");
+        els.playerSection.classList.remove("hidden");
+        els.btnSignOut.classList.remove("hidden");
+      }
+
+      function revokeCurrentAudio() {
+        if (state.objectUrl) {
+          URL.revokeObjectURL(state.objectUrl);
+          state.objectUrl = "";
+        }
+      }
+
+      async function loadTrackStream(fileId, fileName) {
+        if (!fileId) {
+          renderMeta();
+          setStatus(els.streamStatus, "Choose any track from Audio-swarm / Output on the right to start listening.", "");
+          return;
+        }
+        state.fileId = fileId;
+        if (fileName) state.name = fileName;
+        renderMeta();
+        renderPlaylist();
+
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set("fileId", state.fileId);
+        if (state.name) nextUrl.searchParams.set("name", state.name);
+        window.history.replaceState({}, "", nextUrl.toString());
+
+        setStatus(els.streamStatus, "Streaming private audio from Google Drive...", "");
+        els.btnDownloadAudio.classList.add("hidden");
+
+        try {
+          const res = await fetch(
+            state.workerUrl + "/api/studio/drive/stream?fileId=" + encodeURIComponent(fileId),
+            {
+              headers: {
+                Authorization: "Bearer " + state.jwt,
+              },
+            }
+          );
+          if (res.status === 401) {
+            state.jwt = "";
+            localStorage.removeItem(STORAGE_KEYS.studioJwt);
+            showSignedOut("Session expired. Sign in again to stream audio.");
+            return;
+          }
+          if (!res.ok) {
+            const errJson = await res.json().catch(() => ({}));
+            throw new Error(errJson.error || "Stream failed (HTTP " + res.status + ")");
+          }
+          const blob = await res.blob();
+          revokeCurrentAudio();
+          state.objectUrl = URL.createObjectURL(blob);
+          els.masterAudio.src = state.objectUrl;
+          els.masterAudio.load();
+
+          els.btnDownloadAudio.href = state.objectUrl;
+          els.btnDownloadAudio.download = state.name || "booly_master.mp3";
+          els.btnDownloadAudio.classList.remove("hidden");
+          setStatus(els.streamStatus, "Ready to play (" + formatSize(blob.size) + "). Press play above.", "ok");
+        } catch (err) {
+          setStatus(els.streamStatus, err instanceof Error ? err.message : String(err), "error");
+        }
+      }
+
+      function renderPlaylist() {
+        els.playlistContainer.innerHTML = "";
+        if (!state.outputFiles.length) {
+          setStatus(els.playlistStatus, "No rendered audio files found in Audio-swarm / Output yet.", "");
+          return;
+        }
+        setStatus(els.playlistStatus, state.outputFiles.length + " file(s) in Audio-swarm / Output", "");
+        state.outputFiles.forEach((file) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "playlist-item" + (file.id === state.fileId ? " active" : "");
+          const title = document.createElement("span");
+          title.className = "playlist-item-name";
+          title.textContent = file.name || file.id;
+          const sub = document.createElement("span");
+          sub.className = "playlist-item-sub";
+          const parts = [formatSize(file.size), formatTime(file.modifiedTime)].filter(Boolean);
+          sub.textContent = parts.join(" · ");
+          btn.appendChild(title);
+          btn.appendChild(sub);
+          btn.addEventListener("click", () => {
+            state.aiff = "";
+            loadTrackStream(file.id, file.name);
+          });
+          els.playlistContainer.appendChild(btn);
+        });
+      }
+
+      async function loadOutputPlaylist() {
+        setStatus(els.playlistStatus, "Loading Audio-swarm / Output...", "");
+        try {
+          const res = await fetch(state.workerUrl + "/api/studio/drive/files?tab=output", {
+            headers: {
+              Authorization: "Bearer " + state.jwt,
+            },
+          });
+          if (res.status === 401) {
+            state.jwt = "";
+            localStorage.removeItem(STORAGE_KEYS.studioJwt);
+            showSignedOut("Session expired. Sign in again.");
+            return;
+          }
+          if (!res.ok) {
+            const errJson = await res.json().catch(() => ({}));
+            throw new Error(errJson.error || "Drive list HTTP " + res.status);
+          }
+          const data = await res.json();
+          const audioOnly = (Array.isArray(data.files) ? data.files : []).filter((f) =>
+            /\.(mp3|wav|aiff|aif|flac|m4a)$/i.test(String(f.name || ""))
+          );
+          state.outputFiles = audioOnly;
+          renderPlaylist();
+          if (!state.fileId && audioOnly.length > 0) {
+            const preferred = audioOnly.find((f) => /\.mp3$/i.test(String(f.name || ""))) || audioOnly[0];
+            if (preferred) {
+              await loadTrackStream(preferred.id, preferred.name);
+            }
+          }
+        } catch (err) {
+          setStatus(els.playlistStatus, err instanceof Error ? err.message : String(err), "error");
+        }
+      }
+
+      async function submitRating(verdict) {
+        if (!state.jwt) {
+          showSignedOut("Sign in first to save Keep / Kill taste feedback.");
+          return;
+        }
+        const trackName = state.name || state.fileId || "rendered_master.mp3";
+        const notes = (els.rateNoteInput.value || "").trim();
+        els.btnKeepTrack.disabled = true;
+        els.btnKillTrack.disabled = true;
+        setStatus(els.rateStatus, "Saving " + verdict.toUpperCase() + " to Producer Brain...", "");
+        try {
+          const job = {
+            job_id: state.jobId || ("listen-" + Date.now()),
+            track_filename: trackName,
+            verdict: verdict,
+            target_genre: state.genre || "uk_garage",
+            engine: state.engine || "ace_step_15_xl",
+            critic_score: Number.parseFloat(state.score || "0") || 0,
+            notes: notes,
+            signal_source: "listen_room",
+          };
+          const res = await fetch(state.workerUrl + "/api/studio/dispatch", {
+            method: "POST",
+            headers: {
+              Authorization: "Bearer " + state.jwt,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              event_type: "audio-swarm-taste-feedback",
+              client_payload: { job },
+            }),
+          });
+          if (!res.ok) {
+            const errJson = await res.json().catch(() => ({}));
+            throw new Error(errJson.error || "Dispatch HTTP " + res.status);
+          }
+          setStatus(
+            els.rateStatus,
+            (verdict === "keep" ? "Saved KEEP" : "Saved KILL") + " for " + trackName + ". Producer Brain will update in ~15s.",
+            "ok"
+          );
+          els.rateNoteInput.value = "";
+        } catch (err) {
+          setStatus(els.rateStatus, err instanceof Error ? err.message : String(err), "error");
+        } finally {
+          els.btnKeepTrack.disabled = false;
+          els.btnKillTrack.disabled = false;
+        }
+      }
+
+      els.loginForm.addEventListener("submit", async (evt) => {
+        evt.preventDefault();
+        const passphrase = (els.passphrase.value || "").trim();
+        if (!passphrase) return;
+        els.loginBtn.disabled = true;
+        setStatus(els.loginStatus, "Signing in...", "");
+        try {
+          const res = await fetch(state.workerUrl + "/api/studio/auth", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ passphrase }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.token) {
+            throw new Error(data.error || "Invalid password");
+          }
+          state.jwt = String(data.token);
+          localStorage.setItem(STORAGE_KEYS.studioJwt, state.jwt);
+          localStorage.setItem(STORAGE_KEYS.radarJwt, state.jwt);
+          els.passphrase.value = "";
+          showSignedIn();
+          await Promise.all([
+            loadOutputPlaylist(),
+            state.fileId ? loadTrackStream(state.fileId, state.name) : Promise.resolve(),
+          ]);
+        } catch (err) {
+          setStatus(els.loginStatus, err instanceof Error ? err.message : String(err), "error");
+        } finally {
+          els.loginBtn.disabled = false;
+        }
+      });
+
+      els.btnSignOut.addEventListener("click", () => {
+        revokeCurrentAudio();
+        state.jwt = "";
+        localStorage.removeItem(STORAGE_KEYS.studioJwt);
+        localStorage.removeItem(STORAGE_KEYS.radarJwt);
+        showSignedOut("Signed out.");
+      });
+
+      els.btnKeepTrack.addEventListener("click", () => submitRating("keep"));
+      els.btnKillTrack.addEventListener("click", () => submitRating("kill"));
+      els.btnRefreshPlaylist.addEventListener("click", () => loadOutputPlaylist());
+      els.btnCopyLink.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(window.location.href);
+          setStatus(els.streamStatus, "Copied player link to clipboard.", "ok");
+        } catch {
+          setStatus(els.streamStatus, "Copy link from browser address bar.", "");
+        }
+      });
+
+      window.addEventListener("beforeunload", revokeCurrentAudio);
+
+      if (!state.jwt) {
+        showSignedOut("");
+      } else {
+        showSignedIn();
+        renderMeta();
+        loadOutputPlaylist();
+        if (state.fileId) {
+          loadTrackStream(state.fileId, state.name);
+        }
+      }
+    })();
+  </script>
+</body>
+</html>

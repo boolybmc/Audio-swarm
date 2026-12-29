@@ -249,7 +249,11 @@ export function createRadarCorsMiddleware(): MiddlewareHandler<{ Bindings: Radar
     c.header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
     c.header(
       "Access-Control-Allow-Headers",
-      "Authorization, Content-Type, X-Webhook-Secret, X-Telegram-Bot-Api-Secret-Token"
+      "Authorization, Content-Type, Range, X-Webhook-Secret, X-Telegram-Bot-Api-Secret-Token"
+    );
+    c.header(
+      "Access-Control-Expose-Headers",
+      "Content-Length, Content-Range, Accept-Ranges"
     );
     c.header("Access-Control-Max-Age", "86400");
 

@@ -10,8 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       original_filename:
-        description: "Track filename(s) in Google Drive /Input (comma-separated, up to 3)"
-        required: true
+        description: "Optional track filename(s) in Google Drive /Input (leave blank for zero-input Create Original)"
+        required: false
+        default: ""
         type: string
       target_genre:
         description: "Target club genre"
@@ -30,6 +31,7 @@ on:
         type: choice
         options:
           - ace_step_15_xl
+          - humaneness_jukebox_12
           - ace_music_v1_flash
           - magenta_rt3_layer
           - symbolic_music_skill

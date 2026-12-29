@@ -404,9 +404,11 @@ def run_autopilot_session(
     shortlist_winners: list[dict[str, Any]] = []
     tracks_report: list[dict[str, Any]] = []
 
-    input_tracks = list(config.filenames)[:target_tracks]
-    if not input_tracks:
-        raise ValueError("Autopilot session requires at least one input filename")
+    cleaned_filenames = [f.strip() for f in config.filenames if f and f.strip()]
+    zero_input_mode = len(cleaned_filenames) == 0
+    input_tracks = (
+        ["" for _ in range(target_tracks)] if zero_input_mode else cleaned_filenames[:target_tracks]
+    )
 
     resolved_drive_client = drive_client
     if resolved_drive_client is None and all(
@@ -419,8 +421,9 @@ def run_autopilot_session(
     attempt_scratch_dirs: list[Path] = []
 
     def _default_attempt_executor(params: dict[str, Any]) -> AttemptRunOutcome:
+        raw_fn = str(params.get("filename") or "").strip()
         res = run_cli_orchestration(
-            filename=str(params["filename"]),
+            filename=raw_fn,
             genre=params["target_genre"],
             rights_confirmed=bool(params["rights_attestation_confirmed"]),
             private_unreleased=bool(params["is_private_unreleased"]),
@@ -437,6 +440,7 @@ def run_autopilot_session(
             lora_scale=float(params["lora_scale"]),
             quality_mode=str(params.get("quality_mode", config.quality_mode)),
             stemfx_transfer=bool(params.get("stemfx_transfer", config.stemfx_transfer)),
+            studio_mode="create" if not raw_fn else "remix",
             taste_memory_path=config.taste_memory_path,
             abc_score=str(params.get("abc_score") or ""),
             abc_contour_strategy=params.get("abc_contour_strategy", config.abc_contour_strategy),
@@ -553,6 +557,8 @@ def run_autopilot_session(
         if halt_reason is not None or len(shortlist_winners) >= target_tracks:
             break
 
+        display_filename = filename.strip() or f"original_{config.target_genre}_{track_idx + 1}.wav"
+
         seed_strength = config.initial_remix_strength
         if (
             abs(float(config.initial_remix_strength) - 0.65) < 1e-6
@@ -628,6 +634,7 @@ def run_autopilot_session(
                 "track_index": track_idx,
                 "attempt": attempt_num,
                 "filename": filename,
+                "display_filename": display_filename,
                 "target_genre": config.target_genre,
                 "engine": config.engine,
                 "strict_neural": config.strict_neural,
@@ -750,7 +757,7 @@ def run_autopilot_session(
                         resolved_drive_client,
                         aiff_path=outcome.aiff_path,
                         mp3_path=outcome.mp3_path,
-                        track_stem=Path(filename).stem,
+                        track_stem=Path(display_filename).stem,
                         genre=config.target_genre,
                         attempt_num=attempt_num,
                         rights_confirmed=config.rights_attestation_confirmed,
@@ -758,7 +765,7 @@ def run_autopilot_session(
                     shortlist_winners.append(
                         {
                             "job_id": outcome.job_id,
-                            "filename": filename,
+                            "filename": display_filename,
                             "target_genre": config.target_genre,
                             "engine": outcome.engine_used or config.engine,
                             "attempt": attempt_num,
@@ -798,7 +805,7 @@ def run_autopilot_session(
                             )
                         resolved_taste_store.record_feedback(
                             job_id=outcome.job_id,
-                            track_filename=filename,
+                            track_filename=display_filename,
                             verdict="keep",
                             target_genre=config.target_genre,
                             critic_score=critique.overall_score,
@@ -845,7 +852,7 @@ def run_autopilot_session(
 
         tracks_report.append(
             {
-                "filename": filename,
+                "filename": display_filename,
                 "target_genre": config.target_genre,
                 "status": track_status,
                 "best_score": round(best_score, 2),
@@ -914,8 +921,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Audio-swarm Bounded Autopilot Producer CLI")
     parser.add_argument(
         "--filename",
-        required=True,
-        help="Input track filename(s) in Drive /Input (comma-separated for up to 3 tracks)",
+        default="",
+        help=(
+            "Optional input track filename(s) in Drive /Input (comma-separated, up to 3 tracks). "
+            "Leave empty for zero-input Create Original sessions."
+        ),
     )
     parser.add_argument(
         "--genre",
@@ -951,10 +961,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--taste-memory-path", default=str(DEFAULT_TASTE_MEMORY_JSON_PATH))
 
     args = parser.parse_args(list(argv) if argv is not None else None)
-    filenames = tuple(tok.strip() for tok in str(args.filename).split(",") if tok.strip())
-    if not filenames:
-        print("At least one input filename is required.", file=sys.stderr)
-        return 1
+    filenames = tuple(tok.strip() for tok in str(args.filename or "").split(",") if tok.strip())
 
     extra: dict[str, Any] = {}
     with contextlib.suppress(ValueError):

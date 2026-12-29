@@ -695,3 +695,36 @@
   - Cloudflare Pages `audio-swarm-studio` deployed (`https://dd1ed9f3.audio-swarm-studio.pages.dev` -> `https://boolyaudio.com/`); live Desktop (`1440×900`) and Mobile (`390×844`) browser audit passed with 0 console errors and 0 horizontal overflow.
 - **Next Task:** Push `GITHUB_TOKEN`, `GDRIVE_CLIENT_ID`, `GDRIVE_CLIENT_SECRET`, and `GDRIVE_REFRESH_TOKEN` once into Cloudflare Worker `audio-swarm-radar-edge` via `wrangler secret put` so server-side Drive & GitHub proxy flips to `drive_configured: true` and `github_configured: true` permanently, then merge PR into `main`.
 
+
+## 2026-12-29T05:38:30Z — Producer Plain-English Labels, Core Modal Engine Fixes, Neural CLAP2, In-App `/listen/` Audio Streaming & Cloudflare Auto-Deploy (`feat/producer-labels-and-core-upgrades`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/producer-labels-and-core-upgrades` (from `main` `073f18c`)
+- **Summary of Changes:**
+  1. **Modal Engine Fixes (`packages/workers/modal_worker.py` — zero Docker base-layer changes):**
+     - Added `_remap_diffusers_dit_state_dict_to_native` + `_apply_jukebox_12_dit_overlay` to load cached `laion/Humaneness-Jukebox-1.2` (`dit/dit_full_bf16.pt`, `is_turbo: false`, `guidance_scale: 4.5`, 28–50 steps) cleanly onto `AceStepHandler.model.decoder`.
+     - Added `_try_run_acestep_v15_repaint_gpu` and wired it into `execute_modal_inpaint` as real 48 kHz GPU neural section repaint (`model_mode="ace_step_15_xl_repaint_gpu"`, `is_fallback=False`) when Stable Audio 3 weights are absent.
+     - Forwarded `cache_dir` into `evaluate_three_pillar_reward` inside `rank_synthesis_candidates` so cached `laion-497-aesthetics` weights are utilized.
+  2. **Neural CLAP2-L Critic & Zero-Input Autopilot (`packages/orchestrator/runner.py`, `packages/orchestrator/autopilot_producer.py`, `.github/workflows/autopilot_session.yml`):**
+     - Added `ModalCLAP2Scorer` (invoking deployed Modal `score_clap2_similarity` with fail-soft fallback to `SpectralAnchorCLAP2Scorer`, automatically skipped on CPU-only `$0` GPU engines `dsp_master_only`/`symbolic_music_skill`) and wired it into `CalibratedThreeGateCritic`.
+     - Enabled zero-input Create Original in `autopilot_producer.py` (optional `--filename`, `display_filename` fallback) and `autopilot_session.yml` (`original_filename` optional, `humaneness_jukebox_12` option, 12 inputs, zero `schedule:`).
+  3. **In-App Private Drive Audio Streaming & `/listen/` Room (`workers/radar_edge/src/auth_guard.ts`, `studio_proxy.ts`, `index.ts`, `docs/listen/index.html`):**
+     - Added `Range` / `Access-Control-Expose-Headers` CORS support and `c.newResponse(...)` CORS preservation in `studio_proxy.ts`.
+     - Added JWT-protected `GET /api/studio/drive/stream` (`handleStudioDriveStream`) supporting HTTP `Range` scrubbing with strict audio-only & no-`.lock` validation.
+     - Created standalone `docs/listen/index.html` (isolated from `docs/index.html`) with `<audio controls preload="metadata">`, 1-tap `👍 Keep` / `👎 Kill` Producer Brain rating, and `Audio-swarm/Output` playlist.
+  4. **Plain-English Producer Labels, Toggletips & Smart UX (`docs/index.html`, `docs/studio.css`):**
+     - Upgraded all 8 engine cards with plain-English "Best for:" guides (`ace_step_15_xl` default, `Magenta RT3` badged `Experimental`), added `#modeExplainerLine`, plain-English quality/stem/drawer labels, accessible `?` popover toggletips (`popover="hint"` + `interestfor` + Safari fallback + `aria-expanded` sync), `#btnListenInApp` + inline `#studioDeliverableRateBox` + Recent Jobs `Listen ↗`/`Keep`/`Kill`, persistent `cas_rights_confirmed`, smart `privateToggle` default, and zero-input Autopilot UI.
+  5. **Cloudflare Auto-Deploy Workflow & Secrets (`.github/workflows/deploy_cloudflare.yml`):**
+     - Added path-filtered `push` on `main` (`docs/**`, `workers/radar_edge/**`) + `workflow_dispatch` (1 input `target`, zero `schedule:`, zero `${{` inside `run:`), and saved `CLOUDFLARE_API_TOKEN` & `CLOUDFLARE_ACCOUNT_ID` in GitHub repo secrets.
+  6. **Tests (`tests/unit/test_model_upgrades_and_labels.py`, `tests/unit/test_hub_and_dispatch.py`, `workers/radar_edge/test/studio_proxy.test.ts`):**
+     - Added full coverage for Jukebox key remapping, ACE-Step GPU repaint, `cache_dir` reward forwarding, `ModalCLAP2Scorer`, zero-input Autopilot, `/api/studio/drive/stream` Range/JWT/no-`.lock`/CORS, and Studio/Listen HTML contracts.
+- **Exact Verification Outputs:**
+  - `node` inline JS syntax check: `docs/index.html` (2 script blocks OK), `docs/listen/index.html` (1 script block OK)
+  - `npm --prefix workers/radar_edge run typecheck && npm --prefix workers/radar_edge test`: `tsc --noEmit` exit 0, `17 passed (17)`
+  - `npm --prefix apps/live-studio run typecheck && npm --prefix apps/live-studio test`: `tsc --noEmit` exit 0, `14 passed (14)`
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `93 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 58 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `220 passed`
+  - `git diff main -- packages/contracts/`: empty (`CONTRACTS_CLEAN`)
+  - Live Cloudflare Worker (`audio-swarm-radar-edge` `dee650df-7701-419b-91ea-5f5636c04e78`) & Pages (`audio-swarm-studio` `523ffd10.audio-swarm-studio.pages.dev`) deployed and verified via live HTTP smoke tests + Desktop/Mobile browser audit (`0` console errors, `0` horizontal overflow, `#tip-lufs` `290x95px` dark popover verified).
+- **Next Queued Action:** Merge PR to trigger `deploy_modal.yml` (auto-deploying Modal worker fixes) and confirm future merges auto-deploy Cloudflare Pages & Worker via `deploy_cloudflare.yml`.

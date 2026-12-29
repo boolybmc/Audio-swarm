@@ -1,0 +1,78 @@
+name: Deploy Cloudflare Pages & Edge Worker
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "docs/**"
+      - "workers/radar_edge/**"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Cloudflare deploy target"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - both
+          - pages
+          - worker
+
+concurrency:
+  group: deploy-cloudflare-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy_cloudflare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      DEPLOY_TARGET: ${{ inputs.target || 'both' }}
+      EVENT_NAME: ${{ github.event_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "workers/radar_edge/package-lock.json"
+
+      - name: Verify Cloudflare secrets configured
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "::error::Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID repository secrets."
+            exit 1
+          fi
+
+      - name: Install Edge Worker dependencies and run tests
+        if: env.DEPLOY_TARGET == 'both' || env.DEPLOY_TARGET == 'worker'
+        run: |
+          set -euo pipefail
+          npm --prefix workers/radar_edge ci
+          npm --prefix workers/radar_edge run typecheck
+          npm --prefix workers/radar_edge test
+
+      - name: Deploy Cloudflare Worker (audio-swarm-radar-edge)
+        if: env.DEPLOY_TARGET == 'both' || env.DEPLOY_TARGET == 'worker'
+        working-directory: workers/radar_edge
+        run: |
+          set -euo pipefail
+          npx wrangler deploy
+
+      - name: Deploy Cloudflare Pages (boolyaudio.com)
+        if: env.DEPLOY_TARGET == 'both' || env.DEPLOY_TARGET == 'pages'
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 pages deploy docs \
+            --project-name audio-swarm-studio \
+            --branch main

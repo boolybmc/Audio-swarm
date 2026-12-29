@@ -128,6 +128,7 @@ from packages.workers import (
     validate_modal_config,
 )
 from packages.workers.dettato_midi import transcribe_audio_to_multitrack_midi
+from packages.workers.modal_worker import MODAL_CLAP2_FUNCTION_NAME
 from packages.workers.stemfx_bridge import (
     apply_stemfx_transfer,
     restore_full_mix_universr,
@@ -2036,6 +2037,107 @@ def _invoke_modal_inpaint_stable_audio(
     )
 
 
+def _invoke_modal_score_clap2(
+    *,
+    b2_candidate_key: str,
+    b2_anchor_key: str = "",
+    text_prompt: str = "",
+    b2_config: dict[str, str],
+    env: Mapping[str, str] | None = None,
+    timeout_sec: float | None = None,
+) -> Mapping[str, Any]:
+    """Invoke deployed Modal `audio-swarm-synth` -> `score_clap2_similarity` (CLAP2-L)."""
+    return _invoke_modal_remote_function(
+        MODAL_CLAP2_FUNCTION_NAME,
+        {
+            "b2_candidate_key": b2_candidate_key,
+            "b2_anchor_key": b2_anchor_key,
+            "text_prompt": text_prompt,
+            "b2_config": b2_config,
+        },
+        env=env,
+        timeout_sec=timeout_sec,
+    )
+
+
+class ModalCLAP2Scorer:
+    """Modal GPU CLAP2-L scorer with fail-soft fallback to CPU `SpectralAnchorCLAP2Scorer`."""
+
+    def __init__(
+        self,
+        *,
+        b2_client: B2StagingClient,
+        b2_worker_cfg: dict[str, str],
+        track_id: str,
+        b2_anchor_key: str = "",
+        invoker: Callable[..., Mapping[str, Any]] | None = None,
+        env: Mapping[str, str] | None = None,
+        timeout_sec: float | None = None,
+        fallback_scorer: SpectralAnchorCLAP2Scorer | None = None,
+    ) -> None:
+        self._b2_client = b2_client
+        self._b2_worker_cfg = dict(b2_worker_cfg)
+        self._track_id = track_id
+        self._b2_anchor_key = b2_anchor_key
+        self._invoker = invoker
+        self._env = env
+        self._timeout_sec = timeout_sec
+        self._fallback = fallback_scorer or SpectralAnchorCLAP2Scorer()
+        self.last_mode: str = "uncalled"
+
+    def score(
+        self,
+        candidate_audio_path: Path,
+        *,
+        anchor_audio_path: Path | None,
+        text_prompt: str,
+        model_id: str,
+    ) -> tuple[float, float]:
+        cand_key = f"critic/{self._track_id}/candidate_clap2.wav"
+        try:
+            self._b2_client.upload_file(
+                candidate_audio_path,
+                cand_key,
+                content_type="audio/wav",
+            )
+            if self._invoker is not None:
+                res = self._invoker(
+                    b2_candidate_key=cand_key,
+                    b2_anchor_key=self._b2_anchor_key,
+                    text_prompt=text_prompt,
+                    b2_config=self._b2_worker_cfg,
+                )
+            else:
+                res = _invoke_modal_score_clap2(
+                    b2_candidate_key=cand_key,
+                    b2_anchor_key=self._b2_anchor_key,
+                    text_prompt=text_prompt,
+                    b2_config=self._b2_worker_cfg,
+                    env=self._env,
+                    timeout_sec=self._timeout_sec,
+                )
+            raw_anchor = res.get("anchor_sim", res.get("anchor_similarity"))
+            raw_text = res.get("text_sim", res.get("text_similarity"))
+            if isinstance(raw_text, (int, float)):
+                anchor_sim = (
+                    max(0.0, min(1.0, float(raw_anchor)))
+                    if isinstance(raw_anchor, (int, float))
+                    else 0.85
+                )
+                text_sim = max(0.0, min(1.0, float(raw_text)))
+                self.last_mode = str(res.get("model_mode") or res.get("mode") or "modal_clap2_l")
+                return anchor_sim, text_sim
+        except Exception:
+            pass
+        self.last_mode = "spectral_anchor_fallback"
+        return self._fallback.score(
+            candidate_audio_path,
+            anchor_audio_path=anchor_audio_path,
+            text_prompt=text_prompt,
+            model_id=model_id,
+        )
+
+
 def _call_custom_modal_invoker(
     invoker: Callable[..., Mapping[str, Any]],
     *,
@@ -2138,6 +2240,7 @@ def run_cli_orchestration(
     modal_synth_invoker: Callable[..., Mapping[str, Any]] | None = None,
     modal_roformer_invoker: Callable[..., Mapping[str, Any]] | None = None,
     modal_inpaint_invoker: Callable[..., Mapping[str, Any]] | None = None,
+    modal_clap2_invoker: Callable[..., Mapping[str, Any]] | None = None,
     modal_monthly_spend_usd: float = 0.0,
     modal_timeout_sec: float | None = None,
     swarm_deps: SwarmDependencies | None = None,
@@ -3531,8 +3634,29 @@ def run_cli_orchestration(
                     )
                     active_gemini_critic = None
 
+            use_modal_clap2 = modal_clap2_invoker is not None or (
+                readiness.modal_ready
+                and engine not in ("dsp_master_only", "symbolic_music_skill")
+                and modal_synth_invoker is None
+                and modal_roformer_invoker is None
+                and modal_inpaint_invoker is None
+                and modal_monthly_spend_usd < modal_policy.soft_cap_usd
+            )
+            active_clap2_scorer: Any = (
+                ModalCLAP2Scorer(
+                    b2_client=resolved_b2,
+                    b2_worker_cfg=b2_worker_cfg,
+                    track_id=str(track_id),
+                    b2_anchor_key=active_b2_source_key,
+                    invoker=modal_clap2_invoker,
+                    env=source_env,
+                    timeout_sec=resolved_modal_timeout_sec,
+                )
+                if use_modal_clap2
+                else SpectralAnchorCLAP2Scorer()
+            )
             critic = CalibratedThreeGateCritic(
-                clap2_scorer=SpectralAnchorCLAP2Scorer(),
+                clap2_scorer=active_clap2_scorer,
                 gemini_critic=active_gemini_critic,
             )
             genre_label = genre.replace("_", " ")
@@ -3552,7 +3676,7 @@ def run_cli_orchestration(
                     raise
                 gemini_critic_fallback_note = sanitize_error_message(gemini_exc, source_env)
                 fallback_critic = CalibratedThreeGateCritic(
-                    clap2_scorer=SpectralAnchorCLAP2Scorer(),
+                    clap2_scorer=active_clap2_scorer,
                     gemini_critic=None,
                 )
                 fallback_verdict = fallback_critic.evaluate(
