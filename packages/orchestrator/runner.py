@@ -71,6 +71,7 @@ from packages.mcp_gdrive_byos import (
     ScratchWorkspace,
     enforce_rights_attestation,
 )
+from packages.mcp_gdrive_byos.b2_staging import sanitize_b2_key_segment
 from packages.mcp_neural_synth import (
     ConditioningPayload,
     LyriaBillingRequiredError,
@@ -2151,6 +2152,8 @@ def _write_failure_summary(
     stems_artifacts: Mapping[str, Any] | None = None,
     inpaint_window: Mapping[str, Any] | None = None,
     saved_palette: Mapping[str, Any] | None = None,
+    quality_mode: str = "fast",
+    stage_timings_sec: Mapping[str, float] | None = None,
     b2_egress_guard: Mapping[str, Any] | None = None,
     started_utc: str | None = None,
     injected_drive: bool = False,
@@ -2181,6 +2184,8 @@ def _write_failure_summary(
         stems_artifacts=stems_artifacts,
         inpaint_window=inpaint_window,
         saved_palette=saved_palette,
+        quality_mode=quality_mode,
+        stage_timings_sec=stage_timings_sec,
         error_message=error_message,
         timestamp_utc=updated_utc,
     )
@@ -2220,6 +2225,8 @@ def _write_failure_summary(
         stems_artifacts=stems_artifacts,
         inpaint_window=inpaint_window,
         saved_palette=saved_palette,
+        quality_mode=quality_mode,
+        stage_timings_sec=stage_timings_sec,
         b2_egress_guard=b2_egress_guard,
         error_message=error_message,
         started_utc=started_utc,
@@ -3120,14 +3127,16 @@ def run_cli_orchestration(
                 meta_entry = resolved_drive.get_file_metadata(cleaned_main_drive_id)
                 if meta_entry.name.strip():
                     matched_name = meta_entry.name
-            staging_b2_key = f"staging/{track_id}/{matched_name}"
+            safe_b2_filename = sanitize_b2_key_segment(matched_name, fallback="track.wav")
+            staging_b2_key = f"staging/{track_id}/{safe_b2_filename}"
         else:
             entries = gdrive_server.list_input_tracks()
             try:
                 matched = _find_input_track_entry(entries, filename)
                 drive_file_id = str(matched["file_id"])
                 matched_name = str(matched["name"])
-                staging_b2_key = f"staging/{track_id}/{matched_name}"
+                safe_b2_filename = sanitize_b2_key_segment(matched_name, fallback="track.wav")
+                staging_b2_key = f"staging/{track_id}/{safe_b2_filename}"
             except FileNotFoundError:
                 is_legacy_placeholder = (
                     engine in _ZERO_INPUT_CREATE_ENGINES
@@ -3139,6 +3148,8 @@ def run_cli_orchestration(
                 drive_file_id = "create-from-scratch"
                 matched_name = filename.strip() or f"original_{genre}.wav"
                 staging_b2_key = ""
+
+        safe_b2_stem = sanitize_b2_key_segment(Path(matched_name).stem, fallback="track")
 
         with ScratchWorkspace(job_id, base_dir=scratch_base_dir) as ws:
             if zero_input_create:
@@ -3190,9 +3201,7 @@ def run_cli_orchestration(
                     if uni_res.applied and restored_wav.is_file():
                         wav_path = restored_wav
                         sample_rate = uni_res.output_sample_rate
-                        restored_b2_key = (
-                            f"staging/{track_id}/{Path(matched_name).stem}_universr.wav"
-                        )
+                        restored_b2_key = f"staging/{track_id}/{safe_b2_stem}_universr.wav"
                         resolved_b2.upload_file(
                             restored_wav,
                             restored_b2_key,
@@ -3516,7 +3525,7 @@ def run_cli_orchestration(
                         )
                     )
                     try:
-                        roformer_prefix = f"stems/{track_id}/{stem_name}"
+                        roformer_prefix = f"stems/{track_id}/{safe_b2_stem}"
                         rof_res = _run_roformer_pass(
                             source_key=active_b2_source_key,
                             output_prefix=roformer_prefix,
@@ -3666,7 +3675,7 @@ def run_cli_orchestration(
                             monthly_spend_usd=modal_monthly_spend_usd,
                         )
                     )
-                    b2_inpaint_out_key = f"synth/{track_id}/{stem_name}_{genre}_inpaint.wav"
+                    b2_inpaint_out_key = f"synth/{track_id}/{safe_b2_stem}_{genre}_inpaint.wav"
                     try:
                         if modal_inpaint_invoker is not None:
                             inp_res = modal_inpaint_invoker(
@@ -4119,7 +4128,7 @@ def run_cli_orchestration(
                                     conditioning_dict["b2_reference_audio_key"] = b2_ref_key
                     if parsed_retake_sec is not None:
                         conditioning_dict["retake_at_sec"] = parsed_retake_sec
-                    b2_synth_output_key = f"synth/{track_id}/{stem_name}_{genre}_synth.wav"
+                    b2_synth_output_key = f"synth/{track_id}/{safe_b2_stem}_{genre}_synth.wav"
                     try:
                         if modal_synth_invoker is not None:
                             modal_result = _call_custom_modal_invoker(
@@ -5083,6 +5092,8 @@ def run_cli_orchestration(
             stems_artifacts=stems_artifacts_for_summary,
             inpaint_window=inpaint_window_for_summary,
             saved_palette=saved_palette_for_summary,
+            quality_mode=resolved_quality_mode,
+            stage_timings_sec=phase_timer.to_dict(),
             b2_egress_guard=_build_b2_egress_guard(
                 staged_bytes=b2_staged_bytes,
                 egress_bytes=b2_egress_bytes,

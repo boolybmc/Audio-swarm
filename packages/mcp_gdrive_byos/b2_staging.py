@@ -14,6 +14,42 @@ from uuid import UUID
 import boto3  # type: ignore[import-untyped]
 
 _B2_ENDPOINT_REGION_RE = re.compile(r"s3\.([a-z0-9-]+)\.backblazeb2\.com", re.IGNORECASE)
+_B2_SAFE_SUFFIX_RE = re.compile(r"^\.[A-Za-z0-9]{1,8}$")
+_B2_UNSAFE_CHARS_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_B2_MULTI_UNDERSCORE_RE = re.compile(r"_+")
+
+
+def sanitize_b2_key_segment(name: str, *, fallback: str = "audio") -> str:
+    """Return a URL-safe ASCII S3/B2 key segment (`[A-Za-z0-9._-]+`).
+
+    Clean ASCII names like ``ukg_demo.wav`` or ``test_track.mp3`` are preserved
+    verbatim while spaces, parentheses, ampersands, and brackets in DJ filenames
+    are safely collapsed to underscores so Backblaze B2 SigV4 ``HeadObject`` /
+    ``GetObject`` requests never hit canonical URI encoding mismatches.
+    """
+    raw = (name or "").strip()
+    if not raw:
+        return fallback
+    p = Path(raw)
+    raw_suffix = p.suffix
+    if raw_suffix and _B2_SAFE_SUFFIX_RE.match(raw_suffix):
+        raw_stem = p.stem
+        suffix = raw_suffix
+    else:
+        raw_stem = raw
+        suffix = ""
+
+    cleaned_stem = _B2_UNSAFE_CHARS_RE.sub("_", raw_stem)
+    cleaned_stem = _B2_MULTI_UNDERSCORE_RE.sub("_", cleaned_stem).strip("_.")
+    if not cleaned_stem:
+        fb = Path(fallback)
+        fb_stem = _B2_MULTI_UNDERSCORE_RE.sub("_", _B2_UNSAFE_CHARS_RE.sub("_", fb.stem)).strip(
+            "_."
+        )
+        cleaned_stem = fb_stem or "audio"
+        if not suffix and fb.suffix and _B2_SAFE_SUFFIX_RE.match(fb.suffix):
+            suffix = fb.suffix
+    return f"{cleaned_stem}{suffix}"
 
 
 def _infer_b2_region(endpoint_url: str) -> str | None:
@@ -165,11 +201,40 @@ class B2StagingClient:
             self._s3.upload_file(str(local_path), self._config.bucket_name, key)
         return key
 
+    @staticmethod
+    def _is_head_object_forbidden(exc: Exception) -> bool:
+        response = getattr(exc, "response", None)
+        if isinstance(response, Mapping):
+            err = response.get("Error")
+            if isinstance(err, Mapping):
+                code = str(err.get("Code") or "").strip()
+                if code in {"403", "Forbidden", "AccessDenied"}:
+                    return True
+        msg = str(exc)
+        return "HeadObject" in msg or "403" in msg or "Forbidden" in msg
+
     def download_file(self, b2_key: str, dest_path: Path) -> Path:
         """Download an object from Backblaze B2 to a local destination path."""
         key = self._validate_key(b2_key)
         dest_path.parent.mkdir(parents=True, exist_ok=True)
-        self._s3.download_file(self._config.bucket_name, key, str(dest_path))
+        try:
+            self._s3.download_file(self._config.bucket_name, key, str(dest_path))
+        except Exception as exc:
+            if not (hasattr(self._s3, "get_object") and self._is_head_object_forbidden(exc)):
+                raise
+            response = self._s3.get_object(Bucket=self._config.bucket_name, Key=key)
+            body = response["Body"]
+            try:
+                with dest_path.open("wb") as fh:
+                    while True:
+                        chunk = body.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        fh.write(chunk)
+            finally:
+                close_fn = getattr(body, "close", None)
+                if callable(close_fn):
+                    close_fn()
         return dest_path
 
     def upload_stems(

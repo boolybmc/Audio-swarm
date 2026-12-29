@@ -3901,16 +3901,27 @@
               : "";
           $("cClap2").textContent = clapBase + tjSuffix;
           if ($("cClap2ModeBadge")) {
-            if (critic.clap2_scorer_mode === "clap2_l_open_clip") {
-              $("cClap2ModeBadge").textContent = "GPU CLAP2-L";
-              $("cClap2ModeBadge").className = "micro-badge ok";
-              $("cClap2ModeBadge").classList.remove("hidden");
-            } else if (critic.clap2_scorer_mode) {
-              $("cClap2ModeBadge").textContent = String(critic.clap2_scorer_mode);
-              $("cClap2ModeBadge").className = "micro-badge";
-              $("cClap2ModeBadge").classList.remove("hidden");
+            const badgeEl = $("cClap2ModeBadge");
+            const rawMode = String(critic.clap2_scorer_mode || "").trim();
+            if (rawMode === "clap2_l_open_clip") {
+              badgeEl.textContent = "GPU";
+              badgeEl.title = "GPU CLAP2-L (laion/clap2-large-audioxl-s1B)";
+              badgeEl.className = "micro-badge ok";
+              badgeEl.classList.remove("hidden");
+            } else if (rawMode && /fallback|spectral/i.test(rawMode)) {
+              badgeEl.textContent = "DSP";
+              badgeEl.title = rawMode;
+              badgeEl.className = "micro-badge warn";
+              badgeEl.classList.remove("hidden");
+            } else if (rawMode) {
+              badgeEl.textContent = rawMode.slice(0, 10);
+              badgeEl.title = rawMode;
+              badgeEl.className = "micro-badge";
+              badgeEl.classList.remove("hidden");
             } else {
-              $("cClap2ModeBadge").classList.add("hidden");
+              badgeEl.textContent = "";
+              badgeEl.title = "";
+              badgeEl.classList.add("hidden");
             }
           }
           $("cGemini").textContent =

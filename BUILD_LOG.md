@@ -966,3 +966,20 @@
   - `npm --prefix apps/live-studio run typecheck && test`: `14 passed (14)`
   - `git diff main -- packages/contracts/`: empty (`0` changes); Modal cached Docker base layers untouched.
 - **Next Queued Action:** Merge Wave 4 PR into `main`, verify fast `Deploy Modal GPU Worker` & Cloudflare Pages deploy, execute LIVE Remix verification on `Diffrent - A Little Closer (Extended).mp3` (`ace_step_15_xl_sft`) verifying live `clap2_l_open_clip` + `clap2_tunejury_score`, DJ Acapella MP3, and 4-Stem FLAC Pack, then listen directly via `view_file` + browser audit.
+
+## 2026-12-29T21:53:00Z — Wave 4b: Backblaze B2 URL-Safe Keys + `HeadObject 403` Streaming Fallback & Studio Badge Containment (`feat/wave4b-b2-keys-and-badge-fix`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave4b-b2-keys-and-badge-fix` (from `main`)
+- **Fixes Shipped:**
+  1. **Backblaze B2 Key Sanitization & `get_object` Streaming Fallback (`packages/mcp_gdrive_byos/b2_staging.py`, `packages/orchestrator/runner.py`, `.github/workflows/deploy_modal.yml`):** Added `sanitize_b2_key_segment()` so real DJ filenames containing spaces, parentheses, or `&` (e.g., `Diffrent - A Little Closer (Extended).mp3`) stage under strict ASCII `[A-Za-z0-9._-]+` B2 keys while keeping human-readable Drive Output names and clean ASCII keys verbatim. Hardened `B2StagingClient.download_file()` to stream via `get_object()` if `HeadObject` returns `403 Forbidden`, added `packages/mcp_gdrive_byos/b2_staging.py` to `deploy_modal.yml` auto-deploy paths, and forwarded `quality_mode` & `stage_timings_sec` into `_write_failure_summary()`.
+  2. **Studio CLAP2 Mode Badge Overflow Fix (`docs/index.html`, `docs/studio.css`):** Mapped raw `clap2_scorer_mode` strings in `#cClap2ModeBadge` to concise `GPU` / `DSP` pills with full tooltips in `title`, and added `overflow: hidden` / `flex-wrap: wrap` / `max-inline-size: 100%` containment on `.metric-tile`, `.metric-k-row`, and `.metric-tile .micro-badge` to eliminate horizontal overflow on 390px mobile and tile overlap on 1440px desktop.
+- **Files Modified:** `packages/mcp_gdrive_byos/b2_staging.py`, `packages/orchestrator/runner.py`, `.github/workflows/deploy_modal.yml`, `docs/index.html`, `docs/studio.css`, `tests/unit/test_wave4_clap2_remix_and_dj_pack.py`, `tests/unit/test_hub_and_dispatch.py`, `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `110 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 66 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `277 passed` (0 skipped)
+  - `npm --prefix workers/radar_edge run typecheck && test`: `22 passed (22)`
+  - `npm --prefix apps/live-studio run typecheck && test`: `14 passed (14)`
+  - `git diff main -- packages/contracts/`: empty (`0` changes); Modal cached Docker base layers untouched.
+- **Next Queued Action:** Merge Wave 4b PR into `main`, verify fast `Deploy Modal GPU Worker` & Cloudflare Pages deploy, execute LIVE Wave 4b Remix on `Diffrent - A Little Closer (Extended).mp3`, verify live `clap2_l_open_clip` + `clap2_tunejury_score` + Vocal Acapella MP3 + 4-Stem FLAC Pack, listen directly via `view_file`, and re-run live Desktop/Mobile browser audit.
