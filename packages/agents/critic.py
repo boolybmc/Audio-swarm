@@ -180,10 +180,14 @@ class GoogleGenAIAudioCritic:
         scope_str = ", ".join(allowed_scope) if allowed_scope else "arrangement_flow"
         prompt = (
             f"You are an expert club mastering and DJ arrangement critic for '{target_genre}'. "
-            f"Evaluate ONLY these dimensions: {scope_str}. "
+            "FIRST verify whether the audio is genuine, coherent music rather than broadband "
+            "static, white noise, severe glitching, or collapsed silence. If the audio is static, "
+            "white noise, or corrupt, immediately return structure_score=0.0 and begin feedback "
+            "with 'STATIC/NOISE DETECTED:'. "
+            f"Otherwise evaluate ONLY these dimensions: {scope_str}. "
             "Do NOT comment on loudness or sub-bass physics (handled by deterministic DSP). "
             "Return strict JSON with keys:\n"
-            '- "structure_score": float in 0.0..1.0 (club readiness for the allowed scope)\n'
+            '- "structure_score": float in 0.0..1.0 (0.0 for static/noise; club readiness)\n'
             '- "feedback": concise 1-2 sentence actionable DJ/arrangement note.\n'
             "Return JSON only without markdown fences."
         )
@@ -309,6 +313,15 @@ class CalibratedThreeGateCritic:
             dsp_failures.append(
                 f"crest_factor_db ({analysis.crest_factor_db:.3f}) < {p.min_crest_factor_db:.2f}"
             )
+
+        if candidate_audio_path.is_file():
+            from packages.mcp_dsp_analyzer import audit_audio_integrity
+
+            integrity = audit_audio_integrity(candidate_audio_path)
+            if not integrity.passed and integrity.failure_reasons != ("unreadable_or_empty_audio",):
+                dsp_failures.append(
+                    f"audio_integrity_failed ({', '.join(integrity.failure_reasons)})"
+                )
 
         dsp_hard_pass = len(dsp_failures) == 0
         dsp_score = max(0.0, 1.0 - (0.25 * len(dsp_failures)))

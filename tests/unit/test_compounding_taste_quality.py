@@ -478,12 +478,12 @@ def test_modal_worker_native_acestep_conditioning_and_best_of_n_reranking(
     assert ran_ok is True
     assert fb_reason is None
     assert out_wav.is_file()
-    assert len(captured_params["caption"]) > 650
+    assert 200 <= len(captured_params["caption"]) <= 600
     assert captured_params["bpm"] == 132
     assert captured_params["keyscale"] == "Bb minor"
     assert captured_params["timesignature"] == "4"
     assert captured_params["reference_audio"] == str(ref_wav)
-    assert captured_params["infer_method"] == "sde"
+    assert captured_params["infer_method"] == "ode"
     assert captured_params["inference_steps"] == 12
     assert captured_config["batch_size"] == 3
     assert ranking_out["num_candidates"] == 3

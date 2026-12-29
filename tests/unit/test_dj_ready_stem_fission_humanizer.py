@@ -359,6 +359,8 @@ def test_ace_step_15_xl_sft_handler_cfg_and_engine_membership(
             inference_steps: int = 8,
             guidance_scale: float = 1.0,
             use_adg: bool = False,
+            infer_method: str = "ode",
+            shift: float = 3.0,
             **_kwargs: Any,
         ) -> None:
             captured_params["task_type"] = task_type
@@ -366,6 +368,8 @@ def test_ace_step_15_xl_sft_handler_cfg_and_engine_membership(
             captured_params["inference_steps"] = inference_steps
             captured_params["guidance_scale"] = guidance_scale
             captured_params["use_adg"] = use_adg
+            captured_params["infer_method"] = infer_method
+            captured_params["shift"] = shift
 
     class _FakeGenConfig:
         def __init__(self, **_kwargs: Any) -> None:
@@ -385,7 +389,9 @@ def test_ace_step_15_xl_sft_handler_cfg_and_engine_membership(
         **_kwargs: Any,
     ) -> Any:
         rendered = Path(save_dir) / "cand_0.wav"
-        _write_wav(rendered, np.full((48000, 2), 0.1, dtype=np.float32), sr=48000)
+        t_axis = np.arange(48000, dtype=np.float32) / 48000.0
+        tone = (0.25 * np.sin(2.0 * np.pi * 220.0 * t_axis)).astype(np.float32)
+        _write_wav(rendered, np.column_stack([tone, tone]), sr=48000)
         return types.SimpleNamespace(success=True, audios=[{"path": str(rendered)}])
 
     fake_handler_mod = types.ModuleType("acestep.handler")
@@ -418,9 +424,11 @@ def test_ace_step_15_xl_sft_handler_cfg_and_engine_membership(
     assert ok is True, f"Unexpected handler error: {err}"
     assert mode == "ace_step_15_xl_sft_gpu"
     assert ckpt == MODAL_ACE_STEP_XL_SFT_REPO
-    assert captured_params["inference_steps"] == 40
-    assert captured_params["guidance_scale"] == pytest.approx(5.0)
-    assert captured_params["use_adg"] is True
+    assert captured_params["inference_steps"] == 44
+    assert captured_params["guidance_scale"] == pytest.approx(6.0)
+    assert captured_params["use_adg"] is False
+    assert captured_params["infer_method"] == "ode"
+    assert captured_params["shift"] == pytest.approx(1.0)
     assert out_wav.is_file()
 
 

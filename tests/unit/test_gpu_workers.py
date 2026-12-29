@@ -1415,7 +1415,9 @@ def test_acestep_v15_handler_additive_layer_rpc_error_and_traceback_tail(
         assert llm_handler is None
         assert save_dir is not None
         gen_path = Path(save_dir) / "gen_0.wav"
-        sf.write(str(gen_path), np.ones((4800, 2), dtype=np.float32) * 0.1, 48000, subtype="PCM_24")
+        t_axis = np.arange(4800, dtype=np.float32) / 48000.0
+        tone = (0.25 * np.sin(2.0 * np.pi * 220.0 * t_axis)).astype(np.float32)
+        sf.write(str(gen_path), np.column_stack([tone, tone]), 48000, subtype="PCM_24")
         return types.SimpleNamespace(success=True, error=None, audios=[{"path": str(gen_path)}])
 
     fake_pkg = types.ModuleType("acestep")
