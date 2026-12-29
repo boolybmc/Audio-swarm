@@ -1,8 +1,8 @@
 # SUMMARY.md — Audio-swarm Latest Job Status
 
-- **Updated (UTC):** `2026-12-29T20:34:32Z`
-- **Job ID:** `cdaf7c28-a9ad-4cee-98c3-62f2416dbc9c`
-- **Track ID:** `8e02aed2-085a-421f-b327-1a51f5dc95af`
+- **Updated (UTC):** `2026-12-29T21:07:31Z`
+- **Job ID:** `edf0393a-7300-4860-a95d-e81a0a612538`
+- **Track ID:** `fe9006ec-c61e-488b-abc2-c0390bafe526`
 - **Status:** `completed`
 - **Compute Tier:** `modal_l4`
 - **Retries:** `0`
@@ -22,73 +22,73 @@
 - **Private / Unreleased:** `False`
 
 ## DSP Physics
-- **BPM / Key:** `133.93 BPM` / `9A` (`E minor`)
-- **Swing Ratio:** `66.7%`
-- **Sub Mono Correlation (<120 Hz):** `0.9998`
-- **Integrated LUFS:** `-8.98 LUFS`
+- **BPM / Key:** `130.81 BPM` / `8A` (`A minor`)
+- **Swing Ratio:** `63.9%`
+- **Sub Mono Correlation (<120 Hz):** `1.0000`
+- **Integrated LUFS:** `-8.83 LUFS`
 - **True Peak:** `-1.03 dBTP`
-- **Crest Factor:** `9.18 dB`
+- **Crest Factor:** `8.46 dB`
 
 ## Calibrated 3-Gate Critic
 - **Accepted:** `True`
 - **DSP Hard Pass:** `True`
-- **CLAP2 Anchor / Text Sim:** `0.8500` / `0.9000`
+- **CLAP2 Anchor / Text Sim:** `0.8500` / `0.8800`
 - **Gemini Structure Score:** `0.85`
-- **Composite Score:** `0.9125`
-- **Feedback:** Gemini audio critic: Clean UK garage arrangement flow with effective vocal placement; minimal harmonic clash detected in the mid-range.
+- **Composite Score:** `0.9085`
+- **Feedback:** Gemini audio critic: Smooth garage arrangement with a solid 2-step groove; ensure the vocal sits tightly in the mix without clashing with the underlying bassline.
 
 ## Serato Auto Hotcues
-- **Cues (5):** `Intro 0:00` (bar 0), `Drop 1 0:25` (bar 14), `Breakdown 1:09` (bar 38), `Drop 2 2:07` (bar 70), `Outro 2:21` (bar 78)
+- **Cues (5):** `Intro 0:00` (bar 0), `Drop 1 1:01` (bar 34), `Breakdown 1:38` (bar 54), `Drop 2 1:52` (bar 62), `Outro 2:21` (bar 78)
 
 ## Quality & Producer Taste Brain
 - **Quality Mode:** `studio`
-- **Best-of-N Rerank:** Picked `#1/2` (score `8.08/10`)
-- **Taste Stage:** `cold_start` · Affinity `0.93`
+- **Best-of-N Rerank:** Picked `#1/2` (score `8.18/10`)
+- **Taste Stage:** `cold_start` · Affinity `0.90`
 
 ## Stage Timings
-- `setup_and_ingest=5.5s` · `crate_dna_calibrate=61.0s` · `modal_synth=278.6s` · `stem_fission_4stem=166.2s` · `club_humanizer=13.0s` · `dj_extended_mix=1.3s` · `club_master=13.7s` · `critic_3gate=14.8s` · `tagging_and_upload=7.1s` · `club_dub_export=28.7s` · `total_sec=590.3s`
+- `setup_and_ingest=4.7s` · `dsp_and_prompt=1.1s` · `modal_synth=488.4s` · `stem_fission_4stem=138.3s` · `club_humanizer=12.8s` · `dj_extended_mix=0.9s` · `club_master=22.6s` · `critic_3gate=35.4s` · `tagging_and_upload=8.0s` · `club_dub_export=30.6s` · `total_sec=743.3s`
 
 ## Output Artifacts
-- **audio_integrity_flatness:** `0.0113`
+- **audio_integrity_flatness:** `0.0276`
 - **audio_integrity_passed:** `true`
-- **audio_integrity_tonal_p2m_db:** `39.11`
-- **audio_integrity_zcr:** `0.0787`
-- **clap2_fallback_reason:** `ImportError: cannot import name 'genai' from 'google' (unknown location)`
-- **clap2_scorer_mode:** `spectral_anchor_fallback`
+- **audio_integrity_tonal_p2m_db:** `41.88`
+- **audio_integrity_zcr:** `0.0762`
+- **clap2_fallback_reason:** `ValueError: too many values to unpack (expected 2)`
+- **clap2_scorer_mode:** `deterministic_spectral_fallback`
 - **club_dub_bleed_suppression_db:** `14.00`
 - **club_humanize_stems_source:** `stem_fission_v1_small_gpu`
 - **club_humanizer_crate_eq_applied:** `true`
 - **club_humanizer_mode:** `4stem_hybrid_club_mixdown`
-- **club_humanizer_mud_delta:** `0.102->0.081`
-- **club_humanizer_shimmer_delta:** `0.032->0.041`
+- **club_humanizer_mud_delta:** `0.102->0.121`
+- **club_humanizer_shimmer_delta:** `0.061->0.063`
 - **club_humanizer_sidechain_db:** `3.40`
 - **club_humanizer_vocal_demask_db:** `2.20`
 - **dj_extended_mix_bars:** `16+16`
-- **dj_extended_mix_duration_sec:** `170.83`
+- **dj_extended_mix_duration_sec:** `170.23`
 - **dj_extended_mix_used_stems:** `true`
-- **drive_output_dub_mp3_file_id:** `11n2SuHUhLdO2TuXVCzBV6ATnwbEixptg`
+- **drive_output_dub_mp3_file_id:** `12r4nf8ilaT_0aB-JNKyJed-8ZYuykGO4`
 - **drive_output_dub_mp3_filename:** `original_uk_garage_uk_garage_dub.mp3`
-- **drive_output_dub_mp3_link:** `https://drive.google.com/file/d/11n2SuHUhLdO2TuXVCzBV6ATnwbEixptg/view?usp=drivesdk`
-- **drive_output_file_id:** `1zYbQqa1TQsMy85tlGNgxcu49B4LXdteL`
+- **drive_output_dub_mp3_link:** `https://drive.google.com/file/d/12r4nf8ilaT_0aB-JNKyJed-8ZYuykGO4/view?usp=drivesdk`
+- **drive_output_file_id:** `1pWosINwvpVAxw5oiqXy0z1YKKxUTsRCU`
 - **drive_output_filename:** `original_uk_garage_uk_garage_master.aiff`
-- **drive_output_link:** `https://drive.google.com/file/d/1zYbQqa1TQsMy85tlGNgxcu49B4LXdteL/view?usp=drivesdk`
-- **drive_output_mp3_file_id:** `1oZd_OA2XEb0VY3faWXH95FRzdZqaK2-Y`
+- **drive_output_link:** `https://drive.google.com/file/d/1pWosINwvpVAxw5oiqXy0z1YKKxUTsRCU/view?usp=drivesdk`
+- **drive_output_mp3_file_id:** `1Bu4y37lnosND3Swq6iftuZiqgL_U-Wa1`
 - **drive_output_mp3_filename:** `original_uk_garage_uk_garage_master.mp3`
-- **drive_output_mp3_link:** `https://drive.google.com/file/d/1oZd_OA2XEb0VY3faWXH95FRzdZqaK2-Y/view?usp=drivesdk`
+- **drive_output_mp3_link:** `https://drive.google.com/file/d/1Bu4y37lnosND3Swq6iftuZiqgL_U-Wa1/view?usp=drivesdk`
 - **drive_output_status:** `uploaded`
-- **dsp_bpm:** `133.93`
-- **dsp_crest_factor_db:** `9.18 dB`
-- **dsp_integrated_lufs:** `-8.98 LUFS`
-- **dsp_key_camelot:** `9A`
-- **dsp_sub_mono_correlation_120hz:** `0.9998`
+- **dsp_bpm:** `130.81`
+- **dsp_crest_factor_db:** `8.46 dB`
+- **dsp_integrated_lufs:** `-8.83 LUFS`
+- **dsp_key_camelot:** `8A`
+- **dsp_sub_mono_correlation_120hz:** `1.0000`
 - **dsp_true_peak_dbtp:** `-1.03 dBTP`
 - **engine_used:** `ace_music_v1_flash`
 - **quality_mode:** `studio`
-- **songwriter_caption_chars:** `359`
+- **songwriter_caption_chars:** `338`
 - **songwriter_source:** `gemini_songwriter`
 - **staging_b2_key:** ``
-- **synth_b2_key:** `synth/8e02aed2-085a-421f-b327-1a51f5dc95af/original_uk_garage_uk_garage_synth.wav`
+- **synth_b2_key:** `synth/fe9006ec-c61e-488b-abc2-c0390bafe526/original_uk_garage_uk_garage_synth.wav`
 - **synth_engine_used:** `ace_music_v1_flash`
-- **synth_gpu_type:** `NVIDIA A10`
+- **synth_gpu_type:** `L4`
 - **synth_model_mode:** `ace_music_v1_flash_gpu`
-- **version_hash:** `v1-85894bc107fc`
+- **version_hash:** `v1-180d046e7dfd`
