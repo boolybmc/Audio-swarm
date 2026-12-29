@@ -153,6 +153,12 @@ from packages.orchestrator.runner import (
     write_summary_markdown,
     write_telemetry_json,
 )
+from packages.orchestrator.songwriter_planner import (
+    GENRE_ANTI_CHEESE_NEGATIVES,
+    SongwriterPlan,
+    plan_song_blueprint,
+    scrub_artist_names_to_sonic_physics,
+)
 from packages.orchestrator.taste_memory import (
     CREATE_TASTE_MEMORY_TABLE_SQL,
     DEFAULT_TASTE_MEMORY_JSON_PATH,
@@ -189,6 +195,7 @@ __all__ = [
     "DEFAULT_SYNTH_ENGINE",
     "DEFAULT_TASTE_MEMORY_JSON_PATH",
     "DEFAULT_TASTE_PROFILE_PATH",
+    "GENRE_ANTI_CHEESE_NEGATIVES",
     "INS_TRACK_MODES",
     "LAION_497_AESTHETICS_LICENSE",
     "LAION_497_AESTHETICS_REPO",
@@ -241,6 +248,7 @@ __all__ = [
     "ReharmonizeMode",
     "RouteDecision",
     "SavedSoundPalette",
+    "SongwriterPlan",
     "SonicCluster",
     "SoundClusterAnalysis",
     "SoundPaletteStore",
@@ -295,6 +303,7 @@ __all__ = [
     "parse_abc_score",
     "parse_reference_cluster_json",
     "plan_director_brief",
+    "plan_song_blueprint",
     "remix_abc_score",
     "render_summary_markdown",
     "resolve_contract_synthesis_engine",
@@ -305,6 +314,7 @@ __all__ = [
     "run_orchestrated_job",
     "sanitize_error_message",
     "score_cluster_match",
+    "scrub_artist_names_to_sonic_physics",
     "select_best_human_engine",
     "strip_abc_wrapper",
     "summarize_taste_context",

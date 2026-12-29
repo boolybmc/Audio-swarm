@@ -219,6 +219,8 @@ def test_swarm_dispatch_workflow_has_zero_schedule_cron_and_uses_ubuntu_2404() -
     assert inputs_cfg["engine"]["default"] == "ace_music_v1_flash"
     assert inputs_cfg["engine"]["options"] == [
         "ace_music_v1_flash",
+        "lyria_4",
+        "lyria_35",
         "magenta_rt3_layer",
         "symbolic_music_skill",
         "ace_step_15_xl",
@@ -1995,7 +1997,8 @@ def test_runner_sound_cluster_matchering_retake_and_b2_egress_guard(
     assert res.ticket.status == "completed"
     assert len(seen_modal_kwargs) == 1
     assert seen_modal_kwargs[0]["retake_at_sec"] == pytest.approx(1.5)
-    assert "Cluster Blueprint:" in seen_modal_kwargs[0]["conditioning"]["text_prompt"]
+    assert "Cluster Blueprint:" in seen_modal_kwargs[0]["conditioning"]["scaps_prompt"]
+    assert "lufs" not in seen_modal_kwargs[0]["conditioning"]["text_prompt"].lower()
 
     summary_md = summary_path.read_text(encoding="utf-8")
     assert "## Sound Cluster (Mimic Palette)" in summary_md

@@ -507,44 +507,60 @@
                 <span class="rack-chevron" aria-hidden="true">▸</span>
                 <span>AI Engine &amp; Mix Controls</span>
               </span>
-              <span id="selectedEngineBadge" class="micro-badge ok">ACE-Step 1.5 XL · Best Overall</span>
+              <span id="selectedEngineBadge" class="micro-badge ok">ACE-Music V1 Flash · #1 Open-Weight · $0/mo Default</span>
             </summary>
             <div class="rack-drawer-body">
               <div class="field-label" style="margin-top:0;">
-                <span>Choose AI Engine (9 Models · Plain-English Guide)</span>
-                <span class="micro-badge">Modal L4 / CPU</span>
+                <span>Choose AI Engine (11 Models · Plain-English Guide)</span>
+                <span class="micro-badge">Modal L4 / Gemini API / CPU</span>
               </div>
               <div class="engine-grid" id="engineCards">
-                <button type="button" class="engine-card active" data-engine="ace_step_15_xl">
+                <button type="button" class="engine-card active" data-engine="ace_music_v1_flash">
                   <div class="engine-name">
-                    <span>ACE-Step 1.5 XL Turbo</span>
-                    <span class="engine-tag">Best Overall</span>
+                    <span>ACE-Music V1 Flash</span>
+                    <span class="engine-tag">#1 Open-Weight · $0/mo Default</span>
                   </div>
-                  <div class="engine-best"><strong>Best for:</strong> Full original club tracks, reliable remixes, custom LoRAs &amp; SCAPs structure. Fast &amp; cached on L4.</div>
+                  <div class="engine-best"><strong>Best for:</strong> Brand-new originals with authentic vocals/hooks &amp; modern UKG/House structure (48 kHz + Gemini Songwriter + Best-of-N + ABC retakes).</div>
+                </button>
+
+                <button type="button" class="engine-card" data-engine="lyria_4">
+                  <div class="engine-name">
+                    <span>Google Lyria 4</span>
+                    <span class="engine-tag">Pro · $0.10/song Paid Gemini API</span>
+                  </div>
+                  <div class="engine-best"><strong>Best for:</strong> Same frontier model powering the Gemini app (48 kHz WAV + multi-turn section/stem edits). Explicit opt-in — requires Paid Gemini API key.</div>
+                </button>
+
+                <button type="button" class="engine-card" data-engine="lyria_35">
+                  <div class="engine-name">
+                    <span>Google Lyria 3.5</span>
+                    <span class="engine-tag">Pro · $0.08/song Paid Gemini API</span>
+                  </div>
+                  <div class="engine-best"><strong>Best for:</strong> Fast paid Gemini music model with clean vocals &amp; 44.1 kHz studio output. Explicit opt-in — requires Paid Gemini API key.</div>
                 </button>
 
                 <button type="button" class="engine-card" data-engine="ace_step_15_xl_sft">
                   <div class="engine-name">
                     <span>ACE-Step 1.5 XL-SFT</span>
-                    <span class="engine-tag">Studio Fidelity · Least AI Shimmer</span>
+                    <span class="engine-tag">Best for Remixes · 48-Step CFG</span>
                   </div>
-                  <div class="engine-best"><strong>Best for:</strong> Release-ready detail &amp; cleaner hi-hats (40-step CFG). Eliminates 8-step turbo fizz — slower (~45s extra on L4) but sounds most like a real studio render.</div>
+                  <div class="engine-best"><strong>Best for:</strong> Audio-to-audio remixes, custom LoRAs &amp; ScragVAE crisp highs (48-step CFG + APG eliminates 8-step turbo fizz).</div>
                 </button>
 
                 <button type="button" class="engine-card" data-engine="humaneness_jukebox_12">
                   <div class="engine-name">
                     <span>LAION Jukebox 1.2</span>
-                    <span class="engine-tag">Richest Groove</span>
+                    <span class="engine-tag">Organic Pocket · 4.2B DPO</span>
                   </div>
-                  <div class="engine-best"><strong>Best for:</strong> Natural human pocket, warmer transients, and less "AI-shiny" club percussion (28–50 step DiT).</div>
+                  <div class="engine-best"><strong>Best for:</strong> Natural human pocket, warmer transients, and less "AI-shiny" club percussion (MixGRPO + 4.2B DPO + ScragVAE).</div>
                 </button>
 
-                <button type="button" class="engine-card" data-engine="ace_music_v1_flash">
+                <button type="button" class="engine-card" data-engine="ace_step_15_xl">
                   <div class="engine-name">
-                    <span>ACE Music Flash</span>
-                    <span class="engine-tag">Fastest / Retake</span>
+                    <span>ACE-Step 1.5 XL Turbo</span>
+                    <span class="engine-tag">Fast Draft</span>
                   </div>
-                  <div class="engine-best"><strong>Best for:</strong> Quick remix ideas, ABC melody recomposition, and keeping your intro while regenerating the drop.</div>
+                  <div class="engine-best"><strong>Best for:</strong> Ultra-fast remix drafts, quick arrangement tests, and custom LoRAs cached on Modal L4.</div>
                 </button>
 
                 <button type="button" class="engine-card" data-engine="stem_lab_roformer">
@@ -2031,25 +2047,35 @@
       };
 
       const ENGINE_META = {
-        ace_step_15_xl: {
-          name: "ACE-Step 1.5 XL",
-          short: "Best Overall",
-          bestFor: "Full original club tracks, reliable remixes, custom LoRAs & SCAPs structure"
+        ace_music_v1_flash: {
+          name: "ACE-Music V1 Flash",
+          short: "#1 Open-Weight · $0/mo Default",
+          bestFor: "Brand-new originals with authentic vocals/hooks & modern UKG/House structure (48 kHz + Gemini Songwriter + Best-of-N)"
+        },
+        lyria_4: {
+          name: "Google Lyria 4",
+          short: "Pro · $0.10/song Paid Gemini API",
+          bestFor: "Same frontier model powering Gemini app (48 kHz WAV + multi-turn section/stem edits). Requires Paid Gemini API key."
+        },
+        lyria_35: {
+          name: "Google Lyria 3.5",
+          short: "Pro · $0.08/song Paid Gemini API",
+          bestFor: "Fast paid Gemini music model with clean vocals & 44.1 kHz studio output. Requires Paid Gemini API key."
         },
         ace_step_15_xl_sft: {
           name: "ACE-Step 1.5 XL-SFT",
-          short: "Studio Fidelity · Least AI Shimmer",
-          bestFor: "Release-ready detail, cleaner hi-hats & zero 8-step turbo fizz (40-step CFG)"
+          short: "Best for Remixes · 48-Step CFG",
+          bestFor: "Audio-to-audio remixes, custom LoRAs & ScragVAE crisp highs"
         },
         humaneness_jukebox_12: {
           name: "LAION Jukebox 1.2",
-          short: "Richest Groove",
+          short: "Organic Pocket · 4.2B DPO",
           bestFor: "Natural human pocket, warmer transients & realistic club percussion"
         },
-        ace_music_v1_flash: {
-          name: "ACE Music Flash",
-          short: "Fastest / Retake",
-          bestFor: "Quick remix drafts, ABC melody recomposition & intro-preserving retakes"
+        ace_step_15_xl: {
+          name: "ACE-Step 1.5 XL Turbo",
+          short: "Fast Draft",
+          bestFor: "Ultra-fast remix drafts, quick arrangement tests & custom LoRAs"
         },
         stem_lab_roformer: {
           name: "Stem Lab (Meta Stem Fission · SubRoformer 48k)",
@@ -2082,12 +2108,14 @@
         remix: {
           label: "Remix Track",
           explainer: "Best for transforming an existing song or vocal from Google Drive into a new club genre.",
-          defaultEngine: "ace_step_15_xl",
+          defaultEngine: "ace_step_15_xl_sft",
           preferredEngines: [
-            "ace_step_15_xl",
             "ace_step_15_xl_sft",
-            "humaneness_jukebox_12",
             "ace_music_v1_flash",
+            "humaneness_jukebox_12",
+            "ace_step_15_xl",
+            "lyria_4",
+            "lyria_35",
             "stem_lab_roformer",
             "stable_audio_3_inpaint",
             "magenta_rt3_layer"
@@ -2100,12 +2128,14 @@
         create: {
           label: "Create Original",
           explainer: "Best for making a brand-new club track from scratch using just a prompt—no audio upload required.",
-          defaultEngine: "ace_step_15_xl",
+          defaultEngine: "ace_music_v1_flash",
           preferredEngines: [
-            "ace_step_15_xl",
+            "ace_music_v1_flash",
+            "lyria_4",
+            "lyria_35",
             "ace_step_15_xl_sft",
             "humaneness_jukebox_12",
-            "ace_music_v1_flash",
+            "ace_step_15_xl",
             "symbolic_music_skill"
           ],
           requireFilename: false,
@@ -2119,11 +2149,12 @@
           defaultEngine: "dsp_master_only",
           preferredEngines: [
             "dsp_master_only",
-            "ace_step_15_xl",
             "ace_step_15_xl_sft",
+            "ace_music_v1_flash",
+            "lyria_4",
+            "ace_step_15_xl",
             "stem_lab_roformer",
             "stable_audio_3_inpaint",
-            "ace_music_v1_flash",
             "magenta_rt3_layer"
           ],
           requireFilename: true,
@@ -2144,12 +2175,14 @@
         autopilot: {
           label: "Autopilot Session",
           explainer: "Best for hands-off Generate → Listen → Critique → Mutate sessions that shortlist only winners (source track optional).",
-          defaultEngine: "ace_step_15_xl",
+          defaultEngine: "ace_music_v1_flash",
           preferredEngines: [
-            "ace_step_15_xl",
+            "ace_music_v1_flash",
+            "lyria_4",
+            "lyria_35",
             "ace_step_15_xl_sft",
             "humaneness_jukebox_12",
-            "ace_music_v1_flash",
+            "ace_step_15_xl",
             "symbolic_music_skill",
             "dsp_master_only",
             "magenta_rt3_layer"
@@ -2188,7 +2221,7 @@
       const state = {
         mode: "create",
         genre: "uk_garage",
-        engine: "ace_step_15_xl",
+        engine: "ace_music_v1_flash",
         privateToggleManual: false,
         separationMode: "four_stem",
         mrt3Role: "drums",

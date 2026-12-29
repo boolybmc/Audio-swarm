@@ -23,12 +23,14 @@ on:
           - bassline
           - tech_house
       engine:
-        description: "Synthesis / audio surgery engine (9 selectable engines)"
+        description: "Synthesis / audio surgery engine (11 selectable engines; $0/mo Flash default, optional Paid Lyria 4)"
         required: false
         default: "ace_music_v1_flash"
         type: choice
         options:
           - ace_music_v1_flash
+          - lyria_4
+          - lyria_35
           - magenta_rt3_layer
           - symbolic_music_skill
           - ace_step_15_xl

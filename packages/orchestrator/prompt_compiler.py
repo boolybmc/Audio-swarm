@@ -243,6 +243,15 @@ def compile_taste_scaps_prompt(
     if positive_traits:
         global_parts.append("Emphasize: " + ", ".join(positive_traits))
 
+    from packages.orchestrator.songwriter_planner import GENRE_ANTI_CHEESE_NEGATIVES
+
+    anti_cheese_tokens = [
+        tok.strip().lower()
+        for tok in GENRE_ANTI_CHEESE_NEGATIVES.get(
+            genre_key, GENRE_ANTI_CHEESE_NEGATIVES["uk_garage"]
+        ).split(",")
+        if tok.strip()
+    ]
     base_avoids = [
         "vocal bleed",
         "metallic artifacts",
@@ -256,18 +265,39 @@ def compile_taste_scaps_prompt(
         else []
     )
     merged_avoids: list[str] = []
-    for item in (*learned_avoids, *base_avoids):
+    for item in (*learned_avoids, *base_avoids, *anti_cheese_tokens):
         low = item.strip().lower()
         if low and low not in merged_avoids:
             merged_avoids.append(low)
-    avoid_tuple = tuple(merged_avoids[:8])
-    # Route Kill avoidances strictly to Text-Slice-Only Negative CFG (LAION Jukebox 1.2
-    # pink-elephant cure) rather than injecting negative words into the positive DiT prompt.
+    avoid_tuple = tuple(merged_avoids[:18])
+    # Route Kill avoidances & anti-cheese terms strictly to Text-Slice-Only Negative CFG
+    # rather than injecting negative words into the positive DiT prompt.
     negative_prompt = ", ".join(avoid_tuple)
 
     clean_lyrics = (lyrics or "").strip()
-    is_instrumental = not bool(clean_lyrics)
-    resolved_lyrics = clean_lyrics if clean_lyrics else "[Instrumental]"
+    prompt_lower = user_clean.lower()
+    explicitly_instrumental = any(
+        cue in prompt_lower
+        for cue in ("instrumental", "no vocal", "without vocal", "dub mix", "beats only")
+    )
+    explicitly_vocal = (not explicitly_instrumental) and any(
+        cue in prompt_lower
+        for cue in (
+            "vocal",
+            "chopped vocal",
+            "acapella",
+            "singing",
+            "singer",
+            "chorus",
+            "female voice",
+            "male voice",
+            "r&b hook",
+        )
+    )
+    is_instrumental = (not bool(clean_lyrics)) and (not explicitly_vocal)
+    resolved_lyrics = (
+        clean_lyrics if clean_lyrics else ("[Instrumental]" if is_instrumental else "")
+    )
     if is_instrumental:
         vocal_block = (
             "Instrumental or tight rhythmic vocal chops carved cleanly above 220 Hz; "

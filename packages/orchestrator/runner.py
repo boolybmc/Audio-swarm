@@ -68,9 +68,11 @@ from packages.mcp_gdrive_byos import (
 )
 from packages.mcp_neural_synth import (
     ConditioningPayload,
+    LyriaBillingRequiredError,
     NeuralSynthMCPServer,
     SynthExecutionResult,
     compile_synthesis_conditioning,
+    synthesize_with_lyria,
 )
 from packages.mcp_tutorial_vision import (
     GoogleGenAIVideoClient,
@@ -110,6 +112,7 @@ from packages.orchestrator.router import (
     ZeroDollarComputeRouter,
     apply_route_to_ticket,
 )
+from packages.orchestrator.songwriter_planner import SongwriterPlan, plan_song_blueprint
 from packages.orchestrator.taste_learner import (
     DEFAULT_LEARNED_PROFILE_PATH,
     LearnedProducerProfile,
@@ -145,6 +148,12 @@ QUALITY_MODE_PRESETS: dict[str, tuple[int, int]] = {
     "master": (3, 12),
 }
 
+_ENGINE_QUALITY_STEPS: dict[str, dict[str, int]] = {
+    "ace_step_15_xl_sft": {"fast": 36, "studio": 48, "master": 52},
+    "humaneness_jukebox_12": {"fast": 40, "studio": 52, "master": 56},
+    "ace_step_15_xl": {"fast": 8, "studio": 10, "master": 12},
+}
+
 
 def _resolve_quality_mode(raw: str | None) -> tuple[str, int, int]:
     """Return `(normalized_mode, num_candidates, inference_steps)`."""
@@ -153,6 +162,17 @@ def _resolve_quality_mode(raw: str | None) -> tuple[str, int, int]:
         cleaned = "fast"
     cands, steps = QUALITY_MODE_PRESETS[cleaned]
     return cleaned, cands, steps
+
+
+def _resolve_engine_inference_steps(engine: str, quality_mode: str) -> int:
+    """Return engine-specific diffusion steps so XL-SFT & Jukebox never drop to Turbo 8-12."""
+    norm_mode = (quality_mode or "fast").strip().lower()
+    if norm_mode not in QUALITY_MODE_PRESETS:
+        norm_mode = "fast"
+    per_engine = _ENGINE_QUALITY_STEPS.get((engine or "").strip().lower())
+    if per_engine is not None:
+        return per_engine[norm_mode]
+    return QUALITY_MODE_PRESETS[norm_mode][1]
 
 
 _SECRET_ENV_KEYS: tuple[str, ...] = (
@@ -184,6 +204,8 @@ _SENSITIVE_PARAM_RE = re.compile(
 DEFAULT_MODAL_REMOTE_TIMEOUT_SEC: float = 480.0
 SynthEngineChoice = Literal[
     "ace_music_v1_flash",
+    "lyria_4",
+    "lyria_35",
     "magenta_rt3_layer",
     "symbolic_music_skill",
     "ace_step_15_xl",
@@ -196,6 +218,8 @@ SynthEngineChoice = Literal[
 DEFAULT_SYNTH_ENGINE: SynthEngineChoice = "ace_music_v1_flash"
 SYNTH_ENGINE_CHOICES: tuple[SynthEngineChoice, ...] = (
     "ace_music_v1_flash",
+    "lyria_4",
+    "lyria_35",
     "magenta_rt3_layer",
     "symbolic_music_skill",
     "ace_step_15_xl",
@@ -213,6 +237,8 @@ _DSP_MASTER_ONLY_CEILING_DBTP = -1.0
 _ZERO_INPUT_CREATE_ENGINES: frozenset[str] = frozenset(
     {
         "ace_music_v1_flash",
+        "lyria_4",
+        "lyria_35",
         "ace_step_15_xl",
         "ace_step_15_xl_sft",
         "humaneness_jukebox_12",
@@ -225,6 +251,8 @@ _CLUB_HUMANIZER_DEFAULT_ENGINES: frozenset[str] = frozenset(
         "ace_step_15_xl_sft",
         "humaneness_jukebox_12",
         "ace_music_v1_flash",
+        "lyria_4",
+        "lyria_35",
         "magenta_rt3_layer",
         "stable_audio_3_inpaint",
     }
@@ -2259,6 +2287,7 @@ def run_cli_orchestration(
     create_duration_sec: float | None = None,
     allow_noncommercial_private_prep: bool = False,
     lyrics: str = "",
+    lyria_previous_interaction_id: str = "",
     taste_memory_path: Path | None = None,
     require_live: bool = False,
     env: Mapping[str, str] | None = None,
@@ -2268,6 +2297,7 @@ def run_cli_orchestration(
     tutorial_extractor: TutorialVisionExtractor | None = None,
     gemini_critic: GeminiAudioCritic | None = None,
     cluster_gemini_client: Any = None,
+    lyria_client: Any = None,
     modal_synth_invoker: Callable[..., Mapping[str, Any]] | None = None,
     modal_roformer_invoker: Callable[..., Mapping[str, Any]] | None = None,
     modal_inpaint_invoker: Callable[..., Mapping[str, Any]] | None = None,
@@ -2302,9 +2332,8 @@ def run_cli_orchestration(
     cleaned_main_drive_id: str = main_drive_file_id.strip()
     cleaned_lora_adapter: str = lora_adapter_name.strip()
     cleaned_batch_id: str | None = batch_id.strip() or None
-    resolved_quality_mode, resolved_num_candidates, resolved_inference_steps = (
-        _resolve_quality_mode(quality_mode)
-    )
+    resolved_quality_mode, resolved_num_candidates, _ = _resolve_quality_mode(quality_mode)
+    resolved_inference_steps = _resolve_engine_inference_steps(engine, resolved_quality_mode)
     raw_remix_strength_str = str(remix_strength).strip()
     resolved_remix_strength = _parse_clamped_float(
         remix_strength, default=0.65, min_value=0.15, max_value=0.95
@@ -2323,7 +2352,6 @@ def run_cli_orchestration(
         )
         if default_learned_path.is_file():
             learned_profile = load_learned_taste_profile(default_learned_path)
-    _ = allow_noncommercial_private_prep
     resolved_lora_scale = _parse_clamped_float(
         lora_scale, default=0.75, min_value=0.0, max_value=1.0
     )
@@ -2623,6 +2651,12 @@ def run_cli_orchestration(
             neural_synth_note = (
                 "completed (symbolic_music_skill CPU; 0 GPU seconds — groove-locked MIDI & stems)"
             )
+        elif engine in ("lyria_4", "lyria_35"):
+            if readiness.modal_ready:
+                load_modal_credentials_from_env(source_env)
+            neural_synth_status = "queued"
+            neural_synth_mode = f"google_{engine}_api"
+            neural_synth_note = f"queued ({engine} Paid Gemini API)"
         elif readiness.modal_ready:
             load_modal_credentials_from_env(source_env)
         else:
@@ -2708,9 +2742,14 @@ def run_cli_orchestration(
                 # Zero-input Create Original: skip Drive /Input download & B2 source staging
                 wav_path = ws.path("input", "no_source_audio.wav")
                 sample_rate = 48000
-                default_create_dur = 32.0 if engine == "symbolic_music_skill" else 90.0
+                if engine == "symbolic_music_skill":
+                    default_create_dur = 32.0
+                elif engine in ("ace_music_v1_flash", "lyria_4", "lyria_35"):
+                    default_create_dur = 90.0 if resolved_quality_mode == "fast" else 120.0
+                else:
+                    default_create_dur = 90.0
                 if create_duration_sec is not None:
-                    duration_sec = max(20.0, min(180.0, float(create_duration_sec)))
+                    duration_sec = max(20.0, min(300.0, float(create_duration_sec)))
                 else:
                     duration_sec = default_create_dur
                 sha256_hex = hashlib.sha256(
@@ -3281,6 +3320,129 @@ def run_cli_orchestration(
                 synth_artifacts["synth_model_mode"] = "symbolic_music_skill_cpu"
                 synth_artifacts["symbolic_bpm"] = f"{sym_result.groove.bpm:.2f}"
                 synth_artifacts["symbolic_key_camelot"] = sym_result.groove.key_camelot
+            elif engine in ("lyria_4", "lyria_35"):
+                ticket = resolved_store.upsert_job_ticket(
+                    ticket.model_copy(update={"status": "synthesizing"})
+                )
+                songwriter_plan: SongwriterPlan = plan_song_blueprint(
+                    creative_prompt=creative_prompt or effective_creative_prompt,
+                    target_genre=genre,
+                    bpm=compiled_scaps.resolved_bpm,
+                    key_musical=compiled_scaps.resolved_key_musical,
+                    duration_sec=min(duration_sec, 300.0),
+                    explicit_lyrics=lyrics,
+                    taste_profile=learned_profile,
+                    cluster_blueprint=(
+                        cluster_analysis.blueprint if cluster_analysis is not None else ""
+                    ),
+                    is_private_unreleased=private_unreleased,
+                    env=source_env,
+                    gemini_client=cluster_gemini_client,
+                )
+                synth_artifacts["songwriter_source"] = songwriter_plan.source
+                synth_artifacts["songwriter_caption_chars"] = str(
+                    len(songwriter_plan.producer_caption)
+                )
+
+                # Lyria 4 allows purely instrumental reference audio only (vocal refs fail
+                # PROHIBITED_CONTENT). If a source audio file exists, strip vocals first when
+                # Stem Fission is available; otherwise pass primary instrumental reference.
+                lyria_ref_wav: Path | None = None
+                if (
+                    not zero_input_create
+                    and wav_path.is_file()
+                    and (modal_roformer_invoker is not None or readiness.modal_ready)
+                    and modal_monthly_spend_usd < modal_policy.soft_cap_usd
+                ):
+                    with contextlib.suppress(Exception):
+                        inst_res = _run_roformer_pass(
+                            source_key=active_b2_source_key,
+                            output_prefix=f"stems/{track_id}/lyria_inst_ref",
+                            mode="stem_fission_full_dereverb",
+                        )
+                        inst_b2 = str(inst_res.get("clean_instrumental_b2_key") or "")
+                        if inst_b2:
+                            local_inst = ws.path("stems", f"{stem_name}_lyria_inst_ref.wav")
+                            resolved_b2.download_file(inst_b2, local_inst)
+                            if local_inst.is_file():
+                                sz = int(local_inst.stat().st_size)
+                                b2_staged_bytes += sz
+                                b2_egress_bytes += sz
+                                lyria_ref_wav = local_inst
+
+                lyria_out_wav = ws.path("synth", f"{stem_name}_{genre}_{engine}.wav")
+                try:
+                    lyria_res = synthesize_with_lyria(
+                        engine=engine,
+                        producer_caption=songwriter_plan.producer_caption,
+                        output_wav_path=lyria_out_wav,
+                        lyrics_with_tags=songwriter_plan.lyrics_with_tags,
+                        is_instrumental=songwriter_plan.is_instrumental,
+                        bpm=songwriter_plan.bpm,
+                        keyscale=songwriter_plan.keyscale,
+                        duration_sec=songwriter_plan.duration_sec,
+                        negative_prompt=songwriter_plan.negative_prompt,
+                        reference_instrumental_wav=lyria_ref_wav,
+                        previous_interaction_id=lyria_previous_interaction_id,
+                        env=source_env,
+                        client=lyria_client,
+                    )
+                    lyria_48k, _, _ = _decode_to_48k_stereo_wav(
+                        lyria_res.output_wav_path,
+                        ws.path("synth", f"{stem_name}_{genre}_{engine}_48k.wav"),
+                    )
+                    master_input_wav = lyria_48k
+                    engine_used = engine
+                    neural_synth_gpu = "google_gemini_api"
+                    neural_synth_mode = f"google_{engine}_api"
+                    neural_synth_elapsed_sec = lyria_res.elapsed_sec
+                    neural_synth_status = "completed"
+                    neural_synth_note = (
+                        f"completed ({lyria_res.model_id}, est ${lyria_res.estimated_cost_usd:.2f})"
+                    )
+                    neural_execution_for_summary = build_neural_execution_telemetry(
+                        mode="neural",
+                        is_fallback=False,
+                        checkpoint=lyria_res.model_id,
+                        fallback_reason=None,
+                        remix_strength=resolved_remix_strength,
+                        lora_adapter_name=None,
+                    )
+                    synth_artifacts.update(
+                        {
+                            "engine_used": engine,
+                            "synth_engine_used": engine,
+                            "synth_gpu_type": "google_gemini_api",
+                            "synth_model_mode": f"google_{engine}_api",
+                            "lyria_model_id": lyria_res.model_id,
+                            "lyria_interaction_id": lyria_res.interaction_id,
+                            "lyria_estimated_cost_usd": f"{lyria_res.estimated_cost_usd:.2f}",
+                            "lyria_plan_text": lyria_res.song_plan_text[:1200],
+                            "quality_mode": resolved_quality_mode,
+                        }
+                    )
+                except LyriaBillingRequiredError:
+                    raise
+                except Exception as lyria_exc:
+                    if strict_neural:
+                        raise StrictNeuralExecutionError(
+                            f"Strict Neural Mode rejected {engine} synthesis failure: "
+                            f"{sanitize_error_message(lyria_exc, source_env)}"
+                        ) from None
+                    sanitized_lyria_err = sanitize_error_message(lyria_exc, source_env)
+                    neural_synth_status = "fallback"
+                    neural_synth_note = (
+                        f"fallback ({engine} failed: {sanitized_lyria_err}; continued with "
+                        "live DSP mastering and Serato DJ tagging)"
+                    )
+                    neural_execution_for_summary = build_neural_execution_telemetry(
+                        mode="fallback",
+                        is_fallback=True,
+                        checkpoint=engine,
+                        fallback_reason=sanitized_lyria_err,
+                        remix_strength=resolved_remix_strength,
+                        lora_adapter_name=None,
+                    )
             elif should_invoke_modal_synth:
                 if modal_monthly_spend_usd >= modal_policy.soft_cap_usd:
                     neural_synth_status = "skipped"
@@ -3315,14 +3477,30 @@ def run_cli_orchestration(
                         engine=contract_engine,
                         duration_sec=min(duration_sec, 360.0),
                     )
-                    merged_text_prompt = (
-                        f"{conditioning.text_prompt} | {effective_creative_prompt}"
-                        if effective_creative_prompt
-                        else conditioning.text_prompt
+                    songwriter_plan = plan_song_blueprint(
+                        creative_prompt=creative_prompt or effective_creative_prompt,
+                        target_genre=genre,
+                        bpm=compiled_scaps.resolved_bpm,
+                        key_musical=compiled_scaps.resolved_key_musical,
+                        duration_sec=min(duration_sec, 360.0),
+                        explicit_lyrics=lyrics,
+                        taste_profile=learned_profile,
+                        cluster_blueprint=(
+                            cluster_analysis.blueprint if cluster_analysis is not None else ""
+                        ),
+                        is_private_unreleased=private_unreleased,
+                        env=source_env,
+                        gemini_client=cluster_gemini_client,
+                    )
+                    synth_artifacts["songwriter_source"] = songwriter_plan.source
+                    synth_artifacts["songwriter_caption_chars"] = str(
+                        len(songwriter_plan.producer_caption)
                     )
                     conditioning_dict: dict[str, Any] = {
                         **conditioning.to_dict(),
-                        "text_prompt": merged_text_prompt,
+                        "text_prompt": songwriter_plan.producer_caption,
+                        "scaps_prompt": compiled_scaps.scaps_prompt,
+                        "dsp_conditioning_prompt": conditioning.text_prompt,
                         "creative_prompt": effective_creative_prompt,
                         "requested_engine": engine,
                         "target_genre": genre,
@@ -3332,14 +3510,19 @@ def run_cli_orchestration(
                         "quality_mode": resolved_quality_mode,
                         "num_candidates": resolved_num_candidates,
                         "inference_steps": resolved_inference_steps,
-                        "bpm": compiled_scaps.resolved_bpm,
+                        "bpm": songwriter_plan.bpm,
                         "key_camelot": compiled_scaps.resolved_key_camelot,
-                        "key_musical": compiled_scaps.resolved_key_musical,
-                        "lyrics": compiled_scaps.resolved_lyrics,
-                        "instrumental": compiled_scaps.is_instrumental,
-                        "negative_prompt": compiled_scaps.negative_prompt,
+                        "key_musical": songwriter_plan.keyscale,
+                        "timesignature": songwriter_plan.timesignature,
+                        "language": songwriter_plan.language,
+                        "lyrics": songwriter_plan.lyrics_with_tags,
+                        "instrumental": songwriter_plan.is_instrumental,
+                        "negative_prompt": songwriter_plan.negative_prompt,
+                        "flash_plan_yaml": songwriter_plan.to_flash_plan_yaml(),
+                        "songwriter_source": songwriter_plan.source,
                         "guidance_method": compiled_scaps.guidance_method,
                         "create_from_scratch": bool(zero_input_create),
+                        "allow_noncommercial_private_prep": bool(allow_noncommercial_private_prep),
                         "taste_profile": learned_profile.to_dict(),
                     }
                     abc_remix_result: ABCRemixResult | None = None
@@ -3545,14 +3728,16 @@ def run_cli_orchestration(
                             remix_strength=resolved_remix_strength,
                             lora_adapter_name=cleaned_lora_adapter or None,
                         )
-                        synth_artifacts = {
-                            "engine_used": engine_used,
-                            "synth_b2_key": returned_b2_key,
-                            "synth_engine_used": engine_used,
-                            "synth_gpu_type": neural_synth_gpu,
-                            "synth_model_mode": neural_synth_mode,
-                            "quality_mode": resolved_quality_mode,
-                        }
+                        synth_artifacts.update(
+                            {
+                                "engine_used": engine_used,
+                                "synth_b2_key": returned_b2_key,
+                                "synth_engine_used": engine_used,
+                                "synth_gpu_type": neural_synth_gpu,
+                                "synth_model_mode": neural_synth_mode,
+                                "quality_mode": resolved_quality_mode,
+                            }
+                        )
                         if parsed_retake_sec is not None:
                             synth_artifacts["retake_at_sec"] = f"{parsed_retake_sec:g}"
                         if abc_remix_result is not None:
@@ -3672,7 +3857,7 @@ def run_cli_orchestration(
             ):
                 finisher_stems = {k: stem_drive_upload_files[k] for k in four_stem_roles}
             elif (
-                club_humanize_stems
+                (club_humanize_stems or dj_extended_mix)
                 and master_input_wav.is_file()
                 and (modal_roformer_invoker is not None or readiness.modal_ready)
                 and modal_monthly_spend_usd < modal_policy.soft_cap_usd
@@ -4678,6 +4863,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (TypeError, ValueError):
             resolved_create_duration_sec = None
 
+    resolved_lyria_prev_id = str(extra_opts.get("lyria_previous_interaction_id", "")).strip()
+
     genre: TargetGenre = args.genre
     engine: SynthEngineChoice = args.engine
     workload: WorkloadType = args.workload
@@ -4737,6 +4924,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             studio_mode=resolved_studio_mode,
             allow_noncommercial_private_prep=noncommercial_ok,
             lyrics=resolved_lyrics,
+            lyria_previous_interaction_id=resolved_lyria_prev_id,
             taste_memory_path=resolved_taste_mem_path,
             require_live=bool(args.require_live),
         )

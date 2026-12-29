@@ -789,8 +789,9 @@ def test_runner_critic_and_autopilot_compounding_quality_wiring(
     assert modal_call["conditioning"]["num_candidates"] == 2
     assert modal_call["conditioning"]["inference_steps"] == 10
     assert modal_call["conditioning"]["b2_reference_audio_key"]
-    assert "[GLOBAL_METADATA]" in modal_call["conditioning"]["text_prompt"]
-    assert "Cluster Blueprint:" in modal_call["conditioning"]["text_prompt"]
+    assert "[GLOBAL_METADATA]" in modal_call["conditioning"]["scaps_prompt"]
+    assert "Cluster Blueprint:" in modal_call["conditioning"]["scaps_prompt"]
+    assert "lufs" not in modal_call["conditioning"]["text_prompt"].lower()
 
     latest_doc = json.loads(latest_path.read_text(encoding="utf-8"))
     assert latest_doc["quality_mode"] == "studio"

@@ -841,3 +841,23 @@
   - `npm --prefix apps/live-studio run typecheck && test`: `14 passed (14)`
   - `git diff main -- packages/contracts/`: empty (zero contract changes; Modal base `.pip_install` & `$0/month` guardrails untouched).
 - **Next Queued Action:** Merge PR into `main`, verify `Deploy Modal GPU Worker` & `Warmup Modal Model Weights` (`ace_step_xl_sft` / `acestep-5Hz-lm-1.7B`), run live `Audio Swarm Dispatch` UKG Create Original, download Drive outputs, and verify both DSP metrics and direct audio listening via `view_file`.
+
+
+## 2026-12-29T17:50:00Z — Frontier Music Quality Upgrade: ACE-Music V1 Flash v0.4.3 + Gemini Songwriter + Anti-Cheese Club Pipeline + ScragVAE + Native Lyria 4 (`feat/frontier-music-quality-flash-songwriter-lyria4`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/frontier-music-quality-flash-songwriter-lyria4` (from `main` `aba871e`)
+- **What Changed:**
+  1. **Gemini Songwriter & Producer Prompt Translator (`packages/orchestrator/songwriter_planner.py`):** Translates any short producer vibe into a pure musical caption (`<= 420` chars, ZERO DSP spec jargon like `LUFS`/`Camelot`/`<120 Hz`, ZERO artist names — scrubs Sammy Virji / Interplanetary Criminal / etc. into concrete sonic physics), structured section-tagged lyrics & vocal hooks (`[Intro - ...]`, `[Drop 1 - ...]`, `[Drop 2 - ...]`, `[Outro - ...]`), strict single-line `to_flash_plan_yaml()` for `acemusic run --plan`, and genre-specific anti-cheese negative prompts (`brass horns, saxophone, trumpet, 80s disco, cheesy funk guitar`). Uses `gemini-helium` (fallback `gemini-3.5-flash-lite`) when `GEMINI_API_KEY` is live and `is_private_unreleased=False`, with deterministic offline fallback.
+  2. **Prompt Sabotage, Step Throttling & Stem-Clean DJ Mix Fixes (`packages/orchestrator/runner.py`, `packages/orchestrator/prompt_compiler.py`):** Stopped prepending dry DSP `conditioning.text_prompt` ahead of producer prompts; mapped engine-aware steps (`ace_step_15_xl_sft`: `36/48/52`, `humaneness_jukebox_12`: `40/52/56`, Turbo: `8/10/12`); raised Create Original default duration to `120.0s` for Flash/Lyria studio/master; auto-triggered cached MIT `stem_fission_large` separation whenever `dj_extended_mix=True` so DJ intros/outros NEVER loop full melodic mixes.
+  3. **ACE-Music V1 Flash `v0.4.3` & MIT `ScragVAE` (`packages/workers/modal_worker.py`, `.github/workflows/warmup_modal_weights.yml`):** Upgraded Flash CLI to `v0.4.3` (zero cached base `.pip_install` layer changes), wired `--lyrics-file`, `--plan`, `--seed`, `--whole-song`, Best-of-N inside the same resident service, post-gen `audit_audio_integrity` retry, and strictly private-prep-gated `--style`/`--hissyfilter`; added MIT `scragnog/Ace-Step-1.5-ScragVAE` warmup target and automatic `checkpoints/vae` symlink activation for crisp >6 kHz transients on ACE-Step 1.5 / Jukebox.
+  4. **Opt-In Native Google `Lyria 4` & `Lyria 3.5` (`packages/mcp_neural_synth/lyria_backend.py`, `.github/workflows/swarm_dispatch.yml`):** Wired `google-genai` `v1beta` Interactions API (`lyria-4` 48 kHz WAV `$0.10/song`, `lyria-3.5` `$0.08/song`, instrumental-only reference support, multi-turn `previous_interaction_id`, honest Paid-tier billing error) strictly as explicit opt-in engines (`$0/month` Flash remains default).
+  5. **Flagship Defaults (`packages/orchestrator/producer_director.py`, `docs/index.html`):** Set `ace_music_v1_flash` as default for Create Original & Autopilot (`ace_step_15_xl_sft` default for Remix), added transparent Paid `Lyria 4` / `Lyria 3.5` cards while preserving zero Web Audio/`<audio`/`<canvas`/`webgl`/secrets in `docs/index.html`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `104 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 64 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `250 passed`
+  - `npm --prefix workers/radar_edge run typecheck && test`: `22 passed (22)`
+  - `npm --prefix apps/live-studio run typecheck && test`: `14 passed (14)`
+  - `docs/index.html` JS syntax: `2 script block(s) OK`; `git diff main -- packages/contracts/`: empty.
+- **Next Queued Action:** Merge PR into `main`, verify `Deploy Modal GPU Worker` (`v0.4.3`), run `Warmup Modal Model Weights` (`target=scragvae`), execute LIVE `Audio Swarm Dispatch` UKG Create Original on `ace_music_v1_flash`, download `.mp3`, and perform direct listening & DSP verification.
