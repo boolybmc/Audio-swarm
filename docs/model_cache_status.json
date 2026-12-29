@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-29T01:16:32Z",
+  "updated_utc": "2026-12-29T14:18:30Z",
   "cache_mount": "/models_cache",
-  "last_warmup_target": "dettato_midi",
-  "total_size_gb": 80.2034,
+  "last_warmup_target": "stem_fission",
+  "total_size_gb": 89.0936,
   "models": {
     "roformer": {
       "label": "BS-RoFormer + HTDemucs FT",
@@ -26,6 +26,15 @@
       "repo_id": "archimickey/SubRoformer",
       "dataset_license_notice": "archimickey/SubRoformer weights were trained on MUSDB18-HQ (upstream research dataset terms); review upstream dataset license terms before commercial release."
     },
+    "stem_fission": {
+      "label": "Stem Fission (v1-Large / v1-Small / Dereverb, MIT)",
+      "cache_dir": "/models_cache/stem-fission",
+      "cached": true,
+      "file_count": 39,
+      "size_gb": 8.8901,
+      "repo_id": "facebook/stem-fission",
+      "license_notice": "facebook/stem-fission (Meta Platforms, Inc., arXiv:2612.27694) code, separator weights, and PupuM2D encoder weights are MIT-licensed; 14.97 dB avg cSDR on MUSDB18-HQ (14.48 dB joint museval; blind listening 3.89/5.0 vocals). Accepts arbitrary sample rate including 48 kHz stereo (internal 44.1 kHz STFT + 24 kHz PupuM2D encoder; returns input sample rate)."
+    },
     "ace_step_xl_turbo": {
       "label": "ACE-Step 1.5 XL Turbo",
       "cache_dir": "/models_cache/acestep-v15-xl-turbo",
@@ -33,6 +42,15 @@
       "file_count": 36,
       "size_gb": 18.583,
       "repo_id": "ACE-Music/acestep-v15-xl-turbo"
+    },
+    "ace_step_xl_sft": {
+      "label": "ACE-Step 1.5 XL-SFT (50-Step CFG Studio Fidelity)",
+      "cache_dir": "/models_cache/acestep-v15-xl-sft",
+      "cached": false,
+      "file_count": 0,
+      "size_gb": 0.0,
+      "repo_id": "ACE-Music/acestep-v15-xl-sft",
+      "license_notice": "ACE-Music/acestep-v15-xl-sft (MIT license; non-distilled 4B XL DiT with 36-50 step CFG + APG guidance \u2014 eliminates 8-step turbo shimmer)."
     },
     "ace_music_v1_flash": {
       "label": "ACE-Music V1 Flash",
@@ -61,11 +79,13 @@
       "license_notice": "m-a-p/SheetSage2 and m-a-p/MERT-v2-FullSong weights are CC-BY-NC-4.0 (non-commercial / private DJ prep only)."
     },
     "clap2_l": {
-      "label": "CLAP2-L (Audio-Text & Anchor Critic)",
+      "label": "CLAP2-L + TuneJury B1L (Audio-Text & Preference Critic)",
       "cache_dir": "/models_cache/clap2-l",
       "cached": true,
       "file_count": 36,
       "size_gb": 2.5379,
+      "tunejury_b1l_cached": false,
+      "tunejury_license_notice": "TuneJury B1L CLAP2-Large audio-only preference head (Apache-2.0 weights + Apache-2.0 CLAP2-Large encoder; trained on open human preference pairs including SongEval CC-BY-NC-SA \u2014 used strictly as a ranking/selection critic, never synthesizes audio).",
       "repo_id": "laion/clap2-large-audioxl-s1B",
       "license_notice": "laion/clap2-large-audioxl-s1B (340.1M params, Apache-2.0) loaded via open_clip_torch>=4.2.1; resamples internally to 32 kHz mono with 30 s segment pooling. Avoids LAION-AI/clap2 training package (contains banned tensorflow/yt-dlp deps)."
     },
@@ -105,7 +125,7 @@
   },
   "loras": [],
   "warmup_results": {
-    "dettato_midi": "cached"
+    "stem_fission": "cached"
   },
   "volume_committed": true
 }
