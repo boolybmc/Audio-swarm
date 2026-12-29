@@ -36,6 +36,7 @@
     .listen-brand-mark {
       width: 34px;
       height: 34px;
+      flex-shrink: 0;
       border-radius: 9px;
       background: linear-gradient(135deg, var(--emerald), #059669);
       color: #03150e;
@@ -804,17 +805,27 @@
       };
 
       const params = new URLSearchParams(window.location.search);
+      const rawFileId = (params.get("fileId") || params.get("main") || "").trim();
+      const rawDubId = (params.get("dubFileId") || params.get("dub") || "").trim();
+      const rawAcapellaId = (params.get("acapellaFileId") || params.get("acapella") || "").trim();
+      const rawSourceId = (params.get("sourceFileId") || params.get("source") || "").trim();
+      const rawName = (params.get("name") || params.get("title") || "").trim();
+      const rawStemsPack = (params.get("stemsPack") || "").trim();
+      const normalizedStemsPack =
+        rawStemsPack && !/^https?:\/\//i.test(rawStemsPack)
+          ? `https://drive.google.com/file/d/${encodeURIComponent(rawStemsPack)}/view?usp=drivesdk`
+          : rawStemsPack;
       const state = {
         workerUrl: (localStorage.getItem(STORAGE_KEYS.radarUrl) || DEFAULT_BACKEND_URL).replace(/\/+$/, ""),
         jwt: (localStorage.getItem(STORAGE_KEYS.studioJwt) || localStorage.getItem(STORAGE_KEYS.radarJwt) || "").trim(),
-        fileId: (params.get("fileId") || "").trim(),
-        mainFileId: (params.get("fileId") || "").trim(),
-        dubFileId: (params.get("dubFileId") || "").trim(),
-        acapellaFileId: (params.get("acapellaFileId") || "").trim(),
-        sourceFileId: (params.get("sourceFileId") || "").trim(),
+        fileId: rawFileId,
+        mainFileId: rawFileId,
+        dubFileId: rawDubId,
+        acapellaFileId: rawAcapellaId,
+        sourceFileId: rawSourceId,
         activeVersion: "main",
-        name: (params.get("name") || "").trim(),
-        mainName: (params.get("name") || "").trim(),
+        name: rawName,
+        mainName: rawName,
         dubName: "",
         acapellaName: "",
         sourceName: "",
@@ -823,7 +834,7 @@
         jobId: (params.get("jobId") || "").trim(),
         score: (params.get("score") || "").trim(),
         aiff: (params.get("aiff") || "").trim(),
-        stemsPackLink: (params.get("stemsPack") || "").trim(),
+        stemsPackLink: normalizedStemsPack,
         blobCache: new Map(),
         outputFiles: [],
         telemetryRuns: [],

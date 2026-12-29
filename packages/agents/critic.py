@@ -42,6 +42,7 @@ class CriticPolicy:
     clap2_model_id: str = "clap2-l"
     min_favorite_anchor_cosine: float = 0.78
     min_text_prompt_cosine: float = 0.42
+    min_text_prompt_cosine_open_clip: float = 0.16
     allow_on_private_unreleased_audio: bool = False
     gemini_allowed_scope: tuple[str, ...] = (
         "arrangement_flow",
@@ -250,6 +251,9 @@ def load_critic_policy(policy_path: Path | None = None) -> CriticPolicy:
         clap2_model_id=str(clap_cfg.get("model_id", "clap2-l")),
         min_favorite_anchor_cosine=float(clap_cfg.get("min_favorite_anchor_cosine", 0.78)),
         min_text_prompt_cosine=float(clap_cfg.get("min_text_prompt_cosine", 0.42)),
+        min_text_prompt_cosine_open_clip=float(
+            clap_cfg.get("min_text_prompt_cosine_open_clip", 0.16)
+        ),
         allow_on_private_unreleased_audio=bool(
             gemini_cfg.get("allow_on_private_unreleased_audio", False)
         ),
@@ -333,14 +337,19 @@ class CalibratedThreeGateCritic:
             text_prompt=text_prompt,
             model_id=p.clap2_model_id,
         )
+        clap2_mode = str(getattr(self._clap2, "last_mode", "") or "").strip().lower()
+        is_real_open_clip = clap2_mode == "clap2_l_open_clip"
+        effective_min_text = (
+            p.min_text_prompt_cosine_open_clip if is_real_open_clip else p.min_text_prompt_cosine
+        )
         clap_failures: list[str] = []
         if clap2_anchor_sim < p.min_favorite_anchor_cosine:
             clap_failures.append(
                 f"clap2_anchor_sim ({clap2_anchor_sim:.3f}) < {p.min_favorite_anchor_cosine:.2f}"
             )
-        if clap2_text_sim < p.min_text_prompt_cosine:
+        if clap2_text_sim < effective_min_text:
             clap_failures.append(
-                f"clap2_text_sim ({clap2_text_sim:.3f}) < {p.min_text_prompt_cosine:.2f}"
+                f"clap2_text_sim ({clap2_text_sim:.3f}) < {effective_min_text:.2f}"
             )
         clap2_pass = len(clap_failures) == 0
 
@@ -360,18 +369,24 @@ class CalibratedThreeGateCritic:
             )
             gemini_pass = gemini_structure_score >= p.min_gemini_structure_score
 
-        # Weighted composite score
+        # Weighted composite score (calibrate real OpenCLIP text cosine 0.10..0.35 -> 0..1
+        # for composite weighting only; keep raw verdict.clap2_text_sim untouched)
+        text_sim_for_composite = (
+            max(0.0, min(1.0, (clap2_text_sim - 0.10) / 0.25))
+            if is_real_open_clip
+            else clap2_text_sim
+        )
         if gemini_structure_score is not None:
             composite_score = round(
                 0.35 * dsp_score
                 + 0.30 * clap2_anchor_sim
-                + 0.20 * clap2_text_sim
+                + 0.20 * text_sim_for_composite
                 + 0.15 * gemini_structure_score,
                 4,
             )
         else:
             composite_score = round(
-                0.40 * dsp_score + 0.35 * clap2_anchor_sim + 0.25 * clap2_text_sim,
+                0.40 * dsp_score + 0.35 * clap2_anchor_sim + 0.25 * text_sim_for_composite,
                 4,
             )
 
