@@ -1275,6 +1275,7 @@ def test_deploy_modal_workflow_is_manual_only_and_uses_ubuntu_2404() -> None:
         "packages/workers/modal_worker.py",
         "packages/workers/music_skill_bridge.py",
         "packages/workers/clap2_scorer.py",
+        "packages/mcp_gdrive_byos/b2_staging.py",
     }
     assert parsed["concurrency"]["cancel-in-progress"] is False
 

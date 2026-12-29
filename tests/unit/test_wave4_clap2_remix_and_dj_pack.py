@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import re
 import shutil
@@ -25,7 +26,8 @@ from packages.contracts import (
     JobTicket,
     TrackManifest,
 )
-from packages.mcp_gdrive_byos import ScratchWorkspace
+from packages.mcp_gdrive_byos import B2Config, B2StagingClient, ScratchWorkspace
+from packages.mcp_gdrive_byos.b2_staging import sanitize_b2_key_segment
 from packages.orchestrator.runner import (
     _build_rekordbox_cue_xml,
     _export_dj_acapella_and_stems_pack,
@@ -691,3 +693,84 @@ def test_wave4_listen_room_and_studio_ui_syntax_and_boundaries(tmp_path: Path) -
                     check=False,
                 )
                 assert proc.returncode == 0, f"{label} JS syntax error: {proc.stderr}"
+
+
+def test_wave4b_sanitize_b2_key_segment_preserves_ascii_and_cleans_dj_filenames() -> None:
+    """Confirm clean ASCII keys stay verbatim while DJ filenames become strict URL-safe ASCII."""
+    assert sanitize_b2_key_segment("ukg_demo.wav") == "ukg_demo.wav"
+    assert sanitize_b2_key_segment("test_track.mp3") == "test_track.mp3"
+    assert sanitize_b2_key_segment("original_uk_garage.wav") == "original_uk_garage.wav"
+
+    cleaned_diffrent = sanitize_b2_key_segment("Diffrent - A Little Closer (Extended).mp3")
+    assert cleaned_diffrent == "Diffrent_-_A_Little_Closer_Extended.mp3"
+    assert re.fullmatch(r"[A-Za-z0-9._-]+", cleaned_diffrent)
+
+    cleaned_virji = sanitize_b2_key_segment(
+        "Sammy Virji & Interplanetary Criminal - Damager (Quartz Edit) 140.mp3"
+    )
+    assert cleaned_virji == "Sammy_Virji_Interplanetary_Criminal_-_Damager_Quartz_Edit_140.mp3"
+    assert re.fullmatch(r"[A-Za-z0-9._-]+", cleaned_virji)
+
+    assert sanitize_b2_key_segment("   ", fallback="track.wav") == "track.wav"
+    assert sanitize_b2_key_segment("((()))", fallback="track.wav") == "track.wav"
+
+
+def test_wave4b_b2_download_falls_back_to_get_object_on_head_object_403(tmp_path: Path) -> None:
+    """Confirm B2StagingClient.download_file streams via get_object on HeadObject 403 Forbidden."""
+    payload_bytes = b"RIFF_FAKE_WAVE_AUDIO_PAYLOAD_1234567890" * 16
+
+    class _HeadForbiddenError(Exception):
+        def __init__(self) -> None:
+            super().__init__(
+                "An error occurred (403) when calling the HeadObject operation: Forbidden"
+            )
+            self.response = {"Error": {"Code": "403", "Message": "Forbidden"}}
+
+    class _FakeS3WithGetObject:
+        def __init__(self) -> None:
+            self.get_object_calls: list[tuple[str, str]] = []
+
+        def download_file(self, bucket: str, key: str, dest: str) -> None:
+            raise _HeadForbiddenError()
+
+        def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
+            self.get_object_calls.append((Bucket, Key))
+            return {"Body": io.BytesIO(payload_bytes)}
+
+    cfg = B2Config(
+        endpoint_url="https://s3.us-west-004.backblazeb2.com",
+        bucket_name="audio-swarm-test",
+        access_key_id="key",
+        secret_access_key="secret",
+    )
+    fake_s3 = _FakeS3WithGetObject()
+    client = B2StagingClient(cfg, s3_client=fake_s3)
+    out_path = tmp_path / "downloaded.mp3"
+    result = client.download_file("staging/job/Diffrent_-_A_Little_Closer_Extended.mp3", out_path)
+    assert result == out_path
+    assert out_path.read_bytes() == payload_bytes
+    assert fake_s3.get_object_calls == [
+        ("audio-swarm-test", "staging/job/Diffrent_-_A_Little_Closer_Extended.mp3")
+    ]
+
+    # When get_object is absent, HeadObject 403 must still propagate cleanly.
+    class _FakeS3WithoutGetObject:
+        def download_file(self, bucket: str, key: str, dest: str) -> None:
+            raise _HeadForbiddenError()
+
+    client_no_fallback = B2StagingClient(cfg, s3_client=_FakeS3WithoutGetObject())
+    with pytest.raises(_HeadForbiddenError):
+        client_no_fallback.download_file("staging/job/file.mp3", tmp_path / "fail.mp3")
+
+
+def test_wave4b_studio_clap2_badge_compact_labels_and_css_containment() -> None:
+    """Confirm #cClap2ModeBadge uses compact GPU/DSP labels with tooltips and safe CSS wrapping."""
+    studio_html = (REPO_ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+    assert 'badgeEl.textContent = "GPU";' in studio_html
+    assert 'badgeEl.textContent = "DSP";' in studio_html
+    assert 'badgeEl.title = "GPU CLAP2-L (laion/clap2-large-audioxl-s1B)";' in studio_html
+
+    studio_css = (REPO_ROOT / "docs" / "studio.css").read_text(encoding="utf-8")
+    assert ".metric-tile .micro-badge" in studio_css
+    assert "flex-wrap: wrap;" in studio_css
+    assert "max-inline-size: 100%;" in studio_css

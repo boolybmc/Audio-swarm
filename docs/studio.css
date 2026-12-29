@@ -1678,6 +1678,7 @@ textarea {
   border: 1px solid var(--border);
   background: var(--bg-well);
   min-inline-size: 0;
+  overflow: hidden;
 }
 .metric-k {
   font-family: var(--font-mono);
@@ -2917,9 +2918,19 @@ dialog.studio-dialog::backdrop {
 
 .metric-k-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-inline-size: 0;
+}
+
+.metric-tile .micro-badge {
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 1px 6px;
+  font-size: 0.62rem;
 }
 
 .toggletip-btn {
