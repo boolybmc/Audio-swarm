@@ -983,3 +983,20 @@
   - `npm --prefix apps/live-studio run typecheck && test`: `14 passed (14)`
   - `git diff main -- packages/contracts/`: empty (`0` changes); Modal cached Docker base layers untouched.
 - **Next Queued Action:** Merge Wave 4b PR into `main`, verify fast `Deploy Modal GPU Worker` & Cloudflare Pages deploy, execute LIVE Wave 4b Remix on `Diffrent - A Little Closer (Extended).mp3`, verify live `clap2_l_open_clip` + `clap2_tunejury_score` + Vocal Acapella MP3 + 4-Stem FLAC Pack, listen directly via `view_file`, and re-run live Desktop/Mobile browser audit.
+
+## 2026-12-29T22:07:00Z — Wave 4c: Zero-Egress Modal Volume v2 Staging Infrastructure Upgrade (`feat/wave4c-modal-volume-zero-egress-staging`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave4c-modal-volume-zero-egress-staging` (from `main`)
+- **Infrastructure Upgrade Shipped:**
+  1. **Zero-Egress Modal Volume v2 Staging (`packages/mcp_gdrive_byos/b2_staging.py`):** Added `DEFAULT_MODAL_STAGING_VOLUME = "audio-swarm-staging"` and `B2Config.modal_volume()` + full Modal Volume v2 RPC transport (`batch_upload(force=True)`, `read_file_into_fileobj`, `listdir`, `remove_file`, and `cleanup_prefix`) in `B2StagingClient` with lazy `modal` import (zero eager `modal`/`drive_client`/`httpx` imports, zero new secrets, zero 1 GB/day Backblaze B2 egress cap).
+  2. **Worker, Orchestrator & Studio Integration (`packages/workers/modal_worker.py`, `packages/orchestrator/runner.py`, `docs/index.html`):** Updated `_resolve_b2_config_for_worker()` to accept `provider="modal_volume"` / `modal://` across all 7 Modal GPU entrypoints without touching cached Docker image layers; prioritized `cloudflare_r2 > modal_volume > backblaze_b2` in `inspect_live_readiness()` (with `AUDIO_SWARM_STAGING_PROVIDER=backblaze_b2` opt-out); added automatic post-run `finally:` cleanup of ephemeral `staging/stems/synth/refs/clap2/{track_id}` prefixes; added `Modal Volume v2 ($0 egress · zero daily cap)` indicator in Studio UI.
+- **Files Modified:** `packages/mcp_gdrive_byos/b2_staging.py`, `packages/workers/modal_worker.py`, `packages/orchestrator/runner.py`, `docs/index.html`, `tests/unit/test_wave4_clap2_remix_and_dj_pack.py`, `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `110 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 66 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `280 passed` (0 skipped)
+  - `npm --prefix workers/radar_edge run typecheck && test`: `22 passed (22)`
+  - `npm --prefix apps/live-studio run typecheck && test`: `14 passed (14)`
+  - `git diff main -- packages/contracts/`: empty (`0` changes); Modal cached Docker base layers untouched.
+- **Next Queued Action:** Merge Wave 4c PR #54 into `main`, confirm fast Modal & Cloudflare Pages auto-deploys, execute LIVE Wave 4c Remix on `Diffrent - A Little Closer (Extended).mp3` over `modal_volume` staging verifying live GPU `clap2_l_open_clip` + `clap2_tunejury_score` + Vocal Acapella MP3 + 4-Stem FLAC Pack, listen directly via `view_file`, and run Desktop/Mobile browser audit.

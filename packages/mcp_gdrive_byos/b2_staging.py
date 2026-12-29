@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import os
 import re
@@ -12,6 +13,8 @@ from typing import Any
 from uuid import UUID
 
 import boto3  # type: ignore[import-untyped]
+
+DEFAULT_MODAL_STAGING_VOLUME = "audio-swarm-staging"
 
 _B2_ENDPOINT_REGION_RE = re.compile(r"s3\.([a-z0-9-]+)\.backblazeb2\.com", re.IGNORECASE)
 _B2_SAFE_SUFFIX_RE = re.compile(r"^\.[A-Za-z0-9]{1,8}$")
@@ -66,7 +69,7 @@ def _normalize_b2_endpoint(endpoint_url: str) -> str:
 
 @dataclass(frozen=True)
 class B2Config:
-    """Configuration for Backblaze B2 or zero-egress Cloudflare R2 S3-compatible object staging."""
+    """Configuration for Modal Volume v2, Cloudflare R2, or Backblaze B2 object staging."""
 
     endpoint_url: str
     bucket_name: str
@@ -76,10 +79,25 @@ class B2Config:
     provider: str = "backblaze_b2"
 
     @classmethod
+    def modal_volume(cls, volume_name: str = DEFAULT_MODAL_STAGING_VOLUME) -> B2Config:
+        """Build a zero-egress Modal Volume v2 staging configuration."""
+        cleaned = (volume_name or DEFAULT_MODAL_STAGING_VOLUME).strip() or (
+            DEFAULT_MODAL_STAGING_VOLUME
+        )
+        return cls(
+            endpoint_url=f"modal://{cleaned}",
+            bucket_name=cleaned,
+            access_key_id="modal_volume",
+            secret_access_key="",
+            region_name="modal",
+            provider="modal_volume",
+        )
+
+    @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> B2Config:
         source = env if env is not None else os.environ
 
-        # Optional zero-egress Cloudflare R2 drop-in override when all 4 R2 vars are configured
+        # Priority 1: Zero-egress Cloudflare R2 drop-in override when all 4 R2 vars are set
         r2_endpoint = (source.get("R2_ENDPOINT_URL") or "").strip()
         r2_bucket = (source.get("R2_BUCKET_NAME") or "").strip()
         r2_key_id = (source.get("R2_ACCESS_KEY_ID") or "").strip()
@@ -95,6 +113,19 @@ class B2Config:
                 provider="cloudflare_r2",
             )
 
+        modal_ready = bool((source.get("MODAL_TOKEN_ID") or "").strip()) and bool(
+            (source.get("MODAL_TOKEN_SECRET") or "").strip()
+        )
+        requested_provider = (source.get("AUDIO_SWARM_STAGING_PROVIDER") or "").strip().lower()
+        modal_vol_name = (
+            source.get("MODAL_STAGING_VOLUME_NAME") or DEFAULT_MODAL_STAGING_VOLUME
+        ).strip() or DEFAULT_MODAL_STAGING_VOLUME
+
+        # Priority 2: Explicit Modal Volume v2 staging selection when Modal credentials exist
+        if requested_provider == "modal_volume" and modal_ready:
+            return cls.modal_volume(modal_vol_name)
+
+        # Priority 3: Backblaze B2 when all 4 B2 vars are configured
         endpoint_raw = (source.get("B2_ENDPOINT_URL") or "").strip()
         bucket_name = (source.get("B2_BUCKET_NAME") or "").strip()
         access_key_id = (source.get("B2_KEY_ID") or source.get("B2_ACCESS_KEY_ID") or "").strip()
@@ -112,6 +143,9 @@ class B2Config:
         if not secret_access_key:
             missing.append("B2_APP_KEY")
         if missing:
+            # Priority 4: Fall back to zero-egress Modal Volume v2 when Modal credentials exist
+            if modal_ready:
+                return cls.modal_volume(modal_vol_name)
             raise ValueError(f"Missing required B2 environment variables: {', '.join(missing)}")
 
         endpoint_url = _normalize_b2_endpoint(endpoint_raw)
@@ -131,12 +165,23 @@ class B2Config:
 
 
 class B2StagingClient:
-    """Thin typed wrapper over `boto3` S3 client targeting Backblaze B2."""
+    """Typed staging wrapper over Modal Volume v2, Cloudflare R2, or Backblaze B2."""
 
-    def __init__(self, config: B2Config, *, s3_client: Any = None) -> None:
+    def __init__(
+        self,
+        config: B2Config,
+        *,
+        s3_client: Any = None,
+        modal_volume: Any = None,
+        env: Mapping[str, str] | None = None,
+    ) -> None:
         self._config = config
+        self._modal_volume: Any = modal_volume
+        self._env: dict[str, str] | None = dict(env) if env is not None else None
         if s3_client is not None:
             self._s3: Any = s3_client
+        elif config.provider == "modal_volume":
+            self._s3 = None
         else:
             botocore_cfg_cls: Any = importlib.import_module("botocore.config").Config
             client_cfg = botocore_cfg_cls(
@@ -165,6 +210,25 @@ class B2StagingClient:
     def provider(self) -> str:
         return self._config.provider
 
+    def _use_modal_volume(self) -> bool:
+        return self._config.provider == "modal_volume" and self._s3 is None
+
+    def _get_modal_volume(self) -> Any:
+        if self._modal_volume is not None:
+            return self._modal_volume
+        if self._env:
+            for env_key in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET"):
+                val = (self._env.get(env_key) or "").strip()
+                if val:
+                    os.environ.setdefault(env_key, val)
+        modal_mod: Any = importlib.import_module("modal")
+        self._modal_volume = modal_mod.Volume.from_name(
+            self._config.bucket_name,
+            create_if_missing=True,
+            version=2,
+        )
+        return self._modal_volume
+
     @staticmethod
     def _validate_key(b2_key: str) -> str:
         cleaned = b2_key.lstrip("/")
@@ -182,10 +246,16 @@ class B2StagingClient:
         content_type: str | None = None,
         metadata: Mapping[str, str] | None = None,
     ) -> str:
-        """Upload a local audio file or stem to Backblaze B2."""
+        """Upload a local audio file or stem to the configured staging backend."""
         key = self._validate_key(b2_key)
         if not local_path.is_file():
             raise FileNotFoundError(f"Cannot upload missing file: {local_path}")
+
+        if self._use_modal_volume():
+            vol = self._get_modal_volume()
+            with vol.batch_upload(force=True) as batch:
+                batch.put_file(str(local_path), f"/{key}")
+            return key
 
         extra_args: dict[str, Any] = {}
         if content_type is not None:
@@ -214,9 +284,15 @@ class B2StagingClient:
         return "HeadObject" in msg or "403" in msg or "Forbidden" in msg
 
     def download_file(self, b2_key: str, dest_path: Path) -> Path:
-        """Download an object from Backblaze B2 to a local destination path."""
+        """Download an object from the configured staging backend to a local path."""
         key = self._validate_key(b2_key)
         dest_path.parent.mkdir(parents=True, exist_ok=True)
+        if self._use_modal_volume():
+            vol = self._get_modal_volume()
+            with dest_path.open("wb") as fh:
+                vol.read_file_into_fileobj(f"/{key}", fh)
+            return dest_path
+
         try:
             self._s3.download_file(self._config.bucket_name, key, str(dest_path))
         except Exception as exc:
@@ -266,6 +342,19 @@ class B2StagingClient:
 
     def list_keys(self, prefix: str = "") -> list[str]:
         """List staged object keys matching a prefix."""
+        if self._use_modal_volume():
+            vol = self._get_modal_volume()
+            remote_prefix = f"/{prefix.lstrip('/')}" if prefix else "/"
+            try:
+                entries = vol.listdir(remote_prefix, recursive=True)
+            except FileNotFoundError:
+                return []
+            return [
+                str(getattr(entry, "path", "")).lstrip("/")
+                for entry in entries
+                if getattr(entry, "path", "") and getattr(entry, "type", 1) != 2
+            ]
+
         response: dict[str, Any] = self._s3.list_objects_v2(
             Bucket=self._config.bucket_name,
             Prefix=prefix,
@@ -273,6 +362,21 @@ class B2StagingClient:
         return [str(obj["Key"]) for obj in response.get("Contents", [])]
 
     def delete_object(self, b2_key: str) -> None:
-        """Delete a staged object from Backblaze B2."""
+        """Delete a staged object from the configured staging backend."""
         key = self._validate_key(b2_key)
+        if self._use_modal_volume():
+            vol = self._get_modal_volume()
+            with contextlib.suppress(FileNotFoundError):
+                vol.remove_file(f"/{key}", recursive=False)
+            return
         self._s3.delete_object(Bucket=self._config.bucket_name, Key=key)
+
+    def cleanup_prefix(self, prefix: str) -> None:
+        """Recursively remove a job prefix on Modal Volume v2 (no-op for S3 providers)."""
+        if not self._use_modal_volume():
+            return
+        cleaned = (prefix or "").strip("/")
+        if not cleaned:
+            return
+        with contextlib.suppress(Exception):
+            self._get_modal_volume().remove_file(f"/{cleaned}", recursive=True)

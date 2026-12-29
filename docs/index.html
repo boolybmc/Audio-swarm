@@ -3724,6 +3724,9 @@
           if (prov === "cloudflare_r2") {
             guardEl.className = "storage-guard-box r2";
             guardEl.innerHTML = `<strong>Staging Storage Guard:</strong> Cloudflare R2 ($0 egress) · ${stagedMb} MB staged MTD`;
+          } else if (prov === "modal_volume") {
+            guardEl.className = "storage-guard-box r2";
+            guardEl.innerHTML = `<strong>Staging Storage Guard:</strong> Modal Volume v2 ($0 egress · zero daily cap) · ${stagedMb} MB staged MTD`;
           } else if (ftt.b2_egress_warning) {
             guardEl.className = "storage-guard-box warn";
             guardEl.innerHTML = `<strong>Staging Storage Guard:</strong> Backblaze B2 — 3x egress warning active (${stagedMb} MB staged MTD). Tip: switch to Cloudflare R2 ($0 egress) or reduce re-downloads.`;

@@ -71,7 +71,10 @@ from packages.mcp_gdrive_byos import (
     ScratchWorkspace,
     enforce_rights_attestation,
 )
-from packages.mcp_gdrive_byos.b2_staging import sanitize_b2_key_segment
+from packages.mcp_gdrive_byos.b2_staging import (
+    DEFAULT_MODAL_STAGING_VOLUME,
+    sanitize_b2_key_segment,
+)
 from packages.mcp_neural_synth import (
     ConditioningPayload,
     LyriaBillingRequiredError,
@@ -441,7 +444,7 @@ def compute_free_tier_telemetry(
             if str(b2_guard.get("status") or "") == "warn":
                 egress_warn = True
 
-    if staging_provider == "cloudflare_r2":
+    if staging_provider in ("cloudflare_r2", "modal_volume"):
         b2_egress_warning = False
     else:
         b2_egress_warning = egress_warn or (
@@ -466,13 +469,16 @@ def _build_b2_egress_guard(
     egress_bytes: int = 0,
     staging_provider: str = "backblaze_b2",
 ) -> dict[str, Any]:
-    """Build lightweight B2/R2 free-tier egress guard telemetry for `latest_status.json`."""
+    """Build lightweight staging free-tier egress guard telemetry for `latest_status.json`."""
     staged = max(0, int(staged_bytes))
     egress = max(0, int(egress_bytes))
     ratio = round(float(egress) / float(staged), 3) if staged > 0 else 0.0
     if staging_provider == "cloudflare_r2":
         status = "ok"
         rule = "cloudflare_r2_zero_egress"
+    elif staging_provider == "modal_volume":
+        status = "ok"
+        rule = "modal_volume_v2_zero_egress"
     else:
         status = "warn" if staged > 0 and ratio > 2.5 else "ok"
         rule = "3x_stored_data_daily_egress"
@@ -689,13 +695,25 @@ def inspect_live_readiness(env: Mapping[str, str] | None = None) -> LiveReadines
         if not (source.get(key) or "").strip()
     )
 
+    missing_modal = tuple(
+        key
+        for key in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET")
+        if not (source.get(key) or "").strip()
+    )
+
     r2_ready = all(
         bool((source.get(key) or "").strip())
         for key in ("R2_ENDPOINT_URL", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME")
     )
+    staging_override = (
+        (source.get("AUDIO_SWARM_STAGING_PROVIDER") or "modal_volume").strip().lower()
+    )
     if r2_ready:
         missing_b2: tuple[str, ...] = ()
         staging_provider = "cloudflare_r2"
+    elif len(missing_modal) == 0 and staging_override != "backblaze_b2":
+        missing_b2 = ()
+        staging_provider = "modal_volume"
     else:
         missing_b2_list: list[str] = []
         if not (source.get("B2_ENDPOINT_URL") or "").strip():
@@ -718,11 +736,6 @@ def inspect_live_readiness(env: Mapping[str, str] | None = None) -> LiveReadines
         ()
         if (source.get("GEMINI_API_KEY") or source.get("GOOGLE_API_KEY") or "").strip()
         else ("GEMINI_API_KEY",)
-    )
-    missing_modal = tuple(
-        key
-        for key in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET")
-        if not (source.get(key) or "").strip()
     )
 
     return LiveReadinessReport(
@@ -3036,7 +3049,16 @@ def run_cli_orchestration(
         if resolved_drive is None:
             resolved_drive = GoogleDriveBYOSClient.from_env(source_env)
         if resolved_b2 is None:
-            resolved_b2 = B2StagingClient(B2Config.from_env(source_env))
+            if readiness.staging_provider == "modal_volume":
+                vol_name = (
+                    source_env.get("MODAL_STAGING_VOLUME_NAME") or DEFAULT_MODAL_STAGING_VOLUME
+                ).strip() or DEFAULT_MODAL_STAGING_VOLUME
+                resolved_b2 = B2StagingClient(
+                    B2Config.modal_volume(vol_name),
+                    env=source_env,
+                )
+            else:
+                resolved_b2 = B2StagingClient(B2Config.from_env(source_env))
         active_staging_provider = resolved_b2.provider
         if resolved_store is None:
             resolved_store = HiveMindStore.from_env(source_env)
@@ -5107,6 +5129,9 @@ def run_cli_orchestration(
         )
         raise
     finally:
+        if resolved_b2 is not None and b2_client is None and resolved_b2.provider == "modal_volume":
+            for staging_ns in ("staging", "stems", "synth", "refs", "clap2"):
+                resolved_b2.cleanup_prefix(f"{staging_ns}/{track_id}")
         if resolved_store is not None and lease_acquired:
             with contextlib.suppress(Exception):
                 resolved_store.release_lease(ticket.job_id, lease_owner)
