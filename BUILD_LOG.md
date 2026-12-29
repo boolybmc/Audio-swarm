@@ -810,3 +810,13 @@
   - Live Cloud Deploy & Audit: D1 `producer_director_config` migrated (`audio-swarm-radar-hot`), Worker `audio-swarm-radar-edge` deployed (`a4637539-6e80-40ec-a5da-98115ca31f3d`, `/api/studio/director/catalog` returns `24` artists / `8` twists), Pages `audio-swarm-studio` deployed (`8538dc66.audio-swarm-studio.pages.dev` -> `https://boolyaudio.com/`), Desktop (`1440x900`) & Mobile (`390x844`) live browser audit passed with `0` console errors and `0` overflow.
 - **Next Queued Action:** Merge PR into `main` so GitHub Actions picks up `audio-swarm-director` on `main`, then open `https://boolyaudio.com/` → **Studio** (click **✨ Craft Human Banger Prompt**) or **Autopilot** (star favorite artists & flip **Continuous Autonomous Mode** ON or click **🚀 Run Autonomous Director Now**).
 
+## 2026-12-29T16:07:00Z — Sync Live Google Drive OAuth Secrets to GitHub Actions & Harden Workflow `git pull --rebase` Push Retries (`fix/swarm-dispatch-rebase-retry`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `fix/swarm-dispatch-rebase-retry` (from `main` `8648dfe`)
+- **Root Cause & Live Fixes:**
+  1. **Google Drive `invalid_client` in GitHub Actions (`52551991579`):** GitHub repo secrets still held the Dec 14 `GDRIVE_CLIENT_ID`/`GDRIVE_CLIENT_SECRET` while the refreshed OAuth client (`STUDIO_GDRIVE_CLIENT_ID` + `STUDIO_GDRIVE_CLIENT_SECRET` + `GDRIVE_REFRESH_TOKEN_V2`) was live-verified (`HTTP 200`, `https://www.googleapis.com/auth/drive` scope). Synced all 3 stripped credentials into GitHub repo secrets (`GDRIVE_CLIENT_ID`, `GDRIVE_CLIENT_SECRET`, `GDRIVE_REFRESH_TOKEN`) via `gh secret set` and re-ran job `52551991579`.
+  2. **Concurrent `git push origin HEAD:main` Rejections (`.github/workflows/swarm_dispatch.yml`, `.github/workflows/warmup_modal_weights.yml`):** Replaced bare `git push origin HEAD:main` with a 3-attempt `git pull --rebase --autostash -X theirs origin main && git push origin HEAD:main` retry loop (with `git rebase --abort` recovery on conflict) so concurrent 10-minute GPU runs never collide on `main` while preserving each run's freshly generated `SUMMARY.md` & telemetry.
+  3. **Tests (`tests/unit/test_hub_and_dispatch.py`):** Added assertions enforcing `git pull --rebase --autostash` in both `swarm_dispatch.yml` and `warmup_modal_weights.yml`.
+- **Next Queued Action:** Merge PR into `main` and confirm re-run `52551991579` uploads the `ace_step_15_xl_sft` UK Garage master (`AIFF` + `MP3` + 5 Serato hotcues) cleanly into `Audio-swarm/Output`.
+
+
