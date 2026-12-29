@@ -652,6 +652,29 @@
   - `git diff main -- packages/contracts/`: empty (`CONTRACTS_EMPTY_OK`); Modal Docker base layers: untouched (`MODAL_BASE_LAYERS_UNTOUCHED_OK`).
 - **Next Task:** Merge PR #35 into `main` (auto-deploys Modal via `.github/workflows/deploy_modal.yml`), optionally run manual `warmup_modal_weights.yml` for `humaneness_jukebox_12` / `universr_48k` / `dettato_midi` / `laion_497_aesthetics`, and enjoy the upgraded live Studio at `https://boolyaudio.com/`.
 
+### Radar Offload Audit & Meta FAIR Stem Fission Upgrade Draft PR (`2026-12-29T01:16:00Z`)
+- **Agent / Model:** Antigravity (devbox Linux)
+- **Branch:** `feat/radar-upgrade-stem-fission` (branched from `main` `8e1d592`)
+- **Radar Audit Highlights (Read-Only D1 `audio-swarm-radar-hot`, Zero Neon Wakeups):**
+  - Direct `*.workers.dev` curl blocked by sandbox DNS (`Could not resolve host`); queried read-only D1 (`e83197b9-eca2-429b-bc23-bbbce99b9254`) via Cloudflare MCP: `17` leaderboard rows, `91` `diff_events_5m` (`S0_SIGNAL`; `63` new since `2026-12-28T01:08Z`), `171` `seen_entities` (`NOISE`: 75, `P2_WATCHLIST`: 58, `P1_NOTABLE`: 36, `P0_BREAKTHROUGH`: 2), **`0` `DEFERRED_TO_ANTIGRAVITY` rows**.
+  - Cloudflare Radar daily spend: `$0.00 / $2.00` (`2026-12-27`, `2026-12-28`, `2026-12-29`); Modal MTD est. spend: `$0.3093 / $28.00` (`docs/latest_status.json`, `2026-12-28T05:05:49Z`; `16` Actions runs, `217.07 MB` B2 staged / `183.62 MB` egress, warning `false`).
+  - **Major Commercial Upgrade Trigger Verified & Drafted:** `hf:facebook/stem-fission` (Meta Platforms FAIR, `arXiv:2612.27694`, `MIT` license for code, weights, and `PupuM2D` encoder; `TechnoBaptist/stem-fission` verified as SHA-256 identical mirror). `14.97 dB` avg cSDR on MUSDB18-HQ (`15.30` vocals, `16.84` drums, `15.68` bass, `12.05` other; `14.48 dB` joint museval; blind listening `3.89/5.0` vocals vs `3.86` ground truth); `+3.38 dB` over `SubRoformer` (`11.59 dB`). `v1-Large`: `7 GB` bf16 VRAM (`4.1 GB` disk), `v1-Small`: `4 GB` VRAM (`1.8 GB`), `dereverb-v1-Large`: `7 GB` VRAM (`3.6 GB`); accepts arbitrary SR incl. 48 kHz stereo. Composite **`97.15`** (`Q=98.5, L4=95.0, Lic=98.0, Vel=96.0`), delta **`+11.65`** vs incumbent (`85.50`).
+  - **Quarantined / Flagged Backlog Notes:** `goldhub/YuE2-RS-FTW-4.6B_v2` (`CC-BY-NC-SA-4.0`, quarantined), `codjjj/music2note-v17` (`CC-BY-NC-SA-4.0`, quarantined), `HirCoir/piper-checkpoint-es-mx-sol` (Spanish Piper TTS false positive, reclassified `NOISE`), `Sapiensinteticos/Sint-Cabaret-Music-3-LoRA` (`sint-fyi-model-license` + `MiniMax-Music3 Community License`, 32 kHz base, paid-service/distillation restrictions), `mimba/mimba-tune` (manual gated `other`), `ysharma3501/LavaSR` -> HTTP 401 (real repo `YatharthS/LavaSR`, Apache-2.0, `LavaEnhance2` API, speech-trained only — follow-up fix recommended for `stemfx_bridge.py`), `barry-mir/stemfx` -> HTTP 401 (real repo `barry-mir/stemfx-bsfilm`, MIT, 44.1 kHz, `numpy<2.0` isolation note). Zero spoofed future timestamps detected across audited HF repos.
+- **Files Created / Modified:**
+  - `packages/workers/modal_worker.py` & `packages/workers/__init__.py` — added `MODAL_STEM_FISSION_*` constants (`facebook/stem-fission`, `MIT`, git ref `c8c32fd`, `7.0 GB` bf16 VRAM), `"stem_fission_4stem"` & `"stem_fission_dereverb"` separation modes, `"stem_fission"` warmup target (left `all_core` untouched), `_find_stem_fission_checkpoints`, `_tensor_to_stereo_float64`, `_try_run_stem_fission_separator`, `execute_modal_stem_separation` routing (`strict_neural` + DSP fallback + MIT notice), `inspect_model_cache_inventory` entry, and additive `.run_commands(...)` layer on `surgery_image` strictly after `open_clip_torch>=4.2.1` and before `.add_local_python_source("packages")` (using `--no-deps`, zero `torchcodec`/banned deps, zero base-layer edits).
+  - `.github/workflows/warmup_modal_weights.yml` — added `- stem_fission` manual choice (zero `schedule:`).
+  - `.github/workflows/swarm_dispatch.yml` & `packages/orchestrator/runner.py` — added `stem_fission_4stem` and `stem_fission_dereverb` separation mode choices (`15` dispatch inputs, zero `schedule:`).
+  - `packages/radar_agent/seed_baseline.py` — added `hf:facebook/stem-fission` ranked #1 in `Stem Sep` (`97.15`, `UPGRADE_TRIGGER`, `+11.65` vs incumbent).
+  - `tests/unit/test_radar_upgrade_stem_fission.py` & `tests/unit/test_pass5_neural_batch_lora.py` — added deterministic offline unit tests covering metadata, baseline, workflows, layer order, warmup, incomplete-checkpoint checks, mocked 4-stem + dereverb inference, `strict_neural`, fallback, B2 zip metadata, and `try/finally` scratch cleanup; updated expected `warmup_modal_weights.yml` options list.
+  - `packages/contracts/` strictly untouched (`0` diff vs `main`).
+- **Verification Outputs (devbox Linux):**
+  - `ruff check .`: `All checks passed!` (exit 0)
+  - `ruff format --check .`: `92 files already formatted` (exit 0)
+  - `mypy --strict --ignore-missing-imports --follow-imports=silent --config-file /dev/null ...`: 0 real type errors across modified code (`6` `unused-ignore` comments only because `soundfile`/`scipy`/`yaml` are absent in offline devbox)
+  - AST/compile + workflow guardrails + `surgery_image` layer order + `seed_baseline` + isolated `stem_fission` logic smoke tests: `AST_COMPILE_OK: 6`, `WORKFLOWS_NO_SCHEDULE_OK`, `WORKFLOW_OPTIONS_OK`, `SURGERY_LAYER_ORDER_AND_BANNED_DEPS_OK`, `SEED_BASELINE_OK: 97.15 11.65`, `STEM_FISSION_LOGIC_SMOKE_OK`, `SCRATCH_CLEANUP_OK`
+  - `uv run pytest tests/unit tests/contracts -q`: blocked by sandbox DNS (`pypi.org` / `files.pythonhosted.org` unreachable; no pre-built `.venv`); run on Mac/CI before merging Draft PR.
+- **Next Task:** Run full `uv run pytest tests/unit tests/contracts -q` and `uv run mypy packages/` on Mac/CI, merge Draft PR `feat/radar-upgrade-stem-fission` into `main` (auto-deploys Modal), then run manual `warmup_modal_weights.yml` (`target: stem_fission`) to populate `/models_cache/stem-fission`. Follow-up fix PR recommended for `packages/workers/stemfx_bridge.py` (`YatharthS/LavaSR` + `LavaEnhance2`, `barry-mir/stemfx-bsfilm` metadata).
+
 ### True Zero-Input Create Original & Purpose-Built Desktop + Mobile Studio UX (`2026-12-29T02:34:00Z`)
 - **Agent / Model:** Antigravity (devbox Linux)
 - **Branch:** `feat/producer-ux-zero-input-create` (branched from `main` `7e92808`)
@@ -695,3 +718,8 @@
   - Cloudflare Pages `audio-swarm-studio` deployed (`https://dd1ed9f3.audio-swarm-studio.pages.dev` -> `https://boolyaudio.com/`); live Desktop (`1440×900`) and Mobile (`390×844`) browser audit passed with 0 console errors and 0 horizontal overflow.
 - **Next Task:** Push `GITHUB_TOKEN`, `GDRIVE_CLIENT_ID`, `GDRIVE_CLIENT_SECRET`, and `GDRIVE_REFRESH_TOKEN` once into Cloudflare Worker `audio-swarm-radar-edge` via `wrangler secret put` so server-side Drive & GitHub proxy flips to `drive_configured: true` and `github_configured: true` permanently, then merge PR into `main`.
 
+### Base Integration (`2026-12-29T05:01:00Z`)
+- **Agent / Model:** GitHub Copilot Agent Merge
+- **Branch:** PR #37; integrated `main` and retained both branches' handoff entries in `BUILD_LOG.md`.
+- **Verification:** `uv sync --group dev --group hub`: `Checked 128 packages`; `uv run ruff check .`: `All checks passed!`; `uv run ruff format --check .`: `93 files already formatted`; `uv run mypy packages/`: `Success: no issues found in 58 source files`; `uv run pytest tests/unit tests/contracts -q`: `216 passed, 25 warnings in 93.68s`.
+- **Next Task:** Evaluate the integrated PR's checks and mergeability.
