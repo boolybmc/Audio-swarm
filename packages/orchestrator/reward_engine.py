@@ -232,7 +232,10 @@ def evaluate_three_pillar_reward(
             10.0,
         )
 
-    # Pillar 3: Club-Safe DSP & Artifact Guard (disarms 808 false positives)
+    # Pillar 3: Club-Safe DSP & Artifact Guard (disarms 808 false positives + anti-static gate)
+    from packages.mcp_dsp_analyzer import audit_audio_integrity
+
+    integrity = audit_audio_integrity(audio_path)
     artifact_flags: list[str] = []
     guard_score = 9.4
     if rms_db < -42.0 or peak_lin < 1e-4:
@@ -254,6 +257,14 @@ def evaluate_three_pillar_reward(
     if sub_corr < 0.70:
         guard_score -= min(2.5, (0.70 - sub_corr) * 4.5)
         artifact_flags.append("wide_uncontrolled_sub")
+
+    if not integrity.passed:
+        if integrity.is_static_or_noise and "static_or_white_noise" not in artifact_flags:
+            artifact_flags.append("static_or_white_noise")
+        for reason in integrity.failure_reasons:
+            if reason not in artifact_flags:
+                artifact_flags.append(reason)
+        guard_score = 0.0
     guard_score = _clamp(guard_score, 0.0, 10.0)
 
     # Combine 3 pillars (38% Subgenre Aesthetics + 35% Dual Perceptual + 27% Club DSP Guard)
@@ -267,6 +278,8 @@ def evaluate_three_pillar_reward(
         0.0,
         10.0,
     )
+    if not integrity.passed:
+        composite = min(composite, 1.0)
 
     return ThreePillarRewardReport(
         subgenre_aesthetic_score=round(subgenre_score, 3),
@@ -284,6 +297,8 @@ def evaluate_three_pillar_reward(
             "rms_db": round(rms_db, 2),
             "peak_lin": round(peak_lin, 4),
             "sub_mono_corr_120hz": round(sub_corr, 4),
+            "audio_integrity_passed": integrity.passed,
+            "audio_integrity_failures": list(integrity.failure_reasons),
             "reward_model_ref": LAION_497_AESTHETICS_REPO,
             "reward_model_license": LAION_497_AESTHETICS_LICENSE,
             "songeval_ref": SONGEVAL_MODEL_REF,

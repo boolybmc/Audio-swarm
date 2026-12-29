@@ -496,6 +496,10 @@ class LiveConfigurationError(RuntimeError):
     """Raised when `--require-live` is set but required live cloud credentials are missing."""
 
 
+class AudioIntegrityGateError(RuntimeError):
+    """Raised when a mastered deliverable fails deterministic anti-static/integrity verification."""
+
+
 @dataclass(frozen=True)
 class LiveReadinessReport:
     """Boolean readiness status for each cloud dependency group (never holds secret values)."""
@@ -606,6 +610,12 @@ class SpectralAnchorCLAP2Scorer:
         model_id: str,
     ) -> tuple[float, float]:
         _ = model_id
+        from packages.mcp_dsp_analyzer import audit_audio_integrity
+
+        integrity = audit_audio_integrity(candidate_audio_path)
+        if not integrity.passed:
+            return 0.0, 0.0
+
         cand = self._band_profile(candidate_audio_path)
         cand_norm = float(np.linalg.norm(cand))
 
@@ -2246,6 +2256,7 @@ def run_cli_orchestration(
     club_humanizer: bool | None = None,
     club_humanize_stems: bool = False,
     dj_extended_mix: bool = False,
+    create_duration_sec: float | None = None,
     allow_noncommercial_private_prep: bool = False,
     lyrics: str = "",
     taste_memory_path: Path | None = None,
@@ -2697,7 +2708,11 @@ def run_cli_orchestration(
                 # Zero-input Create Original: skip Drive /Input download & B2 source staging
                 wav_path = ws.path("input", "no_source_audio.wav")
                 sample_rate = 48000
-                duration_sec = 32.0 if engine == "symbolic_music_skill" else 45.0
+                default_create_dur = 32.0 if engine == "symbolic_music_skill" else 90.0
+                if create_duration_sec is not None:
+                    duration_sec = max(20.0, min(180.0, float(create_duration_sec)))
+                else:
+                    duration_sec = default_create_dur
                 sha256_hex = hashlib.sha256(
                     f"create:{genre}:{creative_prompt}:{job_id}".encode()
                 ).hexdigest()
@@ -3662,7 +3677,7 @@ def run_cli_orchestration(
                 and (modal_roformer_invoker is not None or readiness.modal_ready)
                 and modal_monthly_spend_usd < modal_policy.soft_cap_usd
             ):
-                with contextlib.suppress(Exception):
+                try:
                     finisher_src_key = f"stems/{track_id}/finisher_src.wav"
                     resolved_b2.upload_file(
                         master_input_wav,
@@ -3691,9 +3706,13 @@ def run_cli_orchestration(
                         synth_artifacts["club_humanize_stems_source"] = str(
                             fin_res.get("model_mode", "stem_fission_large")
                         )
+                except Exception as exc:
+                    synth_artifacts["club_humanize_stems_error"] = sanitize_error_message(
+                        exc, source_env
+                    )[:240]
 
             if effective_club_humanizer and master_input_wav.is_file():
-                with contextlib.suppress(Exception):
+                try:
                     humanized_wav = ws.path("output", f"{stem_name}_{genre}_humanized.wav")
                     if len(finisher_stems) >= 2 and "drums" in finisher_stems:
                         hum_res = humanize_club_stems_mixdown(
@@ -3719,10 +3738,14 @@ def run_cli_orchestration(
                         synth_artifacts["club_humanizer_sidechain_db"] = (
                             f"{hum_res.sidechain_duck_db:.2f}"
                         )
+                except Exception as exc:
+                    synth_artifacts["club_humanizer_error"] = sanitize_error_message(
+                        exc, source_env
+                    )[:240]
 
             extended_hotcues: list[Any] | None = None
             if dj_extended_mix and master_input_wav.is_file():
-                with contextlib.suppress(Exception):
+                try:
                     ext_wav = ws.path("output", f"{stem_name}_{genre}_dj_extended.wav")
                     ext_bpm = float(compiled_scaps.resolved_bpm or source_dsp_report.bpm or 132.0)
                     ext_res = build_dj_extended_club_mix(
@@ -3743,6 +3766,10 @@ def run_cli_orchestration(
                         synth_artifacts["dj_extended_mix_duration_sec"] = (
                             f"{ext_res.total_duration_sec:.2f}"
                         )
+                except Exception as exc:
+                    synth_artifacts["dj_extended_mix_error"] = sanitize_error_message(
+                        exc, source_env
+                    )[:240]
 
             aiff_remote_name = f"{stem_name}_{genre}_master.aiff"
             raw_master_aiff = ws.path("output", f"{stem_name}_{genre}_raw_master.aiff")
@@ -3906,6 +3933,29 @@ def run_cli_orchestration(
                 hotcues=auto_hotcue_objs,
             )
             hotcues_for_summary = list(tag_res.get("hotcues") or [])
+
+            # 9b. HARD PRE-UPLOAD AUDIO INTEGRITY GATE (NEVER upload static/white noise to Drive!)
+            from packages.mcp_dsp_analyzer import audit_audio_integrity
+
+            master_integrity = audit_audio_integrity(master_result.output_path)
+            synth_artifacts["audio_integrity_passed"] = (
+                "true" if master_integrity.passed else "false"
+            )
+            synth_artifacts["audio_integrity_tonal_p2m_db"] = (
+                f"{master_integrity.metrics.get('tonal_peak_to_median_db', 0.0):.2f}"
+            )
+            synth_artifacts["audio_integrity_flatness"] = (
+                f"{master_integrity.metrics.get('median_band_flatness', 0.0):.4f}"
+            )
+            synth_artifacts["audio_integrity_zcr"] = (
+                f"{master_integrity.metrics.get('zcr', 0.0):.4f}"
+            )
+            if not master_integrity.passed and engine != "dsp_master_only":
+                raise AudioIntegrityGateError(
+                    "Blocked Google Drive upload: mastered audio failed integrity audit "
+                    f"({', '.join(master_integrity.failure_reasons)}; "
+                    f"metrics={master_integrity.metrics})"
+                )
 
             # 10. Upload mastered & Serato-tagged deliverables to Google Drive Audio-swarm/Output
             published_aiff = gdrive_server.publish_output_to_drive(
@@ -4618,6 +4668,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (TypeError, ValueError):
         resolved_abc_seed = 42
 
+    resolved_create_duration_sec: float | None = None
+    raw_create_dur = extra_opts.get("duration_sec")
+    if raw_create_dur is not None and str(raw_create_dur).strip():
+        try:
+            parsed_dur = float(raw_create_dur)
+            if parsed_dur > 0.0:
+                resolved_create_duration_sec = parsed_dur
+        except (TypeError, ValueError):
+            resolved_create_duration_sec = None
+
     genre: TargetGenre = args.genre
     engine: SynthEngineChoice = args.engine
     workload: WorkloadType = args.workload
@@ -4673,6 +4733,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             club_humanizer=club_humanizer_opt,
             club_humanize_stems=club_humanize_stems_ok,
             dj_extended_mix=dj_extended_mix_ok,
+            create_duration_sec=resolved_create_duration_sec,
             studio_mode=resolved_studio_mode,
             allow_noncommercial_private_prep=noncommercial_ok,
             lyrics=resolved_lyrics,

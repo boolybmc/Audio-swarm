@@ -809,6 +809,7 @@ def _analyze_arrangement_and_artifacts(audio_path: Path) -> dict[str, Any]:
     else:
         center_vocal_ratio = 0.5
 
+    from packages.mcp_dsp_analyzer import audit_audio_integrity
     from packages.orchestrator.reward_engine import (
         compute_kurt6k_crackle,
         compute_lowpass_dullness_score,
@@ -816,6 +817,7 @@ def _analyze_arrangement_and_artifacts(audio_path: Path) -> dict[str, Any]:
 
     kurt6k = compute_kurt6k_crackle(stereo, sr)
     hf_air_ratio, lowpass_dullness_penalty = compute_lowpass_dullness_score(stereo, sr)
+    integrity = audit_audio_integrity(audio_path)
 
     return {
         "duration_sec": round(duration_sec, 2),
@@ -826,6 +828,9 @@ def _analyze_arrangement_and_artifacts(audio_path: Path) -> dict[str, Any]:
         "kurt6k": kurt6k,
         "hf_air_ratio": hf_air_ratio,
         "lowpass_dullness_penalty": lowpass_dullness_penalty,
+        "audio_integrity_passed": integrity.passed,
+        "audio_integrity_static": integrity.is_static_or_noise,
+        "audio_integrity_failures": list(integrity.failure_reasons),
     }
 
 
@@ -869,7 +874,9 @@ def compute_ai_tell_audit(
     disentangled rubric methodology with zero non-commercial weights).
     """
     from packages.club_midside_master.club_finisher import measure_hf_shimmer_and_mud
+    from packages.mcp_dsp_analyzer import audit_audio_integrity
 
+    integrity = audit_audio_integrity(audio_path)
     stereo, sr = load_stereo_audio(audio_path)
     mono = to_mono(stereo)
     report = dsp_report if dsp_report is not None else analyze_track(audio_path)
@@ -947,6 +954,13 @@ def compute_ai_tell_audit(
         - max(0.0, 6.5 - transient_punch) * 0.45
         + (0.4 if report.sub_mono_correlation_120hz >= 0.90 else -0.6)
     )
+    if not integrity.passed:
+        if integrity.is_static_or_noise and "static_or_white_noise" not in ai_flags:
+            ai_flags.append("static_or_white_noise")
+        for reason in integrity.failure_reasons:
+            if reason not in ai_flags:
+                ai_flags.append(reason)
+        authenticity = min(authenticity, 1.0)
     return AITellAuditResult(
         hf_shimmer_index=shimmer_idx,
         low_mid_mud_ratio=mud_ratio,
@@ -972,6 +986,11 @@ def _collect_deterministic_red_flags(
     flags = list(dict.fromkeys(str(f).strip() for f in (existing_flags or []) if str(f).strip()))
     if rubric_mode == "instrumental_club":
         flags = [f for f in flags if f != "vocal_bleed"]
+    if dsp_audit.get("audio_integrity_passed") is False:
+        if dsp_audit.get("audio_integrity_static") and "static_or_white_noise" not in flags:
+            flags.append("static_or_white_noise")
+        if "audio_integrity_failed" not in flags:
+            flags.append("audio_integrity_failed")
     if (
         clap2_anchor_sim is not None
         and clap2_anchor_sim > profile.timid_remix_clap2_threshold
@@ -1564,6 +1583,10 @@ def evaluate_adversarial_critic(
         f"'{target_genre.replace('_', ' ')}' remix (target BPM {bpm_win.min_bpm:.0f}-"
         f"{bpm_win.max_bpm:.0f}, sweet spot {bpm_win.sweet_spot_bpm:.0f}). "
         f"Pass threshold is {threshold:.1f}/10.0 AND zero hard_red_flags.\n"
+        "FIRST-PRIORITY AUDIO INTEGRITY CHECK: Immediately audit whether the audio contains "
+        "broadband white noise, static, metallic diffusion blowup, or a sudden mid-track "
+        "collapse into silence/unrelated noise. If static, white noise, or blowup is present, "
+        "assign 0.0 across all 5 axes and include 'static_or_white_noise' in hard_red_flags.\n"
         + rubric_note
         + "MUSECRITIC PROTOCOL: Populate `muse_critique_reasoning` FIRST (diagnosing groove, "
         "originality, mix artifacts including 6-14 kHz AI shimmer & low-mid mud, arrangement arc, "

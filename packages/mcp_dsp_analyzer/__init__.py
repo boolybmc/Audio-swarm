@@ -26,9 +26,14 @@ from packages.mcp_dsp_analyzer.gpu_adapter import (
     PitchTrackResult,
     StemSeparationResult,
 )
+from packages.mcp_dsp_analyzer.integrity import (
+    AudioIntegrityReport,
+    audit_audio_integrity,
+)
 
 __all__ = [
     "HOTCUE_COLORS",
+    "AudioIntegrityReport",
     "BeatThisResult",
     "BeatgridHotcueAnalysis",
     "CPUFallbackGPUAdapter",
@@ -39,6 +44,7 @@ __all__ = [
     "RhythmMetrics",
     "StemSeparationResult",
     "analyze_track",
+    "audit_audio_integrity",
     "build_structural_hotcues",
     "compute_loudness_metrics",
     "compute_sub_mono_correlation",

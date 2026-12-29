@@ -820,3 +820,24 @@
 - **Next Queued Action:** Merge PR into `main` and confirm re-run `52551991579` uploads the `ace_step_15_xl_sft` UK Garage master (`AIFF` + `MP3` + 5 Serato hotcues) cleanly into `Audio-swarm/Output`.
 
 
+
+## 2026-12-29T16:57:00Z — Massive Audio Quality Overhaul, Anti-Static Integrity Gate & 5Hz Composer LM (`fix/massive-audio-quality-anti-static-overhaul`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `fix/massive-audio-quality-anti-static-overhaul` (from `main` `0d49faf`)
+- **Forensic Root Causes Fixed:**
+  1. **Inverted `use_adg` Flag (`packages/workers/modal_worker.py`):** Fixed `"use_adg": guidance_method == "adg"` (was `== "apg"`, which triggered experimental `adg_forward` with `1/sigma` bf16 blowup near `t=0`, turning XL-SFT renders into broadband white noise static).
+  2. **Shifted-Timestep SDE Corruption (`packages/workers/modal_worker.py`):** Forced `"infer_method": "ode"` on all runs (upstream `"sde"` mixed shifted `t_curr` with unshifted `next_timestep`), set `shift=1.0, guidance_scale=6.0, inference_steps=44` for `ace_step_15_xl_sft` and `shift=3.0, guidance_scale=4.8, inference_steps=48` for `humaneness_jukebox_12`, and fixed `audio_cover_strength` (`1.0` for DiT-only `text2music`, `0.65` with 5Hz LM codes, inverse `1.15 - 0.85 * remix_strength` for `cover`/`repaint`).
+  3. **Sequential Phase-1 5Hz Semantic Composer LM (`packages/workers/modal_worker.py`):** Added `_generate_5hz_lm_audio_codes()` using cached `acestep-5Hz-lm-1.7B` (or Jukebox `lm_4b`) for `text2music` (unloads cleanly before DiT loads on L4) and wired `ensure_5hz_lm=True` into `warmup_model_weights` for `ace_step_xl_turbo` & `ace_step_xl_sft`, plus `_reinitialize_acestep_v15_nonpersistent_buffers` coverage for `llm_handler.llm`.
+  4. **256-Token Caption Truncation Cutting Off `# Metas` (`packages/workers/modal_worker.py`):** Added `_condense_acestep_dit_caption(max_chars=560)` so Qwen3 `max_length=256` never strips BPM, keyscale, timesignature, or duration.
+  5. **DJ Extended Mix Broadcast Crash & Silent Swallowing (`packages/club_midside_master/dj_extended_mix.py`, `packages/orchestrator/runner.py`):** Fixed `_tile_with_crossfade` final-iteration slice shape crash, added `-38 dBFS` silent-tail guard in `_select_best_groove_window`, raised default Create Original duration to `90.0s` (with clamped `extra_options_json.duration_sec` override), and replaced `contextlib.suppress(Exception)` around post-processing stages with explicit `synth_artifacts["*_error"]` logging.
+  6. **Multi-Layer Anti-Static & Audio Musicality Integrity Gate (`packages/mcp_dsp_analyzer/integrity.py`, `packages/workers/modal_worker.py`, `packages/agents/critic.py`, `packages/orchestrator/{reward_engine,adversarial_critic,runner}.py`):** Built deterministic `audit_audio_integrity()` catching white/pink static, >18 kHz ultrasonic blowups, flatline/silence, NaN/Inf, and severe mid-track section collapse; wired into Modal candidate ranker, post-gen GPU retry/abort, 3-Gate Critic Gate 1, Gemini prompts, 3-Pillar Reward Engine, Harsh Adversarial Critic (`compute_ai_tell_audit` + hard red flags), `SpectralAnchorCLAP2Scorer`, and a hard pre-Drive-upload `AudioIntegrityGateError` blocking static uploads to `Audio-swarm/Output`.
+- **Files Created/Modified:** `packages/mcp_dsp_analyzer/{integrity.py,__init__.py}`, `packages/workers/modal_worker.py`, `packages/club_midside_master/dj_extended_mix.py`, `packages/agents/critic.py`, `packages/orchestrator/{reward_engine.py,adversarial_critic.py,runner.py}`, `tests/unit/{test_anti_static_and_audio_quality_fixes.py,test_dj_ready_stem_fission_humanizer.py,test_compounding_taste_quality.py,test_gpu_workers.py}`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `101 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 62 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `244 passed`
+  - `npm --prefix workers/radar_edge run typecheck && test`: `22 passed (22)`
+  - `npm --prefix apps/live-studio run typecheck && test`: `14 passed (14)`
+  - `git diff main -- packages/contracts/`: empty (zero contract changes; Modal base `.pip_install` & `$0/month` guardrails untouched).
+- **Next Queued Action:** Merge PR into `main`, verify `Deploy Modal GPU Worker` & `Warmup Modal Model Weights` (`ace_step_xl_sft` / `acestep-5Hz-lm-1.7B`), run live `Audio Swarm Dispatch` UKG Create Original, download Drive outputs, and verify both DSP metrics and direct audio listening via `view_file`.

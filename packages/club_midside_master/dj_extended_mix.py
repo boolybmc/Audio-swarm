@@ -100,10 +100,13 @@ def _select_best_groove_window(
     start_offset = max(0, min(downbeat_samples, max(0, n_samples - win_len)))
     best_start = start_offset
     best_energy = -1.0
+    energized_threshold = 10.0 ** (-38.0 / 10.0)  # RMS > -38 dBFS
     step = max(1, bar_samples)
     for pos in range(start_offset, n_samples - win_len + 1, step):
         seg = stereo[pos : pos + win_len]
         energy = float(np.mean(np.square(seg)))
+        if energy < energized_threshold and best_energy >= energized_threshold:
+            continue
         if energy > best_energy:
             best_energy = energy
             best_start = pos
@@ -128,21 +131,22 @@ def _tile_with_crossfade(
     pos = 0
     first = True
     while pos < target_samples:
-        take = min(seg_len, target_samples - pos)
-        chunk = seg[:take].copy()
-        if not first and fade > 1 and take > fade:
-            t = np.linspace(0.0, 1.0, fade, dtype=np.float64)
-            fade_in = np.sin(0.5 * np.pi * t)[:, np.newaxis]
-            fade_out = np.cos(0.5 * np.pi * t)[:, np.newaxis]
-            overlap_start = pos - fade
-            if overlap_start >= 0:
+        if not first and fade > 1 and pos >= fade:
+            take = min(seg_len, target_samples - pos + fade)
+            chunk = seg[:take].copy()
+            if take > fade:
+                t = np.linspace(0.0, 1.0, fade, dtype=np.float64)
+                fade_in = np.sin(0.5 * np.pi * t)[:, np.newaxis]
+                fade_out = np.cos(0.5 * np.pi * t)[:, np.newaxis]
+                overlap_start = pos - fade
                 out[overlap_start:pos] = out[overlap_start:pos] * fade_out + chunk[:fade] * fade_in
-                rem = min(seg_len - fade, target_samples - pos)
+                rem = min(chunk.shape[0] - fade, target_samples - pos)
                 if rem > 0:
                     out[pos : pos + rem] = chunk[fade : fade + rem]
                 pos += rem
                 continue
-        out[pos : pos + take] = chunk
+        take = min(seg_len, target_samples - pos)
+        out[pos : pos + take] = seg[:take]
         pos += take
         first = False
     return out

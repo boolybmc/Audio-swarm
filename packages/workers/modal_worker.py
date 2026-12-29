@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import gc
 import importlib
 import importlib.util
 import inspect
@@ -128,6 +129,11 @@ MODAL_ACE_STEP_CORE_PATTERNS: tuple[str, ...] = (
     "vae/**",
     "Qwen3-Embedding-0.6B/*",
     "Qwen3-Embedding-0.6B/**",
+)
+MODAL_ACE_STEP_5HZ_LM_DIRNAME = "acestep-5Hz-lm-1.7B"
+MODAL_ACE_STEP_5HZ_LM_PATTERNS: tuple[str, ...] = (
+    "acestep-5Hz-lm-1.7B/*",
+    "acestep-5Hz-lm-1.7B/**",
 )
 MODAL_ACE_MUSIC_FLASH_REPO = "ACE-Music/ACE-Music-V1-Flash"
 MODAL_ACE_MUSIC_FLASH_RELEASE_TAG = "v0.4.0"
@@ -1127,31 +1133,43 @@ def _run_acemusic_flash_cli(
         shutil.rmtree(lib_dir, ignore_errors=True)
 
 
-def _ensure_acestep_v15_core_components(cache_dir: Path) -> Path:
-    """Ensure shared ACE-Step 1.5 `vae/` and `Qwen3-Embedding-0.6B/` exist in cache_dir."""
+def _ensure_acestep_v15_core_components(
+    cache_dir: Path,
+    *,
+    ensure_5hz_lm: bool = False,
+) -> Path:
+    """Ensure shared ACE-Step 1.5 `vae/` and `Qwen3-Embedding-0.6B/` (and optional 5Hz LM) exist."""
     core_dir = cache_dir / "acestep-v15-core"
     vae_dir = core_dir / "vae"
     text_dir = core_dir / "Qwen3-Embedding-0.6B"
-    if (
+    lm_dir = core_dir / MODAL_ACE_STEP_5HZ_LM_DIRNAME
+    need_base = not (
         vae_dir.is_dir()
         and any(vae_dir.iterdir())
         and text_dir.is_dir()
         and any(text_dir.iterdir())
-    ):
+    )
+    need_lm = bool(ensure_5hz_lm) and not (lm_dir.is_dir() and any(lm_dir.iterdir()))
+    if not need_base and not need_lm:
         return core_dir
 
     hf_hub: Any = importlib.import_module("huggingface_hub")
     core_dir.mkdir(parents=True, exist_ok=True)
     token = (os.environ.get("HF_TOKEN") or "").strip() or None
+    patterns: list[str] = []
+    if need_base:
+        patterns.extend(MODAL_ACE_STEP_CORE_PATTERNS)
+    if need_lm:
+        patterns.extend(MODAL_ACE_STEP_5HZ_LM_PATTERNS)
     _log_progress(
         "model_cache",
-        f"Downloading ACE-Step 1.5 core components (vae + Qwen3-Embedding-0.6B) from "
-        f"'{MODAL_ACE_STEP_CORE_REPO}' -> '{core_dir}'.",
+        f"Downloading ACE-Step 1.5 core components "
+        f"(base={need_base}, 5hz_lm={need_lm}) from '{MODAL_ACE_STEP_CORE_REPO}' -> '{core_dir}'.",
     )
     hf_hub.snapshot_download(
         repo_id=MODAL_ACE_STEP_CORE_REPO,
         local_dir=str(core_dir),
-        allow_patterns=list(MODAL_ACE_STEP_CORE_PATTERNS),
+        allow_patterns=patterns,
         token=token,
     )
     return core_dir
@@ -1180,6 +1198,7 @@ def _reinitialize_acestep_v15_nonpersistent_buffers(handler: Any) -> dict[str, i
     for root_model in (
         getattr(handler, "model", None),
         getattr(handler, "text_encoder", None),
+        getattr(handler, "llm", None),
     ):
         if root_model is None or not hasattr(root_model, "modules"):
             continue
@@ -1287,7 +1306,7 @@ def rank_synthesis_candidates(
     if not valid_candidates:
         raise FileNotFoundError("No readable candidate WAVs provided to rank_synthesis_candidates")
 
-    from packages.mcp_dsp_analyzer import analyze_track
+    from packages.mcp_dsp_analyzer import analyze_track, audit_audio_integrity
     from packages.orchestrator.adversarial_critic import compute_audiobox_aesthetics
     from packages.orchestrator.cluster_analyzer import compute_spectral_band_profile
     from packages.orchestrator.reward_engine import evaluate_three_pillar_reward
@@ -1306,6 +1325,7 @@ def rank_synthesis_candidates(
     best_tuple: tuple[float, int, Path] | None = None
 
     for orig_idx, cand_path in valid_candidates:
+        integrity = audit_audio_integrity(cand_path)
         try:
             audio_arr, _sr = sf.read(str(cand_path), dtype="float64", always_2d=True)
             peak_lin = float(np.max(np.abs(audio_arr))) if audio_arr.size else 0.0
@@ -1366,7 +1386,7 @@ def rank_synthesis_candidates(
             else:
                 originality_score = min(10.0, 7.5 + (0.94 - anchor_sim) * 8.0)
 
-        # 4. Hard clipping / silence / Kurt6k HF crackle penalties
+        # 4. Hard clipping / silence / Kurt6k HF crackle / Anti-static integrity penalties
         penalty = 0.0
         penalties: list[str] = list(reward3.artifact_flags)
         if rms_db < -42.0 or peak_lin < 1e-4:
@@ -1385,24 +1405,34 @@ def rank_synthesis_candidates(
         if timid_penalized:
             penalties.append("timid_anchor_overlap")
 
-        composite = round(
-            max(
-                0.0,
-                min(
-                    10.0,
-                    0.22 * club_physics_score
-                    + 0.33 * float(reward3.composite_reward_score)
-                    + 0.10 * float(audiobox.mean_score)
-                    + 0.22 * (taste_affinity * 10.0)
-                    + 0.13 * originality_score
-                    - penalty,
+        if not integrity.passed:
+            if integrity.is_static_or_noise and "static_or_white_noise" not in penalties:
+                penalties.append("static_or_white_noise")
+            for reason in integrity.failure_reasons:
+                if reason not in penalties:
+                    penalties.append(reason)
+            composite = 0.0
+        else:
+            composite = round(
+                max(
+                    0.0,
+                    min(
+                        10.0,
+                        0.22 * club_physics_score
+                        + 0.33 * float(reward3.composite_reward_score)
+                        + 0.10 * float(audiobox.mean_score)
+                        + 0.22 * (taste_affinity * 10.0)
+                        + 0.13 * originality_score
+                        - penalty,
+                    ),
                 ),
-            ),
-            3,
-        )
+                3,
+            )
         row = {
             "candidate_index": orig_idx,
             "composite_score": composite,
+            "integrity_passed": integrity.passed,
+            "integrity_failures": list(integrity.failure_reasons),
             "club_physics_score": club_physics_score,
             "audiobox_mean": float(audiobox.mean_score),
             "subgenre_aesthetic_score": reward3.subgenre_aesthetic_score,
@@ -1546,6 +1576,217 @@ def _apply_jukebox_12_dit_overlay(handler: Any, dit_pt_path: Path) -> tuple[int,
     return matched, total_params
 
 
+def _condense_acestep_dit_caption(prompt: str, *, max_chars: int = 560) -> str:
+    """Condense verbose SCAPs/multi-clause prompts to <= max_chars so `# Metas` never truncates.
+
+    Upstream ACE-Step 1.5 `conditioning_text.py` tokenizes `SFT_GEN_PROMPT` with
+    `truncation=True, max_length=256`. Keeping the caption concise (~100-140 tokens)
+    guarantees `# Metas` (`bpm`, `keyscale`, `timesignature`, `duration`) stays intact.
+    """
+    raw = str(prompt or "").strip()
+    if not raw:
+        return (
+            "UK garage club track 132 BPM, punchy drums, warm mono sub-bass, clean studio master."
+        )
+
+    # Strip SCAPs section headers so token budget goes to sonic/musical descriptors.
+    cleaned = re.sub(
+        r"\[(?:GLOBAL_METADATA|VOCAL_DETAILS|SECTION_ARRANGEMENT_EVOLUTION)\]\s*",
+        " ",
+        raw,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+
+    # Deduplicate pipe-separated clauses while preserving producer creative prompt priority.
+    raw_clauses = [part.strip(" ;,.") for part in cleaned.split("|") if part.strip(" ;,.")]
+    deduped: list[str] = []
+    seen_lower: set[str] = set()
+    for clause in raw_clauses:
+        key = clause.lower()
+        if key in seen_lower:
+            continue
+        # Skip if already a substring of an earlier kept clause
+        if any(key in prev for prev in seen_lower):
+            continue
+        seen_lower.add(key)
+        deduped.append(clause)
+
+    joined = ". ".join(deduped) if deduped else cleaned
+    joined = re.sub(r"\s+", " ", joined).strip()
+    if len(joined) <= max_chars:
+        return joined
+
+    # Trim cleanly on sentence/clause boundary inside max_chars (preserving lead & tail cues)
+    truncated = joined[:max_chars]
+    for sep in (". ", "; ", ", ", " "):
+        cut = truncated.rfind(sep)
+        if cut >= int(max_chars * 0.65):
+            return truncated[:cut].strip(" ,;.")
+    return truncated.strip(" ,;.")
+
+
+def _generate_5hz_lm_audio_codes(
+    *,
+    effective_engine: str,
+    model_dir: Path,
+    core_dir: Path,
+    checkpoints_dir: Path,
+    caption: str,
+    lyrics: str,
+    negative_prompt: str,
+    duration_sec: float,
+    bpm: int | None,
+    keyscale: str,
+    num_candidates: int,
+) -> str | list[str] | None:
+    """Run Phase-1 5Hz Semantic Composer LM sequentially, then unload BEFORE DiT loads.
+
+    Keeps peak VRAM safely under 24 GB on L4/A10G while giving `text2music` genuine
+    intro/verse/build/drop/breakdown/outro musical arrangement structure.
+    """
+    lm_source_dir: Path | None = None
+    lm_dirname = ""
+    if (
+        effective_engine == "humaneness_jukebox_12"
+        and (model_dir / "lm_4b").is_dir()
+        and any((model_dir / "lm_4b").iterdir())
+    ):
+        lm_source_dir = model_dir / "lm_4b"
+        lm_dirname = "acestep-5Hz-lm-jukebox-4B"
+    elif (core_dir / MODAL_ACE_STEP_5HZ_LM_DIRNAME).is_dir() and any(
+        (core_dir / MODAL_ACE_STEP_5HZ_LM_DIRNAME).iterdir()
+    ):
+        lm_source_dir = core_dir / MODAL_ACE_STEP_5HZ_LM_DIRNAME
+        lm_dirname = MODAL_ACE_STEP_5HZ_LM_DIRNAME
+
+    if lm_source_dir is None:
+        return None
+
+    try:
+        llm_mod: Any = importlib.import_module("acestep.llm_inference")
+        llm_cls: Any = getattr(llm_mod, "LLMHandler", None)
+        if llm_cls is None:
+            return None
+    except ImportError:
+        return None
+
+    staged_lm = checkpoints_dir / lm_dirname
+    if not staged_lm.exists():
+        staged_lm.symlink_to(lm_source_dir.resolve(), target_is_directory=True)
+
+    llm_handler: Any = None
+    try:
+        _log_progress(
+            "synthesis",
+            f"Phase-1 5Hz Semantic Composer LM '{lm_dirname}' generating {duration_sec:g}s "
+            f"arrangement codes (candidates={num_candidates}).",
+        )
+        llm_handler = llm_cls()
+        init_kwargs = _filter_supported_kwargs(
+            llm_handler.initialize,
+            {
+                "checkpoint_dir": str(checkpoints_dir),
+                "lm_model_path": lm_dirname,
+                "backend": "pt",
+                "device": "cuda",
+                "offload_to_cpu": True,
+            },
+        )
+        lm_status, lm_ok = llm_handler.initialize(**init_kwargs)
+        if not lm_ok:
+            _log_progress(
+                "synthesis",
+                f"5Hz LM init skipped ({str(lm_status)[:160]}); continuing DiT-only.",
+            )
+            return None
+
+        _reinitialize_acestep_v15_nonpersistent_buffers(llm_handler)
+        user_meta: dict[str, Any] = {
+            "duration": max(15, round(float(duration_sec))),
+            "timesignature": "4",
+        }
+        if bpm is not None and 60 <= bpm <= 200:
+            user_meta["bpm"] = int(bpm)
+        if keyscale:
+            user_meta["keyscale"] = keyscale
+
+        gen_kwargs = _filter_supported_kwargs(
+            llm_handler.generate_with_stop_condition,
+            {
+                "caption": caption,
+                "lyrics": lyrics,
+                "infer_type": "llm_dit",
+                "temperature": 0.85,
+                "cfg_scale": 2.0,
+                "negative_prompt": negative_prompt or "NO USER INPUT",
+                "target_duration": float(duration_sec),
+                "user_metadata": user_meta,
+                "use_cot_caption": False,
+                "use_cot_language": False,
+                "use_cot_metas": False,
+                "use_constrained_decoding": True,
+                "batch_size": max(1, int(num_candidates)),
+            },
+        )
+        lm_res = llm_handler.generate_with_stop_condition(**gen_kwargs)
+        if not isinstance(lm_res, Mapping) or not lm_res.get("success"):
+            err_detail = str(
+                lm_res.get("error", "lm_generation_failed")
+                if isinstance(lm_res, Mapping)
+                else "lm_invalid_result"
+            )
+            _log_progress(
+                "synthesis",
+                f"5Hz LM generation skipped ({err_detail[:160]}); continuing DiT-only.",
+            )
+            return None
+
+        raw_codes = lm_res.get("audio_codes")
+        if isinstance(raw_codes, list):
+            cleaned_list = [str(c).strip() for c in raw_codes if str(c).strip()]
+            if not cleaned_list:
+                return None
+            _log_progress(
+                "synthesis",
+                f"5Hz LM generated {len(cleaned_list)} audio-code sequence(s) "
+                f"(len[0]={len(cleaned_list[0])} chars).",
+            )
+            if num_candidates <= 1:
+                return cleaned_list[0]
+            if len(cleaned_list) == num_candidates:
+                return cleaned_list
+            return cleaned_list[0]
+        code_str = str(raw_codes or "").strip()
+        if not code_str:
+            return None
+        _log_progress(
+            "synthesis",
+            f"5Hz LM generated 1 audio-code sequence (len={len(code_str)} chars).",
+        )
+        return code_str
+    except Exception as lm_exc:
+        _log_progress(
+            "synthesis",
+            f"5Hz LM pre-pass failed ({type(lm_exc).__name__}: {str(lm_exc)[:160]}); "
+            "falling back cleanly to DiT-only.",
+        )
+        return None
+    finally:
+        if llm_handler is not None:
+            unload_fn = getattr(llm_handler, "unload", None)
+            if callable(unload_fn):
+                with contextlib.suppress(Exception):
+                    unload_fn()
+            llm_handler = None
+        gc.collect()
+        with contextlib.suppress(Exception):
+            torch_mod_cleanup: Any = importlib.import_module("torch")
+            if bool(torch_mod_cleanup.cuda.is_available()):
+                torch_mod_cleanup.cuda.empty_cache()
+                torch_mod_cleanup.cuda.synchronize()
+
+
 def _run_acestep_v15_handler(
     *,
     model_dir: Path,
@@ -1569,9 +1810,10 @@ def _run_acestep_v15_handler(
 ) -> tuple[bool, str | None, str, str] | None:
     """Run official ACE-Step 1.5 (`acestep.handler.AceStepHandler` + `generate_music`).
 
-    Supports native BPM, keyscale, timesignature, reference_audio timbre conditioning,
-    full 2000-char SCAPs captions, Humaneness Jukebox 1.2 DiT overlay, bounded section
-    repaint, and Best-of-N (`batch_size` 1..3) taste reranking.
+    Supports sequential Phase-1 5Hz Composer LM (`acestep-5Hz-lm-1.7B` / Jukebox `lm_4b`),
+    condensed captions preserving `# Metas` inside the 256-token budget, stable ODE+APG
+    diffusion (`use_adg=False`), Best-of-N (`batch_size` 1..3) taste reranking, and a hard
+    post-generation anti-static integrity gate with one automatic safe retry.
     """
     try:
         handler_mod: Any = importlib.import_module("acestep.handler")
@@ -1584,6 +1826,8 @@ def _run_acestep_v15_handler(
             return None
     except ImportError:
         return None
+
+    from packages.mcp_dsp_analyzer import audit_audio_integrity
 
     cond = dict(conditioning or {})
     dit_pt_path = model_dir / "dit" / "dit_full_bf16.pt"
@@ -1598,16 +1842,51 @@ def _run_acestep_v15_handler(
         num_candidates = max(1, min(3, int(cond.get("num_candidates") or 1)))
     except (TypeError, ValueError):
         num_candidates = 1
-    default_steps = 40 if is_sft_cfg_model else (36 if is_jukebox_overlay else 8)
+    default_steps = 44 if is_sft_cfg_model else (48 if is_jukebox_overlay else 8)
     try:
         raw_steps = int(cond.get("inference_steps") or default_steps)
     except (TypeError, ValueError):
         raw_steps = default_steps
-    inference_steps = (
-        max(28, min(50, raw_steps))
-        if (is_jukebox_overlay or is_sft_cfg_model)
-        else max(8, min(16, raw_steps))
-    )
+    if is_sft_cfg_model:
+        inference_steps = max(32, min(60, raw_steps))
+    elif is_jukebox_overlay:
+        inference_steps = max(36, min(60, raw_steps))
+    else:
+        inference_steps = max(8, min(16, raw_steps))
+
+    if retake_at_sec is not None and has_source_audio:
+        task_type = "repaint"
+    elif has_source_audio:
+        task_type = "cover"
+    else:
+        task_type = "text2music"
+
+    clean_prompt = str(prompt or "UK garage club remix 132 BPM").strip()[:2000]
+    dit_caption = _condense_acestep_dit_caption(clean_prompt, max_chars=560)
+    negative_prompt = str(cond.get("negative_prompt") or "").strip()[:600]
+    guidance_method = str(cond.get("guidance_method") or "apg").strip().lower()
+    raw_lyrics = str(cond.get("lyrics") or "").strip()
+    is_inst = bool(cond.get("instrumental", not bool(raw_lyrics)))
+    resolved_lyrics = raw_lyrics if (raw_lyrics and not is_inst) else "[Instrumental]"
+
+    raw_bpm = cond.get("bpm")
+    bpm_int: int | None = None
+    if raw_bpm is not None:
+        try:
+            parsed_bpm = round(float(raw_bpm))
+            if 60 <= parsed_bpm <= 200:
+                bpm_int = parsed_bpm
+        except (TypeError, ValueError):
+            bpm_int = None
+
+    keyscale = str(cond.get("key_musical") or "").strip()
+    if not keyscale and cond.get("key_camelot"):
+        try:
+            from packages.orchestrator.prompt_compiler import camelot_to_musical_key
+
+            keyscale = camelot_to_musical_key(str(cond["key_camelot"]))
+        except Exception:
+            keyscale = ""
 
     staged_root = Path(tempfile.mkdtemp(prefix="acestep_v15_stage_"))
     try:
@@ -1650,11 +1929,28 @@ def _run_acestep_v15_handler(
             (core_dir / "Qwen3-Embedding-0.6B").resolve(), target_is_directory=True
         )
 
+        # Phase 1: Sequential 5Hz Semantic Composer LM for text2music (unloaded before DiT init!)
+        lm_audio_codes: str | list[str] | None = None
+        if task_type == "text2music":
+            lm_audio_codes = _generate_5hz_lm_audio_codes(
+                effective_engine=effective_engine,
+                model_dir=model_dir,
+                core_dir=core_dir,
+                checkpoints_dir=checkpoints_dir,
+                caption=dit_caption,
+                lyrics=resolved_lyrics,
+                negative_prompt=negative_prompt,
+                duration_sec=float(duration_sec),
+                bpm=bpm_int,
+                keyscale=keyscale,
+                num_candidates=num_candidates,
+            )
+
         _log_progress(
             "model_cache",
             f"Initializing ACE-Step 1.5 AceStepHandler for '{checkpoint_id}' "
             f"(config_path={config_name}, jukebox_overlay={is_jukebox_overlay}, "
-            f"sft_cfg={is_sft_cfg_model}, "
+            f"sft_cfg={is_sft_cfg_model}, 5hz_lm={bool(lm_audio_codes)}, "
             f"remix_strength={remix_strength:g}, candidates={num_candidates}, "
             f"steps={inference_steps}, ref_timbre={bool(reference_wav_path)}, "
             f"lora={lora_path.name if lora_path else 'none'}).",
@@ -1723,34 +2019,38 @@ def _run_acestep_v15_handler(
                         "continuing with base XL checkpoint.",
                     )
 
-        if retake_at_sec is not None and has_source_audio:
-            task_type = "repaint"
-        elif has_source_audio:
-            task_type = "cover"
+        # Map cover strength cleanly by task_type:
+        # - text2music + 5Hz LM codes -> 0.65 (let DiT refine timbre/groove over LM structure)
+        # - text2music DiT-only -> 1.0 (avoid mid-diffusion context switching)
+        # - cover/repaint -> inverse map of remix_strength (higher = bolder transform)
+        if task_type == "text2music":
+            resolved_cover_strength = 0.65 if lm_audio_codes else 1.0
         else:
-            task_type = "text2music"
+            resolved_cover_strength = round(
+                max(0.25, min(0.95, 1.15 - 0.85 * float(remix_strength))),
+                3,
+            )
 
-        clean_prompt = str(prompt or "UK garage club remix 132 BPM").strip()[:2000]
-        negative_prompt = str(cond.get("negative_prompt") or "").strip()[:600]
-        guidance_method = str(cond.get("guidance_method") or "apg").strip().lower()
-        raw_lyrics = str(cond.get("lyrics") or "").strip()
-        is_inst = bool(cond.get("instrumental", not bool(raw_lyrics)))
-        resolved_lyrics = raw_lyrics if (raw_lyrics and not is_inst) else "[Instrumental]"
-
+        resolved_shift = 1.0 if is_sft_cfg_model else 3.0
         raw_gen_params: dict[str, Any] = {
             "task_type": task_type,
-            "caption": clean_prompt,
+            "caption": dit_caption,
             "negative_prompt": negative_prompt or None,
             "lm_negative_prompt": negative_prompt or None,
-            "use_adg": guidance_method == "apg",
+            # CRITICAL: `use_adg=False` executes stable APG (`apg_forward`); `use_adg=True`
+            # triggers experimental `adg_forward` with 1/sigma blowup near t=0!
+            "use_adg": guidance_method == "adg",
             "guidance_method": guidance_method,
             "lyrics": resolved_lyrics,
             "instrumental": is_inst,
             "duration": float(duration_sec),
             "inference_steps": inference_steps,
-            "shift": 3.0,
+            "shift": resolved_shift,
+            "cfg_interval_start": 0.0,
+            "cfg_interval_end": 1.0,
+            "cover_noise_strength": 0.0,
             "src_audio": str(source_wav_path) if has_source_audio else None,
-            "audio_cover_strength": float(remix_strength),
+            "audio_cover_strength": resolved_cover_strength,
             "repainting_start": float(retake_at_sec) if retake_at_sec is not None else 0.0,
             "repainting_end": float(repaint_end_sec) if repaint_end_sec is not None else -1.0,
             "thinking": False,
@@ -1758,32 +2058,27 @@ def _run_acestep_v15_handler(
             "use_cot_caption": False,
             "use_cot_language": False,
             "timesignature": "4",
-            "infer_method": "sde" if num_candidates > 1 else "ode",
+            # CRITICAL: ALWAYS use ODE! Upstream SDE mixes shifted t_curr with unshifted next_t.
+            "infer_method": "ode",
         }
-        if is_jukebox_overlay or is_sft_cfg_model:
-            default_cfg = 5.0 if is_sft_cfg_model else 4.5
+        if lm_audio_codes:
+            raw_gen_params["audio_codes"] = lm_audio_codes
+
+        if is_sft_cfg_model:
             try:
-                raw_gen_params["guidance_scale"] = float(cond.get("guidance_scale") or default_cfg)
+                raw_cfg = float(cond.get("guidance_scale") or 6.0)
             except (TypeError, ValueError):
-                raw_gen_params["guidance_scale"] = default_cfg
-
-        raw_bpm = cond.get("bpm")
-        if raw_bpm is not None:
+                raw_cfg = 6.0
+            raw_gen_params["guidance_scale"] = max(3.5, min(8.5, raw_cfg))
+        elif is_jukebox_overlay:
             try:
-                bpm_int = round(float(raw_bpm))
-                if 60 <= bpm_int <= 200:
-                    raw_gen_params["bpm"] = bpm_int
+                raw_cfg = float(cond.get("guidance_scale") or 4.8)
             except (TypeError, ValueError):
-                pass
+                raw_cfg = 4.8
+            raw_gen_params["guidance_scale"] = max(3.5, min(7.0, raw_cfg))
 
-        keyscale = str(cond.get("key_musical") or "").strip()
-        if not keyscale and cond.get("key_camelot"):
-            try:
-                from packages.orchestrator.prompt_compiler import camelot_to_musical_key
-
-                keyscale = camelot_to_musical_key(str(cond["key_camelot"]))
-            except Exception:
-                keyscale = ""
+        if bpm_int is not None:
+            raw_gen_params["bpm"] = bpm_int
         if keyscale:
             raw_gen_params["keyscale"] = keyscale
 
@@ -1794,78 +2089,128 @@ def _run_acestep_v15_handler(
         ):
             raw_gen_params["reference_audio"] = str(reference_wav_path)
 
-        gen_params = params_cls(**_filter_supported_kwargs(params_cls, raw_gen_params))
-        gen_config = config_cls(
-            **_filter_supported_kwargs(
-                config_cls,
-                {
-                    "batch_size": num_candidates,
-                    "audio_format": "wav",
-                    "use_random_seed": True,
-                },
+        def _execute_and_select(
+            attempt_params: dict[str, Any],
+            attempt_tag: str,
+        ) -> tuple[bool, str | None]:
+            gen_params = params_cls(**_filter_supported_kwargs(params_cls, attempt_params))
+            gen_config = config_cls(
+                **_filter_supported_kwargs(
+                    config_cls,
+                    {
+                        "batch_size": num_candidates,
+                        "audio_format": "wav",
+                        "use_random_seed": True,
+                    },
+                )
             )
-        )
-        out_dir = staged_root / "outputs"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        result = generate_fn(handler, None, gen_params, gen_config, save_dir=str(out_dir))
-        if not getattr(result, "success", False):
-            err_msg = str(
-                getattr(result, "error", None)
-                or getattr(result, "status_message", None)
-                or "generation_failed"
-            )
+            out_dir = staged_root / f"outputs_{attempt_tag}"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            result = generate_fn(handler, None, gen_params, gen_config, save_dir=str(out_dir))
+            if not getattr(result, "success", False):
+                err_msg = str(
+                    getattr(result, "error", None)
+                    or getattr(result, "status_message", None)
+                    or "generation_failed"
+                )
+                return False, f"acestep_v15_generate_failed:{err_msg[:200]}"
+
+            audios = list(getattr(result, "audios", None) or [])
+            cand_dir = staged_root / f"candidates_{attempt_tag}"
+            cand_dir.mkdir(parents=True, exist_ok=True)
+            candidate_wavs: list[Path] = []
+            for idx, audio_item in enumerate(audios):
+                cand_path = cand_dir / f"cand_{idx}.wav"
+                if _extract_audio_entry_to_wav(audio_item, cand_path):
+                    candidate_wavs.append(cand_path)
+
+            if len(candidate_wavs) > 1:
+                target_genre = str(cond.get("target_genre") or "uk_garage")
+                target_bpm_val: float | None = None
+                if raw_bpm is not None:
+                    with contextlib.suppress(TypeError, ValueError):
+                        target_bpm_val = float(raw_bpm)
+                taste_prof = (
+                    cond.get("taste_profile")
+                    if isinstance(cond.get("taste_profile"), Mapping)
+                    else None
+                )
+                best_idx, best_path, rank_report = rank_synthesis_candidates(
+                    candidate_wavs,
+                    source_wav_path=source_wav_path if has_source_audio else None,
+                    target_genre=target_genre,
+                    target_bpm=target_bpm_val,
+                    remix_strength=float(remix_strength),
+                    taste_profile=taste_prof,
+                    text_prompt=dit_caption,
+                    cache_dir=cache_dir,
+                )
+                output_wav_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(best_path, output_wav_path)
+                if ranking_out is not None:
+                    ranking_out.clear()
+                    ranking_out.update(rank_report)
+                _log_progress(
+                    "synthesis",
+                    f"Best-of-{len(candidate_wavs)} Taste Reranker selected candidate "
+                    f"#{best_idx + 1} (score={rank_report['selected_score']:.2f}/10).",
+                )
+            elif len(candidate_wavs) == 1:
+                output_wav_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(candidate_wavs[0], output_wav_path)
+            else:
+                return False, "acestep_v15_empty_audio_output"
+            return True, None
+
+        gen_ok, gen_err = _execute_and_select(raw_gen_params, "pass1")
+        if not gen_ok:
             return (
                 False,
-                f"acestep_v15_generate_failed:{err_msg[:200]}",
+                gen_err or "acestep_v15_generate_failed",
                 "dsp_club_conditioning_warmup_fallback",
                 checkpoint_id,
             )
 
-        audios = list(getattr(result, "audios", None) or [])
-        cand_dir = staged_root / "candidates"
-        cand_dir.mkdir(parents=True, exist_ok=True)
-        candidate_wavs: list[Path] = []
-        for idx, audio_item in enumerate(audios):
-            cand_path = cand_dir / f"cand_{idx}.wav"
-            if _extract_audio_entry_to_wav(audio_item, cand_path):
-                candidate_wavs.append(cand_path)
-
-        if len(candidate_wavs) > 1:
-            target_genre = str(cond.get("target_genre") or "uk_garage")
-            target_bpm_val: float | None = None
-            if raw_bpm is not None:
-                with contextlib.suppress(TypeError, ValueError):
-                    target_bpm_val = float(raw_bpm)
-            taste_prof = (
-                cond.get("taste_profile")
-                if isinstance(cond.get("taste_profile"), Mapping)
-                else None
-            )
-            best_idx, best_path, rank_report = rank_synthesis_candidates(
-                candidate_wavs,
-                source_wav_path=source_wav_path if has_source_audio else None,
-                target_genre=target_genre,
-                target_bpm=target_bpm_val,
-                remix_strength=float(remix_strength),
-                taste_profile=taste_prof,
-                text_prompt=clean_prompt,
-                cache_dir=cache_dir,
-            )
-            output_wav_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(best_path, output_wav_path)
-            if ranking_out is not None:
-                ranking_out.clear()
-                ranking_out.update(rank_report)
-            _log_progress(
-                "synthesis",
-                f"Best-of-{len(candidate_wavs)} Taste Reranker selected candidate #{best_idx + 1} "
-                f"(score={rank_report['selected_score']:.2f}/10).",
-            )
-        elif len(candidate_wavs) == 1:
-            output_wav_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(candidate_wavs[0], output_wav_path)
-
         if output_wav_path.is_file() and output_wav_path.stat().st_size > 0:
+            winner_integrity = audit_audio_integrity(output_wav_path)
+            if not winner_integrity.passed:
+                _log_progress(
+                    "synthesis",
+                    f"Post-generation integrity check FAILED "
+                    f"({','.join(winner_integrity.failure_reasons)}); executing one conservative "
+                    "ODE+APG retry.",
+                )
+                retry_params = dict(raw_gen_params)
+                retry_params["use_adg"] = False
+                retry_params["infer_method"] = "ode"
+                retry_params["shift"] = 1.0 if is_sft_cfg_model else 3.0
+                if is_sft_cfg_model or is_jukebox_overlay:
+                    retry_params["guidance_scale"] = 5.0
+                if task_type == "text2music":
+                    retry_params.pop("audio_codes", None)
+                    retry_params["audio_cover_strength"] = 1.0
+                retry_ok, retry_err = _execute_and_select(retry_params, "retry_safe")
+                if not retry_ok:
+                    with contextlib.suppress(OSError):
+                        output_wav_path.unlink(missing_ok=True)
+                    return (
+                        False,
+                        retry_err
+                        or f"audio_integrity_failed:{','.join(winner_integrity.failure_reasons)}",
+                        "dsp_club_conditioning_warmup_fallback",
+                        checkpoint_id,
+                    )
+                winner_integrity = audit_audio_integrity(output_wav_path)
+                if not winner_integrity.passed:
+                    with contextlib.suppress(OSError):
+                        output_wav_path.unlink(missing_ok=True)
+                    return (
+                        False,
+                        f"audio_integrity_failed:{','.join(winner_integrity.failure_reasons)}",
+                        "dsp_club_conditioning_warmup_fallback",
+                        checkpoint_id,
+                    )
+
             if effective_engine == "humaneness_jukebox_12":
                 mode_label = "humaneness_jukebox_12_gpu"
                 out_ckpt = MODAL_HUMANENESS_JUKEBOX_12_REPO
@@ -3966,14 +4311,14 @@ def execute_modal_warmup_weights(
             _log_progress("warmup_hf", f"Downloading {MODAL_ACE_STEP_XL_TURBO_REPO} -> {dest}")
             dl_fn(MODAL_ACE_STEP_XL_TURBO_REPO, dest, token)
             if hf_downloader is None:
-                _ensure_acestep_v15_core_components(resolved_cache_dir)
+                _ensure_acestep_v15_core_components(resolved_cache_dir, ensure_5hz_lm=True)
             results["ace_step_xl_turbo"] = "cached"
         elif item == "ace_step_xl_sft":
             dest = resolved_cache_dir / "acestep-v15-xl-sft"
             _log_progress("warmup_hf", f"Downloading {MODAL_ACE_STEP_XL_SFT_REPO} -> {dest}")
             dl_fn(MODAL_ACE_STEP_XL_SFT_REPO, dest, token)
             if hf_downloader is None:
-                _ensure_acestep_v15_core_components(resolved_cache_dir)
+                _ensure_acestep_v15_core_components(resolved_cache_dir, ensure_5hz_lm=True)
             results["ace_step_xl_sft"] = "cached"
         elif item == "ace_music_v1_flash":
             dest = resolved_cache_dir / "ace-music-v1-flash"
