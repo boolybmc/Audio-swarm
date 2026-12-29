@@ -820,8 +820,8 @@ def test_runner_clean_caption_xl_sft_48_steps_and_dj_extended_mix_auto_stem_fiss
     assert "sammy virji" not in cond["text_prompt"].lower()
     # XL-SFT studio gets 48 steps (NOT throttled to Turbo 10!)
     assert cond["inference_steps"] == 48
-    # dj_extended_mix=True auto-triggers stem_fission_large even when club_humanize_stems=False
-    assert any(c.get("separation_mode") == "stem_fission_large" for c in seen_roformer_calls)
+    # dj_extended_mix=True auto-triggers stem_fission_fast even when club_humanize_stems=False
+    assert any(c.get("separation_mode") == "stem_fission_fast" for c in seen_roformer_calls)
 
     # Producer director prefers ACE-Music V1 Flash for Create Original and XL-SFT for Remix
     from packages.orchestrator.producer_director import select_best_human_engine

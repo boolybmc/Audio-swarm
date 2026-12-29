@@ -3872,13 +3872,19 @@ def _try_run_stem_fission_separator(
     except Exception:
         return None, "stem_fission_package_not_installed"
 
-    resolved_quality = quality or ("medium" if resolved_variant == "v1-Small" else "highest")
+    resolved_quality = quality or ("highest" if resolved_variant == "v1-Small" else "medium")
     target_stems = (
         ["vocals", "reverb"] if is_direct_dereverb else ["vocals", "drums", "bass", "other"]
     )
     out_dir.mkdir(parents=True, exist_ok=True)
 
     try:
+        t0 = time.perf_counter()
+        _log_progress(
+            "stem_fission",
+            f"Running Stem Fission ({resolved_variant}, quality={resolved_quality}) "
+            f"on {source_wav_path.name}...",
+        )
         separator = separator_cls.from_pretrained(
             resolved_variant,
             stems=None if is_direct_dereverb else target_stems,
@@ -3888,15 +3894,27 @@ def _try_run_stem_fission_separator(
         waveform, sample_rate = load_audio_fn(str(source_wav_path))
         sr_int = int(sample_rate)
         outputs: dict[str, Any] = dict(separator.separate(waveform, sr_int) or {})
+        _log_progress(
+            "stem_fission",
+            f"Stem Fission ({resolved_variant}, quality={resolved_quality}) finished in "
+            f"{time.perf_counter() - t0:.1f}s (stems={sorted(outputs.keys())}).",
+        )
 
         if is_full_dereverb and "vocals" in outputs:
+            derev_quality = quality or "medium"
+            t_derev = time.perf_counter()
             derev_sep = separator_cls.from_pretrained(
                 "dereverb-v1-Large",
                 stems=None,
                 weights_dir=str(sf_dir),
-                quality="highest",
+                quality=derev_quality,
             )
             derev_out = dict(derev_sep.separate(outputs["vocals"], sr_int) or {})
+            _log_progress(
+                "stem_fission",
+                f"Stem Fission (dereverb-v1-Large, quality={derev_quality}) finished in "
+                f"{time.perf_counter() - t_derev:.1f}s.",
+            )
             if "vocals" in derev_out:
                 outputs["vocals"] = derev_out["vocals"]
             if "reverb" in derev_out:
