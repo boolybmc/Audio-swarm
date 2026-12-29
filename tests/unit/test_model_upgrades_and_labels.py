@@ -322,8 +322,9 @@ def test_studio_html_plain_labels_toggletips_and_listen_room_boundaries() -> Non
 
     for required in (
         'id="modeExplainerLine"',
-        "Best Overall",
-        "Richest Groove",
+        "#1 Open-Weight",
+        "Organic Pocket",
+        "Google Lyria 4",
         "Experimental",
         'popover="hint"',
         'interestfor="tip-lufs"',
@@ -332,7 +333,7 @@ def test_studio_html_plain_labels_toggletips_and_listen_room_boundaries() -> Non
         'id="studioQuickKeepBtn"',
         'id="studioQuickKillBtn"',
         "cas_rights_confirmed",
-        'defaultEngine: "ace_step_15_xl"',
+        'defaultEngine: "ace_music_v1_flash"',
     ):
         assert required in index_html, f"Expected UI upgrade token {required!r} in docs/index.html"
 

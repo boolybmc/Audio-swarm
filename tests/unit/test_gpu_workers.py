@@ -1203,7 +1203,7 @@ def test_modal_synth_image_acemusic_layer_and_cli_workflow(
 
     run_cmds_joined = " ".join(str(a) for a in recorded_ops[run_idx][1])
     assert "acemusic-linux-x86_64.tar.gz" in run_cmds_joined
-    assert "ACE-Music-V1-Flash.git@v0.4.0" in run_cmds_joined
+    assert "ACE-Music-V1-Flash.git@v0.4.3" in run_cmds_joined
     assert "acemusic --version" in run_cmds_joined
     assert "--sheetsage2" not in run_cmds_joined
     assert "--audio-encoder" not in run_cmds_joined

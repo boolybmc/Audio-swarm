@@ -423,14 +423,18 @@ def select_best_human_engine(
     """Choose the best cached neural engine optimized for human club fidelity (least AI sheen)."""
     pref = (preferred_engine or "auto").strip().lower()
     explicit_valid: tuple[SynthEngineChoice, ...] = (
+        "ace_music_v1_flash",
+        "lyria_4",
+        "lyria_35",
         "ace_step_15_xl_sft",
         "humaneness_jukebox_12",
         "ace_step_15_xl",
-        "ace_music_v1_flash",
     )
     cache = dict(cached_models or {})
 
     def _is_ready(eng: SynthEngineChoice) -> bool:
+        if eng in ("lyria_4", "lyria_35"):
+            return True
         if not cache:
             return True
         ck = _ENGINE_CACHE_KEYS.get(eng, "")
@@ -439,7 +443,7 @@ def select_best_human_engine(
     if pref in explicit_valid:
         chosen_explicit: SynthEngineChoice = pref
         if _is_ready(chosen_explicit):
-            return chosen_explicit, f"Explicitly requested `{chosen_explicit}` (verified cached)."
+            return chosen_explicit, f"Explicitly requested `{chosen_explicit}` (verified ready)."
 
     # Check if learned producer profile strongly favors an organic engine for this genre
     if learned_profile is not None:
@@ -457,20 +461,22 @@ def select_best_human_engine(
                     f"({gprior.kept_count} kept winners).",
                 )
 
-    # Default Studio-Fidelity hierarchy:
-    # 1. ACE-Step 1.5 XL-SFT (50-step CFG + APG — eliminates 8-step turbo metallic fizz)
-    # 2. LAION Humaneness-Jukebox 1.2 (MixGRPO + DPO organic pocket — stellar for originals)
-    # 3. ACE-Step 1.5 XL Turbo (fast reliable fallback)
-    if not is_remix and genre in ("uk_garage", "speed_garage") and _is_ready("ace_step_15_xl_sft"):
+    # Default Frontier Club-Fidelity hierarchy:
+    # - Create Original: ACE-Music V1 Flash (#1 open-weight full-song & vocal model on
+    #   WildSongBench, 48 kHz + Gemini Songwriter + --lyrics-file + --plan + Best-of-N)
+    # - Audio-to-Audio Remix: ACE-Step 1.5 XL-SFT (48-step CFG + APG + ScragVAE)
+    # - Fallbacks: LAION Humaneness-Jukebox 1.2 -> ACE-Step 1.5 XL Turbo
+    if not is_remix and _is_ready("ace_music_v1_flash"):
         return (
-            "ace_step_15_xl_sft",
-            "ACE-Step 1.5 XL-SFT (50-step CFG + APG) selected for lowest AI hi-hat shimmer "
-            "and studio-grade shuffled club transients.",
+            "ace_music_v1_flash",
+            "ACE-Music V1 Flash (#1 open-weight full-song & vocal model, 48 kHz) selected "
+            "for modern club structure, authentic vocal hooks, and zero retro-stock bleed.",
         )
     if _is_ready("ace_step_15_xl_sft"):
         return (
             "ace_step_15_xl_sft",
-            "ACE-Step 1.5 XL-SFT (50-step CFG + APG) selected for studio detail and zero shimmer.",
+            "ACE-Step 1.5 XL-SFT (48-step CFG + APG + ScragVAE) selected for studio detail "
+            "and audio-to-audio remix fidelity.",
         )
     if _is_ready("humaneness_jukebox_12"):
         return (

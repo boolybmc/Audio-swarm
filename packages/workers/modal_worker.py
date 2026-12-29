@@ -136,12 +136,17 @@ MODAL_ACE_STEP_5HZ_LM_PATTERNS: tuple[str, ...] = (
     "acestep-5Hz-lm-1.7B/**",
 )
 MODAL_ACE_MUSIC_FLASH_REPO = "ACE-Music/ACE-Music-V1-Flash"
-MODAL_ACE_MUSIC_FLASH_RELEASE_TAG = "v0.4.0"
+MODAL_ACE_MUSIC_FLASH_RELEASE_TAG = "v0.4.3"
 MODAL_ACE_MUSIC_FLASH_LICENSE_NOTICE = (
     "Code under Apache-2.0; weights under ACE Music v1 Flash Community License Agreement "
     "(commercial use allowed under $500,000/yr gross revenue; client outputs permitted; "
     "hosted music-gen SaaS/API and AI distillation prohibited; --sheetsage2 and "
     "--audio-encoder extras are non-commercial/personal only)."
+)
+MODAL_SCRAGVAE_REPO = "scragnog/Ace-Step-1.5-ScragVAE"
+MODAL_SCRAGVAE_LICENSE_NOTICE = (
+    "scragnog/Ace-Step-1.5-ScragVAE (MIT license; drop-in retrained AutoencoderOobleck "
+    "decoder restoring crisp >6 kHz transients and upper harmonic air for ACE-Step 1.5)."
 )
 MODAL_MRT3_REPO = "google/magenta-realtime"
 MODAL_SHEETSAGE2_REPO = "m-a-p/SheetSage2"
@@ -164,6 +169,7 @@ MODAL_WARMUP_TARGETS: tuple[str, ...] = (
     "stem_fission",
     "ace_step_xl_turbo",
     "ace_step_xl_sft",
+    "scragvae",
     "ace_music_v1_flash",
     "humaneness_jukebox_12",
     "mrt3",
@@ -938,20 +944,32 @@ def _run_acemusic_flash_cli(
     retake_at_sec: float | None = None,
     lora_path: Path | None = None,
     lora_scale: float = 0.75,
+    reference_wav_path: Path | None = None,
+    ranking_out: dict[str, Any] | None = None,
+    cache_dir: Path | None = None,
     run_cmd: Callable[..., Any] | None = None,
 ) -> tuple[bool, str | None, str, str]:
     """Run upstream `acemusic` CLI (`service start` -> `run` or `upload/edit/encode/retake`).
 
-    Always stops the headless local service and removes the isolated temp library directory
-    in `finally`. Never invokes non-commercial `--sheetsage2` or `--audio-encoder` setup flags.
+    Passes concise producer captions (`<= 520` chars), `--lyrics-file`, explicit `--plan`
+    (locking BPM, musical key, timesignature, duration, language), `--seed`, `--whole-song`,
+    and Best-of-N multi-seed selection inside the SAME resident service. Always stops the
+    headless local service and removes the isolated temp library directory in `finally`.
+    Never invokes non-commercial `--sheetsage2` or `--audio-encoder` setup flags.
     """
+    from packages.mcp_dsp_analyzer import audit_audio_integrity
+
     runner = run_cmd if run_cmd is not None else subprocess.run
-    timeout_sec = int(MODAL_COLD_WEIGHT_INIT_BUDGET_SEC)
+    start_timeout_sec = max(180, int(MODAL_COLD_WEIGHT_INIT_BUDGET_SEC))
+    run_timeout_sec = 240
     cli_env = {**os.environ, "ACEMUSIC_PYTHON": sys.executable}
     lib_dir = output_wav_path.parent / "acemusic_lib"
     lib_dir.mkdir(parents=True, exist_ok=True)
 
-    def _invoke(cmd: list[str], *, cmd_timeout: int = timeout_sec) -> Any:
+    cond = dict(conditioning or {})
+    clean_prompt = _condense_acestep_dit_caption(prompt, max_chars=520)
+
+    def _invoke(cmd: list[str], *, cmd_timeout: int = run_timeout_sec) -> Any:
         return runner(
             cmd,
             capture_output=True,
@@ -960,6 +978,19 @@ def _run_acemusic_flash_cli(
             timeout=cmd_timeout,
             env=cli_env,
         )
+
+    def _log_cli_err(stage: str, proc: Any) -> None:
+        stderr_txt = str(getattr(proc, "stderr", "") or "").strip()
+        stdout_txt = str(getattr(proc, "stdout", "") or "").strip()
+        detail = stderr_txt or stdout_txt
+        if detail:
+            _log_progress(
+                "synthesis",
+                f"acemusic {stage} exit={getattr(proc, 'returncode', 1)} detail={detail[:300]}",
+            )
+
+    def _is_decodable_real_wav(path: Path) -> bool:
+        return path.is_file() and path.stat().st_size >= 256
 
     start_cmd: list[str] = [
         acemusic_bin,
@@ -983,8 +1014,9 @@ def _run_acemusic_flash_cli(
     service_started = False
     _log_progress("model_cache", f"Invoking acemusic CLI with cached weights '{model_dir}'.")
     try:
-        start_proc = _invoke(start_cmd)
+        start_proc = _invoke(start_cmd, cmd_timeout=start_timeout_sec)
         if int(getattr(start_proc, "returncode", 1)) != 0:
+            _log_cli_err("service start", start_proc)
             return (
                 False,
                 f"acemusic_service_start_exit_{getattr(start_proc, 'returncode', 1)}",
@@ -996,6 +1028,7 @@ def _run_acemusic_flash_cli(
         if retake_at_sec is not None:
             upload_proc = _invoke([acemusic_bin, "upload", str(source_wav_path), "--json"])
             if int(getattr(upload_proc, "returncode", 1)) != 0:
+                _log_cli_err("upload", upload_proc)
                 return (
                     False,
                     f"acemusic_upload_exit_{getattr(upload_proc, 'returncode', 1)}",
@@ -1012,10 +1045,11 @@ def _run_acemusic_flash_cli(
                 )
 
             # Best-effort description attachment before encoding/retaking
-            _invoke([acemusic_bin, "edit", song_id, "--description", prompt, "--json"])
+            _invoke([acemusic_bin, "edit", song_id, "--description", clean_prompt, "--json"])
 
             encode_proc = _invoke([acemusic_bin, "encode", song_id, "--json"])
             if int(getattr(encode_proc, "returncode", 1)) != 0:
+                _log_cli_err("encode", encode_proc)
                 return (
                     False,
                     f"acemusic_encode_exit_{getattr(encode_proc, 'returncode', 1)}",
@@ -1037,88 +1071,285 @@ def _run_acemusic_flash_cli(
                     "--json",
                 ]
             )
-        else:
-            effective_duration = float(duration_sec)
-            rec_dur = conditioning.get("recommended_max_duration")
-            if rec_dur is not None:
-                with contextlib.suppress(TypeError, ValueError):
-                    parsed_rec = float(rec_dur)
-                    if parsed_rec > 0.0:
-                        effective_duration = min(parsed_rec, 600.0)
+            if (
+                int(getattr(proc, "returncode", 1)) == 0
+                and output_wav_path.is_file()
+                and output_wav_path.stat().st_size > 0
+            ):
+                return True, None, "ace_music_v1_flash_gpu", checkpoint_id
+            _log_cli_err("retake", proc)
+            return (
+                False,
+                f"acemusic_cli_exit_{getattr(proc, 'returncode', 1)}",
+                "dsp_ace_music_v1_flash_fallback",
+                checkpoint_id,
+            )
 
-            abc_score = str(conditioning.get("abc_score") or "").strip()
-            if not abc_score and bool(conditioning.get("abc_plan_first")):
-                plan_proc = _invoke([acemusic_bin, "run", prompt, "--abc", "--json"])
-                plan_stdout = str(getattr(plan_proc, "stdout", "") or "")
-                remixer_path: Path | None = None
-                for base in Path(__file__).resolve().parents:
-                    for rel in (
-                        Path("orchestrator") / "abc_remixer.py",
-                        Path("packages") / "orchestrator" / "abc_remixer.py",
-                    ):
-                        candidate_path = base / rel
-                        if candidate_path.is_file():
-                            remixer_path = candidate_path
-                            break
-                    if remixer_path is not None:
+        effective_duration = float(duration_sec)
+        rec_dur = cond.get("recommended_max_duration")
+        if rec_dur is not None:
+            with contextlib.suppress(TypeError, ValueError):
+                parsed_rec = float(rec_dur)
+                if parsed_rec > 0.0:
+                    effective_duration = min(parsed_rec, 600.0)
+
+        abc_score = str(cond.get("abc_score") or "").strip()
+        if not abc_score and bool(cond.get("abc_plan_first")):
+            plan_proc = _invoke([acemusic_bin, "run", clean_prompt, "--abc", "--json"])
+            plan_stdout = str(getattr(plan_proc, "stdout", "") or "")
+            remixer_path: Path | None = None
+            for base in Path(__file__).resolve().parents:
+                for rel in (
+                    Path("orchestrator") / "abc_remixer.py",
+                    Path("packages") / "orchestrator" / "abc_remixer.py",
+                ):
+                    candidate_path = base / rel
+                    if candidate_path.is_file():
+                        remixer_path = candidate_path
                         break
-                if remixer_path is not None and remixer_path.is_file():
-                    spec = importlib.util.spec_from_file_location(
-                        "_modal_abc_remixer", remixer_path
-                    )
-                    if spec is not None and spec.loader is not None:
-                        remixer_mod = importlib.util.module_from_spec(spec)
-                        spec.loader.exec_module(remixer_mod)
-                        planned_abc = remixer_mod.extract_abc_from_text(plan_stdout)
-                        if planned_abc:
-                            opts = conditioning.get("abc_remix_options")
-                            opts_map = opts if isinstance(opts, Mapping) else {}
-                            remixed = remixer_mod.remix_abc_score(
-                                planned_abc,
-                                contour_strategy=opts_map.get(
-                                    "contour_strategy", "core_preserving"
-                                ),
-                                core_similarity=float(opts_map.get("core_similarity", 0.30)),
-                                variation_strength=float(opts_map.get("variation_strength", 0.65)),
-                                rhythm_jitter=float(opts_map.get("rhythm_jitter", 0.0)),
-                                reharmonize_mode=opts_map.get("reharmonize_mode", "keep_chords"),
-                                ins_track_mode=opts_map.get("ins_track_mode", "clear_to_rests"),
-                                seed=int(opts_map.get("seed", 42)),
-                            )
-                            abc_score = remixed.remixed_abc
-                            effective_duration = min(float(remixed.recommended_max_duration), 600.0)
+                if remixer_path is not None:
+                    break
+            if remixer_path is not None and remixer_path.is_file():
+                spec = importlib.util.spec_from_file_location("_modal_abc_remixer", remixer_path)
+                if spec is not None and spec.loader is not None:
+                    remixer_mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(remixer_mod)
+                    planned_abc = remixer_mod.extract_abc_from_text(plan_stdout)
+                    if planned_abc:
+                        opts = cond.get("abc_remix_options")
+                        opts_map = opts if isinstance(opts, Mapping) else {}
+                        remixed = remixer_mod.remix_abc_score(
+                            planned_abc,
+                            contour_strategy=opts_map.get("contour_strategy", "core_preserving"),
+                            core_similarity=float(opts_map.get("core_similarity", 0.30)),
+                            variation_strength=float(opts_map.get("variation_strength", 0.65)),
+                            rhythm_jitter=float(opts_map.get("rhythm_jitter", 0.0)),
+                            reharmonize_mode=opts_map.get("reharmonize_mode", "keep_chords"),
+                            ins_track_mode=opts_map.get("ins_track_mode", "clear_to_rests"),
+                            seed=int(opts_map.get("seed", 42)),
+                        )
+                        abc_score = remixed.remixed_abc
+                        effective_duration = min(float(remixed.recommended_max_duration), 600.0)
 
-            run_args: list[str] = [
+        # Prepare optional structured lyrics file (`--lyrics-file`)
+        raw_lyrics = str(cond.get("lyrics") or "").strip()
+        lyrics_path: Path | None = None
+        if raw_lyrics and raw_lyrics.lower() != "[instrumental]":
+            lyrics_path = lib_dir / "lyrics.txt"
+            lyrics_path.write_text(raw_lyrics + "\n", encoding="utf-8")
+
+        # Prepare optional explicit plan file (`--plan`) when not following an ABC score
+        plan_path: Path | None = None
+        if not abc_score:
+            raw_plan_yaml = str(cond.get("flash_plan_yaml") or "").strip()
+            if raw_plan_yaml:
+                plan_path = lib_dir / "plan.yaml"
+                plan_path.write_text(raw_plan_yaml.rstrip() + "\n", encoding="utf-8")
+            elif cond.get("bpm") is not None or str(cond.get("key_musical") or "").strip():
+                plan_lines: list[str] = []
+                raw_bpm_val = cond.get("bpm")
+                if raw_bpm_val is not None:
+                    with contextlib.suppress(TypeError, ValueError):
+                        b_int = round(float(raw_bpm_val))
+                        if 60 <= b_int <= 200:
+                            plan_lines.append(f"bpm: {b_int}")
+                plan_lines.append(f"caption: {clean_prompt}")
+                plan_lines.append(
+                    f"duration: {int(max(15, min(600, round(float(effective_duration)))))}"
+                )
+                k_str = str(cond.get("key_musical") or "").strip()
+                if k_str:
+                    plan_lines.append(f"keyscale: {k_str}")
+                if not bool(cond.get("instrumental", False)):
+                    lang_str = str(cond.get("language") or "en").strip() or "en"
+                    if lang_str.lower() != "instrumental":
+                        plan_lines.append(f"language: {lang_str}")
+                ts_str = str(cond.get("timesignature") or "4").strip() or "4"
+                plan_lines.append(f"timesignature: {ts_str}")
+                plan_path = lib_dir / "plan.yaml"
+                plan_path.write_text("\n".join(plan_lines) + "\n", encoding="utf-8")
+
+        abc_path: Path | None = None
+        if abc_score:
+            cleaned_abc = re.sub(r"</?abc\s*>", "", abc_score, flags=re.IGNORECASE).strip()
+            abc_path = lib_dir / "score.abc"
+            abc_path.write_text(cleaned_abc + "\n", encoding="utf-8")
+
+        # License-safe private-prep extras: ONLY enabled when explicitly permitted AND weights exist
+        allow_nc = bool(cond.get("allow_noncommercial_private_prep", False))
+        audio_enc_dir = model_dir / "audio-encoder"
+        has_audio_enc = audio_enc_dir.is_dir() and any(audio_enc_dir.iterdir())
+        has_hissy = has_audio_enc and any(audio_enc_dir.rglob("*hissy*"))
+
+        def _build_run_args(target_wav: Path, seed_val: int) -> list[str]:
+            cmd: list[str] = [
                 acemusic_bin,
                 "run",
-                prompt,
+                clean_prompt,
                 "--duration",
                 f"{effective_duration:g}",
+                "--seed",
+                str(int(seed_val)),
+                "--whole-song",
                 "--format",
                 "wav",
                 "-o",
-                str(output_wav_path),
+                str(target_wav),
                 "--json",
             ]
-            if abc_score:
-                cleaned_abc = re.sub(r"</?abc\s*>", "", abc_score, flags=re.IGNORECASE).strip()
-                abc_path = lib_dir / "score.abc"
-                abc_path.write_text(cleaned_abc + "\n", encoding="utf-8")
-                run_args.extend(["--score", str(abc_path)])
-            proc = _invoke(run_args)
+            if lyrics_path is not None:
+                cmd.extend(["--lyrics-file", str(lyrics_path)])
+            if plan_path is not None:
+                cmd.extend(["--plan", str(plan_path)])
+            if abc_path is not None:
+                cmd.extend(["--score", str(abc_path)])
+            if allow_nc and has_audio_enc:
+                if (
+                    reference_wav_path is not None
+                    and reference_wav_path.is_file()
+                    and not abc_score
+                ):
+                    cmd.extend(["--style", str(reference_wav_path), "--style-as", "slot"])
+                if has_hissy:
+                    cmd.extend(["--hissyfilter", "0.85"])
+            return cmd
 
-        if (
-            int(getattr(proc, "returncode", 1)) == 0
-            and output_wav_path.is_file()
-            and output_wav_path.stat().st_size > 0
-        ):
+        try:
+            num_candidates = max(1, min(3, int(cond.get("num_candidates") or 1)))
+        except (TypeError, ValueError):
+            num_candidates = 1
+
+        raw_seed = cond.get("seed")
+        if raw_seed is not None:
+            try:
+                base_seed = int(raw_seed)
+            except (TypeError, ValueError):
+                base_seed = int.from_bytes(os.urandom(4), "big") % 1_000_000
+        else:
+            base_seed = int.from_bytes(os.urandom(4), "big") % 1_000_000
+
+        if num_candidates == 1:
+            proc = _invoke(_build_run_args(output_wav_path, base_seed))
+            if (
+                int(getattr(proc, "returncode", 1)) != 0
+                or not output_wav_path.is_file()
+                or output_wav_path.stat().st_size == 0
+            ):
+                _log_cli_err("run", proc)
+                return (
+                    False,
+                    f"acemusic_cli_exit_{getattr(proc, 'returncode', 1)}",
+                    "dsp_ace_music_v1_flash_fallback",
+                    checkpoint_id,
+                )
+            if _is_decodable_real_wav(output_wav_path):
+                integrity = audit_audio_integrity(output_wav_path)
+                if not integrity.passed:
+                    _log_progress(
+                        "synthesis",
+                        "ACE-Music Flash integrity gate failed on seed "
+                        f"{base_seed} ({', '.join(integrity.failure_reasons)}); retrying new seed.",
+                    )
+                    retry_seed = (base_seed + 7919) % 1_000_000
+                    retry_proc = _invoke(_build_run_args(output_wav_path, retry_seed))
+                    if (
+                        int(getattr(retry_proc, "returncode", 1)) != 0
+                        or not output_wav_path.is_file()
+                        or not audit_audio_integrity(output_wav_path).passed
+                    ):
+                        _log_cli_err("run retry", retry_proc)
+                        return (
+                            False,
+                            "acemusic_integrity_failed:" + ",".join(integrity.failure_reasons),
+                            "dsp_ace_music_v1_flash_fallback",
+                            checkpoint_id,
+                        )
             return True, None, "ace_music_v1_flash_gpu", checkpoint_id
-        return (
-            False,
-            f"acemusic_cli_exit_{getattr(proc, 'returncode', 1)}",
-            "dsp_ace_music_v1_flash_fallback",
-            checkpoint_id,
-        )
+
+        # Best-of-N multi-seed generation inside the SAME resident `acemusic` service!
+        cand_wavs: list[Path] = []
+        valid_wavs: list[Path] = []
+        last_rc = 1
+        for idx in range(num_candidates):
+            seed_i = (base_seed + idx * 7919) % 1_000_000
+            cand_path = lib_dir / f"flash_cand_{idx}.wav"
+            proc_i = _invoke(_build_run_args(cand_path, seed_i))
+            last_rc = int(getattr(proc_i, "returncode", 1))
+            if last_rc == 0 and cand_path.is_file() and cand_path.stat().st_size > 0:
+                cand_wavs.append(cand_path)
+                if _is_decodable_real_wav(cand_path):
+                    if audit_audio_integrity(cand_path).passed:
+                        valid_wavs.append(cand_path)
+                else:
+                    valid_wavs.append(cand_path)
+            else:
+                _log_cli_err(f"run cand {idx + 1}", proc_i)
+
+        if not valid_wavs:
+            # One final rescue attempt with a fresh seed if every candidate tripped integrity
+            rescue_seed = (base_seed + 104729) % 1_000_000
+            rescue_path = lib_dir / "flash_cand_rescue.wav"
+            rescue_proc = _invoke(_build_run_args(rescue_path, rescue_seed))
+            if (
+                int(getattr(rescue_proc, "returncode", 1)) == 0
+                and rescue_path.is_file()
+                and rescue_path.stat().st_size > 0
+                and (
+                    not _is_decodable_real_wav(rescue_path)
+                    or audit_audio_integrity(rescue_path).passed
+                )
+            ):
+                valid_wavs.append(rescue_path)
+            else:
+                reason = (
+                    "acemusic_integrity_failed_all_candidates"
+                    if cand_wavs
+                    else f"acemusic_cli_exit_{last_rc}"
+                )
+                return False, reason, "dsp_ace_music_v1_flash_fallback", checkpoint_id
+
+        output_wav_path.parent.mkdir(parents=True, exist_ok=True)
+        if len(valid_wavs) > 1 and all(_is_decodable_real_wav(p) for p in valid_wavs):
+            target_genre = str(cond.get("target_genre") or "uk_garage")
+            target_bpm_val: float | None = None
+            if cond.get("bpm") is not None:
+                with contextlib.suppress(TypeError, ValueError):
+                    target_bpm_val = float(cond["bpm"])
+            taste_prof = (
+                cond.get("taste_profile")
+                if isinstance(cond.get("taste_profile"), Mapping)
+                else None
+            )
+            best_idx, best_path, rank_report = rank_synthesis_candidates(
+                valid_wavs,
+                source_wav_path=(
+                    source_wav_path
+                    if source_wav_path.is_file() and source_wav_path.stat().st_size > 0
+                    else None
+                ),
+                target_genre=target_genre,
+                target_bpm=target_bpm_val,
+                remix_strength=float(cond.get("remix_strength") or 0.65),
+                taste_profile=taste_prof,
+                text_prompt=clean_prompt,
+                cache_dir=cache_dir,
+            )
+            shutil.copy2(best_path, output_wav_path)
+            if ranking_out is not None:
+                ranking_out.clear()
+                ranking_out.update(rank_report)
+            _log_progress(
+                "synthesis",
+                f"ACE-Music Flash Best-of-{len(valid_wavs)} selected candidate "
+                f"#{best_idx + 1} (score={rank_report['selected_score']:.2f}/10).",
+            )
+        else:
+            shutil.copy2(valid_wavs[0], output_wav_path)
+            if ranking_out is not None:
+                ranking_out.clear()
+                ranking_out.update({"num_candidates": len(valid_wavs), "selected_index": 0})
+
+        return True, None, "ace_music_v1_flash_gpu", checkpoint_id
     except Exception as exc:
         return (
             False,
@@ -1842,15 +2073,21 @@ def _run_acestep_v15_handler(
         num_candidates = max(1, min(3, int(cond.get("num_candidates") or 1)))
     except (TypeError, ValueError):
         num_candidates = 1
-    default_steps = 44 if is_sft_cfg_model else (48 if is_jukebox_overlay else 8)
+    q_mode = str(cond.get("quality_mode") or "").strip().lower()
+    if is_sft_cfg_model:
+        default_steps = {"fast": 36, "studio": 48, "master": 52}.get(q_mode, 44)
+    elif is_jukebox_overlay:
+        default_steps = {"fast": 40, "studio": 52, "master": 56}.get(q_mode, 48)
+    else:
+        default_steps = {"fast": 8, "studio": 10, "master": 12}.get(q_mode, 8)
     try:
         raw_steps = int(cond.get("inference_steps") or default_steps)
     except (TypeError, ValueError):
         raw_steps = default_steps
     if is_sft_cfg_model:
-        inference_steps = max(32, min(60, raw_steps))
+        inference_steps = max(32, min(60, raw_steps if raw_steps >= 32 else default_steps))
     elif is_jukebox_overlay:
-        inference_steps = max(36, min(60, raw_steps))
+        inference_steps = max(36, min(60, raw_steps if raw_steps >= 36 else default_steps))
     else:
         inference_steps = max(8, min(16, raw_steps))
 
@@ -1924,7 +2161,14 @@ def _run_acestep_v15_handler(
             (checkpoints_dir / config_name).symlink_to(
                 model_dir.resolve(), target_is_directory=True
             )
-        (checkpoints_dir / "vae").symlink_to((core_dir / "vae").resolve(), target_is_directory=True)
+        scragvae_dir = core_dir / "scragvae"
+        use_scragvae = (
+            scragvae_dir.is_dir()
+            and (scragvae_dir / "config.json").is_file()
+            and any(scragvae_dir.glob("*.safetensors"))
+        )
+        vae_source_dir = scragvae_dir if use_scragvae else (core_dir / "vae")
+        (checkpoints_dir / "vae").symlink_to(vae_source_dir.resolve(), target_is_directory=True)
         (checkpoints_dir / "Qwen3-Embedding-0.6B").symlink_to(
             (core_dir / "Qwen3-Embedding-0.6B").resolve(), target_is_directory=True
         )
@@ -1950,7 +2194,8 @@ def _run_acestep_v15_handler(
             "model_cache",
             f"Initializing ACE-Step 1.5 AceStepHandler for '{checkpoint_id}' "
             f"(config_path={config_name}, jukebox_overlay={is_jukebox_overlay}, "
-            f"sft_cfg={is_sft_cfg_model}, 5hz_lm={bool(lm_audio_codes)}, "
+            f"sft_cfg={is_sft_cfg_model}, vae={'scragvae_mit' if use_scragvae else 'official'}, "
+            f"5hz_lm={bool(lm_audio_codes)}, "
             f"remix_strength={remix_strength:g}, candidates={num_candidates}, "
             f"steps={inference_steps}, ref_timbre={bool(reference_wav_path)}, "
             f"lora={lora_path.name if lora_path else 'none'}).",
@@ -2345,6 +2590,9 @@ def _try_run_ace_step_15_xl_gpu(
             retake_at_sec=retake_at_sec,
             lora_path=lora_path,
             lora_scale=lora_scale,
+            reference_wav_path=reference_wav_path,
+            ranking_out=ranking_out,
+            cache_dir=cache_dir,
         )
 
     # 2. Official ACE-Step 1.5 handler (`acestep.handler.AceStepHandler` + `generate_music`)
@@ -4136,6 +4384,12 @@ def inspect_model_cache_inventory(
             "repo_id": MODAL_ACE_STEP_XL_SFT_REPO,
             "license_notice": MODAL_ACE_STEP_XL_SFT_LICENSE_NOTICE,
         },
+        "scragvae": {
+            "label": "ScragVAE (MIT Crisp >6 kHz Decoder for ACE-Step 1.5)",
+            "path": root / "acestep-v15-core" / "scragvae",
+            "repo_id": MODAL_SCRAGVAE_REPO,
+            "license_notice": MODAL_SCRAGVAE_LICENSE_NOTICE,
+        },
         "ace_music_v1_flash": {
             "label": "ACE-Music V1 Flash",
             "path": root / "ace-music-v1-flash",
@@ -4320,6 +4574,11 @@ def execute_modal_warmup_weights(
             if hf_downloader is None:
                 _ensure_acestep_v15_core_components(resolved_cache_dir, ensure_5hz_lm=True)
             results["ace_step_xl_sft"] = "cached"
+        elif item == "scragvae":
+            dest = resolved_cache_dir / "acestep-v15-core" / "scragvae"
+            _log_progress("warmup_hf", f"Downloading {MODAL_SCRAGVAE_REPO} -> {dest}")
+            dl_fn(MODAL_SCRAGVAE_REPO, dest, token)
+            results["scragvae"] = "cached"
         elif item == "ace_music_v1_flash":
             dest = resolved_cache_dir / "ace-music-v1-flash"
             _log_progress("warmup_hf", f"Downloading {MODAL_ACE_MUSIC_FLASH_REPO} -> {dest}")

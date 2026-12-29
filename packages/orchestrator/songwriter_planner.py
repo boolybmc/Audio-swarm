@@ -1,0 +1,873 @@
+"""Gemini Songwriter & Producer Prompt Translator for Frontier Music Engines.
+
+Translates short producer vibe descriptions into model-native musical blueprints for
+`ACE-Music V1 Flash` (`--lyrics-file` + `--plan`), `Google Lyria 4` / `Lyria 3.5`,
+`ACE-Step 1.5 XL-SFT`, and `LAION Humaneness-Jukebox 1.2`:
+
+- Pure musical descriptions (`<= 420` chars) with ZERO DSP spec-sheet jargon
+  (no `LUFS`, `Camelot`, `<120 Hz`, `16-bar club drop preview`).
+- Automatic artist-name scrubbing into concrete sonic physics (drums, bass timbre,
+  chord voicings, vocal chop style) so zero copyrighted artist names leak to synthesis.
+- Structured section tags with arrangement notes (`[Intro - ...]`, `[Verse 1 - ...]`,
+  `[Build - ...]`, `[Drop 1 - ...]`, `[Breakdown - ...]`, `[Drop 2 - ...]`, `[Outro - ...]`)
+  plus real singable UKG/House vocal hook phrases whenever vocals/hooks are requested.
+- Genre-specific anti-cheese negative prompts preventing retro 80s brass/sax/disco bleed.
+- Uses free-tier `gemini-helium` (fallback `gemini-3.5-flash-lite`) when `GEMINI_API_KEY`
+  is available and `is_private_unreleased=False`, with a rich deterministic offline fallback.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import importlib
+import json
+import os
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from packages.orchestrator.taste_learner import LearnedProducerProfile
+
+DEFAULT_SONGWRITER_MODELS: tuple[str, ...] = (
+    "gemini-helium",
+    "gemini-3.5-flash-lite",
+)
+MAX_PRODUCER_CAPTION_CHARS = 420
+
+GENRE_ANTI_CHEESE_NEGATIVES: dict[str, str] = {
+    "uk_garage": (
+        "brass horns, saxophone, trumpet, horn section, 80s disco, cheesy funk guitar, "
+        "slap bass, country acoustic, orchestral strings, opera, white noise, static, "
+        "metallic fizz, muddy sub"
+    ),
+    "speed_garage": (
+        "brass horns, saxophone, trumpet, horn section, 80s disco, cheesy funk guitar, "
+        "slap bass, country acoustic, orchestral strings, opera, white noise, static, "
+        "metallic fizz, muddy sub"
+    ),
+    "bassline": (
+        "brass horns, saxophone, trumpet, horn section, 80s disco, cheesy funk guitar, "
+        "slap bass, country acoustic, orchestral strings, opera, white noise, static, "
+        "metallic fizz, muddy sub"
+    ),
+    "tech_house": (
+        "brass horns, saxophone, cheesy edm big room supersaw, 80s disco funk, "
+        "country acoustic, orchestral strings, white noise, static, metallic fizz, muddy sub"
+    ),
+}
+
+_GENRE_DEFAULT_BPM: dict[str, int] = {
+    "uk_garage": 132,
+    "speed_garage": 136,
+    "bassline": 138,
+    "tech_house": 128,
+}
+
+_GENRE_DEFAULT_KEY: dict[str, str] = {
+    "uk_garage": "A minor",
+    "speed_garage": "F minor",
+    "bassline": "G minor",
+    "tech_house": "D minor",
+}
+
+_ARTIST_SONIC_PHYSICS: tuple[tuple[str, str], ...] = (
+    (
+        "interplanetary criminal",
+        "raw underground Manchester and London UK garage grit, dusty punchy breakbeat swing, "
+        "deep dark dub sub-bass, moody late-night Rhodes chords, pitched soulful vocal cuts",
+    ),
+    (
+        "sammy virji",
+        "bouncy shuffled 2-step UK garage groove, gritty rubbery FM wobble bass fills, "
+        "crisp snare rolls, chopped R&B vocal ear candy",
+    ),
+    (
+        "fred again..",
+        "emotive late-night UK electronic club texture, intimate pitched vocal chops, "
+        "warm analog synth swells, crisp shuffled breakbeat percussion",
+    ),
+    (
+        "fred again",
+        "emotive late-night UK electronic club texture, intimate pitched vocal chops, "
+        "warm analog synth swells, crisp shuffled breakbeat percussion",
+    ),
+    (
+        "joy anonymous",
+        "euphoric late-night London warehouse garage energy, soulful vocal loops, "
+        "warm Rhodes keys, driving swung drums",
+    ),
+    (
+        "nia archives",
+        "lo-fi analog UK breakbeat energy, soulful British female vocals, "
+        "warm distorted sub-bass, dusty sampled percussion",
+    ),
+    (
+        "chris stussy",
+        "deep hypnotic Dutch minimal tech house groove, warm rounded analog sub-bass, "
+        "crisp shuffled micro-percussion, hazy late-night synth chords",
+    ),
+    (
+        "four tet",
+        "intricate organic UK electronic percussion, shimmering harp-like plucks, "
+        "warm deep sub-bass, hypnotic evolving polyrhythms",
+    ),
+    (
+        "disclosure",
+        "sleek modern UK garage and deep house sheen, snappy swung hi-hats, "
+        "rubbery analog bassline, lush Rhodes minor-9th stabs, crisp soulful vocals",
+    ),
+    (
+        "overmono",
+        "dark cinematic UK rave breakbeat and garage hybrid, haunting pitched vocal phrases, "
+        "gritty Reese sub-bass, atmospheric warehouse tension",
+    ),
+    (
+        "conducta",
+        "bouncy modern UKG club swing, tight rimshot ghost notes, "
+        "rubbery organ and Reese bass bounce, playful chopped vocal hooks",
+    ),
+    (
+        "oppidan",
+        "high-energy modern UK garage and bassline crossover, sharp syncopated 2-step drums, "
+        "aggressive warped FM bass stabs, tight vocal chops",
+    ),
+    (
+        "skrillex",
+        "razor-sharp hyper-clean club drum transients, kinetic UK garage percussion bounce, "
+        "bold modulated sub-bass drops, inventive chopped vocal hooks",
+    ),
+    (
+        "pawsa",
+        "stripped-back rolling tech house club groove, tight punchy kick and sub lock, "
+        "dry funky vocal loops, sharp minimal percussive stabs",
+    ),
+    (
+        "fisher",
+        "big-room peak-time tech house drive, rubbery bouncy bass hook, "
+        "crisp claps, high-tension risers and explosive club drops",
+    ),
+    (
+        "salute",
+        "sunlit euphoric UK garage and French-touch synth warmth, rapid swung 2-step drums, "
+        "lush pitched vocal chops, glossy bouncy bassline",
+    ),
+    (
+        "bicep",
+        "widescreen dark warehouse breakbeat and garage euphoria, glowing analog arpeggios, "
+        "deep rolling sub-bass, hypnotic haunting vocal pads",
+    ),
+    (
+        "burial",
+        "rain-soaked South London midnight 2-step garage atmosphere, vinyl crackle, "
+        "unquantized rimshots, cavernous pitched R&B vocal ghosts, deep sub-bass",
+    ),
+    (
+        "notion",
+        "heavy Bristol bassline and dark UK garage weight, growling Reese and wobble bass, "
+        "crisp driving club drums, infectious vocal hook chops",
+    ),
+    (
+        "higgo",
+        "smooth melodic London UK garage swing, warm organ chords, "
+        "clean rubbery sub-bass, soulful pitch-shifted female vocal cuts",
+    ),
+    (
+        "mph",
+        "sleek futuristic UK garage and bassline precision, crisp metallic-free 2-step groove, "
+        "tight growling FM bass drops, dark club energy",
+    ),
+    (
+        "ipc",
+        "raw underground Manchester and London UK garage grit, dusty punchy breakbeat swing, "
+        "deep dark dub sub-bass, moody late-night Rhodes chords, pitched soulful vocal cuts",
+    ),
+)
+
+_DSP_JARGON_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\btarget\s+loudness\s*:\s*-?\d+(?:\.\d+)?\s*lufs\b", re.IGNORECASE),
+    re.compile(r"-?\d+(?:\.\d+)?\s*lufs\b", re.IGNORECASE),
+    re.compile(r"-?\d+(?:\.\d+)?\s*dbtp\b", re.IGNORECASE),
+    re.compile(r"\bcamelot\s*\d{1,2}[ab]\b", re.IGNORECASE),
+    re.compile(r"\(\s*\d{1,2}[ab]\s*\)", re.IGNORECASE),
+    re.compile(r"\b(?:strict\s+)?mono\s+sub(?:\s*below|\s*<)\s*\d+\s*hz\b", re.IGNORECASE),
+    re.compile(r"\(\s*mono\s+sub[^)]*\)", re.IGNORECASE),
+    re.compile(r"\b16-bar\s+club\s+drop\s+preview\b", re.IGNORECASE),
+    re.compile(r"\bclub_sub_bass\b", re.IGNORECASE),
+    re.compile(r"\b(?:below|above|<|>)\s*\d+\s*hz\b", re.IGNORECASE),
+    re.compile(
+        r"\[(?:GLOBAL_METADATA|VOCAL_DETAILS|SECTION_ARRANGEMENT_EVOLUTION)\]",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(?:genre|tempo|swing|key|drums|bass\s+design)\s*:\s*", re.IGNORECASE),
+)
+
+_INSTRUMENTAL_CUES_RE = re.compile(
+    r"\b(?:instrumental(?:\s+only)?|no\s+vocals?|without\s+vocals?|dub\s+mix|"
+    r"purely\s+instrumental|beats?\s+only)\b",
+    re.IGNORECASE,
+)
+
+_VOCAL_CUES_RE = re.compile(
+    r"\b(?:vocal|vocals|vocal\s+chop|vocal\s+chops|vocal\s+hook|vocal\s+cuts|"
+    r"acapella|a\s*capella|singing|singer|sung|chorus|lyrics|hook|female\s+voice|"
+    r"male\s+voice|r&b\s+vocal|soulful\s+vocal|mc|rap|spoken\s+word|diva)\b",
+    re.IGNORECASE,
+)
+
+_LIKELIKE_CONNECTOR_RE = re.compile(
+    r"\b(?:inspired\s+by|in\s+the\s+style\s+of|sounds?\s+like|like|meets|x)\s*(?=,|\.|;|$|\band\b)",
+    re.IGNORECASE,
+)
+
+_GENRE_PRODUCER_TEMPLATES: dict[str, dict[str, str]] = {
+    "uk_garage": {
+        "caption_base": (
+            "Modern dark London UK garage club track, skippy swung 2-step drums, crisp tight "
+            "rimshots and shuffled hi-hats, deep warped FM wobble bass and warm Reese sub-bass, "
+            "moody Rhodes minor-9th chords, underground warehouse late-night atmosphere, "
+            "clean punchy modern club mix"
+        ),
+        "vocal_addition": (
+            ", hypnotic dry pitch-shifted UK female vocal chops and soulful R&B hook lines"
+        ),
+        "instrumental_addition": ", purely instrumental dub club groove with no vocals",
+        "lyrics_vocal": (
+            "[Intro - Swung 2-Step Hats, Filtered Rhodes Chords, Sub Pulse]\n"
+            "(Late night, hold tight)\n"
+            "\n"
+            "[Verse 1 - Skippy 2-Step Drums, Dry UK Female Vocal Chops, Deep Sub]\n"
+            "City lights flicker through the basement haze\n"
+            "Moving in the shadow till the morning breaks\n"
+            "Feel the bassline rolling underneath your feet\n"
+            "Lost inside the rhythm of a London street\n"
+            "\n"
+            "[Build - Snare Rolls, Pitch-Shifted Vocal Stutters, Rising Tension]\n"
+            "Hold it right there, don't let it fade\n"
+            "Turn the lights down, feel the bass\n"
+            "(Don't let go, don't let go)\n"
+            "\n"
+            "[Drop 1 - Full Swung 2-Step Groove, Warped FM Wobble Bass, Chopped Vocal Hook]\n"
+            "Midnight pressure, keep it moving all night\n"
+            "Feel that wobble hit, yeah we lock in tight\n"
+            "(All night, all night, hold me close)\n"
+            "Dark room energy, never losing the groove\n"
+            "Step to the bass, yeah we know how to move\n"
+            "\n"
+            "[Breakdown - Moody Rhodes Minor-9th Chords, Atmospheric Vocal Echoes]\n"
+            "Breathe in the silence before the reload\n"
+            "Hands in the air when the sub-bass explodes\n"
+            "\n"
+            "[Drop 2 - Heavy Reese Bass Switch-Up, Crisp Rimshot Pocket, Stacked Vocal Cuts]\n"
+            "Midnight pressure, keep it moving all night\n"
+            "Feel that wobble hit, yeah we lock in tight\n"
+            "(Reload it, bring it back now)\n"
+            "Dark room energy, never losing the groove\n"
+            "\n"
+            "[Outro - Stripped 2-Step Drums, Deep Sub Tail, Fading Rhodes]"
+        ),
+        "lyrics_instrumental": (
+            "[Intro - Swung 2-Step Hats, Filtered Dark Rhodes, Deep Sub Pulse]\n"
+            "\n"
+            "[Groove A - Skippy 2-Step Drums, Crisp Rimshots, Rolling Reese Sub-Bass]\n"
+            "\n"
+            "[Build - Tight Snare Roll, Filtered Stabs, Rising Club Tension]\n"
+            "\n"
+            "[Drop 1 - Heavy Warped FM Wobble Bass, Punchy 2-Step Pocket, Moody Chords]\n"
+            "\n"
+            "[Breakdown - Moody Rhodes Minor-9th Progression, Minimal Sub Hum]\n"
+            "\n"
+            "[Drop 2 - Switch-Up Growling Bassline, Driving Shuffled Percussion]\n"
+            "\n"
+            "[Outro - Stripped Club Drums and Sub Tail]"
+        ),
+    },
+    "speed_garage": {
+        "caption_base": (
+            "Modern dark UK speed garage club weapon, driving four-on-the-floor kick with swung "
+            "offbeat hats and crisp claps, aggressive warped Reese bassline and sweeping sub-bass, "
+            "underground warehouse organ stabs, dark energetic late-night rave mix"
+        ),
+        "vocal_addition": ", commanding pitched UK diva vocal chops and infectious club hook",
+        "instrumental_addition": ", purely instrumental dub weapon with no vocals",
+        "lyrics_vocal": (
+            "[Intro - Driving 4x4 Kick, Swung Offbeat Hats, Filtered Organ Stab]\n"
+            "(Right now, feel the bass)\n"
+            "\n"
+            "[Build - Snare Build, Warped Reese Filter Sweep, Vocal Chops]\n"
+            "Turn the system up, feel the floor shake\n"
+            "Dark room speed, never hit the brakes\n"
+            "\n"
+            "[Drop 1 - Heavy Warped Reese Bass, 4x4 Speed Garage Kick, Diva Vocal Hook]\n"
+            "Take me higher in the warehouse heat\n"
+            "Heavy sub pressure moving through the beat\n"
+            "(Higher, higher, don't stop now)\n"
+            "Spin it back fast when the bassline drops\n"
+            "\n"
+            "[Breakdown - Dark Organ Chords, Echoing Vocal Cuts, Tension Riser]\n"
+            "Wait for the drop, feel the pulse collide\n"
+            "\n"
+            "[Drop 2 - Aggressive Bass Switch-Up, Crisp Offbeat Claps, Stacked Hook]\n"
+            "Take me higher in the warehouse heat\n"
+            "Heavy sub pressure moving through the beat\n"
+            "(Reload, spin it back)\n"
+            "\n"
+            "[Outro - Driving 4x4 Drums and Filtered Sub-Bass]"
+        ),
+        "lyrics_instrumental": (
+            "[Intro - Driving 4x4 Kick, Swung Hats, Dark Organ Pulse]\n"
+            "\n"
+            "[Build - Snare Roll, Sweeping Reese Filter, Warehouse Tension]\n"
+            "\n"
+            "[Drop 1 - Warped Reese Bassline, Punchy 4x4 Speed Garage Drums]\n"
+            "\n"
+            "[Breakdown - Filtered Organ Stabs, Deep Sub Hum]\n"
+            "\n"
+            "[Drop 2 - Heavy Modulated Reese Switch-Up, Full Club Drums]\n"
+            "\n"
+            "[Outro - Clean 4x4 Drum Pocket and Sub Tail]"
+        ),
+    },
+    "bassline": {
+        "caption_base": (
+            "High-energy UK Sheffield bassline club banger, punchy four-on-the-floor kick, "
+            "razor-sharp hi-hats and snappy claps, gritty modulated FM wobble bass lead and deep "
+            "sub-bass, dark rave synth stabs, crisp modern underground club master"
+        ),
+        "vocal_addition": ", energetic pitched UK vocal hook chops and catchy club chorus",
+        "instrumental_addition": ", purely instrumental club bassline weapon with no vocals",
+        "lyrics_vocal": (
+            "[Intro - Punchy 4x4 Kick, Crisp Hats, Filtered Wobble Tease]\n"
+            "(Come on, drop it heavy)\n"
+            "\n"
+            "[Build - Rapid Snare Roll, Rising Synth Pitch, Vocal Chops]\n"
+            "Hands up high when the bass comes through\n"
+            "No slowing down, this sound hits true\n"
+            "\n"
+            "[Drop 1 - Gritty FM Wobble Bass, Driving 4x4 Bassline Drums, Vocal Hook]\n"
+            "Bassline shaking every wall tonight\n"
+            "Neon flashing in the strobe-lit light\n"
+            "(Shake the room, shake the room)\n"
+            "Locked in heavy till the morning sun\n"
+            "\n"
+            "[Breakdown - Dark Rave Synth Chords, Chopped Vocal Echoes]\n"
+            "Hold your breath for the second wave\n"
+            "\n"
+            "[Drop 2 - Dirtier Wobble Switch-Up, Snappy Claps, Full Energy Hook]\n"
+            "Bassline shaking every wall tonight\n"
+            "Neon flashing in the strobe-lit light\n"
+            "\n"
+            "[Outro - Tight 4x4 Drums and Deep Sub Fade]"
+        ),
+        "lyrics_instrumental": (
+            "[Intro - Punchy 4x4 Kick, Crisp Percussive Hats]\n"
+            "\n"
+            "[Build - Rapid Snare Roll, Rising FM Bass Filter]\n"
+            "\n"
+            "[Drop 1 - Gritty Modulated FM Wobble Bass, Driving 4x4 Kick and Claps]\n"
+            "\n"
+            "[Breakdown - Dark Underground Synth Stabs, Sub Pulse]\n"
+            "\n"
+            "[Drop 2 - Aggressive Wobble Bass Switch-Up, Full Drum Groove]\n"
+            "\n"
+            "[Outro - Stripped 4x4 Kick and Hats]"
+        ),
+    },
+    "tech_house": {
+        "caption_base": (
+            "Hypnotic modern underground tech house club groove, tight punchy four-on-the-floor "
+            "kick, rolling warm analog sub-bassline, crisp minimal shuffled tops and shaker "
+            "percussion, moody dark synth stabs, sleek club mix"
+        ),
+        "vocal_addition": ", dry hypnotic spoken-sung club vocal loop and rhythmic vocal chops",
+        "instrumental_addition": ", purely instrumental hypnotic club groove with no vocals",
+        "lyrics_vocal": (
+            "[Intro - Tight 4x4 Kick, Minimal Shuffled Hats, Subtle Sub Groove]\n"
+            "\n"
+            "[Groove A - Rolling Analog Bassline, Dry Hypnotic Vocal Loop, Crisp Claps]\n"
+            "Move with the bass, stay in the pocket\n"
+            "Late night rhythm, nobody can stop it\n"
+            "(In the pocket, keep it rolling)\n"
+            "\n"
+            "[Build - Filtered Synth Stab, Snare Tension, Chopped Vocal Repeat]\n"
+            "Feel the pulse rise, hold on tight\n"
+            "We own the dancefloor every night\n"
+            "\n"
+            "[Drop 1 - Full Rolling Tech House Bass, Punchy Kick, Hypnotic Vocal Hook]\n"
+            "Move with the bass, stay in the pocket\n"
+            "Late night rhythm, nobody can stop it\n"
+            "(Keep it rolling, keep it rolling)\n"
+            "\n"
+            "[Breakdown - Dark Minimal Chords, Echoing Vocal Whisper]\n"
+            "Drop the lights down low\n"
+            "\n"
+            "[Drop 2 - Deep Analog Bass Switch, Crisp Percussion, Peak Club Drive]\n"
+            "Move with the bass, stay in the pocket\n"
+            "Late night rhythm, nobody can stop it\n"
+            "\n"
+            "[Outro - Stripped Minimal Tech House Drums and Rolling Sub]"
+        ),
+        "lyrics_instrumental": (
+            "[Intro - Tight 4x4 Kick, Minimal Shuffled Hats, Crisp Shaker]\n"
+            "\n"
+            "[Groove A - Rolling Analog Sub-Bassline, Dry Percussive Stabs]\n"
+            "\n"
+            "[Build - Filtered Minimal Synth Swell, Tight Snare Build]\n"
+            "\n"
+            "[Drop 1 - Full Rolling Tech House Groove, Punchy Sub-Kick Lock]\n"
+            "\n"
+            "[Breakdown - Moody Dark Synth Chords, Minimal Percussion]\n"
+            "\n"
+            "[Drop 2 - Elevated Rolling Bassline, Crisp Offbeat Claps]\n"
+            "\n"
+            "[Outro - Clean Minimal Drums and Sub Tail]"
+        ),
+    },
+}
+
+
+@dataclass(frozen=True)
+class SongwriterPlan:
+    """Model-native musical plan consumed by ACE-Music V1 Flash, Lyria 4, and ACE-Step 1.5."""
+
+    producer_caption: str
+    lyrics_with_tags: str
+    is_instrumental: bool
+    bpm: int
+    keyscale: str
+    timesignature: str = "4"
+    language: str = "en"
+    duration_sec: float = 120.0
+    negative_prompt: str = ""
+    source: Literal["gemini_songwriter", "deterministic_genre_blueprint"] = (
+        "deterministic_genre_blueprint"
+    )
+
+    def to_flash_plan_yaml(self) -> str:
+        """Render clean one-line-per-field plan compatible with `acemusic run --plan <file>`."""
+        clean_caption = " ".join(self.producer_caption.replace("\n", " ").split()).strip()
+        lines = [
+            f"bpm: {int(max(60, min(200, self.bpm)))}",
+            f"caption: {clean_caption}",
+            f"duration: {int(max(15, min(600, round(float(self.duration_sec)))))}",
+            f"keyscale: {self.keyscale.strip() or 'A minor'}",
+            f"timesignature: {str(self.timesignature or '4').strip() or '4'}",
+        ]
+        if not self.is_instrumental:
+            lines.insert(4, f"language: {self.language.strip() or 'en'}")
+        return "\n".join(lines) + "\n"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "producer_caption": self.producer_caption,
+            "lyrics_with_tags": self.lyrics_with_tags,
+            "is_instrumental": self.is_instrumental,
+            "bpm": self.bpm,
+            "keyscale": self.keyscale,
+            "timesignature": self.timesignature,
+            "language": self.language,
+            "duration_sec": round(float(self.duration_sec), 2),
+            "negative_prompt": self.negative_prompt,
+            "source": self.source,
+        }
+
+
+def _load_catalog_artist_names() -> tuple[str, ...]:
+    """Load catalog artist names fail-softly without circular import failures."""
+    try:
+        from packages.orchestrator.producer_director import load_artist_dna_catalog
+
+        return load_artist_dna_catalog().all_artist_names()
+    except Exception:
+        return ()
+
+
+def _strip_dsp_jargon(text: str) -> str:
+    """Remove robotic DSP engineering tokens that confuse neural music models."""
+    cleaned = str(text or "")
+    for pat in _DSP_JARGON_PATTERNS:
+        cleaned = pat.sub(" ", cleaned)
+    cleaned = cleaned.replace("|", ", ")
+    cleaned = re.sub(r"\s*,\s*,+", ", ", cleaned)
+    cleaned = re.sub(r"\s*\.\s*\.+", ". ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,;.")
+    return cleaned
+
+
+def scrub_artist_names_to_sonic_physics(text: str) -> str:
+    """Translate known producer/artist names into concrete sonic traits and scrub any leftovers."""
+    if not text or not text.strip():
+        return ""
+    scrubbed = str(text)
+    replaced_any = False
+    for artist, sonic_desc in _ARTIST_SONIC_PHYSICS:
+        # Match whole phrase case-insensitively (including punctuation like "Fred again..")
+        escaped = re.escape(artist)
+        pat = re.compile(rf"(?<!\w){escaped}(?!\w)", re.IGNORECASE)
+        if pat.search(scrubbed):
+            scrubbed = pat.sub(sonic_desc, scrubbed)
+            replaced_any = True
+
+    # Also strip any remaining artist names present in config/producer_artist_dna.yaml
+    for catalog_name in _load_catalog_artist_names():
+        clean_name = str(catalog_name or "").strip()
+        if not clean_name:
+            continue
+        pat = re.compile(rf"(?<!\w){re.escape(clean_name)}(?!\w)", re.IGNORECASE)
+        if pat.search(scrubbed):
+            scrubbed = pat.sub("underground club sound", scrubbed)
+            replaced_any = True
+
+    if replaced_any:
+        # Clean orphaned connectors like "inspired by , " or "like and "
+        scrubbed = _LIKELIKE_CONNECTOR_RE.sub("", scrubbed)
+        scrubbed = re.sub(
+            r"\b(?:inspired\s+by|in\s+the\s+style\s+of|sounds?\s+like|like)\s+",
+            "featuring ",
+            scrubbed,
+            flags=re.IGNORECASE,
+        )
+
+    scrubbed = re.sub(r"\s*,\s*,+", ", ", scrubbed)
+    scrubbed = re.sub(r"\s+", " ", scrubbed).strip(" ,;.")
+    return scrubbed
+
+
+def _trim_caption_cleanly(text: str, *, max_chars: int = MAX_PRODUCER_CAPTION_CHARS) -> str:
+    cleaned = re.sub(r"\s+", " ", str(text or "")).strip(" ,;.")
+    if len(cleaned) <= max_chars:
+        return cleaned
+    window = cleaned[:max_chars]
+    for sep in (". ", "; ", ", ", " "):
+        cut = window.rfind(sep)
+        if cut >= int(max_chars * 0.65):
+            return window[:cut].strip(" ,;.")
+    return window.strip(" ,;.")
+
+
+def _merge_negative_prompts(genre_key: str, *extras: str) -> str:
+    base = GENRE_ANTI_CHEESE_NEGATIVES.get(genre_key, GENRE_ANTI_CHEESE_NEGATIVES["uk_garage"])
+    seen: list[str] = []
+    for block in (base, *extras):
+        for token in str(block or "").split(","):
+            norm = " ".join(token.split()).strip().lower()
+            if norm and norm not in seen:
+                seen.append(norm)
+    return ", ".join(seen)
+
+
+def _detect_wants_instrumental(creative_prompt: str, explicit_lyrics: str) -> bool:
+    if explicit_lyrics.strip():
+        return explicit_lyrics.strip().lower() in ("[instrumental]", "instrumental")
+    prompt_text = creative_prompt or ""
+    if _INSTRUMENTAL_CUES_RE.search(prompt_text):
+        return True
+    if _VOCAL_CUES_RE.search(prompt_text):
+        return False
+    # Modern UKG/House club bangers sound far more authentic with tasteful vocal hooks/chops
+    # unless the user explicitly requested an instrumental/dub mix.
+    return False
+
+
+def _wrap_explicit_lyrics(raw_lyrics: str, genre_key: str) -> str:
+    cleaned = raw_lyrics.strip()
+    if not cleaned:
+        return ""
+    if "[" in cleaned and "]" in cleaned:
+        return cleaned
+    genre_label = genre_key.replace("_", " ").title()
+    return (
+        f"[Intro - Filtered {genre_label} Groove]\n\n"
+        f"[Drop 1 - Full Club Beat, Crisp Vocal Lead]\n{cleaned}\n\n"
+        f"[Breakdown - Moody Chords, Atmospheric Space]\n\n"
+        f"[Drop 2 - Heavy Bass Switch-Up, Stacked Hook]\n{cleaned}\n\n"
+        f"[Outro - Stripped Club Drums]"
+    )
+
+
+def _extract_json_object(raw_text: str) -> dict[str, Any] | None:
+    text = str(raw_text or "").strip()
+    if not text:
+        return None
+    # Strip markdown code fences if present
+    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, flags=re.DOTALL | re.IGNORECASE)
+    if fenced:
+        text = fenced.group(1).strip()
+    start = text.find("{")
+    end = text.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        parsed = json.loads(text[start : end + 1])
+    except json.JSONDecodeError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _build_deterministic_blueprint(
+    *,
+    creative_prompt: str,
+    genre_key: str,
+    resolved_bpm: int,
+    resolved_key: str,
+    duration_sec: float,
+    explicit_lyrics: str,
+    taste_profile: LearnedProducerProfile | None,
+    cluster_blueprint: str,
+) -> SongwriterPlan:
+    template = _GENRE_PRODUCER_TEMPLATES.get(genre_key, _GENRE_PRODUCER_TEMPLATES["uk_garage"])
+    is_instrumental = _detect_wants_instrumental(creative_prompt, explicit_lyrics)
+
+    scrubbed_user = _strip_dsp_jargon(scrub_artist_names_to_sonic_physics(creative_prompt))
+    parts: list[str] = []
+    if scrubbed_user:
+        parts.append(scrubbed_user[:240])
+    parts.append(template["caption_base"])
+    parts.append(
+        template["instrumental_addition"].lstrip(", ")
+        if is_instrumental
+        else template["vocal_addition"].lstrip(", ")
+    )
+
+    if cluster_blueprint.strip():
+        clean_cluster = _strip_dsp_jargon(scrub_artist_names_to_sonic_physics(cluster_blueprint))
+        if clean_cluster:
+            parts.append(clean_cluster[:120])
+
+    if taste_profile is not None and taste_profile.positive_traits:
+        clean_traits = [
+            _strip_dsp_jargon(t) for t in taste_profile.positive_traits[:3] if _strip_dsp_jargon(t)
+        ]
+        if clean_traits:
+            parts.append(", ".join(clean_traits))
+
+    caption = _trim_caption_cleanly(", ".join(p.strip(" ,.") for p in parts if p.strip(" ,.")))
+    # Final defense: strip any residual DSP jargon or artist names
+    caption = _trim_caption_cleanly(_strip_dsp_jargon(scrub_artist_names_to_sonic_physics(caption)))
+
+    if explicit_lyrics.strip() and not is_instrumental:
+        lyrics = _wrap_explicit_lyrics(explicit_lyrics, genre_key)
+    elif is_instrumental:
+        lyrics = template["lyrics_instrumental"]
+    else:
+        lyrics = template["lyrics_vocal"]
+
+    learned_avoids = (
+        ", ".join(taste_profile.negative_avoidances[:4])
+        if (taste_profile is not None and taste_profile.negative_avoidances)
+        else ""
+    )
+    negative_prompt = _merge_negative_prompts(genre_key, learned_avoids)
+
+    return SongwriterPlan(
+        producer_caption=caption,
+        lyrics_with_tags=lyrics,
+        is_instrumental=is_instrumental,
+        bpm=resolved_bpm,
+        keyscale=resolved_key,
+        timesignature="4",
+        language="instrumental" if is_instrumental else "en",
+        duration_sec=max(15.0, min(600.0, float(duration_sec))),
+        negative_prompt=negative_prompt,
+        source="deterministic_genre_blueprint",
+    )
+
+
+def plan_song_blueprint(
+    *,
+    creative_prompt: str = "",
+    target_genre: str = "uk_garage",
+    bpm: float | None = None,
+    key_musical: str = "",
+    duration_sec: float = 120.0,
+    explicit_lyrics: str = "",
+    taste_profile: LearnedProducerProfile | None = None,
+    cluster_blueprint: str = "",
+    is_private_unreleased: bool = True,
+    env: Mapping[str, str] | None = None,
+    gemini_client: Any | None = None,
+) -> SongwriterPlan:
+    """Translate a short producer vibe into a model-native `SongwriterPlan`.
+
+    Calls Gemini (`gemini-helium`, fallback `gemini-3.5-flash-lite`) when `GEMINI_API_KEY`
+    is set and `is_private_unreleased=False` (or an explicit `gemini_client` is injected),
+    falling back seamlessly to a studio-crafted deterministic genre blueprint offline.
+    """
+    genre_key = (target_genre or "uk_garage").strip().lower()
+    if genre_key not in GENRE_ANTI_CHEESE_NEGATIVES:
+        genre_key = "uk_garage"
+
+    default_bpm = _GENRE_DEFAULT_BPM.get(genre_key, 132)
+    resolved_bpm = default_bpm
+    if bpm is not None:
+        with contextlib.suppress(TypeError, ValueError):
+            parsed_bpm = round(float(bpm))
+            if 60 <= parsed_bpm <= 200:
+                resolved_bpm = parsed_bpm
+
+    resolved_key = (key_musical or "").strip() or _GENRE_DEFAULT_KEY.get(genre_key, "A minor")
+    resolved_duration = max(15.0, min(600.0, float(duration_sec or 120.0)))
+
+    fallback_plan = _build_deterministic_blueprint(
+        creative_prompt=creative_prompt,
+        genre_key=genre_key,
+        resolved_bpm=resolved_bpm,
+        resolved_key=resolved_key,
+        duration_sec=resolved_duration,
+        explicit_lyrics=explicit_lyrics,
+        taste_profile=taste_profile,
+        cluster_blueprint=cluster_blueprint,
+    )
+
+    source_env = env if env is not None else os.environ
+    api_key = str(source_env.get("GEMINI_API_KEY") or "").strip()
+    can_call_gemini = gemini_client is not None or (not is_private_unreleased and bool(api_key))
+    if not can_call_gemini:
+        return fallback_plan
+
+    client = gemini_client
+    if client is None:
+        try:
+            genai_mod = importlib.import_module("google.genai")
+            client = genai_mod.Client(api_key=api_key)
+        except Exception:
+            return fallback_plan
+
+    scrubbed_vibe = _strip_dsp_jargon(scrub_artist_names_to_sonic_physics(creative_prompt))
+    taste_hints = (
+        ", ".join(taste_profile.positive_traits[:5])
+        if (taste_profile is not None and taste_profile.positive_traits)
+        else ""
+    )
+    want_instrumental = fallback_plan.is_instrumental
+
+    instruction = (
+        "You are a Grammy-level underground UK Garage, Speed Garage, Bassline, and Tech House "
+        "record producer and songwriter writing a structured prompt for ACE-Music V1 Flash and "
+        "Google Lyria 4.\n"
+        "Return ONLY valid JSON with exact keys: producer_caption, lyrics_with_tags, "
+        "is_instrumental, bpm, keyscale, negative_prompt.\n"
+        "STRICT RULES:\n"
+        "1. producer_caption: 200 to 380 characters of vivid, concrete musical description "
+        "(subgenre groove, drum transient feel, bass synthesis like warped FM wobble or dark "
+        "Reese sub, Rhodes/organ chords, vocal timbre/chop delivery, mix warmth). "
+        "NEVER include artist names (translate them into pure sound physics). "
+        "NEVER include DSP spec jargon like LUFS, dBTP, Camelot, Hz cutoffs, or '16-bar preview'.\n"
+        "2. lyrics_with_tags: Use square-bracket section tags with arrangement notes like "
+        "[Intro - ...], [Verse 1 - ...], [Build - ...], [Drop 1 - ...], [Breakdown - ...], "
+        "[Drop 2 - ...], [Outro - ...]. "
+        + (
+            "The user requested an INSTRUMENTAL track: emit ONLY bracketed section tags with "
+            "arrangement notes and ZERO sung lines, and set is_instrumental=true."
+            if want_instrumental
+            else "Write short, catchy, singable club vocal hook lines + (ad-libs) matching "
+            "modern underground UKG/House cadence (no cheesy pop cliches), and set "
+            "is_instrumental=false."
+        )
+        + "\n3. negative_prompt: comma-separated list excluding cheesy 80s brass/sax/disco/funk "
+        "and static/metallic artifacts.\n"
+        f"Target genre: {genre_key.replace('_', ' ')}\n"
+        f"Target BPM: {resolved_bpm}\n"
+        f"Target key: {resolved_key}\n"
+        f"Target duration_sec: {round(resolved_duration)}\n"
+        f"Producer vibe: {scrubbed_vibe or genre_key.replace('_', ' ') + ' club banger'}\n"
+        + (
+            f"Explicit user lyrics to incorporate:\n{explicit_lyrics.strip()}\n"
+            if explicit_lyrics.strip()
+            else ""
+        )
+        + (
+            f"Reference sound traits: {_strip_dsp_jargon(cluster_blueprint)[:220]}\n"
+            if cluster_blueprint.strip()
+            else ""
+        )
+        + (f"Producer taste preferences: {taste_hints}\n" if taste_hints else "")
+    )
+
+    parsed: dict[str, Any] | None = None
+    for model_name in DEFAULT_SONGWRITER_MODELS:
+        try:
+            gen_kwargs: dict[str, Any] = {
+                "model": model_name,
+                "contents": instruction,
+            }
+            try:
+                types_mod = importlib.import_module("google.genai.types")
+                cfg_cls = getattr(types_mod, "GenerateContentConfig", None)
+                if cfg_cls is not None:
+                    gen_kwargs["config"] = cfg_cls(
+                        response_mime_type="application/json",
+                        temperature=0.7,
+                    )
+            except Exception:
+                pass
+
+            resp = client.models.generate_content(**gen_kwargs)
+            resp_text = str(getattr(resp, "text", "") or "")
+            parsed = _extract_json_object(resp_text)
+            if parsed is not None:
+                break
+        except Exception:
+            continue
+
+    if not parsed:
+        return fallback_plan
+
+    raw_caption = str(parsed.get("producer_caption") or "").strip()
+    sanitized_caption = _trim_caption_cleanly(
+        _strip_dsp_jargon(scrub_artist_names_to_sonic_physics(raw_caption))
+    )
+    if len(sanitized_caption) < 40:
+        sanitized_caption = fallback_plan.producer_caption
+
+    parsed_inst = bool(parsed.get("is_instrumental", want_instrumental))
+    if explicit_lyrics.strip() and not want_instrumental:
+        parsed_inst = False
+    elif want_instrumental:
+        parsed_inst = True
+
+    raw_lyrics = str(parsed.get("lyrics_with_tags") or "").strip()
+    if explicit_lyrics.strip() and not parsed_inst:
+        final_lyrics = (
+            raw_lyrics
+            if (
+                "[" in raw_lyrics
+                and explicit_lyrics.strip().splitlines()[0][:18].lower() in raw_lyrics.lower()
+            )
+            else _wrap_explicit_lyrics(explicit_lyrics, genre_key)
+        )
+    elif raw_lyrics and "[" in raw_lyrics:
+        final_lyrics = raw_lyrics
+    else:
+        final_lyrics = fallback_plan.lyrics_with_tags
+
+    out_bpm = resolved_bpm
+    if parsed.get("bpm") is not None:
+        with contextlib.suppress(TypeError, ValueError):
+            cand_bpm = round(float(parsed["bpm"]))
+            if 60 <= cand_bpm <= 200:
+                out_bpm = cand_bpm
+
+    out_key = str(parsed.get("keyscale") or "").strip() or resolved_key
+    # Guard against Camelot code sneaking into keyscale
+    if re.fullmatch(r"\d{1,2}[ABab]", out_key):
+        out_key = resolved_key
+
+    out_negative = _merge_negative_prompts(
+        genre_key,
+        str(parsed.get("negative_prompt") or ""),
+        fallback_plan.negative_prompt,
+    )
+
+    return SongwriterPlan(
+        producer_caption=sanitized_caption,
+        lyrics_with_tags=final_lyrics,
+        is_instrumental=parsed_inst,
+        bpm=out_bpm,
+        keyscale=out_key,
+        timesignature="4",
+        language="instrumental" if parsed_inst else "en",
+        duration_sec=resolved_duration,
+        negative_prompt=out_negative,
+        source="gemini_songwriter",
+    )
