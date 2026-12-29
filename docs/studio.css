@@ -3038,3 +3038,133 @@ dialog.studio-dialog::backdrop {
   color: var(--rose-text);
 }
 
+/* ==========================================================================
+   Autonomous Producer Director & AI Prompt Engineer
+   ========================================================================== */
+.director-strip {
+  margin-bottom: 10px;
+  padding: 12px 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  background: linear-gradient(135deg, rgba(16, 24, 38, 0.88), rgba(13, 18, 28, 0.94));
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.director-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.director-strip-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #e0f2fe;
+  letter-spacing: 0.01em;
+}
+
+.director-controls-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.director-brief-meta {
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--emerald-text);
+  padding: 7px 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--emerald-border);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.director-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-well);
+  cursor: pointer;
+}
+
+.director-switch-row input[type="checkbox"][switch] {
+  accent-color: var(--emerald, #10b981);
+  inline-size: 42px;
+  block-size: 24px;
+  margin: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.director-switch-row input[type="checkbox"][switch]:focus-visible {
+  outline: 3px solid var(--cyan, #38bdf8);
+  outline-offset: 3px;
+}
+
+.director-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.director-artist-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-well);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+.director-artist-chip:hover {
+  border-color: rgba(56, 189, 248, 0.45);
+  color: var(--text);
+}
+
+.director-artist-chip.active {
+  border-color: var(--emerald);
+  background: rgba(16, 185, 129, 0.14);
+  color: #d1fae5;
+}
+
+.director-history-item {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-well);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.director-history-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .director-controls-row {
+    grid-template-columns: 1fr;
+  }
+  .director-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+

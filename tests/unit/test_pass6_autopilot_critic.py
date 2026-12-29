@@ -573,6 +573,7 @@ def test_autopilot_session_workflow_guardrails_secrets_and_env_quoting() -> None
     assert set(triggers["repository_dispatch"]["types"]) == {
         "audio-swarm-autopilot",
         "audio-swarm-taste-feedback",
+        "audio-swarm-director",
     }
     wf_inputs = triggers["workflow_dispatch"]["inputs"]
     assert len(wf_inputs) <= 12

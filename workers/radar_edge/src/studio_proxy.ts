@@ -13,6 +13,7 @@ const ALLOWED_EVENT_TYPES = [
   "new_track_ingest",
   "audio-swarm-autopilot",
   "audio-swarm-taste-feedback",
+  "audio-swarm-director",
 ] as const;
 
 const ALLOWED_REPO_FILE_RE = /^(SUMMARY\.md|BUILD_LOG\.md|docs\/[A-Za-z0-9._-]+\.json)$/;
