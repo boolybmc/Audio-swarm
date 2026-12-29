@@ -199,20 +199,84 @@ class AudioboxAestheticsScores:
 
 @dataclass(frozen=True)
 class CLAP2Metrics:
-    """CLAP2-L (`projects.laion.ai/clap2`) audio-anchor and text-prompt cosine similarity."""
+    """CLAP2-L (`projects.laion.ai/clap2`) anchor, prompt, and TuneJury B1L metrics."""
 
     anchor_sim: float | None
     text_sim: float | None
     model_id: str = CLAP2_MODEL_ID
     source: str = "deterministic_spectral_fallback"
+    tunejury_preference_score: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "anchor_sim": round(self.anchor_sim, 4) if self.anchor_sim is not None else None,
             "text_sim": round(self.text_sim, 4) if self.text_sim is not None else None,
             "model_id": self.model_id,
             "source": self.source,
         }
+        if self.tunejury_preference_score is not None:
+            payload["tunejury_preference_score"] = round(float(self.tunejury_preference_score), 2)
+        return payload
+
+
+TUNEJURY_B1L_FILENAME = "B1L_clap2_large_audio_only.pt"
+
+
+def score_tunejury_clap2_head(
+    audio_embedding: np.ndarray,
+    checkpoint_path: Path,
+    *,
+    torch_module: Any = None,
+) -> float | None:
+    """Run Apache-2.0 TuneJury `B1L_clap2_large_audio_only.pt` MLP on a normalized CLAP2-L vector.
+
+    Matches the exact `CLAP2OnlyHead` state_dict (`net.*` sequential MLP:
+    `D -> 1024 -> 512 -> 256 -> 128 -> 1` with `Linear + BatchNorm1d + ReLU + Dropout(0.5)`)
+    and maps the scalar preference logit onto a calibrated `[0.0, 10.0]` score.
+    """
+    if not checkpoint_path.is_file():
+        return None
+    vec = np.asarray(audio_embedding, dtype=np.float32).reshape(-1)
+    if vec.size == 0:
+        return None
+    norm = float(np.linalg.norm(vec))
+    if norm > 1e-12:
+        vec = vec / norm
+
+    try:
+        torch_mod = torch_module if torch_module is not None else importlib.import_module("torch")
+        nn_mod = torch_mod.nn
+
+        layers: list[Any] = []
+        prev = int(vec.size)
+        for width in (1024, 512, 256, 128):
+            layers.extend(
+                [
+                    nn_mod.Linear(prev, width),
+                    nn_mod.BatchNorm1d(width),
+                    nn_mod.ReLU(),
+                    nn_mod.Dropout(0.5),
+                ]
+            )
+            prev = width
+        layers.append(nn_mod.Linear(prev, 1))
+        net = nn_mod.Sequential(*layers)
+
+        state = torch_mod.load(str(checkpoint_path), map_location="cpu", weights_only=True)
+        if not isinstance(state, Mapping):
+            return None
+        remapped = {(k[4:] if k.startswith("net.") else k): v for k, v in state.items()}
+        net.load_state_dict(remapped, strict=True)
+        net.eval()
+        with torch_mod.no_grad():
+            inp = torch_mod.from_numpy(vec).unsqueeze(0)
+            logit = float(net(inp).reshape(-1)[0].item())
+        if not math.isfinite(logit):
+            return None
+        bounded_logit = max(-20.0, min(20.0, logit))
+        return round(10.0 / (1.0 + math.exp(-bounded_logit)), 2)
+    except Exception:
+        return None
 
 
 def compute_audiobox_aesthetics(
@@ -415,6 +479,7 @@ def _score_clap2_open_clip(
     open_clip_module: Any = None,
     torch_module: Any = None,
     max_segment_sec: float = CLAP2_MAX_SEGMENT_SEC,
+    tunejury_out: dict[str, float | None] | None = None,
 ) -> tuple[float | None, float | None]:
     """Run real `laion/clap2-large-audioxl-s1B` inference via `open_clip_torch>=4.2.1`.
 
@@ -453,6 +518,13 @@ def _score_clap2_open_clip(
             tmp_dir=tmp_dir,
             max_segment_sec=max_segment_sec,
         )
+        if cand_vec is not None and cache_dir is not None and tunejury_out is not None:
+            tj_ckpt = cache_dir / "clap2-l" / TUNEJURY_B1L_FILENAME
+            if tj_ckpt.is_file():
+                tunejury_out["score"] = score_tunejury_clap2_head(
+                    cand_vec, tj_ckpt, torch_module=torch_mod
+                )
+
         anchor_sim: float | None = None
         if cand_vec is not None and anchor_audio_path is not None and anchor_audio_path.is_file():
             anchor_vec = _encode_clap2_audio_embedding(
@@ -507,18 +579,21 @@ def compute_clap2_metrics(
     # Optional real Apache-2.0 `laion/clap2-large-audioxl-s1B` via `open_clip_torch>=4.2.1`
     if cache_dir is not None and (cache_dir / "clap2-l").is_dir():
         try:
+            tj_box: dict[str, float | None] = {}
             a_sim, t_sim = _score_clap2_open_clip(
                 candidate_audio_path,
                 anchor_audio_path=anchor_audio_path,
                 text_prompt=text_prompt,
                 cache_dir=cache_dir,
+                tunejury_out=tj_box,
             )
-            if a_sim is not None or t_sim is not None:
+            if a_sim is not None or t_sim is not None or tj_box.get("score") is not None:
                 return CLAP2Metrics(
                     anchor_sim=a_sim if a_sim is not None else explicit_anchor_sim,
                     text_sim=t_sim,
                     model_id=CLAP2_MODEL_ID,
                     source="clap2_l_open_clip",
+                    tunejury_preference_score=tj_box.get("score"),
                 )
         except Exception:
             pass
@@ -754,6 +829,137 @@ def _analyze_arrangement_and_artifacts(audio_path: Path) -> dict[str, Any]:
     }
 
 
+@dataclass(frozen=True)
+class AITellAuditResult:
+    """Forensic DSP audit measuring AI-tell acoustics and vocal-vs-instrumental rubric mode."""
+
+    hf_shimmer_index: float
+    low_mid_mud_ratio: float
+    transient_punch_score: float
+    stereo_phase_balance: float
+    has_vocals_detected: bool
+    vocal_presence_ratio: float
+    rubric_mode: str
+    human_authenticity_score: float
+    ai_tell_flags: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "hf_shimmer_index": round(self.hf_shimmer_index, 4),
+            "low_mid_mud_ratio": round(self.low_mid_mud_ratio, 4),
+            "transient_punch_score": round(self.transient_punch_score, 2),
+            "stereo_phase_balance": round(self.stereo_phase_balance, 4),
+            "has_vocals_detected": bool(self.has_vocals_detected),
+            "vocal_presence_ratio": round(self.vocal_presence_ratio, 4),
+            "rubric_mode": self.rubric_mode,
+            "human_authenticity_score": round(self.human_authenticity_score, 2),
+            "ai_tell_flags": list(self.ai_tell_flags),
+        }
+
+
+def compute_ai_tell_audit(
+    audio_path: Path,
+    *,
+    dsp_report: DSPAnalysisReport | None = None,
+    vocal_hint: bool | None = None,
+) -> AITellAuditResult:
+    """Compute deterministic AI-tell metrics (6-14 kHz shimmer, mud, transient punch, vocal split).
+
+    Separates `instrumental_club` vs `vocal_club` rubrics (inspired by GroovaScore's
+    disentangled rubric methodology with zero non-commercial weights).
+    """
+    from packages.club_midside_master.club_finisher import measure_hf_shimmer_and_mud
+
+    stereo, sr = load_stereo_audio(audio_path)
+    mono = to_mono(stereo)
+    report = dsp_report if dsp_report is not None else analyze_track(audio_path)
+    shimmer_idx, mud_ratio = measure_hf_shimmer_and_mud(stereo, sr)
+
+    # 1. Transient punch score (0-10) via 10 ms short-time RMS 95th/50th ratio + crest factor
+    frame_len = max(64, round(0.010 * float(max(sr, 1))))
+    n_frames = mono.size // frame_len
+    if n_frames >= 4:
+        framed = mono[: n_frames * frame_len].reshape(n_frames, frame_len)
+        frame_rms = np.sqrt(np.mean(np.square(framed), axis=1)) + 1e-9
+        p95 = float(np.percentile(frame_rms, 95))
+        p50 = float(np.percentile(frame_rms, 50))
+        onset_ratio = p95 / max(p50, 1e-9)
+        transient_punch = clamp_score(
+            3.0
+            + min(4.8, (onset_ratio - 1.0) * 2.4)
+            + min(2.2, max(0.0, report.crest_factor_db - 4.5) * 0.45)
+        )
+    else:
+        transient_punch = clamp_score(5.5)
+
+    # 2. Stereo phase balance (0-1)
+    if stereo.shape[0] >= 64:
+        l_norm = float(np.linalg.norm(stereo[:, 0]))
+        r_norm = float(np.linalg.norm(stereo[:, 1]))
+        if l_norm > 1e-9 and r_norm > 1e-9:
+            corr = float(np.dot(stereo[:, 0], stereo[:, 1]) / (l_norm * r_norm))
+            stereo_balance = round(max(0.0, min(1.0, 0.5 * (corr + 1.0))), 4)
+        else:
+            stereo_balance = 1.0
+    else:
+        stereo_balance = 1.0
+
+    # 3. Vocal presence ratio (center harmonic mid energy in 300-3400 Hz vs full spectrum)
+    max_fft = min(mono.size, int(max(sr, 1)) * 12)
+    if max_fft >= 128:
+        start = max(0, (mono.size - max_fft) // 2)
+        seg_st = stereo[start : start + max_fft]
+        mid = 0.5 * (seg_st[:, 0] + seg_st[:, 1])
+        side = 0.5 * (seg_st[:, 0] - seg_st[:, 1])
+        win = np.hanning(mid.size)
+        mid_psd = np.square(np.abs(np.fft.rfft(mid * win)))
+        side_psd = np.square(np.abs(np.fft.rfft(side * win)))
+        freqs = np.fft.rfftfreq(mid.size, d=1.0 / float(max(sr, 1)))
+        total_e = float(np.sum(mid_psd) + np.sum(side_psd)) + 1e-18
+        v_mask = (freqs >= 300.0) & (freqs <= 3400.0)
+        if np.any(v_mask):
+            v_mid = float(np.sum(mid_psd[v_mask]))
+            v_side = float(np.sum(side_psd[v_mask]))
+            center_focus = v_mid / (v_mid + v_side + 1e-18)
+            v_share = v_mid / total_e
+            # Require both strong 300-3400 Hz share AND center-panned focus
+            vocal_presence_ratio = round(max(0.0, min(1.0, v_share * center_focus)), 4)
+        else:
+            vocal_presence_ratio = 0.0
+    else:
+        vocal_presence_ratio = 0.0
+
+    has_vocals = bool(vocal_hint) if vocal_hint is not None else (vocal_presence_ratio >= 0.42)
+    rubric_mode = "vocal_club" if has_vocals else "instrumental_club"
+
+    ai_flags: list[str] = []
+    if shimmer_idx > 0.30:
+        ai_flags.append("diffusion_hf_shimmer")
+    if mud_ratio > 0.44:
+        ai_flags.append("low_mid_mud")
+    if transient_punch < 4.5:
+        ai_flags.append("smeared_transients")
+
+    authenticity = clamp_score(
+        8.8
+        - max(0.0, shimmer_idx - 0.30) * 6.5
+        - max(0.0, mud_ratio - 0.25) * 4.5
+        - max(0.0, 6.5 - transient_punch) * 0.45
+        + (0.4 if report.sub_mono_correlation_120hz >= 0.90 else -0.6)
+    )
+    return AITellAuditResult(
+        hf_shimmer_index=shimmer_idx,
+        low_mid_mud_ratio=mud_ratio,
+        transient_punch_score=transient_punch,
+        stereo_phase_balance=stereo_balance,
+        has_vocals_detected=has_vocals,
+        vocal_presence_ratio=vocal_presence_ratio,
+        rubric_mode=rubric_mode,
+        human_authenticity_score=authenticity,
+        ai_tell_flags=tuple(ai_flags),
+    )
+
+
 def _collect_deterministic_red_flags(
     *,
     dsp_report: DSPAnalysisReport,
@@ -761,8 +967,11 @@ def _collect_deterministic_red_flags(
     dsp_audit: Mapping[str, Any],
     profile: ProducerTasteProfile,
     existing_flags: list[str] | None = None,
+    rubric_mode: str = "vocal_club",
 ) -> list[str]:
     flags = list(dict.fromkeys(str(f).strip() for f in (existing_flags or []) if str(f).strip()))
+    if rubric_mode == "instrumental_club":
+        flags = [f for f in flags if f != "vocal_bleed"]
     if (
         clap2_anchor_sim is not None
         and clap2_anchor_sim > profile.timid_remix_clap2_threshold
@@ -855,18 +1064,26 @@ def _evaluate_deterministic_offline(
     profile: ProducerTasteProfile,
     pass_threshold: float,
     taste_affinity_score: float | None = None,
+    ai_tell_audit: AITellAuditResult | None = None,
     fallback_note: str | None = None,
 ) -> AdversarialCritique:
     """Deterministic offline DSP + Audiobox + CLAP2-L MuseCritic scorer (zero external calls)."""
     bpm_win = profile.bpm_window_for(target_genre)
     clap2_anchor_sim = clap2_metrics.anchor_sim
+    ai_tell = (
+        ai_tell_audit
+        if ai_tell_audit is not None
+        else compute_ai_tell_audit(candidate_audio_path, dsp_report=dsp_report)
+    )
 
     # MuseCritic reasoning generated BEFORE final axis scoring
     muse_reasoning = {
         "groove_notes": (
             f"Measured {dsp_report.bpm:.1f} BPM (target {bpm_win.min_bpm:.0f}-"
             f"{bpm_win.max_bpm:.0f}), swing {dsp_report.swing_ratio_pct:.1f}%, "
-            f"crest {dsp_report.crest_factor_db:.1f} dB, Audiobox PC={audiobox.pc:.1f}."
+            f"crest {dsp_report.crest_factor_db:.1f} dB, "
+            f"punch {ai_tell.transient_punch_score:.1f}, "
+            f"Audiobox PC={audiobox.pc:.1f}."
         ),
         "originality_notes": (
             f"CLAP2-L anchor_sim={clap2_anchor_sim} (timid limit "
@@ -874,9 +1091,11 @@ def _evaluate_deterministic_offline(
             f"Audiobox CE={audiobox.ce:.1f}."
         ),
         "artifact_notes": (
-            f"Sub mono corr={dsp_report.sub_mono_correlation_120hz:.3f}, "
+            f"Rubric={ai_tell.rubric_mode}, "
+            f"sub mono corr={dsp_report.sub_mono_correlation_120hz:.3f}, "
             f"true peak={dsp_report.true_peak_dbtp:.2f} dBTP, "
-            f"HF metallic ratio={float(dsp_audit.get('metallic_harshness_ratio', 0.0)):.3f}, "
+            f"6-14kHz shimmer={ai_tell.hf_shimmer_index:.3f}, "
+            f"low-mid mud={ai_tell.low_mid_mud_ratio:.3f}, "
             f"Audiobox PQ={audiobox.pq:.1f}."
         ),
         "arrangement_notes": (
@@ -885,6 +1104,7 @@ def _evaluate_deterministic_offline(
         ),
         "dj_playability_notes": (
             f"Integrated loudness={dsp_report.integrated_lufs:.1f} LUFS, "
+            f"human authenticity={ai_tell.human_authenticity_score:.1f}/10, "
             f"Audiobox CU={audiobox.cu:.1f}."
         ),
     }
@@ -950,7 +1170,19 @@ def _evaluate_deterministic_offline(
         clap2_anchor_sim=clap2_anchor_sim,
         dsp_audit=dsp_audit,
         profile=profile,
+        rubric_mode=ai_tell.rubric_mode,
     )
+
+    # Disentangle vocal vs instrumental rubric weights (instrumentals weight groove & clean mix)
+    effective_weights = dict(profile.axis_weights)
+    if ai_tell.rubric_mode == "instrumental_club":
+        effective_weights = {
+            "groove_pocket": 0.28,
+            "transformation_originality": 0.22,
+            "mix_artifact_audit": 0.22,
+            "arrangement_energy_arc": 0.13,
+            "dj_playability": 0.15,
+        }
 
     raw_overall = compute_weighted_overall_score(
         groove_pocket=groove_pocket,
@@ -958,7 +1190,7 @@ def _evaluate_deterministic_offline(
         mix_artifact_audit=mix_artifact_audit,
         arrangement_energy_arc=arrangement_energy_arc,
         dj_playability=dj_playability,
-        weights=profile.axis_weights,
+        weights=effective_weights,
     )
     overall, affinity_nudge = _apply_taste_affinity_calibration(raw_overall, taste_affinity_score)
     passed = overall >= pass_threshold and len(hard_red_flags) == 0
@@ -994,8 +1226,11 @@ def _evaluate_deterministic_offline(
 
     diagnostics: dict[str, Any] = {
         **dsp_audit,
+        "rubric_mode": ai_tell.rubric_mode,
+        "ai_tell_audit": ai_tell.to_dict(),
         "clap2_anchor_sim": clap2_anchor_sim,
         "clap2_text_sim": clap2_metrics.text_sim,
+        "tunejury_preference_score": clap2_metrics.tunejury_preference_score,
         "audiobox_mean": audiobox.mean_score,
         "dsp_bpm": dsp_report.bpm,
         "dsp_lufs": dsp_report.integrated_lufs,
@@ -1216,6 +1451,7 @@ def evaluate_adversarial_critic(
     clap2_cache_dir: Path | None = None,
     clap2_scorer: Callable[[Path, Path | None, str], tuple[float | None, float | None]]
     | None = None,
+    vocal_hint: bool | None = None,
 ) -> AdversarialCritique:
     """Evaluate candidate audio across 5 harsh A&R axes with MuseCritic + Audiobox + CLAP2-L.
 
@@ -1232,6 +1468,9 @@ def evaluate_adversarial_critic(
     )
     resolved_dsp = dsp_report if dsp_report is not None else analyze_track(candidate_audio_path)
     dsp_audit = _analyze_arrangement_and_artifacts(candidate_audio_path)
+    ai_tell = compute_ai_tell_audit(
+        candidate_audio_path, dsp_report=resolved_dsp, vocal_hint=vocal_hint
+    )
     audiobox = compute_audiobox_aesthetics(
         candidate_audio_path,
         dsp_report=resolved_dsp,
@@ -1262,6 +1501,7 @@ def evaluate_adversarial_critic(
             profile=resolved_profile,
             pass_threshold=threshold,
             taste_affinity_score=taste_affinity_score,
+            ai_tell_audit=ai_tell,
             fallback_note="private_unreleased_local_only",
         )
 
@@ -1282,6 +1522,7 @@ def evaluate_adversarial_critic(
                 profile=resolved_profile,
                 pass_threshold=threshold,
                 taste_affinity_score=taste_affinity_score,
+                ai_tell_audit=ai_tell,
                 fallback_note="gemini_api_key_missing",
             )
         try:
@@ -1300,6 +1541,7 @@ def evaluate_adversarial_critic(
                 profile=resolved_profile,
                 pass_threshold=threshold,
                 taste_affinity_score=taste_affinity_score,
+                ai_tell_audit=ai_tell,
                 fallback_note=f"gemini_client_init_error:{type(exc).__name__}",
             )
 
@@ -1309,23 +1551,37 @@ def evaluate_adversarial_critic(
         if taste_affinity_score is not None
         else ""
     )
+    rubric_note = (
+        "Rubric Mode: instrumental_club (pure club instrumental — DO NOT penalize for missing "
+        "vocals and DO NOT emit vocal_bleed; focus ruthlessly on drum transient snap, 6-14 kHz "
+        "AI shimmer cleanliness, kick-bass sidechain pocket, and DJ mixability).\n"
+        if ai_tell.rubric_mode == "instrumental_club"
+        else "Rubric Mode: vocal_club (audit vocal clarity, de-reverb cleanliness, and sibilance "
+        "alongside 6-14 kHz AI shimmer, kick-bass pocket, and DJ mixability).\n"
+    )
     prompt = (
         f"You are a ruthless London club A&R and mastering engineer auditing a "
         f"'{target_genre.replace('_', ' ')}' remix (target BPM {bpm_win.min_bpm:.0f}-"
         f"{bpm_win.max_bpm:.0f}, sweet spot {bpm_win.sweet_spot_bpm:.0f}). "
         f"Pass threshold is {threshold:.1f}/10.0 AND zero hard_red_flags.\n"
-        "MUSECRITIC PROTOCOL: Populate `muse_critique_reasoning` FIRST (diagnosing groove, "
-        "originality, mix artifacts, arrangement arc, and DJ playability qualitatively) BEFORE "
-        "assigning the five numeric scores.\n"
+        + rubric_note
+        + "MUSECRITIC PROTOCOL: Populate `muse_critique_reasoning` FIRST (diagnosing groove, "
+        "originality, mix artifacts including 6-14 kHz AI shimmer & low-mid mud, arrangement arc, "
+        "and DJ playability qualitatively) BEFORE assigning the five numeric scores.\n"
         f"DSP Telemetry: bpm={resolved_dsp.bpm:.2f}, key={resolved_dsp.key_camelot}, "
         f"swing={resolved_dsp.swing_ratio_pct:.1f}%, lufs={resolved_dsp.integrated_lufs:.2f}, "
         f"true_peak={resolved_dsp.true_peak_dbtp:.2f} dBTP, "
         f"crest={resolved_dsp.crest_factor_db:.2f} dB, "
         f"sub_mono_120hz={resolved_dsp.sub_mono_correlation_120hz:.4f}.\n"
+        f"AI-Tell Audit: hf_shimmer_6_14khz={ai_tell.hf_shimmer_index:.3f}, "
+        f"low_mid_mud={ai_tell.low_mid_mud_ratio:.3f}, "
+        f"transient_punch={ai_tell.transient_punch_score:.1f}/10, "
+        f"human_authenticity={ai_tell.human_authenticity_score:.1f}/10.\n"
         f"Audiobox Aesthetics (CC-BY 4.0): CE={audiobox.ce:.2f}, CU={audiobox.cu:.2f}, "
         f"PC={audiobox.pc:.2f}, PQ={audiobox.pq:.2f}.\n"
         f"CLAP2-L ({clap2.model_id}): anchor_sim={effective_anchor_sim}, "
-        f"text_sim={clap2.text_sim}, current_remix_strength={current_remix_strength:g}.\n"
+        f"text_sim={clap2.text_sim}, tunejury_b1l={clap2.tunejury_preference_score}, "
+        f"current_remix_strength={current_remix_strength:g}.\n"
         f"Hard red flags to check strictly: {', '.join(resolved_profile.hard_red_flags)}. "
         f"Flag 'timid_remix' if clap2_anchor_sim > "
         f"{resolved_profile.timid_remix_clap2_threshold:.2f} "
@@ -1368,6 +1624,7 @@ def evaluate_adversarial_critic(
             dsp_audit=dsp_audit,
             profile=resolved_profile,
             existing_flags=llm_flags,
+            rubric_mode=ai_tell.rubric_mode,
         )
 
         raw_overall = compute_weighted_overall_score(
@@ -1401,8 +1658,11 @@ def evaluate_adversarial_critic(
 
         diag: dict[str, Any] = {
             **dsp_audit,
+            "rubric_mode": ai_tell.rubric_mode,
+            "ai_tell_audit": ai_tell.to_dict(),
             "clap2_anchor_sim": effective_anchor_sim,
             "clap2_text_sim": clap2.text_sim,
+            "tunejury_preference_score": clap2.tunejury_preference_score,
             "audiobox_mean": audiobox.mean_score,
             "dsp_bpm": resolved_dsp.bpm,
             "dsp_lufs": resolved_dsp.integrated_lufs,
@@ -1447,5 +1707,6 @@ def evaluate_adversarial_critic(
             profile=resolved_profile,
             pass_threshold=threshold,
             taste_affinity_score=taste_affinity_score,
+            ai_tell_audit=ai_tell,
             fallback_note=f"gemini_critic_fallback:{type(exc).__name__}",
         )

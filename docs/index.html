@@ -489,7 +489,7 @@
             </summary>
             <div class="rack-drawer-body">
               <div class="field-label" style="margin-top:0;">
-                <span>Choose AI Engine (8 Models · Plain-English Guide)</span>
+                <span>Choose AI Engine (9 Models · Plain-English Guide)</span>
                 <span class="micro-badge">Modal L4 / CPU</span>
               </div>
               <div class="engine-grid" id="engineCards">
@@ -499,6 +499,14 @@
                     <span class="engine-tag">Best Overall</span>
                   </div>
                   <div class="engine-best"><strong>Best for:</strong> Full original club tracks, reliable remixes, custom LoRAs &amp; SCAPs structure. Fast &amp; cached on L4.</div>
+                </button>
+
+                <button type="button" class="engine-card" data-engine="ace_step_15_xl_sft">
+                  <div class="engine-name">
+                    <span>ACE-Step 1.5 XL-SFT</span>
+                    <span class="engine-tag">Studio Fidelity · Least AI Shimmer</span>
+                  </div>
+                  <div class="engine-best"><strong>Best for:</strong> Release-ready detail &amp; cleaner hi-hats (40-step CFG). Eliminates 8-step turbo fizz — slower (~45s extra on L4) but sounds most like a real studio render.</div>
                 </button>
 
                 <button type="button" class="engine-card" data-engine="humaneness_jukebox_12">
@@ -519,10 +527,10 @@
 
                 <button type="button" class="engine-card" data-engine="stem_lab_roformer">
                   <div class="engine-name">
-                    <span>Stem Lab (SubRoformer 48k)</span>
+                    <span>Stem Lab (Meta Stem Fission · SubRoformer 48k)</span>
                     <span class="engine-tag">Split Stems</span>
                   </div>
-                  <div class="engine-best"><strong>Best for:</strong> Pulling clean vocals, drums, bass &amp; other stems, or stripping reverb for DJ acapellas &amp; instrumentals.</div>
+                  <div class="engine-best"><strong>Best for:</strong> Pulling studio-grade vocals, drums, bass &amp; other stems (MIT Meta Stem Fission 14.97 dB SDR), or stripping reverb for DJ acapellas &amp; instrumentals.</div>
                 </button>
 
                 <button type="button" class="engine-card" data-engine="stable_audio_3_inpaint">
@@ -586,13 +594,16 @@
                 />
               </div>
 
-              <!-- Stem Lab (BS-RoFormer / SubRoformer 48k) Controls -->
+              <!-- Stem Lab (Meta Stem Fission / BS-RoFormer / SubRoformer 48k) Controls -->
               <div id="stemLabControls" class="sub-box hidden">
                 <div class="sub-box-title">
                   <span>Stem Split Mode</span>
                   <span class="micro-badge cyan">Modal L4</span>
                 </div>
                 <div class="chip-row" id="separationModeChips">
+                  <button type="button" class="chip" data-sep-mode="stem_fission_large">Meta Stem Fission v1-Large (Best Quality · MIT)</button>
+                  <button type="button" class="chip" data-sep-mode="stem_fission_fast">Meta Stem Fission v1-Small (40x Fast · MIT)</button>
+                  <button type="button" class="chip" data-sep-mode="stem_fission_dereverb">Stem Fission + Vocal De-Reverb (MIT)</button>
                   <button type="button" class="chip active" data-sep-mode="four_stem">4-Stem Split (Vocals/Drums/Bass/Other)</button>
                   <button type="button" class="chip" data-sep-mode="subroformer_4stem_48k">SubRoformer 48k (Single-Pass 48 kHz)</button>
                   <button type="button" class="chip" data-sep-mode="vocals_inst">Vocals + Instrumental</button>
@@ -669,7 +680,7 @@
             <summary>
               <span class="rack-summary-left">
                 <span class="rack-chevron" aria-hidden="true">▸</span>
-                <span>Reference Tracks &amp; Mix Polish (Matchering · StemFX · Restore)</span>
+                <span>Reference Tracks &amp; Mix Polish (Matchering · StemFX · De-AI Finish)</span>
               </span>
               <span id="clusterDrawerCount" class="micro-badge ok">0 refs</span>
             </summary>
@@ -750,6 +761,33 @@
                     <span class="toggle-hint">Extracts commercial-safe 4-track MIDI with swing preserved so you can edit notes in Ableton or Logic.</span>
                   </span>
                 </label>
+                <div class="sub-box emerald" id="djReadyFinishingBox" style="margin-top:10px;">
+                  <div class="sub-box-title">
+                    <span>DJ-Set Ready Finishing (De-AI Polish &amp; Extended Mix)</span>
+                    <span class="micro-badge ok">Club Booth Ready</span>
+                  </div>
+                  <label class="toggle-item" style="margin:0;">
+                    <input id="clubHumanizerCheck" type="checkbox" checked />
+                    <span>
+                      <strong>Club Humanizer &amp; De-AI Mix Finish ($0 CPU)</strong>
+                      <span class="toggle-hint">Removes 6–14 kHz AI fizz, clears 210–420 Hz low-mid mud, tightens drum transients &amp; adds warm analog console glue before mastering.</span>
+                    </span>
+                  </label>
+                  <label class="toggle-item" style="margin:8px 0 0;">
+                    <input id="clubHumanizeStemsCheck" type="checkbox" />
+                    <span>
+                      <strong>4-Stem Hybrid Mixdown (Stem Fission + Kick Sidechain)</strong>
+                      <span class="toggle-hint">Splits your AI track with Meta Stem Fission, adds real kick-triggered bass &amp; synth sidechain pump plus vocal de-essing, then re-sums like a real club mixdown.</span>
+                    </span>
+                  </label>
+                  <label class="toggle-item" style="margin:8px 0 0;">
+                    <input id="djExtendedMixCheck" type="checkbox" />
+                    <span>
+                      <strong>DJ Extended Club Mix (16-Bar Beat-Locked Intro &amp; Outro)</strong>
+                      <span class="toggle-hint">Builds a seamless 16-bar beat-mixable intro &amp; outro with exact Serato hotcues so you can drop straight into CDJs or Serato.</span>
+                    </span>
+                  </label>
+                </div>
                 <div class="nc-warn-box">
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
                     <span class="nc-badge">PRIVATE DJ PREP ONLY · CC-BY-NC 4.0 QUARANTINE</span>
@@ -1464,9 +1502,11 @@
               <span id="cacheTotalGbBadge" class="micro-badge">0.0 GB</span>
             </div>
             <div id="modelCachePills" class="cache-pill-grid">
+              <span class="cache-pill uncached" data-cache-key="stem_fission">Meta Stem Fission</span>
               <span class="cache-pill uncached" data-cache-key="roformer">BS-RoFormer</span>
               <span class="cache-pill uncached" data-cache-key="subroformer">SubRoformer 48k</span>
               <span class="cache-pill uncached" data-cache-key="ace_step_xl_turbo">ACE-Step XL Turbo</span>
+              <span class="cache-pill uncached" data-cache-key="ace_step_xl_sft">ACE-Step XL-SFT</span>
               <span class="cache-pill uncached" data-cache-key="ace_music_v1_flash">ACE Flash</span>
               <span class="cache-pill uncached" data-cache-key="mrt3">MRT3</span>
               <span class="cache-pill uncached" data-cache-key="sheetsage2">SheetSage2</span>
@@ -1845,6 +1885,11 @@
           short: "Best Overall",
           bestFor: "Full original club tracks, reliable remixes, custom LoRAs & SCAPs structure"
         },
+        ace_step_15_xl_sft: {
+          name: "ACE-Step 1.5 XL-SFT",
+          short: "Studio Fidelity · Least AI Shimmer",
+          bestFor: "Release-ready detail, cleaner hi-hats & zero 8-step turbo fizz (40-step CFG)"
+        },
         humaneness_jukebox_12: {
           name: "LAION Jukebox 1.2",
           short: "Richest Groove",
@@ -1856,9 +1901,9 @@
           bestFor: "Quick remix drafts, ABC melody recomposition & intro-preserving retakes"
         },
         stem_lab_roformer: {
-          name: "Stem Lab (SubRoformer 48k)",
+          name: "Stem Lab (Meta Stem Fission · SubRoformer 48k)",
           short: "Split Stems",
-          bestFor: "Clean vocals, drums, bass, other stems & de-reverbed instrumentals"
+          bestFor: "Studio-grade vocals, drums, bass, other stems (MIT Meta Stem Fission) & vocal de-reverb"
         },
         stable_audio_3_inpaint: {
           name: "Section Repaint",
@@ -1889,6 +1934,7 @@
           defaultEngine: "ace_step_15_xl",
           preferredEngines: [
             "ace_step_15_xl",
+            "ace_step_15_xl_sft",
             "humaneness_jukebox_12",
             "ace_music_v1_flash",
             "stem_lab_roformer",
@@ -1906,6 +1952,7 @@
           defaultEngine: "ace_step_15_xl",
           preferredEngines: [
             "ace_step_15_xl",
+            "ace_step_15_xl_sft",
             "humaneness_jukebox_12",
             "ace_music_v1_flash",
             "symbolic_music_skill"
@@ -1922,6 +1969,7 @@
           preferredEngines: [
             "dsp_master_only",
             "ace_step_15_xl",
+            "ace_step_15_xl_sft",
             "stem_lab_roformer",
             "stable_audio_3_inpaint",
             "ace_music_v1_flash",
@@ -1948,6 +1996,7 @@
           defaultEngine: "ace_step_15_xl",
           preferredEngines: [
             "ace_step_15_xl",
+            "ace_step_15_xl_sft",
             "humaneness_jukebox_12",
             "ace_music_v1_flash",
             "symbolic_music_skill",
@@ -1962,17 +2011,24 @@
       };
 
       const RADAR_BASELINE_PREVIEW = [
-        { entity_id: "hf:ACE-Music/acestep-v15-xl-turbo", category: "Full-Song Gen", rank_current: 1, rank_delta: 0, model_name: "ACE-Step 1.5 XL Turbo", org_or_author: "ACE-Music", source_url: "https://huggingface.co/ACE-Music/acestep-v15-xl-turbo", license: "MIT", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "INCUMBENT", composite_score: 93.7, l4_fit_score: 94, vram_gb: 11.5, sample_rate_hz: 48000 },
-        { entity_id: "hf:laion/Humaneness-Jukebox-1.2", category: "Full-Song Gen", rank_current: 2, rank_delta: 3, model_name: "LAION Humaneness Jukebox 1.2", org_or_author: "LAION", source_url: "https://huggingface.co/laion/Humaneness-Jukebox-1.2", license: "MITNC-1.1", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 91.25, l4_fit_score: 93, vram_gb: 11.5, sample_rate_hz: 48000 },
-        { entity_id: "hf:m-a-p/YuE2", category: "Full-Song Gen", rank_current: 3, rank_delta: 0, model_name: "YuE2", org_or_author: "M-A-P", source_url: "https://huggingface.co/m-a-p/YuE2", license: "CC-BY-NC-4.0", is_noncommercial: 1, commercial_allowed: 0, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "PRIVATE_DJ_PREP_ONLY", composite_score: 74.55, l4_fit_score: 74, vram_gb: 22.0, sample_rate_hz: 44100 },
-        { entity_id: "hf:archimickey/SubRoformer", category: "Stem Sep", rank_current: 1, rank_delta: 3, model_name: "SubRoformer 48k", org_or_author: "archimickey", source_url: "https://huggingface.co/archimickey/SubRoformer", license: "MIT", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 91.65, l4_fit_score: 93, vram_gb: 7.5, sample_rate_hz: 48000 },
-        { entity_id: "hf:facebook/DeFormer-M", category: "Stem Sep", rank_current: 3, rank_delta: 0, model_name: "Meta DeFormer-M", org_or_author: "Meta FAIR", source_url: "https://huggingface.co/facebook/DeFormer", license: "CC-BY-NC-4.0", is_noncommercial: 1, commercial_allowed: 0, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "PRIVATE_DJ_PREP_ONLY", composite_score: 77.1, l4_fit_score: 84, vram_gb: 14.0, sample_rate_hz: 48000 },
+        { entity_id: "hf:ACE-Music/acestep-v15-xl-sft", category: "Full-Song Gen", rank_current: 1, rank_delta: 2, model_name: "ACE-Step 1.5 XL-SFT (50-Step CFG)", org_or_author: "ACE-Music", source_url: "https://huggingface.co/ACE-Music/acestep-v15-xl-sft", license: "MIT", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "TRACKED", composite_score: 95.0, l4_fit_score: 93, vram_gb: 12.0, sample_rate_hz: 48000 },
+        { entity_id: "hf:ACE-Music/acestep-v15-xl-turbo", category: "Full-Song Gen", rank_current: 2, rank_delta: 0, model_name: "ACE-Step 1.5 XL Turbo", org_or_author: "ACE-Music", source_url: "https://huggingface.co/ACE-Music/acestep-v15-xl-turbo", license: "MIT", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "INCUMBENT", composite_score: 93.7, l4_fit_score: 94, vram_gb: 11.5, sample_rate_hz: 48000 },
+        { entity_id: "hf:laion/Humaneness-Jukebox-1.2", category: "Full-Song Gen", rank_current: 3, rank_delta: 3, model_name: "LAION Humaneness Jukebox 1.2", org_or_author: "LAION", source_url: "https://huggingface.co/laion/Humaneness-Jukebox-1.2", license: "MITNC-1.1", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 91.25, l4_fit_score: 93, vram_gb: 11.5, sample_rate_hz: 48000 },
+        { entity_id: "hf:m-a-p/YuE2", category: "Full-Song Gen", rank_current: 4, rank_delta: 0, model_name: "YuE2", org_or_author: "M-A-P", source_url: "https://huggingface.co/m-a-p/YuE2", license: "CC-BY-NC-4.0", is_noncommercial: 1, commercial_allowed: 0, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "PRIVATE_DJ_PREP_ONLY", composite_score: 74.55, l4_fit_score: 74, vram_gb: 22.0, sample_rate_hz: 44100 },
+        { entity_id: "hf:facebook/stem-fission", category: "Stem Sep", rank_current: 1, rank_delta: 4, model_name: "Meta Stem Fission (v1-Large/Small/DeReverb)", org_or_author: "Meta FAIR", source_url: "https://huggingface.co/facebook/stem-fission", license: "MIT", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 97.3, l4_fit_score: 96, vram_gb: 7.0, sample_rate_hz: 48000 },
+        { entity_id: "hf:archimickey/SubRoformer", category: "Stem Sep", rank_current: 2, rank_delta: 3, model_name: "SubRoformer 48k", org_or_author: "archimickey", source_url: "https://huggingface.co/archimickey/SubRoformer", license: "MIT", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 91.65, l4_fit_score: 93, vram_gb: 7.5, sample_rate_hz: 48000 },
+        { entity_id: "hf:facebook/DeFormer-M", category: "Stem Sep", rank_current: 4, rank_delta: 0, model_name: "Meta DeFormer-M", org_or_author: "Meta FAIR", source_url: "https://huggingface.co/facebook/DeFormer", license: "CC-BY-NC-4.0", is_noncommercial: 1, commercial_allowed: 0, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "PRIVATE_DJ_PREP_ONLY", composite_score: 77.1, l4_fit_score: 84, vram_gb: 14.0, sample_rate_hz: 48000 },
         { entity_id: "hf:google/magenta-realtime-3", category: "Live / Layer", rank_current: 1, rank_delta: 0, model_name: "Magenta RT3", org_or_author: "Google DeepMind", source_url: "https://huggingface.co/google/magenta-realtime", license: "Apache-2.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "INCUMBENT", composite_score: 92.05, l4_fit_score: 91, vram_gb: 12.0, sample_rate_hz: 48000 },
         { entity_id: "hf:woongzip1/universr-audio", category: "Inpaint / Edit", rank_current: 1, rank_delta: 3, model_name: "UniverSR 48k (Full-Mix Restore)", org_or_author: "woongzip1", source_url: "https://huggingface.co/woongzip1/universr-audio", license: "CC-BY-4.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 93.65, l4_fit_score: 96, vram_gb: 1.8, sample_rate_hz: 48000 },
         { entity_id: "hf:ysharma3501/LavaSR", category: "Inpaint / Edit", rank_current: 2, rank_delta: 2, model_name: "LavaSR v2 (Vocal Restore)", org_or_author: "ysharma3501", source_url: "https://huggingface.co/ysharma3501/LavaSR", license: "Apache-2.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 93.7, l4_fit_score: 99, vram_gb: 0.45, sample_rate_hz: 48000 },
+        { entity_id: "arxiv:2612.35949", category: "Inpaint / Edit", rank_current: 4, rank_delta: 0, model_name: "MusicMorpher (Style-Token Watchlist)", org_or_author: "Adobe Research / UIUC", source_url: "https://arxiv.org/abs/2612.35949", license: "Research-Paper-Weights-Pending", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "TRACKED", composite_score: 82.25, l4_fit_score: 65, vram_gb: 10.0, sample_rate_hz: 48000 },
         { entity_id: "hf:barry-mir/stemfx", category: "Mix / Master", rank_current: 1, rank_delta: 3, model_name: "StemFX + MultiAFx", org_or_author: "barry-mir", source_url: "https://huggingface.co/barry-mir/stemfx", license: "Apache-2.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 93.85, l4_fit_score: 95, vram_gb: 3.2, sample_rate_hz: 48000 },
+        { entity_id: "arxiv:2612.37037", category: "Mix / Master", rank_current: 2, rank_delta: 0, model_name: "Prism (DPO Mastering Watchlist)", org_or_author: "Prism Authors", source_url: "https://arxiv.org/abs/2612.37037", license: "CC-BY-4.0-Paper-Weights-Pending", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "TRACKED", composite_score: 86.6, l4_fit_score: 70, vram_gb: 12.0, sample_rate_hz: 48000 },
         { entity_id: "hf:laion/clap2m-497-subgenre-aesthetics", category: "MIR / Critic", rank_current: 1, rank_delta: 3, model_name: "LAION 497-Subgenre Aesthetics", org_or_author: "LAION", source_url: "https://huggingface.co/laion/clap2m-497-subgenre-aesthetics", license: "CC-BY-4.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 94.85, l4_fit_score: 96, vram_gb: 2.2, sample_rate_hz: 48000 },
         { entity_id: "hf:laion/CLAP2-L", category: "MIR / Critic", rank_current: 2, rank_delta: 3, model_name: "CLAP2-L", org_or_author: "LAION", source_url: "https://projects.laion.ai/clap2", license: "Apache-2.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 94.9, l4_fit_score: 95, vram_gb: 2.8, sample_rate_hz: 48000 },
+        { entity_id: "hf:TuneJury/tunejury-clap2-b1l", category: "MIR / Critic", rank_current: 3, rank_delta: 3, model_name: "TuneJury CLAP2-L Head (B1L)", org_or_author: "TuneJury / CMU", source_url: "https://huggingface.co/TuneJury/tunejury", license: "Apache-2.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 94.65, l4_fit_score: 99, vram_gb: 0.05, sample_rate_hz: 48000 },
+        { entity_id: "hf:inclusionAI/GroovaScore", category: "MIR / Critic", rank_current: 6, rank_delta: 0, model_name: "GroovaScore (Academic-Only Blocked)", org_or_author: "Ant Group / inclusionAI", source_url: "https://arxiv.org/abs/2612.11348", license: "Academic-Research-Only / CC-BY-NC", is_noncommercial: 1, commercial_allowed: 0, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "PRIVATE_DJ_PREP_ONLY", composite_score: 75.9, l4_fit_score: 86, vram_gb: 8.0, sample_rate_hz: 48000 },
+        { entity_id: "hf:zhudi2825/MuQ-Eval-A1", category: "MIR / Critic", rank_current: 7, rank_delta: 0, model_name: "MuQ-Eval (CC-BY-NC Encoder Blocked)", org_or_author: "dgtql / MuQ-Eval", source_url: "https://huggingface.co/zhudi2825/MuQ-Eval-A1", license: "MIT-Head / CC-BY-NC-4.0-Encoder", is_noncommercial: 1, commercial_allowed: 0, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "PRIVATE_DJ_PREP_ONLY", composite_score: 76.7, l4_fit_score: 90, vram_gb: 2.5, sample_rate_hz: 24000 },
         { entity_id: "hf:kobimusic/dettato", category: "Symbolic / MIDI", rank_current: 1, rank_delta: 4, model_name: "Dettato (Multi-Track Audio-to-MIDI)", org_or_author: "Kobi Music", source_url: "https://huggingface.co/kobimusic/dettato", license: "Apache-2.0", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 1, is_silent_weight: 1, status_badge: "UPGRADE_TRIGGER", composite_score: 96.9, l4_fit_score: 100, vram_gb: 0, sample_rate_hz: 48000 },
         { entity_id: "gh:boolybmc/music-skill-cpu", category: "Symbolic / MIDI", rank_current: 2, rank_delta: 0, model_name: "Symbolic Music Skill (CPU)", org_or_author: "Audio-swarm", source_url: "https://github.com/boolybmc/Audio-swarm", license: "MIT", is_noncommercial: 0, commercial_allowed: 1, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "INCUMBENT", composite_score: 90.2, l4_fit_score: 100, vram_gb: 0, sample_rate_hz: 48000 },
         { entity_id: "hf:muscriptor/MuScriptor", category: "Symbolic / MIDI", rank_current: 3, rank_delta: 0, model_name: "MuScriptor", org_or_author: "MuScriptor Team", source_url: "https://huggingface.co/muscriptor/MuScriptor", license: "CC-BY-NC-4.0", is_noncommercial: 1, commercial_allowed: 0, upgrade_triggered: 0, is_silent_weight: 0, status_badge: "PRIVATE_DJ_PREP_ONLY", composite_score: 76.15, l4_fit_score: 86, vram_gb: 6.0, sample_rate_hz: 48000 }
@@ -3171,16 +3227,33 @@
         const showPreClean =
           state.mode === "remix" ||
           state.mode === "autopilot" ||
-          ["ace_music_v1_flash", "magenta_rt3_layer", "ace_step_15_xl", "humaneness_jukebox_12"].includes(engine);
+          [
+            "ace_music_v1_flash",
+            "magenta_rt3_layer",
+            "ace_step_15_xl",
+            "ace_step_15_xl_sft",
+            "humaneness_jukebox_12"
+          ].includes(engine);
         $("preCleanWrap").classList.toggle(
           "hidden",
           !showPreClean || engine === "stem_lab_roformer" || engine === "dsp_master_only"
         );
         const showRemixStrength =
           ["remix", "flow", "autopilot"].includes(state.mode) &&
-          ["ace_music_v1_flash", "ace_step_15_xl", "humaneness_jukebox_12", "magenta_rt3_layer"].includes(engine);
+          [
+            "ace_music_v1_flash",
+            "ace_step_15_xl",
+            "ace_step_15_xl_sft",
+            "humaneness_jukebox_12",
+            "magenta_rt3_layer"
+          ].includes(engine);
         $("remixStrengthWrap").classList.toggle("hidden", !showRemixStrength);
-        const showLora = ["ace_music_v1_flash", "ace_step_15_xl", "humaneness_jukebox_12"].includes(engine);
+        const showLora = [
+          "ace_music_v1_flash",
+          "ace_step_15_xl",
+          "ace_step_15_xl_sft",
+          "humaneness_jukebox_12"
+        ].includes(engine);
         $("customLoraWrap").classList.toggle("hidden", !showLora);
         updateRetakeVisibility();
         updateAutopilotSummary();
@@ -3845,9 +3918,11 @@
         state.modelCacheStatus = doc;
         const models = doc.models || {};
         const pillsConfig = [
+          { key: "stem_fission", label: "Meta Stem Fission" },
           { key: "roformer", label: "BS-RoFormer" },
           { key: "subroformer", label: "SubRoformer 48k" },
           { key: "ace_step_xl_turbo", label: "ACE-Step XL Turbo" },
+          { key: "ace_step_xl_sft", label: "ACE-Step XL-SFT" },
           { key: "humaneness_jukebox_12", label: "LAION Jukebox 1.2" },
           { key: "ace_music_v1_flash", label: "ACE Flash" },
           { key: "mrt3", label: "MRT3" },
@@ -4056,6 +4131,9 @@
           lavasr_vocal_restore: Boolean($("lavasrVocalCheck").checked),
           universr_pre_restore: Boolean($("universrRestoreCheck") && $("universrRestoreCheck").checked),
           export_dettato_midi: Boolean($("dettatoMidiCheck") && $("dettatoMidiCheck").checked),
+          club_humanizer: Boolean($("clubHumanizerCheck") ? $("clubHumanizerCheck").checked : true),
+          club_humanize_stems: Boolean($("clubHumanizeStemsCheck") && $("clubHumanizeStemsCheck").checked),
+          dj_extended_mix: Boolean($("djExtendedMixCheck") && $("djExtendedMixCheck").checked),
           allow_noncommercial_private_prep: Boolean($("noncommercialPrepCheck").checked),
           retake_at_sec: state.engine === "ace_music_v1_flash" ? retakeVal : "",
           pre_clean_vocals: Boolean($("preCleanVocalsCheck").checked),
@@ -4612,6 +4690,9 @@
             lavasr_vocal_restore: Boolean($("lavasrVocalCheck").checked),
             universr_pre_restore: Boolean($("universrRestoreCheck") && $("universrRestoreCheck").checked),
             export_dettato_midi: Boolean($("dettatoMidiCheck") && $("dettatoMidiCheck").checked),
+            club_humanizer: Boolean($("clubHumanizerCheck") ? $("clubHumanizerCheck").checked : true),
+            club_humanize_stems: Boolean($("clubHumanizeStemsCheck") && $("clubHumanizeStemsCheck").checked),
+            dj_extended_mix: Boolean($("djExtendedMixCheck") && $("djExtendedMixCheck").checked),
             allow_noncommercial_private_prep: Boolean($("noncommercialPrepCheck").checked)
           })
         };

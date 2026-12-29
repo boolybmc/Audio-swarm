@@ -131,6 +131,9 @@ class AutopilotSessionConfig:
     pre_clean_vocals: bool = False
     quality_mode: str = "studio"
     stemfx_transfer: bool = False
+    club_humanizer: bool | None = None
+    club_humanize_stems: bool = False
+    dj_extended_mix: bool = False
     abc_score: str = ""
     abc_contour_strategy: ContourStrategy = "core_preserving"
     abc_core_similarity: float = 0.30
@@ -440,6 +443,9 @@ def run_autopilot_session(
             lora_scale=float(params["lora_scale"]),
             quality_mode=str(params.get("quality_mode", config.quality_mode)),
             stemfx_transfer=bool(params.get("stemfx_transfer", config.stemfx_transfer)),
+            club_humanizer=params.get("club_humanizer", config.club_humanizer),
+            club_humanize_stems=bool(params.get("club_humanize_stems", config.club_humanize_stems)),
+            dj_extended_mix=bool(params.get("dj_extended_mix", config.dj_extended_mix)),
             studio_mode="create" if not raw_fn else "remix",
             taste_memory_path=config.taste_memory_path,
             abc_score=str(params.get("abc_score") or ""),
@@ -999,6 +1005,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         pre_clean_vocals=_parse_bool(extra.get("pre_clean_vocals", False)),
         quality_mode=str(extra.get("quality_mode", "studio")),
         stemfx_transfer=_parse_bool(extra.get("stemfx_transfer", False)),
+        club_humanizer=(
+            _parse_bool(extra["club_humanizer"])
+            if "club_humanizer" in extra
+            and extra["club_humanizer"] is not None
+            and str(extra["club_humanizer"]).strip() != ""
+            else None
+        ),
+        club_humanize_stems=_parse_bool(extra.get("club_humanize_stems", False)),
+        dj_extended_mix=_parse_bool(extra.get("dj_extended_mix", False)),
         abc_score=str(extra.get("abc_score", "")),
         abc_contour_strategy=abc_strategy,
         abc_core_similarity=float(extra.get("abc_core_similarity", 0.30)),

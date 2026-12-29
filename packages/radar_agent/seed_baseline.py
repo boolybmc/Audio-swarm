@@ -72,7 +72,7 @@ def compute_composite_score(
 
 
 def is_noncommercial_license(license_str: str) -> bool:
-    """Return True if a license string denotes non-commercial / CC-BY-NC restrictions."""
+    """Return True if a license string denotes non-commercial / CC-BY-NC / academic-only terms."""
     lower = license_str.strip().lower()
     return any(
         marker in lower
@@ -85,6 +85,9 @@ def is_noncommercial_license(license_str: str) -> bool:
             "nc-sa",
             "nc-nd",
             "research-only",
+            "academic-only",
+            "academic-research-only",
+            "academic only",
         )
     )
 
@@ -177,6 +180,25 @@ BASELINE_MODELS: tuple[RadarBaselineModel, ...] = (
         summary="Production incumbent 48 kHz LoKr/cover synthesis with SCAPs 3-block conditioning.",
     ),
     RadarBaselineModel(
+        entity_id="hf:ACE-Music/acestep-v15-xl-sft",
+        category="Full-Song Gen",
+        model_name="ACE-Step 1.5 XL-SFT (50-Step CFG)",
+        org_or_author="ACE-Music",
+        source_url="https://huggingface.co/ACE-Music/acestep-v15-xl-sft",
+        repo_url="https://github.com/ACE-Music/ACE-Step-1.5",
+        license="MIT",
+        quality_score=94.5,
+        l4_fit_score=93.0,
+        license_score=100.0,
+        velocity_score=93.0,
+        vram_gb=12.0,
+        sample_rate_hz=48000,
+        summary=(
+            "Non-distilled 4B XL DiT with 36-50 step CFG + APG guidance eliminating 8-step "
+            "turbo metallic shimmer on hi-hats and transients."
+        ),
+    ),
+    RadarBaselineModel(
         entity_id="hf:ACE-Music/ACE-Music-V1-Flash",
         category="Full-Song Gen",
         model_name="ACE-Music V1 Flash",
@@ -241,6 +263,26 @@ BASELINE_MODELS: tuple[RadarBaselineModel, ...] = (
         summary="High musicality full-song model quarantined for CC-BY-NC non-commercial terms.",
     ),
     # 2. Stem Sep
+    RadarBaselineModel(
+        entity_id="hf:facebook/stem-fission",
+        category="Stem Sep",
+        model_name="Meta Stem Fission (v1-Large/Small/DeReverb)",
+        org_or_author="Meta FAIR",
+        source_url="https://huggingface.co/facebook/stem-fission",
+        repo_url="https://github.com/facebookresearch/stem-fission",
+        license="MIT",
+        quality_score=96.5,
+        l4_fit_score=96.0,
+        license_score=100.0,
+        velocity_score=98.0,
+        vram_gb=7.0,
+        sample_rate_hz=48000,
+        is_silent_weight=True,
+        summary=(
+            "14.97 dB cSDR SOTA MIT 4-stem separator (v1-Large/v1-Small 40x fast) + "
+            "dereverb-v1-Large vocal de-reverb; human-rated parity with ground-truth stems."
+        ),
+    ),
     RadarBaselineModel(
         entity_id="hf:archimickey/SubRoformer",
         category="Stem Sep",
@@ -386,6 +428,25 @@ BASELINE_MODELS: tuple[RadarBaselineModel, ...] = (
         is_silent_weight=True,
         summary="<500 MB VRAM Apache-2.0 48 kHz vocal stem restoration (isolated vocals only).",
     ),
+    RadarBaselineModel(
+        entity_id="arxiv:2612.35949",
+        category="Inpaint / Edit",
+        model_name="MusicMorpher (Style-Token Morphing Watchlist)",
+        org_or_author="Adobe Research / UIUC",
+        source_url="https://arxiv.org/abs/2612.35949",
+        repo_url="https://music-morpher.github.io/",
+        license="Research-Paper-Weights-Pending",
+        quality_score=93.0,
+        l4_fit_score=65.0,
+        license_score=75.0,
+        velocity_score=92.0,
+        vram_gb=10.0,
+        sample_rate_hz=48000,
+        summary=(
+            "Continuous style-token morphing via modulation (weights pending); its key "
+            "tempo/beat-aligned reference conditioning insight is already live via R3 grid lock."
+        ),
+    ),
     # 5. Mix / Master
     RadarBaselineModel(
         entity_id="hf:barry-mir/stemfx",
@@ -403,6 +464,25 @@ BASELINE_MODELS: tuple[RadarBaselineModel, ...] = (
         sample_rate_hz=48000,
         is_silent_weight=True,
         summary="Per-stem mixing FX embedding transfer across drums/bass/vocals/other pre-master.",
+    ),
+    RadarBaselineModel(
+        entity_id="arxiv:2612.37037",
+        category="Mix / Master",
+        model_name="Prism (DPO Mastering Watchlist)",
+        org_or_author="Prism Authors",
+        source_url="https://arxiv.org/abs/2612.37037",
+        repo_url="https://arxiv.org/abs/2612.37037",
+        license="CC-BY-4.0-Paper-Weights-Pending",
+        quality_score=95.0,
+        l4_fit_score=70.0,
+        license_score=85.0,
+        velocity_score=94.0,
+        vram_gb=12.0,
+        sample_rate_hz=48000,
+        summary=(
+            "DPO degradation-chain neural mastering preserving already-good masters (0.98 vs "
+            "SonicMaster 0.82); tracked on watchlist until weights release."
+        ),
     ),
     RadarBaselineModel(
         entity_id="gh:sergree/matchering",
@@ -460,6 +540,30 @@ BASELINE_MODELS: tuple[RadarBaselineModel, ...] = (
         summary="48 kHz dual-encoder audio-text & anchor similarity critic catching timid remixes.",
     ),
     RadarBaselineModel(
+        entity_id="hf:TuneJury/tunejury-clap2-b1l",
+        category="MIR / Critic",
+        model_name="TuneJury CLAP2-L Head (B1L)",
+        org_or_author="TuneJury / CMU",
+        source_url="https://huggingface.co/TuneJury/tunejury",
+        repo_url="https://github.com/yonghyunk1m/TuneJury",
+        license="Apache-2.0",
+        quality_score=94.5,
+        l4_fit_score=99.0,
+        license_score=90.0,
+        velocity_score=94.0,
+        vram_gb=0.05,
+        sample_rate_hz=48000,
+        is_silent_weight=True,
+        dataset_license_notice=(
+            "B1L_clap2_large_audio_only.pt head & CLAP2-Large encoder are Apache-2.0; training "
+            "preference pairs include SongEval (CC-BY-NC-SA) — used strictly for critic ranking."
+        ),
+        summary=(
+            "2.8M-param (<12 MB) human-preference MLP running on existing CLAP2-L embeddings "
+            "at $0 extra VRAM (0.750 CMI-Pref / 0.733 MusicEval SRCC)."
+        ),
+    ),
+    RadarBaselineModel(
         entity_id="hf:facebook/audiobox-aesthetics",
         category="MIR / Critic",
         model_name="Audiobox Aesthetics",
@@ -493,6 +597,44 @@ BASELINE_MODELS: tuple[RadarBaselineModel, ...] = (
         sample_rate_hz=48000,
         is_incumbent=True,
         summary="Incumbent Gate 2 audio-text similarity baseline prior to CLAP2-L upgrade.",
+    ),
+    RadarBaselineModel(
+        entity_id="hf:inclusionAI/GroovaScore",
+        category="MIR / Critic",
+        model_name="GroovaScore (Ant Group)",
+        org_or_author="Ant Group / inclusionAI",
+        source_url="https://arxiv.org/abs/2612.11348",
+        repo_url="https://arxiv.org/abs/2612.11348",
+        license="Academic-Research-Only / CC-BY-NC",
+        quality_score=94.0,
+        l4_fit_score=86.0,
+        license_score=15.0,
+        velocity_score=92.0,
+        vram_gb=8.0,
+        sample_rate_hz=48000,
+        summary=(
+            "Vocal/instrumental disentangled critic blocked for Academic-Research-Only license; "
+            "rubric split methodology adopted cleanly in adversarial_critic.py."
+        ),
+    ),
+    RadarBaselineModel(
+        entity_id="hf:zhudi2825/MuQ-Eval-A1",
+        category="MIR / Critic",
+        model_name="MuQ-Eval (OpenMuQ-310M)",
+        org_or_author="dgtql / MuQ-Eval",
+        source_url="https://huggingface.co/zhudi2825/MuQ-Eval-A1",
+        repo_url="https://github.com/dgtql/MuQ-Eval",
+        license="MIT-Head / CC-BY-NC-4.0-Encoder",
+        quality_score=93.5,
+        l4_fit_score=90.0,
+        license_score=18.0,
+        velocity_score=88.0,
+        vram_gb=2.5,
+        sample_rate_hz=24000,
+        summary=(
+            "Per-sample MOS head (0.957 system SRCC) quarantined from commercial paths because "
+            "frozen OpenMuQ/MuQ-large-msd-iter backbone is CC-BY-NC-4.0."
+        ),
     ),
     # 7. Symbolic / MIDI
     RadarBaselineModel(

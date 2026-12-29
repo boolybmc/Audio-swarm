@@ -31,6 +31,7 @@ on:
         type: choice
         options:
           - ace_step_15_xl
+          - ace_step_15_xl_sft
           - humaneness_jukebox_12
           - ace_music_v1_flash
           - magenta_rt3_layer

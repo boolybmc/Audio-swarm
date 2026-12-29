@@ -296,7 +296,9 @@ def test_pass5_workflows_notebook_and_studio_html_guardrails() -> None:
     assert target_cfg["options"] == [
         "roformer",
         "subroformer",
+        "stem_fission",
         "ace_step_xl_turbo",
+        "ace_step_xl_sft",
         "humaneness_jukebox_12",
         "ace_music_v1_flash",
         "mrt3",

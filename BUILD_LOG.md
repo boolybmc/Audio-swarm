@@ -728,3 +728,41 @@
   - `git diff main -- packages/contracts/`: empty (`CONTRACTS_CLEAN`)
   - Live Cloudflare Worker (`audio-swarm-radar-edge` `dee650df-7701-419b-91ea-5f5636c04e78`) & Pages (`audio-swarm-studio` `523ffd10.audio-swarm-studio.pages.dev`) deployed and verified via live HTTP smoke tests + Desktop/Mobile browser audit (`0` console errors, `0` horizontal overflow, `#tip-lufs` `290x95px` dark popover verified).
 - **Next Queued Action:** Merge PR to trigger `deploy_modal.yml` (auto-deploying Modal worker fixes) and confirm future merges auto-deploy Cloudflare Pages & Worker via `deploy_cloudflare.yml`.
+
+## 2026-12-29T06:42:00Z — DJ-Ready Production Stack: Meta Stem Fission (MIT), ACE-Step 1.5 XL-SFT, Hybrid Club Humanizer, 16-Bar DJ Extended Club Mix, MusicMorpher R3 Reference Alignment, TuneJury CLAP2-L Head & GroovaScore Rubric Split (`feat/dj-ready-stem-fission-humanizer`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/dj-ready-stem-fission-humanizer` (branched from PR #40 HEAD `599d928`)
+- **Summary of Changes:**
+  1. **Meta Stem Fission (`arXiv:2612.27694`, `facebook/stem-fission`, MIT) & ACE-Step 1.5 XL-SFT (`ACE-Music/acestep-v15-xl-sft`, MIT) (`packages/workers/modal_worker.py`, `.github/workflows/warmup_modal_weights.yml`, `swarm_dispatch.yml`, `autopilot_session.yml`):**
+     - Added `stem_fission_large` (`v1-Large`, 14.97 dB cSDR), `stem_fission_fast` (`v1-Small`, 40x fast), and `stem_fission_dereverb` (`dereverb-v1-Large` on isolated vocals) to `MODAL_SEPARATION_MODES`, wired `_try_run_stem_fission_separator` + `stem_fission` warmup target, and chained additive `pip install --no-deps 'git+https://github.com/facebookresearch/stem-fission.git'` right before `.add_local_python_source("packages")` in `_build_modal_surgery_image()` without invalidating any cached base layers.
+     - Added `ace_step_15_xl_sft` (40-step CFG `guidance_scale=5.0` + APG, eliminating 8-step turbo shimmer) to Modal synthesis, `ace_step_xl_sft` warmup target, `SYNTH_ENGINE_CHOICES`, `_ZERO_INPUT_CREATE_ENGINES`, and workflow options (keeping `swarm_dispatch.yml` at exactly 15 inputs, `autopilot_session.yml` at 12 inputs, zero `schedule:`, zero raw `${{` in `run:`).
+     - Added `muq_eval_critic` (`arXiv:2603.22677`, `CC-BY-NC-4.0` frozen `OpenMuQ/MuQ-large-msd-iter` backbone) to `NONCOMMERCIAL_EXPERIMENTAL_TOOLS` quarantine.
+     - Added fail-soft download & inventory tracking of Apache-2.0 **TuneJury CLAP2-L Head** (`TuneJury/tunejury` `B1L_clap2_large_audio_only.pt`, <12 MB, `$0` extra VRAM) inside `clap2_l` warmup and `execute_modal_clap2_score`.
+  2. **Hybrid Stem-Level Club Humanizer & De-AI Finisher (`packages/club_midside_master/club_finisher.py` — pure NumPy/SciPy, zero `pedalboard`):**
+     - Implemented `humanize_club_mix_2bus` (default ON for neural engines) and `humanize_club_stems_mixdown` (optional 4-stem Meta Stem Fission pass) performing dynamic 6–14 kHz diffusion shimmer attenuation, 210–420 Hz low-mid mud carving, dual-envelope drum transient punch shaping, kick-envelope sidechain ducking on bass/synths, subtle analog tape warmth >130 Hz, vocal de-ess/presence polish, and `-1.5 dBFS` pre-master headroom.
+  3. **Beat-Locked 16-Bar DJ Extended Club Mix Builder (`packages/club_midside_master/dj_extended_mix.py` — pure NumPy/SciPy):**
+     - Constructs beat-grid-aligned DJ Intro & DJ Outro (using drums+bass stems when available or vocal-scooped 2-bus sweep fallback) plus 5 exact Serato hotcues (`Intro`, `Drop 1`, `Breakdown`, `Drop 2`, `Outro`) wired into Serato tagging in `packages/orchestrator/runner.py`.
+  4. **MusicMorpher-Inspired R3 Beat-Aligned Reference Conditioning & Orchestrator/Autopilot Wiring (`packages/orchestrator/runner.py`, `autopilot_producer.py`):**
+     - Automatically time-aligns Sound Cluster primary reference audio via Rubber Band R3 `grid_lock_stem()` whenever `ref_bpm` differs from `target_bpm` (`abs > 0.5`, ratio `0.65..1.50`) before uploading `b2_reference_audio_key`.
+     - Wired `--club-humanizer`, `--club-humanize-stems`, `--dj-extended-mix`, and `stem_fission_*` separation choices through CLI, `extra_options_json`, and Autopilot sessions.
+  5. **AI-Tell Critic Audit, TuneJury B1L Scorer, GroovaScore Rubric Split & Silent Radar Baseline (`packages/orchestrator/adversarial_critic.py`, `packages/radar_agent/seed_baseline.py`):**
+     - Implemented `score_tunejury_clap2_head` (exact `CLAP2OnlyHead` MLP with `net.*` stripping & `[0, 10]` sigmoid) and `compute_ai_tell_audit` (6–14 kHz shimmer, low-mid mud, transient punch, vocal-vs-instrumental `instrumental_club`/`vocal_club` rubric split inspired by GroovaScore `arXiv:2612.11348` without shipping non-commercial weights).
+     - Updated Silent Radar Dec 2026 baseline (`28` models): `Meta Stem Fission` #1 Stem Sep (`97.30`, `UPGRADE_TRIGGER`), `TuneJury B1L` (`94.65`, `UPGRADE_TRIGGER`), `ACE-Step 1.5 XL-SFT`, `MusicMorpher` (`arxiv:2612.35949`) & `Prism` (`arxiv:2612.37037`) `TRACKED`, and `GroovaScore`/`MuQ-Eval` strictly blocked as `PRIVATE_DJ_PREP_ONLY`.
+  6. **Studio UI (`docs/index.html` — zero Web Audio/`<audio`/`<canvas`/WebGL/secrets):**
+     - Added **ACE-Step 1.5 XL-SFT** card (`9` engines), 3 **Meta Stem Fission** chips, `#djReadyFinishingBox` (`Club Humanizer`, `4-Stem Sidechain`, `DJ Extended Mix`), `stem_fission` & `ace_step_xl_sft` cache pills, and updated `RADAR_BASELINE_PREVIEW`.
+  7. **Tests (`tests/unit/test_dj_ready_stem_fission_humanizer.py`, `test_hub_and_dispatch.py`, `test_pass5_neural_batch_lora.py`):**
+     - Added 11 offline unit tests covering all new worker, DSP humanizer, DJ extended mix, R3 beat alignment, TuneJury MLP, GroovaScore rubric split, MuQ-Eval quarantine, Radar baseline, workflow, and Studio UI contracts.
+- **Exact Verification Outputs:**
+  - `uv run --no-sync ruff check .`: `All checks passed!` (exit 0)
+  - `uv run --no-sync ruff format --check .`: `96 files already formatted` (exit 0)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 60 source files` (exit 0)
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `231 passed, 31 warnings` (exit 0)
+  - `node` inline JS syntax check on `docs/index.html`: `JS OK` (exit 0)
+  - `npm --prefix workers/radar_edge run typecheck && npm --prefix workers/radar_edge test`: `17 passed (17)` (exit 0)
+  - `npm --prefix apps/live-studio run typecheck && npm --prefix apps/live-studio test`: `14 passed (14)` (exit 0)
+  - `git diff main -- packages/contracts/`: empty (`CONTRACTS_CLEAN`)
+- **Live Cloud Deployment & Audit Verified:**
+  - Synced all `28` Dec 2026 baseline rows into live Cloudflare D1 (`audio-swarm-radar-hot`) and verified `GET https://radar.boolyaudio.com/api/radar/leaderboard?category=Stem%20Sep` returns `Meta Stem Fission` #1 (`97.3`, `UPGRADE_TRIGGER`, `neon_queried: false`).
+  - Deployed `docs/` to Cloudflare Pages (`https://16bdc87b.audio-swarm-studio.pages.dev` -> `https://boolyaudio.com/`).
+  - Live Desktop (`1440×900`) and Mobile (`390×844`) browser audit passed with `0` console errors and `0` horizontal overflow across Studio (9 engines, `#djReadyFinishingBox`, 3 Stem Fission chips) and Silent Radar (`28` live D1 rows).
+- **Next Queued Action:** Merge PR into `main` (auto-deploys Modal `surgery_image` + `synth_image` via `deploy_modal.yml`), then trigger `Warmup Modal Model Weights` for `stem_fission`, `ace_step_xl_sft`, and `clap2_l` (adds TuneJury B1L head).
