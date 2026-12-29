@@ -204,7 +204,8 @@ _DSP_JARGON_PATTERNS: tuple[re.Pattern[str], ...] = (
 
 _INSTRUMENTAL_CUES_RE = re.compile(
     r"\b(?:instrumental(?:\s+only)?|no\s+vocals?|without\s+vocals?|dub\s+mix|"
-    r"purely\s+instrumental|beats?\s+only)\b",
+    r"purely\s+instrumental|beats?\s+only|zero\s+lead\s+vocals?|no\s+lead\s+vocals?|"
+    r"strictly\s+instrumental|club\s+dubplate)\b",
     re.IGNORECASE,
 )
 
@@ -232,38 +233,55 @@ _META_LYRIC_BANNED_RE = re.compile(
     re.IGNORECASE,
 )
 
+_CLICHE_LYRIC_BANNED_RE = re.compile(
+    r"\b(?:"
+    r"city\s+lights?|"
+    r"neon\s+(?:glow|lights?|nights?|flashing)|"
+    r"shadows?\s+(?:creep|dancing|collide|linger)|"
+    r"stories\s+left\s+untold|"
+    r"velvet\s+dark|"
+    r"silver\s+haze|"
+    r"skyline\s+(?:burns|turns\s+to\s+gold)|"
+    r"fading\s+light|"
+    r"echo\s+in\s+the\s+dark|"
+    r"cross\s+that\s+line|"
+    r"lose\s+control"
+    r")\b",
+    re.IGNORECASE,
+)
+
 _CLEAN_HUMAN_HOOK_LINES: dict[str, tuple[str, ...]] = {
     "uk_garage": (
-        "Midnight rain on the windowpane, stay with me tonight",
-        "Hold me close in the velvet dark till the morning light",
-        "Your shadow lingers in the neon glow, don't let me go",
-        "Lost in the warmth of a London night, moving side by side",
-        "Whisper my name when the city fades into silver haze",
-        "Stay right here where the heartbeat pulls us back again",
+        "Hold me close till the room goes dark",
+        "Don't let go, bring it back to me",
+        "Stay right here, keep it moving",
+        "Right here, right now, don't walk away",
+        "Pull me closer, feel that rush",
+        "All night long, never stop the motion",
     ),
     "speed_garage": (
-        "Take me higher through the midnight haze, never looking back",
-        "Eyes wide open in the strobe-lit dark, pull me close again",
-        "We own the night till the skyline turns to gold",
-        "Don't let the moment slip away before the morning comes",
-        "Heart racing fast in the crowded room, only you and me",
-        "Hold on tight when the ceiling shakes beneath our feet",
+        "Take me higher, don't stop now",
+        "Hands up high, feel the heat right now",
+        "Stay right here, keep it moving",
+        "Pull me closer, never look back",
+        "All night long, own the floor",
+        "Right here, right now, don't let go",
     ),
     "bassline": (
-        "Neon flashing across the floor, come a little closer now",
-        "Locked in together till the morning sun breaks through",
-        "Hands in the air in the midnight glow, never slowing down",
-        "Every glance pulls me back to where we started tonight",
-        "Shadows dancing on the basement wall, keep that fire alive",
-        "Feel the heat rising in the room, don't let this fade",
+        "Hands up high, feel the heat right now",
+        "Locked in together, never slow it down",
+        "Don't let go, bring it back to me",
+        "Stay right here, keep it moving",
+        "All night long, shake the floor",
+        "Right here, right now, turn it up",
     ),
     "tech_house": (
-        "Lose yourself in the after-hours glow, don't stop moving",
-        "Late-night fever running through my veins, keep it going",
-        "Underneath the dim red lights, we forget the time",
-        "Closer now, let the daylight wait a little longer",
-        "No looking back once the midnight door swings open",
-        "Stay with me inside the pulse until the sunrise hits",
+        "Stay right here, keep it moving",
+        "All night long, never stop the motion",
+        "Closer now, forget the time",
+        "Don't stop now, stay in the pocket",
+        "Right here, right now, feel the heat",
+        "After hours, keep it rolling",
     ),
 }
 
@@ -271,7 +289,7 @@ _CLEAN_HUMAN_ADLIBS: dict[str, tuple[str, ...]] = {
     "uk_garage": (
         "(Hold me close, don't let go)",
         "(All night, stay right here)",
-        "(Right here, don't fade away)",
+        "(Bring it back, right now)",
     ),
     "speed_garage": (
         "(Higher, higher, don't stop now)",
@@ -284,15 +302,15 @@ _CLEAN_HUMAN_ADLIBS: dict[str, tuple[str, ...]] = {
         "(Closer, closer, feel the heat)",
     ),
     "tech_house": (
-        "(Keep it moving, all night long)",
+        "(Keep it moving, all night)",
         "(Don't stop, stay right here)",
-        "(Closer now, forget the time)",
+        "(Closer now, right now)",
     ),
 }
 
 
 def _sanitize_meta_lyrics(lyrics_with_tags: str, genre_key: str) -> str:
-    """Replace meta production/genre buzzwords in sung lines while preserving [Bracket] tags."""
+    """Replace meta buzzwords and overused AI pop cliches while preserving [Bracket] tags."""
     if not lyrics_with_tags or not lyrics_with_tags.strip():
         return lyrics_with_tags
     bank = _CLEAN_HUMAN_HOOK_LINES.get(genre_key, _CLEAN_HUMAN_HOOK_LINES["uk_garage"])
@@ -305,7 +323,7 @@ def _sanitize_meta_lyrics(lyrics_with_tags: str, genre_key: str) -> str:
         if not stripped or stripped.startswith("["):
             cleaned_lines.append(raw_line)
             continue
-        if _META_LYRIC_BANNED_RE.search(stripped):
+        if _META_LYRIC_BANNED_RE.search(stripped) or _CLICHE_LYRIC_BANNED_RE.search(stripped):
             if stripped.startswith("(") and stripped.endswith(")"):
                 cleaned_lines.append(adlibs[adlib_idx % len(adlibs)])
                 adlib_idx += 1
@@ -317,6 +335,41 @@ def _sanitize_meta_lyrics(lyrics_with_tags: str, genre_key: str) -> str:
     return "\n".join(cleaned_lines)
 
 
+def _enforce_club_vocal_sparsity(lyrics_with_tags: str, genre_key: str) -> str:
+    """Trim verbose pop-ballad LLM lyrics into sparse underground club hooks & clean DJ breaks."""
+    if not lyrics_with_tags or not lyrics_with_tags.strip():
+        return lyrics_with_tags
+    lines = lyrics_with_tags.splitlines()
+    sung_count = sum(1 for ln in lines if ln.strip() and not ln.strip().startswith("["))
+    if sung_count <= 14:
+        return lyrics_with_tags
+
+    max_per_section = 1 if genre_key == "tech_house" else 2
+    out_lines: list[str] = []
+    current_section_is_dj_break = False
+    section_sung = 0
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        if not stripped:
+            if out_lines and out_lines[-1] != "":
+                out_lines.append("")
+            continue
+        if stripped.startswith("["):
+            low_tag = stripped.lower()
+            current_section_is_dj_break = low_tag.startswith("[intro") or low_tag.startswith(
+                "[outro"
+            )
+            section_sung = 0
+            out_lines.append(raw_line)
+            continue
+        if current_section_is_dj_break:
+            continue
+        if section_sung < max_per_section:
+            out_lines.append(raw_line)
+            section_sung += 1
+    return "\n".join(out_lines).strip()
+
+
 _GENRE_PRODUCER_TEMPLATES: dict[str, dict[str, str]] = {
     "uk_garage": {
         "caption_base": (
@@ -326,42 +379,27 @@ _GENRE_PRODUCER_TEMPLATES: dict[str, dict[str, str]] = {
             "clean punchy modern club mix"
         ),
         "vocal_addition": (
-            ", hypnotic dry pitch-shifted UK female vocal chops and soulful R&B hook lines"
+            ", sparse dry pitch-shifted UK female vocal chops and minimal underground hook phrases"
         ),
         "instrumental_addition": ", purely instrumental dub club groove with no vocals",
         "lyrics_vocal": (
-            "[Intro - Swung 2-Step Hats, Filtered Rhodes Chords, Sub Pulse]\n"
-            "(Late night, hold tight)\n"
+            "[Intro - Instrumental 16-Bar Swung 2-Step Hats, Filtered Rhodes Chords, Sub Pulse]\n"
             "\n"
-            "[Verse 1 - Skippy 2-Step Drums, Dry UK Female Vocal Chops, Deep Sub]\n"
-            "City lights flicker through the basement haze\n"
-            "Moving in the shadow till the morning breaks\n"
-            "Rain on the glass and your hand in mine\n"
-            "Lost in the glow of a London night\n"
+            "[Build - Snare Rolls, Pitch-Shifted Vocal Chop Tease, Rising Tension]\n"
+            "(Hold me close, don't let go)\n"
             "\n"
-            "[Build - Snare Rolls, Pitch-Shifted Vocal Stutters, Rising Tension]\n"
-            "Hold it right there, don't let it fade\n"
-            "Turn the lights down, call my name\n"
-            "(Don't let go, don't let go)\n"
+            "[Drop 1 - Instrumental Swung 2-Step Groove, Warped FM Bass, Sparse Vocal Chops]\n"
+            "Hold me close till the room goes dark\n"
+            "(All night, stay right here)\n"
             "\n"
-            "[Drop 1 - Full Swung 2-Step Groove, Warped FM Wobble Bass, Chopped Vocal Hook]\n"
-            "Midnight pressure, keep it moving all night\n"
-            "Pull me in closer till the morning light\n"
-            "(All night, all night, hold me close)\n"
-            "Dark room velvet, never losing the spark\n"
-            "Stay right here with me inside the dark\n"
+            "[Breakdown - Moody Rhodes Minor-9th Chords, Minimal Vocal Hook, Dub Space]\n"
+            "Don't let go, bring it back to me\n"
             "\n"
-            "[Breakdown - Moody Rhodes Minor-9th Chords, Atmospheric Vocal Echoes]\n"
-            "Breathe in the quiet before the rush returns\n"
-            "Hearts beating fast while the skyline burns\n"
+            "[Drop 2 - Heavy Reese Bass Switch-Up, Crisp Rimshot Pocket, Chopped Hook]\n"
+            "Hold me close till the room goes dark\n"
+            "(Bring it back, right now)\n"
             "\n"
-            "[Drop 2 - Heavy Reese Bass Switch-Up, Crisp Rimshot Pocket, Stacked Vocal Cuts]\n"
-            "Midnight pressure, keep it moving all night\n"
-            "Pull me in closer till the morning light\n"
-            "(Stay right here, don't fade away)\n"
-            "Dark room velvet, never losing the spark\n"
-            "\n"
-            "[Outro - Stripped 2-Step Drums, Deep Sub Tail, Fading Rhodes]"
+            "[Outro - Pure Instrumental Stripped 2-Step Drums, Deep Sub Tail]"
         ),
         "lyrics_instrumental": (
             "[Intro - Swung 2-Step Hats, Filtered Dark Rhodes, Deep Sub Pulse]\n"
@@ -385,31 +423,26 @@ _GENRE_PRODUCER_TEMPLATES: dict[str, dict[str, str]] = {
             "offbeat hats and crisp claps, aggressive warped Reese bassline and sweeping sub-bass, "
             "underground warehouse organ stabs, dark energetic late-night rave mix"
         ),
-        "vocal_addition": ", commanding pitched UK diva vocal chops and infectious club hook",
+        "vocal_addition": ", sparse pitched UK diva vocal chops and tight club hook",
         "instrumental_addition": ", purely instrumental dub weapon with no vocals",
         "lyrics_vocal": (
-            "[Intro - Driving 4x4 Kick, Swung Offbeat Hats, Filtered Organ Stab]\n"
-            "(Right now, stay with me)\n"
+            "[Intro - Instrumental 16-Bar 4x4 Kick, Swung Offbeat Hats, Filtered Organ Stab]\n"
             "\n"
-            "[Build - Snare Build, Warped Reese Filter Sweep, Vocal Chops]\n"
-            "Turn the lights down low, feel the floor shake\n"
-            "Midnight fever, never hit the brakes\n"
+            "[Build - Snare Build, Warped Reese Filter Sweep, Vocal Chop Tease]\n"
+            "(Right now, don't stop now)\n"
             "\n"
-            "[Drop 1 - Heavy Warped Reese Bass, 4x4 Speed Garage Kick, Diva Vocal Hook]\n"
-            "Take me higher in the warehouse heat\n"
-            "Hearts colliding when our eyes meet\n"
+            "[Drop 1 - Instrumental Warped Reese Bass, 4x4 Speed Garage Kick, Sparse Vocal Chops]\n"
+            "Take me higher, don't stop now\n"
             "(Higher, higher, don't stop now)\n"
-            "Stay right here till the ceiling drops\n"
             "\n"
-            "[Breakdown - Dark Organ Chords, Echoing Vocal Cuts, Tension Riser]\n"
-            "Hold my hand as the shadows collide\n"
+            "[Breakdown - Dark Organ Chords, Minimal Vocal Echo, Warehouse Tension]\n"
+            "Pull me closer, never look back\n"
             "\n"
-            "[Drop 2 - Aggressive Bass Switch-Up, Crisp Offbeat Claps, Stacked Hook]\n"
-            "Take me higher in the warehouse heat\n"
-            "Hearts colliding when our eyes meet\n"
+            "[Drop 2 - Aggressive Bass Switch-Up, Crisp Offbeat Claps, Chopped Hook]\n"
+            "Take me higher, don't stop now\n"
             "(Closer now, don't let go)\n"
             "\n"
-            "[Outro - Driving 4x4 Drums and Filtered Sub-Bass]"
+            "[Outro - Pure Instrumental Driving 4x4 Drums and Filtered Sub-Bass]"
         ),
         "lyrics_instrumental": (
             "[Intro - Driving 4x4 Kick, Swung Hats, Dark Organ Pulse]\n"
@@ -431,30 +464,26 @@ _GENRE_PRODUCER_TEMPLATES: dict[str, dict[str, str]] = {
             "razor-sharp hi-hats and snappy claps, gritty modulated FM wobble bass lead and deep "
             "sub-bass, dark rave synth stabs, crisp modern underground club master"
         ),
-        "vocal_addition": ", energetic pitched UK vocal hook chops and catchy club chorus",
+        "vocal_addition": ", sparse pitched UK vocal hook chops and sharp club refrain",
         "instrumental_addition": ", purely instrumental club bassline weapon with no vocals",
         "lyrics_vocal": (
-            "[Intro - Punchy 4x4 Kick, Crisp Hats, Filtered Wobble Tease]\n"
-            "(Come on, stay right here)\n"
+            "[Intro - Instrumental 16-Bar Punchy 4x4 Kick, Crisp Hats, Filtered Bass Tease]\n"
             "\n"
-            "[Build - Rapid Snare Roll, Rising Synth Pitch, Vocal Chops]\n"
-            "Hands up high when the night comes through\n"
-            "No slowing down, only me and you\n"
+            "[Build - Rapid Snare Roll, Rising Synth Pitch, Vocal Chop Tease]\n"
+            "(Right now, keep it moving)\n"
             "\n"
-            "[Drop 1 - Gritty FM Wobble Bass, Driving 4x4 Bassline Drums, Vocal Hook]\n"
-            "Thunder shaking every wall tonight\n"
-            "Neon flashing in the strobe-lit light\n"
-            "(Shake the room, shake the room)\n"
-            "Locked in together till the morning sun\n"
+            "[Drop 1 - Instrumental Gritty FM Bass, Driving 4x4 Drums, Sparse Vocal Chops]\n"
+            "Hands up high, feel the heat right now\n"
+            "(All night, don't slow down)\n"
             "\n"
-            "[Breakdown - Dark Rave Synth Chords, Chopped Vocal Echoes]\n"
-            "Hold your breath for the second wave\n"
+            "[Breakdown - Dark Rave Synth Chords, Minimal Chopped Hook]\n"
+            "Locked in together, never slow it down\n"
             "\n"
-            "[Drop 2 - Dirtier Wobble Switch-Up, Snappy Claps, Full Energy Hook]\n"
-            "Thunder shaking every wall tonight\n"
-            "Neon flashing in the strobe-lit light\n"
+            "[Drop 2 - Dirtier Bass Switch-Up, Snappy Claps, Chopped Refrain]\n"
+            "Hands up high, feel the heat right now\n"
+            "(Closer, closer, feel the heat)\n"
             "\n"
-            "[Outro - Tight 4x4 Drums and Deep Sub Fade]"
+            "[Outro - Pure Instrumental Tight 4x4 Drums and Deep Sub Fade]"
         ),
         "lyrics_instrumental": (
             "[Intro - Punchy 4x4 Kick, Crisp Percussive Hats]\n"
@@ -476,33 +505,28 @@ _GENRE_PRODUCER_TEMPLATES: dict[str, dict[str, str]] = {
             "kick, rolling warm analog sub-bassline, crisp minimal shuffled tops and shaker "
             "percussion, moody dark synth stabs, sleek club mix"
         ),
-        "vocal_addition": ", dry hypnotic spoken-sung club vocal loop and rhythmic vocal chops",
+        "vocal_addition": ", ultra-sparse dry deadpan spoken club vocal refrain and micro-chops",
         "instrumental_addition": ", purely instrumental hypnotic club groove with no vocals",
         "lyrics_vocal": (
-            "[Intro - Tight 4x4 Kick, Minimal Shuffled Hats, Subtle Sub Groove]\n"
+            "[Intro - Instrumental 16-Bar Tight 4x4 Kick, Minimal Shuffled Hats, Subtle Sub]\n"
             "\n"
-            "[Groove A - Rolling Analog Bassline, Dry Hypnotic Vocal Loop, Crisp Claps]\n"
-            "Move through the dark, stay in the moment\n"
-            "Late night fever, nobody can stop it\n"
-            "(In the moment, keep it moving)\n"
+            "[Groove A - Rolling Analog Bassline, Crisp Claps, Dry Spoken Micro-Refrain]\n"
+            "Stay right here, keep it moving\n"
             "\n"
-            "[Build - Filtered Synth Stab, Snare Tension, Chopped Vocal Repeat]\n"
-            "Feel the pulse rise, hold on tight\n"
-            "We own the floor every single night\n"
+            "[Build - Filtered Synth Stab, Snare Tension, Chopped Spoken Repeat]\n"
+            "(Keep it moving, all night)\n"
             "\n"
-            "[Drop 1 - Full Rolling Tech House Bass, Punchy Kick, Hypnotic Vocal Hook]\n"
-            "Move through the dark, stay in the moment\n"
-            "Late night fever, nobody can stop it\n"
-            "(Keep it moving, keep it moving)\n"
+            "[Drop 1 - Instrumental Rolling Tech House Bass, Punchy Kick, Sparse Spoken Hook]\n"
+            "After hours, keep it rolling\n"
+            "(Don't stop, stay right here)\n"
             "\n"
-            "[Breakdown - Dark Minimal Chords, Echoing Vocal Whisper]\n"
-            "Drop the lights down low\n"
+            "[Breakdown - Dark Minimal Chords, Dry Echoing Whisper]\n"
+            "Closer now, right now\n"
             "\n"
-            "[Drop 2 - Deep Analog Bass Switch, Crisp Percussion, Peak Club Drive]\n"
-            "Move through the dark, stay in the moment\n"
-            "Late night fever, nobody can stop it\n"
+            "[Drop 2 - Deep Analog Bass Switch, Crisp Percussion, Minimal Spoken Chop]\n"
+            "Stay right here, keep it moving\n"
             "\n"
-            "[Outro - Stripped Minimal Tech House Drums and Rolling Sub]"
+            "[Outro - Pure Instrumental Stripped Minimal Tech House Drums and Rolling Sub]"
         ),
         "lyrics_instrumental": (
             "[Intro - Tight 4x4 Kick, Minimal Shuffled Hats, Crisp Shaker]\n"
@@ -889,16 +913,26 @@ def plan_song_blueprint(
             "arrangement notes and ZERO sung lines, and set is_instrumental=true."
         )
     else:
+        tech_house_note = (
+            "For tech house, keep vocals ultra-sparse: deadpan spoken or chanted 2-5 word "
+            "hypnotic club refrains (max 1 line per active section, NEVER a pop or R&B ballad).\n"
+            if genre_key == "tech_house"
+            else ""
+        )
         lyrics_rule = (
-            "Write short, catchy, singable club vocal hook lines + (ad-libs) matching "
-            "modern underground UKG/House cadence (no cheesy pop cliches), and set "
-            "is_instrumental=false.\n"
-            "2b. ZERO META PRODUCTION BUZZWORDS IN SUNG LYRICS: Technical arrangement terms "
-            "(2-step, wobble, Reese, sub-bass, reload) belong ONLY inside [Bracketed Section "
-            "Headers]. Sung lyric lines and (ad-libs) MUST read like authentic human R&B/soul "
-            "or late-night club songwriting about emotion, desire, memory, or city nights — "
-            "NEVER sing genre names or production/gear words like 'two-step', 'wobble', "
-            "'bassline', 'sub-bass', 'BPM', 'Reese', '808', 'DJ', or 'reload'."
+            "UNDERGROUND CLUB-FIRST VOCAL DENSITY: Keep [Intro - ...] and [Outro - ...] 100% "
+            "INSTRUMENTAL (ZERO sung lines in Intro or Outro so DJs can beat-match cleanly). "
+            "Do NOT write full 4-line pop/R&B verses. Write ONLY 6 to 10 short, punchy club "
+            "vocal hook/chop lines + (ad-libs) across the ENTIRE track, leaving spacious "
+            "instrumental groove pockets between hooks, and set is_instrumental=false.\n"
+            + tech_house_note
+            + "2b. ZERO META PRODUCTION BUZZWORDS & ZERO AI CLICHES IN SUNG LYRICS: Technical "
+            "arrangement terms (2-step, wobble, Reese, sub-bass, reload) belong ONLY inside "
+            "[Bracketed Section Headers]. NEVER sing genre/gear words ('two-step', 'wobble', "
+            "'bassline', 'sub-bass', 'BPM', 'Reese', '808', 'DJ', 'reload') AND NEVER use "
+            "overused AI lyric cliches ('city lights', 'neon night', 'neon glow', 'shadows creep', "
+            "'stories left untold', 'velvet dark', 'silver haze', 'lose control'). Keep hooks "
+            "short, direct, and club-authentic."
         )
 
     instruction = (
@@ -914,7 +948,7 @@ def plan_song_blueprint(
         "NEVER include artist names (translate them into pure sound physics). "
         "NEVER include DSP spec jargon like LUFS, dBTP, Camelot, Hz cutoffs, or '16-bar preview'.\n"
         "2. lyrics_with_tags: Use square-bracket section tags with arrangement notes like "
-        "[Intro - ...], [Verse 1 - ...], [Build - ...], [Drop 1 - ...], [Breakdown - ...], "
+        "[Intro - ...], [Build - ...], [Drop 1 - ...], [Breakdown - ...], "
         "[Drop 2 - ...], [Outro - ...]. "
         + lyrics_rule
         + "\n3. negative_prompt: comma-separated list excluding cheesy 80s brass/sax/disco/funk "
@@ -1005,7 +1039,13 @@ def plan_song_blueprint(
             "\n\n".join(tag_lines) if len(tag_lines) >= 2 else fallback_plan.lyrics_with_tags
         )
     elif raw_lyrics and "[" in raw_lyrics:
-        final_lyrics = raw_lyrics if parsed_inst else _sanitize_meta_lyrics(raw_lyrics, genre_key)
+        final_lyrics = (
+            raw_lyrics
+            if parsed_inst
+            else _enforce_club_vocal_sparsity(
+                _sanitize_meta_lyrics(raw_lyrics, genre_key), genre_key
+            )
+        )
     else:
         final_lyrics = fallback_plan.lyrics_with_tags
 

@@ -132,6 +132,84 @@ def _scrub(raw: str, max_len: int = 1800) -> str:
     return cleaned[:max_len]
 
 
+def _scrub_clean_boundary(raw: str, max_len: int = 520) -> str:
+    """Scrub text and trim cleanly on a sentence/clause/word boundary (never mid-word)."""
+    cleaned = _scrub(raw, max_len=max_len + 120)
+    if len(cleaned) <= max_len:
+        return cleaned
+    window = cleaned[:max_len]
+    min_clause_cut = int(max_len * 0.65)
+    for sep in (". ", "; ", ", "):
+        cut = window.rfind(sep)
+        if cut >= min_clause_cut:
+            suffix = "." if sep == ". " else ""
+            return window[:cut].rstrip(" ,;.") + suffix
+    word_cut = window.rfind(" ")
+    if word_cut > 0:
+        return window[:word_cut].rstrip(" ,;.")
+    return window.rstrip(" ,;.")
+
+
+def _select_genre_matching_references(
+    drive_reference_files: Sequence[str],
+    genre: TargetGenre,
+) -> list[str]:
+    """Select up to 2 Drive reference tracks whose genre matches the target brief."""
+    files = [str(f).strip() for f in drive_reference_files if str(f).strip()]
+    if not files:
+        return []
+    if genre == "tech_house":
+        include_tokens = (
+            "tech",
+            "house",
+            "gorgon",
+            "stussy",
+            "pawsa",
+            "fisher",
+            "minimal",
+            "deep",
+            "versatile",
+            "ibiza",
+        )
+        exclude_tokens = (
+            "virji",
+            "garage",
+            "ukg",
+            "2step",
+            "2-step",
+            "speed",
+            "bassline",
+            "ipc",
+        )
+        matched = [
+            f
+            for f in files
+            if any(tok in f.lower() for tok in include_tokens)
+            and not any(bad in f.lower() for bad in exclude_tokens)
+        ]
+        return matched[:2]
+
+    genre_tokens = (
+        *genre.split("_"),
+        "ukg",
+        "garage",
+        "virji",
+        "ipc",
+        "2step",
+        "2-step",
+        "speed",
+        "bassline",
+        "hackney",
+        "overmono",
+        "oppidan",
+        "conducta",
+        "notion",
+        "burial",
+    )
+    matched = [f for f in files if any(tok in f.lower() for tok in genre_tokens)]
+    return (matched or files)[:2]
+
+
 def _normalize_genre(raw: str) -> TargetGenre:
     val = (raw or "uk_garage").strip().lower().replace("-", "_").replace(" ", "_")
     if val in ("ukg", "garage", "2step", "2_step", "uk_garage"):
@@ -686,7 +764,9 @@ def _maybe_elevate_prompt_with_gemini(
         )
         raw_text = str(getattr(response, "text", "") or "").strip()
         if len(raw_text) >= 60:
-            cleaned = _strip_artist_names(_scrub(raw_text, max_len=520), artist_names_to_ban)
+            cleaned = _strip_artist_names(
+                _scrub_clean_boundary(raw_text, max_len=520), artist_names_to_ban
+            )
             if len(cleaned) >= 60:
                 return cleaned, True
     except Exception:
@@ -850,7 +930,7 @@ def plan_director_brief(
 
     banned_names = [*resolved_catalog.all_artist_names(), *custom_influences]
     raw_describe_prompt = _strip_artist_names(" ".join(prompt_segments), banned_names)
-    raw_describe_prompt = _scrub(raw_describe_prompt, max_len=560)
+    raw_describe_prompt = _scrub_clean_boundary(raw_describe_prompt, max_len=560)
 
     llm_elevated = False
     if use_gemini:
@@ -896,15 +976,10 @@ def plan_director_brief(
     # Auto-pair matching reference files from Drive `/References` if available
     ref_cluster: list[dict[str, Any]] = []
     if resolved_snap.drive_reference_files:
-        genre_tokens = genre.split("_")
-        matched_refs = [
-            f
-            for f in resolved_snap.drive_reference_files
-            if any(tok in f.lower() for tok in genre_tokens)
-        ] or list(resolved_snap.drive_reference_files)
-        top_refs = matched_refs[:2]
-        weight = round(1.0 / max(1, len(top_refs)), 2)
-        ref_cluster = [{"filename": name, "weight": weight} for name in top_refs]
+        top_refs = _select_genre_matching_references(resolved_snap.drive_reference_files, genre)
+        if top_refs:
+            weight = round(1.0 / max(1, len(top_refs)), 2)
+            ref_cluster = [{"filename": name, "weight": weight} for name in top_refs]
 
     # Resolve remix_strength & finishing chain
     remix_strength = 0.68

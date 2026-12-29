@@ -95,6 +95,8 @@ MIN_MUTATION_REMIX_STRENGTH = 0.25
 MAX_MUTATION_REMIX_STRENGTH = 0.92
 ALLOWED_MRT3_ROLES: tuple[str, ...] = ("bass", "percussion", "synth", "groove", "pads")
 AUDIOBOX_AESTHETICS_LICENSE = "CC-BY-4.0"
+LOSSY_AUDIO_EXTENSIONS: frozenset[str] = frozenset({".mp3", ".m4a", ".ogg", ".aac"})
+LOSSY_TRUE_PEAK_RED_FLAG_DBTP = 0.25
 
 # MuseCritic critique-before-score JSON schema:
 # `muse_critique_reasoning` is declared FIRST in `properties` and `required` so LLMs
@@ -657,6 +659,7 @@ def _collect_deterministic_red_flags(
     profile: ProducerTasteProfile,
     existing_flags: list[str] | None = None,
     rubric_mode: str = "vocal_club",
+    is_lossy_dsp_source: bool = False,
 ) -> list[str]:
     flags = list(dict.fromkeys(str(f).strip() for f in (existing_flags or []) if str(f).strip()))
     if rubric_mode == "instrumental_club":
@@ -674,8 +677,9 @@ def _collect_deterministic_red_flags(
         flags.append("timid_remix")
     if dsp_report.sub_mono_correlation_120hz < 0.85 and "sub_phase_collapse" not in flags:
         flags.append("sub_phase_collapse")
+    tp_limit = LOSSY_TRUE_PEAK_RED_FLAG_DBTP if is_lossy_dsp_source else -0.95
     if (
-        dsp_report.true_peak_dbtp > -0.95 or dsp_report.crest_factor_db < 5.5
+        dsp_report.true_peak_dbtp > tp_limit or dsp_report.crest_factor_db < 5.5
     ) and "clipping_or_squashed" not in flags:
         flags.append("clipping_or_squashed")
     if float(dsp_audit.get("metallic_harshness_ratio", 0.0)) > 0.42 and (
@@ -759,6 +763,8 @@ def _evaluate_deterministic_offline(
     pass_threshold: float,
     taste_affinity_score: float | None = None,
     ai_tell_audit: AITellAuditResult | None = None,
+    is_lossy_dsp_source: bool = False,
+    dsp_source: str | None = None,
     fallback_note: str | None = None,
 ) -> AdversarialCritique:
     """Deterministic offline DSP + Audiobox + CLAP2-L MuseCritic scorer (zero external calls)."""
@@ -865,6 +871,7 @@ def _evaluate_deterministic_offline(
         dsp_audit=dsp_audit,
         profile=profile,
         rubric_mode=ai_tell.rubric_mode,
+        is_lossy_dsp_source=is_lossy_dsp_source,
     )
 
     # Disentangle vocal vs instrumental rubric weights (instrumentals weight groove & clean mix)
@@ -920,6 +927,11 @@ def _evaluate_deterministic_offline(
 
     diagnostics: dict[str, Any] = {
         **dsp_audit,
+        "dsp_source": (
+            dsp_source
+            if dsp_source is not None
+            else ("lossy_preview_audio" if is_lossy_dsp_source else "lossless_audio_file")
+        ),
         "rubric_mode": ai_tell.rubric_mode,
         "ai_tell_audit": ai_tell.to_dict(),
         "clap2_anchor_sim": clap2_anchor_sim,
@@ -1161,6 +1173,14 @@ def evaluate_adversarial_critic(
         else float(resolved_profile.pass_score_threshold)
     )
     resolved_dsp = dsp_report if dsp_report is not None else analyze_track(candidate_audio_path)
+    is_lossy_dsp_source = (
+        dsp_report is None and candidate_audio_path.suffix.lower() in LOSSY_AUDIO_EXTENSIONS
+    )
+    dsp_source_label = (
+        "explicit_master_dsp"
+        if dsp_report is not None
+        else ("lossy_preview_audio" if is_lossy_dsp_source else "lossless_audio_file")
+    )
     dsp_audit = _analyze_arrangement_and_artifacts(candidate_audio_path)
     ai_tell = compute_ai_tell_audit(
         candidate_audio_path, dsp_report=resolved_dsp, vocal_hint=vocal_hint
@@ -1196,6 +1216,8 @@ def evaluate_adversarial_critic(
             pass_threshold=threshold,
             taste_affinity_score=taste_affinity_score,
             ai_tell_audit=ai_tell,
+            is_lossy_dsp_source=is_lossy_dsp_source,
+            dsp_source=dsp_source_label,
             fallback_note="private_unreleased_local_only",
         )
 
@@ -1220,6 +1242,8 @@ def evaluate_adversarial_critic(
                 pass_threshold=threshold,
                 taste_affinity_score=taste_affinity_score,
                 ai_tell_audit=ai_tell,
+                is_lossy_dsp_source=is_lossy_dsp_source,
+                dsp_source=dsp_source_label,
                 fallback_note="gemini_api_key_missing",
             )
         try:
@@ -1239,6 +1263,8 @@ def evaluate_adversarial_critic(
                 pass_threshold=threshold,
                 taste_affinity_score=taste_affinity_score,
                 ai_tell_audit=ai_tell,
+                is_lossy_dsp_source=is_lossy_dsp_source,
+                dsp_source=dsp_source_label,
                 fallback_note=f"gemini_client_init_error:{type(exc).__name__}",
             )
 
@@ -1326,6 +1352,7 @@ def evaluate_adversarial_critic(
             profile=resolved_profile,
             existing_flags=llm_flags,
             rubric_mode=ai_tell.rubric_mode,
+            is_lossy_dsp_source=is_lossy_dsp_source,
         )
 
         raw_overall = compute_weighted_overall_score(
@@ -1359,6 +1386,7 @@ def evaluate_adversarial_critic(
 
         diag: dict[str, Any] = {
             **dsp_audit,
+            "dsp_source": dsp_source_label,
             "rubric_mode": ai_tell.rubric_mode,
             "ai_tell_audit": ai_tell.to_dict(),
             "clap2_anchor_sim": effective_anchor_sim,
@@ -1409,5 +1437,7 @@ def evaluate_adversarial_critic(
             pass_threshold=threshold,
             taste_affinity_score=taste_affinity_score,
             ai_tell_audit=ai_tell,
+            is_lossy_dsp_source=is_lossy_dsp_source,
+            dsp_source=dsp_source_label,
             fallback_note=f"gemini_critic_fallback:{type(exc).__name__}",
         )
