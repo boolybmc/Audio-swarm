@@ -9,6 +9,7 @@ on:
     paths:
       - "packages/workers/modal_worker.py"
       - "packages/workers/music_skill_bridge.py"
+      - "packages/workers/clap2_scorer.py"
 
 concurrency:
   group: deploy-modal-audio-swarm

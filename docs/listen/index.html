@@ -225,6 +225,147 @@
       display: block;
       height: 44px;
     }
+    .cue-timeline-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      margin-top: 0.65rem;
+      padding-top: 0.65rem;
+      border-top: 1px solid var(--border);
+    }
+    .cue-timeline-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      font-size: 0.72rem;
+      font-family: var(--font-mono);
+      color: var(--muted);
+    }
+    .cue-timeline-stage {
+      position: relative;
+      height: 2.5rem;
+      display: flex;
+      align-items: center;
+    }
+    .cue-timeline-track-bg {
+      position: absolute;
+      inset-inline: 0;
+      height: 0.5rem;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.24);
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .cue-timeline-progress {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 0;
+      width: 0%;
+      background: linear-gradient(90deg, var(--emerald), #34d399);
+      border-radius: 999px;
+    }
+    .cue-timeline-pins {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .cue-pin {
+      position: absolute;
+      top: 0.35rem;
+      bottom: 0.35rem;
+      width: 3px;
+      border-radius: 999px;
+      transform: translateX(-50%);
+      pointer-events: auto;
+      cursor: pointer;
+      border: 0;
+      padding: 0;
+    }
+    .cue-pin::after {
+      content: "";
+      position: absolute;
+      top: -3px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: inherit;
+      border: 1px solid rgba(15, 23, 42, 0.85);
+    }
+    .cue-retake-pin {
+      position: absolute;
+      top: 0.2rem;
+      bottom: 0.2rem;
+      width: 2px;
+      transform: translateX(-50%);
+      background: #22d3ee;
+      box-shadow: 0 0 8px rgba(34, 211, 238, 0.75);
+      pointer-events: none;
+    }
+    .cue-timeline-range {
+      --slider-track-size: 0.5rem;
+      --slider-thumb-size: 1rem;
+      --slider-track-radius: 999px;
+      --slider-thumb-radius: 50%;
+      --slider-track-color: transparent;
+      --slider-fill-color: #10b981;
+      --slider-thumb-color: #f8fafc;
+      --attr-min: 0;
+      --attr-max: 100;
+      --control-value: 0;
+      --slider-progress: calc(progress(var(--control-value), var(--attr-min), var(--attr-max)) * 100%);
+      position: relative;
+      z-index: 2;
+      appearance: none;
+      inline-size: 100%;
+      block-size: 2.5rem;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+    }
+    @supports not (opacity: progress(1, 0, 100)) {
+      .cue-timeline-range {
+        --slider-progress: calc((var(--control-value) - var(--attr-min)) / max(1, var(--attr-max) - var(--attr-min)) * 100%);
+      }
+    }
+    .cue-timeline-range::-webkit-slider-runnable-track {
+      block-size: var(--slider-track-size);
+      border: 0;
+      border-radius: var(--slider-track-radius);
+      background: transparent;
+    }
+    .cue-timeline-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      inline-size: var(--slider-thumb-size);
+      block-size: var(--slider-thumb-size);
+      margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);
+      border: 2px solid var(--slider-fill-color);
+      border-radius: var(--slider-thumb-radius);
+      background: var(--slider-thumb-color);
+    }
+    .cue-timeline-range::-moz-range-track {
+      block-size: var(--slider-track-size);
+      border: 0;
+      border-radius: var(--slider-track-radius);
+      background: transparent;
+    }
+    .cue-timeline-range::-moz-range-thumb {
+      inline-size: var(--slider-thumb-size);
+      block-size: var(--slider-thumb-size);
+      border: 2px solid var(--slider-fill-color);
+      border-radius: var(--slider-thumb-radius);
+      background: var(--slider-thumb-color);
+    }
+    .cue-timeline-range:focus-visible {
+      outline: 2px solid var(--emerald);
+      outline-offset: 2px;
+      border-radius: 6px;
+    }
     .listen-telemetry-card {
       background: var(--bg-well);
       border: 1px solid var(--border);
@@ -494,14 +635,14 @@
           <figcaption id="trackTitle">Select a rendered master from Output</figcaption>
           <div id="trackMetaRow" class="listen-meta-row"></div>
 
-          <!-- Vocal Master <-> Club Dub A/B Switcher -->
+          <!-- Vocal Master <-> Club Dub <-> Acapella <-> Source A/B Switcher -->
           <div id="versionSwitcherWrap" class="listen-toolbar-row hidden">
             <div
               id="versionAbToolbar"
               class="listen-toolbar"
               role="toolbar"
               focusgroup="toolbar wrap"
-              aria-label="Master and Club Dub A/B switcher"
+              aria-label="Master, Club Dub, Acapella, and Source A/B switcher"
               aria-controls="masterAudio"
             >
               <div class="listen-toolbar-group" role="group" aria-label="Audio version">
@@ -511,6 +652,12 @@
                 <button id="btnVersionDub" type="button" class="listen-ab-btn" aria-pressed="false">
                   Club Instrumental Dub
                 </button>
+                <button id="btnVersionAcapella" type="button" class="listen-ab-btn hidden" aria-pressed="false">
+                  Vocal Acapella
+                </button>
+                <button id="btnVersionSource" type="button" class="listen-ab-btn hidden" aria-pressed="false">
+                  Original Source
+                </button>
               </div>
             </div>
             <span id="abSyncBadge" class="listen-pill cyan">Phase-synced A/B</span>
@@ -518,6 +665,30 @@
 
           <div class="listen-audio-wrap">
             <audio id="masterAudio" controls preload="metadata" aria-labelledby="trackTitle"></audio>
+            <div id="cueTimelineWrap" class="cue-timeline-wrap">
+              <div class="cue-timeline-head">
+                <label for="cueTimelineRange">Cue Timeline &amp; Retake Pin</label>
+                <span id="cueTimelineReadout">0:00 / 0:00</span>
+              </div>
+              <div class="cue-timeline-stage">
+                <div class="cue-timeline-track-bg" aria-hidden="true">
+                  <div id="cueTimelineProgress" class="cue-timeline-progress"></div>
+                </div>
+                <div id="cueTimelinePins" class="cue-timeline-pins" aria-hidden="true"></div>
+                <div id="cueRetakePin" class="cue-retake-pin hidden" aria-hidden="true" title="Surgical Retake cue point"></div>
+                <input
+                  id="cueTimelineRange"
+                  class="cue-timeline-range"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="0.1"
+                  value="0"
+                  aria-label="Seek audio timeline"
+                  aria-valuetext="0:00 of 0:00"
+                />
+              </div>
+            </div>
           </div>
 
           <!-- Interactive Serato Hotcue Jump Bar -->
@@ -552,6 +723,7 @@
         <div class="listen-actions">
           <a id="btnDownloadAudio" class="listen-btn hidden" download>Download Audio</a>
           <a id="btnOpenAiff" class="listen-btn hidden" target="_blank" rel="noopener noreferrer">Open 24-bit AIFF in Drive &#8599;</a>
+          <a id="btnDownloadStemsPack" class="listen-btn cyan hidden" target="_blank" rel="noopener noreferrer">Download 4-Stem FLAC Pack &#8599;</a>
           <button id="btnCopyLink" type="button" class="listen-btn">Copy Player Link</button>
         </div>
 
@@ -638,15 +810,20 @@
         fileId: (params.get("fileId") || "").trim(),
         mainFileId: (params.get("fileId") || "").trim(),
         dubFileId: (params.get("dubFileId") || "").trim(),
+        acapellaFileId: (params.get("acapellaFileId") || "").trim(),
+        sourceFileId: (params.get("sourceFileId") || "").trim(),
         activeVersion: "main",
         name: (params.get("name") || "").trim(),
         mainName: (params.get("name") || "").trim(),
         dubName: "",
+        acapellaName: "",
+        sourceName: "",
         genre: (params.get("genre") || "uk_garage").trim(),
         engine: (params.get("engine") || "ace_music_v1_flash").trim(),
         jobId: (params.get("jobId") || "").trim(),
         score: (params.get("score") || "").trim(),
         aiff: (params.get("aiff") || "").trim(),
+        stemsPackLink: (params.get("stemsPack") || "").trim(),
         blobCache: new Map(),
         outputFiles: [],
         telemetryRuns: [],
@@ -670,8 +847,16 @@
         versionAbToolbar: document.getElementById("versionAbToolbar"),
         btnVersionMain: document.getElementById("btnVersionMain"),
         btnVersionDub: document.getElementById("btnVersionDub"),
+        btnVersionAcapella: document.getElementById("btnVersionAcapella"),
+        btnVersionSource: document.getElementById("btnVersionSource"),
         abSyncBadge: document.getElementById("abSyncBadge"),
         masterAudio: document.getElementById("masterAudio"),
+        cueTimelineWrap: document.getElementById("cueTimelineWrap"),
+        cueTimelineRange: document.getElementById("cueTimelineRange"),
+        cueTimelineProgress: document.getElementById("cueTimelineProgress"),
+        cueTimelinePins: document.getElementById("cueTimelinePins"),
+        cueRetakePin: document.getElementById("cueRetakePin"),
+        cueTimelineReadout: document.getElementById("cueTimelineReadout"),
         hotcueSection: document.getElementById("hotcueSection"),
         hotcueToolbar: document.getElementById("hotcueToolbar"),
         streamStatus: document.getElementById("streamStatus"),
@@ -681,6 +866,7 @@
         telemetryCriticNote: document.getElementById("telemetryCriticNote"),
         btnDownloadAudio: document.getElementById("btnDownloadAudio"),
         btnOpenAiff: document.getElementById("btnOpenAiff"),
+        btnDownloadStemsPack: document.getElementById("btnDownloadStemsPack"),
         btnCopyLink: document.getElementById("btnCopyLink"),
         retakeAtSecInput: document.getElementById("retakeAtSecInput"),
         retakePromptInput: document.getElementById("retakePromptInput"),
@@ -698,7 +884,8 @@
 
       function installRovingTabindexFallback(bar) {
         if (!bar || "focusGroup" in HTMLElement.prototype) return;
-        const syncItems = () => Array.from(bar.querySelectorAll("button"));
+        const syncItems = () =>
+          Array.from(bar.querySelectorAll("button")).filter((b) => !b.classList.contains("hidden"));
         const refreshTabs = () => {
           const items = syncItems();
           if (!items.length) return;
@@ -783,11 +970,21 @@
         return "";
       }
 
+      function isRealDriveSourceId(rawId) {
+        const val = String(rawId || "").trim();
+        return Boolean(
+          val &&
+            val !== "create-from-scratch" &&
+            val !== "pending-lookup" &&
+            !val.startsWith("dispatch:")
+        );
+      }
+
       function normalizeTrackStem(name) {
         return String(name || "")
           .toLowerCase()
           .replace(/\.(mp3|wav|aiff|aif|flac|m4a)$/i, "")
-          .replace(/_(master|dub)$/i, "")
+          .replace(/_(master|dub|acapella)$/i, "")
           .trim();
       }
 
@@ -820,21 +1017,36 @@
       }
 
       function getRunLinks(run) {
-        if (!run || typeof run !== "object") return { mp3Id: "", dubId: "", aiffUrl: "" };
+        if (!run || typeof run !== "object") {
+          return { mp3Id: "", dubId: "", acapellaId: "", sourceId: "", aiffUrl: "", stemsPackUrl: "" };
+        }
         const out = run.output_artifacts || {};
+        const all = out.all || {};
         const art = run.artifacts || {};
         const mp3Id =
-          String(out.drive_output_mp3_file_id || "").trim() ||
-          extractDriveFileId(out.drive_output_mp3_link || art.mp3_link || "");
+          String(out.drive_output_mp3_file_id || all.drive_output_mp3_file_id || "").trim() ||
+          extractDriveFileId(out.drive_output_mp3_link || all.drive_output_mp3_link || art.mp3_link || "");
         const dubId =
-          String(out.drive_output_dub_mp3_file_id || "").trim() ||
-          extractDriveFileId(out.drive_output_dub_mp3_link || art.dub_mp3_link || "");
-        const aiffUrl = String(out.drive_output_link || art.aiff_link || "").trim();
-        return { mp3Id, dubId, aiffUrl };
+          String(out.drive_output_dub_mp3_file_id || all.drive_output_dub_mp3_file_id || "").trim() ||
+          extractDriveFileId(out.drive_output_dub_mp3_link || all.drive_output_dub_mp3_link || art.dub_mp3_link || "");
+        const acapellaId =
+          String(out.drive_output_acapella_mp3_file_id || all.drive_output_acapella_mp3_file_id || "").trim() ||
+          extractDriveFileId(
+            out.drive_output_acapella_mp3_link || all.drive_output_acapella_mp3_link || art.acapella_mp3_link || ""
+          );
+        const rawSourceId = String(run.source_drive_file_id || "").trim();
+        const sourceId = isRealDriveSourceId(rawSourceId) ? rawSourceId : "";
+        const aiffUrl = String(out.drive_output_link || all.drive_output_link || art.aiff_link || "").trim();
+        const stemsPackUrl = String(
+          out.drive_output_stems_pack_link || all.drive_output_stems_pack_link || art.stems_pack_link || ""
+        ).trim();
+        return { mp3Id, dubId, acapellaId, sourceId, aiffUrl, stemsPackUrl };
       }
 
       function matchActiveTelemetryRun() {
-        const curIds = new Set([state.fileId, state.mainFileId, state.dubFileId].filter(Boolean));
+        const curIds = new Set(
+          [state.fileId, state.mainFileId, state.dubFileId, state.acapellaFileId, state.sourceFileId].filter(Boolean)
+        );
         const curStem = normalizeTrackStem(state.name || state.mainName);
         let matched = null;
 
@@ -844,7 +1056,8 @@
           if (
             (state.jobId && run.job_id === state.jobId) ||
             (links.mp3Id && curIds.has(links.mp3Id)) ||
-            (links.dubId && curIds.has(links.dubId))
+            (links.dubId && curIds.has(links.dubId)) ||
+            (links.acapellaId && curIds.has(links.acapellaId))
           ) {
             matched = run;
             break;
@@ -856,6 +1069,7 @@
             const stems = [
               normalizeTrackStem(out.drive_output_mp3_filename),
               normalizeTrackStem(out.drive_output_dub_mp3_filename),
+              normalizeTrackStem(out.drive_output_acapella_mp3_filename),
               normalizeTrackStem(run.original_filename),
             ].filter(Boolean);
             if (stems.includes(curStem)) {
@@ -868,20 +1082,35 @@
         state.activeRun = matched;
         if (matched) {
           const links = getRunLinks(matched);
+          const out = matched.output_artifacts || {};
           if (links.mp3Id && !state.mainFileId) state.mainFileId = links.mp3Id;
           if (links.dubId && !state.dubFileId) state.dubFileId = links.dubId;
-          if (links.mp3Id && links.dubId) {
+          if (links.acapellaId && !state.acapellaFileId) state.acapellaFileId = links.acapellaId;
+          if (links.sourceId && !state.sourceFileId) state.sourceFileId = links.sourceId;
+          if (out.drive_output_mp3_filename && !state.mainName) state.mainName = String(out.drive_output_mp3_filename);
+          if (out.drive_output_dub_mp3_filename && !state.dubName) state.dubName = String(out.drive_output_dub_mp3_filename);
+          if (out.drive_output_acapella_mp3_filename && !state.acapellaName) {
+            state.acapellaName = String(out.drive_output_acapella_mp3_filename);
+          }
+          if (matched.original_filename && !state.sourceName) state.sourceName = String(matched.original_filename);
+
+          if (links.mp3Id) {
             if (state.fileId === links.dubId) {
               state.mainFileId = links.mp3Id;
-              state.dubFileId = links.dubId;
               state.activeVersion = "dub";
+            } else if (state.fileId === links.acapellaId) {
+              state.mainFileId = links.mp3Id;
+              state.activeVersion = "acapella";
+            } else if (links.sourceId && state.fileId === links.sourceId) {
+              state.mainFileId = links.mp3Id;
+              state.activeVersion = "source";
             } else if (state.fileId === links.mp3Id) {
               state.mainFileId = links.mp3Id;
-              state.dubFileId = links.dubId;
               state.activeVersion = "main";
             }
           }
           if (!state.aiff && links.aiffUrl) state.aiff = links.aiffUrl;
+          if (!state.stemsPackLink && links.stemsPackUrl) state.stemsPackLink = links.stemsPackUrl;
           if (matched.target_genre) state.genre = String(matched.target_genre);
           if (matched.engine_used || matched.engine_requested) {
             state.engine = String(matched.engine_used || matched.engine_requested);
@@ -895,7 +1124,7 @@
           state.hotcues = [];
         }
 
-        // Auto-pair `<stem>_master.mp3` <-> `<stem>_dub.mp3` from Drive Output list
+        // Auto-pair `<stem>_master.mp3` <-> `<stem>_dub.mp3` <-> `<stem>_acapella.mp3` from Drive Output list
         if (state.outputFiles.length && (state.name || state.fileId)) {
           const activeFile = state.outputFiles.find((f) => f.id === state.fileId);
           const activeName = (activeFile && activeFile.name) || state.name || "";
@@ -907,12 +1136,27 @@
             const dubMatch = state.outputFiles.find(
               (f) => /_dub\.mp3$/i.test(String(f.name || "")) && normalizeTrackStem(f.name) === baseStem
             );
-            if (masterMatch && dubMatch) {
+            const acaMatch = state.outputFiles.find(
+              (f) => /_acapella\.mp3$/i.test(String(f.name || "")) && normalizeTrackStem(f.name) === baseStem
+            );
+            if (masterMatch) {
               state.mainFileId = masterMatch.id;
               state.mainName = masterMatch.name;
+            }
+            if (dubMatch) {
               state.dubFileId = dubMatch.id;
               state.dubName = dubMatch.name;
-              state.activeVersion = state.fileId === dubMatch.id ? "dub" : "main";
+            }
+            if (acaMatch) {
+              state.acapellaFileId = acaMatch.id;
+              state.acapellaName = acaMatch.name;
+            }
+            if (dubMatch && state.fileId === dubMatch.id) state.activeVersion = "dub";
+            else if (acaMatch && state.fileId === acaMatch.id) state.activeVersion = "acapella";
+            else if (isRealDriveSourceId(state.sourceFileId) && state.fileId === state.sourceFileId) {
+              state.activeVersion = "source";
+            } else if (masterMatch && state.fileId === masterMatch.id) {
+              state.activeVersion = "main";
             }
           }
         }
@@ -920,6 +1164,8 @@
         renderMeta();
         renderVersionSwitcher();
         renderHotcues();
+        renderCueTimelinePins();
+        syncCueTimelineProgress();
         renderTelemetryStrip();
       }
 
@@ -941,10 +1187,14 @@
       }
 
       function renderMeta() {
-        const displayName =
-          state.activeVersion === "dub"
-            ? state.dubName || (state.name ? state.name.replace(/_master(\.mp3)?$/i, "_dub.mp3") : "Club Instrumental Dub")
-            : state.mainName || state.name || (state.fileId ? "Drive File " + state.fileId : "Select a rendered master from Output");
+        let displayName = state.mainName || state.name || (state.fileId ? "Drive File " + state.fileId : "Select a rendered master from Output");
+        if (state.activeVersion === "dub") {
+          displayName = state.dubName || (state.name ? state.name.replace(/_master(\.mp3)?$/i, "_dub.mp3") : "Club Instrumental Dub");
+        } else if (state.activeVersion === "acapella") {
+          displayName = state.acapellaName || (state.name ? state.name.replace(/_master(\.mp3)?$/i, "_acapella.mp3") : "Vocal Acapella");
+        } else if (state.activeVersion === "source") {
+          displayName = state.sourceName || "Original Source Track";
+        }
         els.trackTitle.textContent = displayName;
         els.trackMetaRow.innerHTML = "";
         const pills = [];
@@ -952,6 +1202,8 @@
         if (state.engine) pills.push({ text: state.engine });
         if (state.score) pills.push({ text: "Critic " + state.score + "/10", cls: "good" });
         if (state.activeVersion === "dub") pills.push({ text: "CLUB DUB (NO VOCALS)", cls: "cyan" });
+        else if (state.activeVersion === "acapella") pills.push({ text: "VOCAL ACAPELLA (90Hz HPF)", cls: "cyan" });
+        else if (state.activeVersion === "source") pills.push({ text: "ORIGINAL SOURCE (REMIX A/B)", cls: "cyan" });
         if (state.jobId) pills.push({ text: "Job " + state.jobId.slice(0, 14) });
         pills.forEach((p) => {
           const span = document.createElement("span");
@@ -965,16 +1217,99 @@
         } else {
           els.btnOpenAiff.classList.add("hidden");
         }
+        if (state.stemsPackLink && /^https?:\/\//i.test(state.stemsPackLink)) {
+          els.btnDownloadStemsPack.href = state.stemsPackLink;
+          els.btnDownloadStemsPack.classList.remove("hidden");
+        } else {
+          els.btnDownloadStemsPack.classList.add("hidden");
+        }
       }
 
       function renderVersionSwitcher() {
-        const hasPair = Boolean(state.mainFileId && state.dubFileId && state.mainFileId !== state.dubFileId);
-        els.versionSwitcherWrap.classList.toggle("hidden", !hasPair);
-        if (!hasPair) return;
-        const isDub = state.activeVersion === "dub";
-        els.btnVersionMain.setAttribute("aria-pressed", isDub ? "false" : "true");
-        els.btnVersionDub.setAttribute("aria-pressed", isDub ? "true" : "false");
+        const hasDub = Boolean(state.mainFileId && state.dubFileId && state.mainFileId !== state.dubFileId);
+        const hasAca = Boolean(state.mainFileId && state.acapellaFileId && state.mainFileId !== state.acapellaFileId);
+        const hasSrc = Boolean(
+          state.mainFileId &&
+            isRealDriveSourceId(state.sourceFileId) &&
+            state.mainFileId !== state.sourceFileId
+        );
+        const showSwitcher = hasDub || hasAca || hasSrc;
+        els.versionSwitcherWrap.classList.toggle("hidden", !showSwitcher);
+        if (!showSwitcher) return;
+        els.btnVersionDub.classList.toggle("hidden", !hasDub);
+        els.btnVersionAcapella.classList.toggle("hidden", !hasAca);
+        els.btnVersionSource.classList.toggle("hidden", !hasSrc);
+        els.btnVersionMain.setAttribute("aria-pressed", state.activeVersion === "main" ? "true" : "false");
+        els.btnVersionDub.setAttribute("aria-pressed", state.activeVersion === "dub" ? "true" : "false");
+        els.btnVersionAcapella.setAttribute("aria-pressed", state.activeVersion === "acapella" ? "true" : "false");
+        els.btnVersionSource.setAttribute("aria-pressed", state.activeVersion === "source" ? "true" : "false");
         installRovingTabindexFallback(els.versionAbToolbar);
+      }
+
+      function getTimelineDuration() {
+        const audioDur = Number(els.masterAudio.duration || 0);
+        if (Number.isFinite(audioDur) && audioDur > 0) return audioDur;
+        let maxCueSec = 0;
+        state.hotcues.forEach((cue) => {
+          const s = Number(cue.position_ms || 0) / 1000;
+          if (s > maxCueSec) maxCueSec = s;
+        });
+        return maxCueSec > 0 ? maxCueSec + 20 : 120;
+      }
+
+      function syncRetakePinPosition() {
+        if (!els.cueRetakePin) return;
+        const dur = getTimelineDuration();
+        const retakeSec = Number.parseFloat(String(els.retakeAtSecInput.value || ""));
+        if (!Number.isFinite(retakeSec) || retakeSec <= 0 || dur <= 0) {
+          els.cueRetakePin.classList.add("hidden");
+          return;
+        }
+        const pct = Math.max(0, Math.min(100, (retakeSec / dur) * 100));
+        els.cueRetakePin.style.left = pct.toFixed(2) + "%";
+        els.cueRetakePin.title = "Surgical Retake cue at " + formatCueSec(retakeSec) + " (" + retakeSec.toFixed(1) + "s)";
+        els.cueRetakePin.classList.remove("hidden");
+      }
+
+      function renderCueTimelinePins() {
+        if (!els.cueTimelinePins) return;
+        els.cueTimelinePins.innerHTML = "";
+        const dur = getTimelineDuration();
+        if (dur > 0 && state.hotcues.length) {
+          state.hotcues.forEach((cue, idx) => {
+            const posSec = Math.max(0, Number(cue.position_ms || 0) / 1000);
+            const pct = Math.max(0, Math.min(100, (posSec / dur) * 100));
+            const pin = document.createElement("button");
+            pin.type = "button";
+            pin.className = "cue-pin";
+            pin.style.left = pct.toFixed(2) + "%";
+            pin.style.background = cue.color_hex || "#06b6d4";
+            pin.title = (cue.name || "Cue " + (idx + 1)) + " (" + formatCueSec(posSec) + ")";
+            pin.setAttribute("aria-label", "Jump to " + pin.title);
+            pin.addEventListener("click", () => jumpToHotcue(idx));
+            els.cueTimelinePins.appendChild(pin);
+          });
+        }
+        syncRetakePinPosition();
+      }
+
+      function syncCueTimelineProgress() {
+        if (!els.cueTimelineRange || !els.cueTimelineProgress) return;
+        const dur = Number(els.masterAudio.duration || 0);
+        const cur = Number(els.masterAudio.currentTime || 0);
+        const safeDur = Number.isFinite(dur) && dur > 0 ? dur : getTimelineDuration();
+        const pct = safeDur > 0 ? Math.max(0, Math.min(100, (cur / safeDur) * 100)) : 0;
+        els.cueTimelineRange.min = "0";
+        els.cueTimelineRange.max = String(Number(safeDur.toFixed(2)));
+        els.cueTimelineRange.value = String(Number(Math.min(cur, safeDur).toFixed(2)));
+        els.cueTimelineRange.style.setProperty("--attr-min", "0");
+        els.cueTimelineRange.style.setProperty("--attr-max", String(safeDur));
+        els.cueTimelineRange.style.setProperty("--control-value", String(Math.min(cur, safeDur)));
+        els.cueTimelineRange.setAttribute("aria-valuetext", formatCueSec(cur) + " of " + formatCueSec(safeDur));
+        els.cueTimelineProgress.style.width = pct.toFixed(2) + "%";
+        if (els.cueTimelineReadout) {
+          els.cueTimelineReadout.textContent = formatCueSec(cur) + " / " + formatCueSec(safeDur);
+        }
       }
 
       function renderHotcues() {
@@ -1038,8 +1373,10 @@
         }
         if (posSec >= 1) {
           els.retakeAtSecInput.value = posSec.toFixed(1);
+          syncRetakePinPosition();
         }
         updateActiveHotcueVisual(posSec);
+        syncCueTimelineProgress();
         setStatus(
           els.streamStatus,
           "Jumped to " + (cue.name || "Cue " + (idx + 1)) + " (" + formatCueSec(posSec) + ").",
@@ -1157,6 +1494,11 @@
           state.mainName = fileName || state.name;
           state.dubFileId = options.dubFileId || "";
           state.dubName = "";
+          state.acapellaFileId = options.acapellaFileId || "";
+          state.acapellaName = "";
+          state.sourceFileId = options.sourceFileId || "";
+          state.sourceName = "";
+          if (options.stemsPackLink !== undefined) state.stemsPackLink = options.stemsPackLink || "";
           state.activeVersion = "main";
           matchActiveTelemetryRun();
         } else {
@@ -1169,10 +1511,22 @@
         nextUrl.searchParams.set("fileId", state.mainFileId || state.fileId);
         if (state.dubFileId) nextUrl.searchParams.set("dubFileId", state.dubFileId);
         else nextUrl.searchParams.delete("dubFileId");
+        if (state.acapellaFileId) nextUrl.searchParams.set("acapellaFileId", state.acapellaFileId);
+        else nextUrl.searchParams.delete("acapellaFileId");
+        if (isRealDriveSourceId(state.sourceFileId)) nextUrl.searchParams.set("sourceFileId", state.sourceFileId);
+        else nextUrl.searchParams.delete("sourceFileId");
+        if (state.stemsPackLink) nextUrl.searchParams.set("stemsPack", state.stemsPackLink);
+        else nextUrl.searchParams.delete("stemsPack");
         if (state.name) nextUrl.searchParams.set("name", state.name);
         window.history.replaceState({}, "", nextUrl.toString());
 
-        const label = state.activeVersion === "dub" ? "Club Instrumental Dub" : "Vocal Master";
+        const versionLabels = {
+          main: "Vocal Master",
+          dub: "Club Instrumental Dub",
+          acapella: "Vocal Acapella",
+          source: "Original Source",
+        };
+        const label = versionLabels[state.activeVersion] || "Vocal Master";
         const isCached = state.blobCache.has(fileId);
         if (!isCached) {
           setStatus(els.streamStatus, "Streaming " + label + " from Google Drive...", "");
@@ -1188,6 +1542,8 @@
             const applySeek = () => {
               const dur = Number(els.masterAudio.duration || 0);
               els.masterAudio.currentTime = dur > 0 ? Math.min(prevTime, Math.max(0, dur - 0.1)) : prevTime;
+              renderCueTimelinePins();
+              syncCueTimelineProgress();
               if (wasPlaying) els.masterAudio.play().catch(() => {});
             };
             if (els.masterAudio.readyState >= 1) applySeek();
@@ -1195,8 +1551,13 @@
           }
 
           els.btnDownloadAudio.href = entry.url;
-          els.btnDownloadAudio.download =
-            (state.activeVersion === "dub" ? state.dubName : state.mainName) || state.name || "booly_master.mp3";
+          const dlNames = {
+            main: state.mainName,
+            dub: state.dubName,
+            acapella: state.acapellaName,
+            source: state.sourceName,
+          };
+          els.btnDownloadAudio.download = dlNames[state.activeVersion] || state.name || "booly_master.mp3";
           els.btnDownloadAudio.classList.remove("hidden");
           setStatus(
             els.streamStatus,
@@ -1210,11 +1571,22 @@
 
       async function switchAbVersion(targetVersion) {
         if (targetVersion === state.activeVersion) return;
-        const targetId = targetVersion === "dub" ? state.dubFileId : state.mainFileId;
+        const idMap = {
+          main: state.mainFileId,
+          dub: state.dubFileId,
+          acapella: state.acapellaFileId,
+          source: isRealDriveSourceId(state.sourceFileId) ? state.sourceFileId : "",
+        };
+        const nameMap = {
+          main: state.mainName,
+          dub: state.dubName,
+          acapella: state.acapellaName,
+          source: state.sourceName,
+        };
+        const targetId = idMap[targetVersion] || "";
         if (!targetId) return;
         state.activeVersion = targetVersion;
-        const targetName = targetVersion === "dub" ? state.dubName : state.mainName;
-        await loadTrackStream(targetId, targetName, { preservePlayback: true, keepPair: true });
+        await loadTrackStream(targetId, nameMap[targetVersion] || state.name, { preservePlayback: true, keepPair: true });
       }
 
       function renderPlaylist() {
@@ -1239,6 +1611,7 @@
           btn.appendChild(sub);
           btn.addEventListener("click", () => {
             state.aiff = "";
+            state.stemsPackLink = "";
             state.jobId = "";
             state.score = "";
             loadTrackStream(file.id, file.name);
@@ -1418,7 +1791,12 @@
             loadTelemetryContext(),
             loadOutputPlaylist(),
             state.fileId
-              ? loadTrackStream(state.fileId, state.name, { dubFileId: state.dubFileId })
+              ? loadTrackStream(state.fileId, state.name, {
+                  dubFileId: state.dubFileId,
+                  acapellaFileId: state.acapellaFileId,
+                  sourceFileId: state.sourceFileId,
+                  stemsPackLink: state.stemsPackLink,
+                })
               : Promise.resolve(),
           ]);
         } catch (err) {
@@ -1438,10 +1816,22 @@
 
       els.btnVersionMain.addEventListener("click", () => switchAbVersion("main"));
       els.btnVersionDub.addEventListener("click", () => switchAbVersion("dub"));
+      els.btnVersionAcapella.addEventListener("click", () => switchAbVersion("acapella"));
+      els.btnVersionSource.addEventListener("click", () => switchAbVersion("source"));
       els.btnSyncPlayhead.addEventListener("click", () => {
         const cur = Math.max(1, Number(els.masterAudio.currentTime || 0));
         els.retakeAtSecInput.value = cur.toFixed(1);
+        syncRetakePinPosition();
         setStatus(els.retakeStatus, "Set retake timestamp to playhead (" + formatCueSec(cur) + ").", "ok");
+      });
+      els.retakeAtSecInput.addEventListener("input", syncRetakePinPosition);
+      els.cueTimelineRange.addEventListener("input", () => {
+        const nextSec = Number.parseFloat(els.cueTimelineRange.value || "0");
+        if (Number.isFinite(nextSec) && els.masterAudio.readyState >= 1) {
+          els.masterAudio.currentTime = nextSec;
+        }
+        updateActiveHotcueVisual(nextSec);
+        syncCueTimelineProgress();
       });
       els.btnRunSurgicalRetake.addEventListener("click", submitSurgicalRetake);
       els.btnKeepTrack.addEventListener("click", () => submitRating("keep"));
@@ -1459,8 +1849,13 @@
         }
       });
 
+      els.masterAudio.addEventListener("loadedmetadata", () => {
+        renderCueTimelinePins();
+        syncCueTimelineProgress();
+      });
       els.masterAudio.addEventListener("timeupdate", () => {
         updateActiveHotcueVisual(Number(els.masterAudio.currentTime || 0));
+        syncCueTimelineProgress();
       });
 
       document.addEventListener("keydown", (evt) => {
@@ -1493,7 +1888,12 @@
         loadTelemetryContext();
         loadOutputPlaylist();
         if (state.fileId) {
-          loadTrackStream(state.fileId, state.name, { dubFileId: state.dubFileId });
+          loadTrackStream(state.fileId, state.name, {
+            dubFileId: state.dubFileId,
+            acapellaFileId: state.acapellaFileId,
+            sourceFileId: state.sourceFileId,
+            stemsPackLink: state.stemsPackLink,
+          });
         }
       }
     })();
