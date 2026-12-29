@@ -658,6 +658,9 @@ def run_autopilot_session(
                 "lora_adapter_name": config.lora_adapter_name,
                 "lora_scale": config.lora_scale,
                 "auto_serato_hotcues": config.auto_serato_hotcues,
+                "club_humanizer": config.club_humanizer,
+                "club_humanize_stems": config.club_humanize_stems,
+                "dj_extended_mix": config.dj_extended_mix,
             }
             if active_abc_res is not None:
                 attempt_params["abc_score"] = active_abc_res.to_wrapped_abc()

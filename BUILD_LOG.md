@@ -781,3 +781,32 @@
   7. **Tests (`tests/unit/test_dj_ready_stem_fission_humanizer.py`, `test_radar_upgrade_stem_fission.py`, `test_hub_and_dispatch.py`, `test_pass5_neural_batch_lora.py`):**
      - Verified both PR #37 (`test_radar_upgrade_stem_fission.py`) and PR #41 (`test_dj_ready_stem_fission_humanizer.py`) suites pass together cleanly.
 - **Next Queued Action:** Merge PR #41 into `main` (auto-deploys Modal `surgery_image` + `synth_image` via `deploy_modal.yml`), then trigger `Warmup Modal Model Weights` for `stem_fission`, `ace_step_xl_sft`, and `clap2_l`.
+
+## 2026-12-29T15:06:00Z — Autonomous Executive Producer Director, UKG/House Artist DNA Prompt Engineer & Continuous Cloudflare Scheduler (`feat/autonomous-producer-director`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/autonomous-producer-director` (from `main` `e143ea2`, after all 13/13 Modal models warmed: `107.68 GB`, `stem_fission`, `ace_step_xl_sft`, and `clap2_l` + `TuneJury B1L` cached)
+- **Summary of Changes:**
+  1. **UKG, Speed Garage, Bassline & Tech House Artist DNA Catalog (`config/producer_artist_dna.yaml`):**
+     - Authored 24 studio-authentic producer sonic DNA profiles (Sammy Virji, Interplanetary Criminal, Conducta, Oppidan, Disclosure, MJ Cole, Overmono, MPH, Salute, Higgo, Silva Bumpa, Main Phase, Bushbaby, Chris Lorenzo, Flava D, Zero, Chris Lake, PAWSA, Michael Bibi, Cloonee, Mau P, Chris Stussy, Mochakk, Prospa), 8 Originality Twists, and Anti-AI Humanization negative-prompt rules translating artist craft into concrete sonic physics with zero copyrighted artist names sent to synthesis models.
+  2. **Autonomous Producer Director Engine (`packages/orchestrator/producer_director.py`, `packages/orchestrator/__init__.py`, `packages/orchestrator/autopilot_producer.py`):**
+     - Built full system-aware Executive Producer Agent reading `docs/model_cache_status.json`, `docs/taste_memory.json`, `docs/taste_profile_learned.json`, `docs/run_history.json`, `docs/director_state.json`, and Drive `/Input` + `/References`.
+     - Implemented `plan_director_brief` (2-artist DNA blending, Novelty/Diversity Guard preventing back-to-back artist/key/twist repeats, strict artist-name scrubbing even after Gemini 3.5 Flash Lite elevation, 3-block SCAPs compilation, `ace_step_15_xl_sft` 50-step CFG default + `club_humanizer=True` + `club_humanize_stems=True` + `dj_extended_mix=True`), `run_director_session` (end-to-end bounded Autopilot execution with AI-Tell Auto-Escalation from turbo to `ace_step_15_xl_sft` on `metallic_artifacts`), and CLI (`catalog`, `plan`, `run`). Also forwarded `club_humanizer`, `club_humanize_stems`, and `dj_extended_mix` explicitly inside `autopilot_producer.py` `attempt_params`.
+  3. **Event-Driven GitHub Actions Director Job (`.github/workflows/autopilot_session.yml`):**
+     - Added `audio-swarm-director` to `repository_dispatch.types` and `run_producer_director` job (`ubuntu-24.04`, zero `schedule:`, `12 <= 25` `workflow_dispatch` inputs, all inputs env-quoted, zero raw `${{` in `run:`) committing `docs/director_state.json` + Morning A&R Digest.
+  4. **Continuous Cloudflare Workers Scheduler, Instant Prompt API & Telegram `/director` (`workers/radar_edge/migrations/002_producer_director.sql`, `src/producer_director.ts`, `src/index.ts`, `src/studio_proxy.ts`, `src/telegram_bot.ts`):**
+     - Added D1 `producer_director_config` table (paused by default, `$0` GPU until enabled), public `GET /api/studio/director/catalog`, JWT-protected `GET`/`PUT /api/studio/director/config`, `POST /api/studio/director/brief`, `POST /api/studio/director/run`, Telegram `/director [status|on|off|brief|run]`, and `runProducerDirectorTick` inside the existing 5-minute Cloudflare cron (5 safety gates: enabled, rights confirmed, cadence elapsed, daily budget cap, and GitHub Actions overlap lock).
+  5. **Studio & Autopilot Director UI (`docs/index.html`, `docs/studio.css` — zero Web Audio/`<audio`/`<canvas`/WebGL/secrets):**
+     - Added **✨ AI Producer Director · Artist DNA Prompt Engineer** strip above `Describe Your Track` in `#studio` (14 UKG/cross-genre artist chips, vocal style selector, 1-click prompt engineering + auto-tuning `ace_step_15_xl_sft` + 4-Stem Club Humanizer + 16-Bar DJ Mix) and **🎛️ Autonomous Producer Director** continuous panel + **Director Slate & DNA History** card on `#autopilot` (accessible `<input type="checkbox" switch role="switch">`, 24 starred favorite artist chips, cadence & daily cap controls).
+  6. **Tests (`tests/unit/test_producer_director.py`, `tests/unit/test_pass6_autopilot_critic.py`, `workers/radar_edge/test/producer_director.test.ts`, `workers/radar_edge/test/mocks/mock_d1.ts`):**
+     - Added full Python & Vitest suites covering zero-artist-name-leak, novelty guard, AI-tell auto-escalation, all 5 continuous cron gates, Telegram `/director` commands, workflow guardrails, and HTML contracts.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `99 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 61 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `239 passed`
+  - `npm --prefix workers/radar_edge run typecheck && npm --prefix workers/radar_edge test`: `tsc --noEmit` exit 0, `22 passed (22)`
+  - `npm --prefix apps/live-studio run typecheck && npm --prefix apps/live-studio test`: `tsc --noEmit` exit 0, `14 passed (14)`
+  - `docs/index.html` JS syntax: `2 script blocks OK`; `git diff main -- packages/contracts/`: empty (`CONTRACTS_CLEAN`).
+  - Live Cloud Deploy & Audit: D1 `producer_director_config` migrated (`audio-swarm-radar-hot`), Worker `audio-swarm-radar-edge` deployed (`a4637539-6e80-40ec-a5da-98115ca31f3d`, `/api/studio/director/catalog` returns `24` artists / `8` twists), Pages `audio-swarm-studio` deployed (`8538dc66.audio-swarm-studio.pages.dev` -> `https://boolyaudio.com/`), Desktop (`1440x900`) & Mobile (`390x844`) live browser audit passed with `0` console errors and `0` overflow.
+- **Next Queued Action:** Merge PR into `main` so GitHub Actions picks up `audio-swarm-director` on `main`, then open `https://boolyaudio.com/` → **Studio** (click **✨ Craft Human Banger Prompt**) or **Autopilot** (star favorite artists & flip **Continuous Autonomous Mode** ON or click **🚀 Run Autonomous Director Now**).
+

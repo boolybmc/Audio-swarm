@@ -37,6 +37,7 @@ export class MockRadarD1 {
   public diffEvents = new Map<string, DiffEventRow>();
   public dailySpend = new Map<string, DailySpendRow>();
   public telegramUpdates = new Map<number, { update_id: number; chat_id: string; received_utc: string }>();
+  public producerDirectorConfig = new Map<string, Record<string, unknown>>();
   public writeCount = 0;
 
   prepare(sql: string): D1PreparedStatement {
@@ -360,6 +361,43 @@ export class MockRadarD1 {
         chat_id: String(params[1]),
         received_utc: String(params[2]),
       });
+      return { rows: [], changes: 1 };
+    }
+
+    // --- producer_director_config ---
+    if (upper.startsWith("SELECT * FROM PRODUCER_DIRECTOR_CONFIG WHERE ID = 'DEFAULT'")) {
+      const row = this.producerDirectorConfig.get("default");
+      return { rows: row ? [{ ...row }] : [], changes: 0 };
+    }
+    if (upper.startsWith("INSERT OR REPLACE INTO PRODUCER_DIRECTOR_CONFIG")) {
+      this.writeCount += 1;
+      const row: Record<string, unknown> = {
+        id: String(params[0]),
+        enabled: Number(params[1]),
+        mode: String(params[2]),
+        cadence_hours: Number(params[3]),
+        genres_json: String(params[4]),
+        favorite_artists_json: String(params[5]),
+        custom_artists_json: String(params[6]),
+        preferred_engine: String(params[7]),
+        target_tracks: Number(params[8]),
+        max_attempts: Number(params[9]),
+        pass_score_threshold: Number(params[10]),
+        session_budget_cap_usd: Number(params[11]),
+        daily_budget_cap_usd: Number(params[12]),
+        club_humanize_stems: Number(params[13]),
+        dj_extended_mix: Number(params[14]),
+        rights_attestation_confirmed: Number(params[15]),
+        is_private_unreleased: Number(params[16]),
+        custom_vibe_note: String(params[17]),
+        last_dispatched_utc: String(params[18]),
+        last_brief_json: String(params[19]),
+        today_utc: String(params[20]),
+        today_spent_usd: Number(params[21]),
+        total_sessions_dispatched: Number(params[22]),
+        updated_utc: String(params[23]),
+      };
+      this.producerDirectorConfig.set(String(params[0]), row);
       return { rows: [], changes: 1 };
     }
 

@@ -15,6 +15,13 @@ import {
   extractTextFromInteractionSteps,
   type GeminiInteractionResponse,
 } from "./gemini_rubric";
+import {
+  dispatchDirectorSessionToGitHub,
+  findArtistDna,
+  generateDirectorBrief,
+  loadDirectorConfig,
+  saveDirectorConfig,
+} from "./producer_director";
 import { assertAllowedSourceUrl, inferCategoryHint, RADAR_USER_AGENT } from "./sources";
 import type { DiffEventRow, DiffSeverity, LeaderboardRow, RadarEnv } from "./types";
 
@@ -608,6 +615,107 @@ export async function processTelegramUpdate(
     return "cmd_dive";
   }
 
+  if (text.startsWith("/director")) {
+    const args = text.replace(/^\/director(@\S+)?/i, "").trim();
+    const parts = args ? args.split(/\s+/) : [];
+    const sub = (parts[0] || "status").toLowerCase();
+    const rest = parts.slice(1).join(" ").trim();
+    const cfg = await loadDirectorConfig(env.RADAR_DB, now);
+
+    if (sub === "on") {
+      const updated = await saveDirectorConfig(
+        env.RADAR_DB,
+        { enabled: true, rights_attestation_confirmed: true },
+        now
+      );
+      await sendTelegramMessage(
+        env,
+        chatId,
+        `🎛️ Autonomous Producer Director ENABLED (every ${updated.cadence_hours}h · ${updated.mode}).\n` +
+          `Genres: ${updated.genres.join(", ")}\n` +
+          `Daily cap: $${updated.daily_budget_cap_usd.toFixed(2)} (Session cap: $${updated.session_budget_cap_usd.toFixed(2)})\n` +
+          `Next session due: ${updated.next_due_utc || "next 5-min tick"}`,
+        { fetchImpl }
+      );
+      return "cmd_director_on";
+    }
+
+    if (sub === "off") {
+      await saveDirectorConfig(env.RADAR_DB, { enabled: false }, now);
+      await sendTelegramMessage(
+        env,
+        chatId,
+        "⏸️ Autonomous Producer Director PAUSED. Continuous scheduling is OFF ($0 GPU spend).",
+        { fetchImpl }
+      );
+      return "cmd_director_off";
+    }
+
+    if (sub === "brief") {
+      const artistMatch = rest ? findArtistDna(rest) : null;
+      const brief = await generateDirectorBrief(
+        {
+          target_genre: artistMatch?.genre ?? cfg.genres[0] ?? "uk_garage",
+          artists: rest ? rest.split(",").map((s) => s.trim()).filter(Boolean) : [],
+          favorite_artists: cfg.favorite_artists,
+          preferred_engine: cfg.preferred_engine,
+        },
+        env,
+        { fetchImpl }
+      );
+      await sendTelegramMessage(
+        env,
+        chatId,
+        `🎛️ Director Brief: ${brief.title_concept}\n` +
+          `Engine: ${brief.engine} · Twist: ${brief.originality_twist_label}\n\n` +
+          `${brief.describe_your_track_prompt}`,
+        { fetchImpl }
+      );
+      return "cmd_director_brief";
+    }
+
+    if (sub === "run") {
+      const requested = rest ? rest.split(",").map((s) => s.trim()).filter(Boolean) : [];
+      const res = await dispatchDirectorSessionToGitHub(
+        env,
+        { ...cfg, rights_attestation_confirmed: true },
+        { requested_artists: requested, trigger: "telegram", nowDate: now, fetchImpl }
+      );
+      if (!res.ok || !res.brief) {
+        await sendTelegramMessage(
+          env,
+          chatId,
+          `Director dispatch failed: ${res.error || "unknown error"}`,
+          { fetchImpl }
+        );
+        return "cmd_director_run_error";
+      }
+      await sendTelegramMessage(
+        env,
+        chatId,
+        `🚀 Dispatched Autonomous Producer Director!\n` +
+          `Concept: ${res.brief.title_concept}\n` +
+          `Engine: ${res.brief.engine} · Club Humanizer + 16-Bar DJ Mix ON\n` +
+          `Twist: ${res.brief.originality_twist_label}`,
+        { fetchImpl }
+      );
+      return "cmd_director_run";
+    }
+
+    await sendTelegramMessage(
+      env,
+      chatId,
+      `🎛️ Autonomous Producer Director: ${cfg.enabled ? "ACTIVE (Continuous)" : "PAUSED"}\n` +
+        `Mode: ${cfg.mode} | Cadence: every ${cfg.cadence_hours}h | Engine: ${cfg.preferred_engine}\n` +
+        `Genres: ${cfg.genres.join(", ")}\n` +
+        `Today Spend: $${cfg.today_spent_usd.toFixed(2)} / $${cfg.daily_budget_cap_usd.toFixed(2)}\n` +
+        `Sessions Dispatched: ${cfg.total_sessions_dispatched}\n` +
+        `Commands: /director on | /director off | /director brief [artist] | /director run [artist]`,
+      { fetchImpl }
+    );
+    return "cmd_director_status";
+  }
+
   // Direct URL forwarding (X/Twitter, HF, GitHub, arXiv)
   const urlMatch = FORWARDED_URL_RE.exec(text);
   if (urlMatch && urlMatch[0]) {
@@ -638,7 +746,7 @@ export async function processTelegramUpdate(
   await sendTelegramMessage(
     env,
     chatId,
-    "Commands: /top [category] | /diff | /dive <model_or_url> | /ask <question> | /budget — or forward any HF/GitHub/arXiv/X URL.",
+    "Commands: /director [on|off|brief|run] | /top [category] | /diff | /dive <model_or_url> | /ask <question> | /budget — or forward any HF/GitHub/arXiv/X URL.",
     { fetchImpl }
   );
   return "help";

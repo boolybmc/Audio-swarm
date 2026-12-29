@@ -438,6 +438,28 @@
               <span>Describe Your Track</span>
               <span class="micro-badge">Groove · Bass · Energy</span>
             </label>
+            <div id="studioDirectorHelperBox" class="director-strip" aria-label="AI Director Artist DNA Prompt Engineer">
+              <div class="director-strip-head">
+                <span class="director-strip-title">✨ AI Producer Director · Artist DNA Prompt Engineer</span>
+                <span id="directorArtistPickBadge" class="micro-badge cyan">Pick 1–2 Artists or Auto-Blend</span>
+              </div>
+              <div id="studioDirectorArtistChips" class="chip-row rail-scroll" role="group" aria-label="UKG and House Artist DNA Inspirations"></div>
+              <div class="director-controls-row">
+                <input
+                  id="directorCustomArtistInput"
+                  type="text"
+                  placeholder="Optional custom artist, song vibe, or twist (e.g. dark basement dub, pitched vocal chop)"
+                />
+                <select id="directorVocalStyleSelect" aria-label="Vocal Style">
+                  <option value="chopped_ukg">Chopped UKG Vocals</option>
+                  <option value="soulful_hook">Soulful Hook</option>
+                  <option value="minimal_spoken">Minimal Spoken Club</option>
+                  <option value="instrumental_dub">Instrumental Dubplate</option>
+                </select>
+                <button type="button" class="btn btn-sm" id="btnCraftDirectorPrompt">✨ Craft Human Banger Prompt</button>
+              </div>
+              <div id="directorBriefMetaLine" class="director-brief-meta hidden" role="status" aria-live="polite"></div>
+            </div>
             <textarea
               id="creativePromptInput"
               placeholder="e.g. Dark 2-step UK Garage roller with crisp shuffled hats, warm organ stabs, chopped soulful vocal hooks, and heavy mono Reese sub..."
@@ -1154,8 +1176,124 @@
       </div>
 
       <div class="autopilot-layout">
-        <!-- LEFT: Session Launcher + Producer Taste Feedback -->
+        <!-- LEFT: Autonomous Producer Director + Session Launcher + Taste Feedback -->
         <div class="stack">
+          <section class="panel" id="autonomousDirectorPanel" aria-label="Autonomous Producer Director">
+            <div class="panel-head">
+              <h2 class="panel-title">🎛️ Autonomous Producer Director</h2>
+              <span id="directorStatusBadge" class="micro-badge warn">Paused · $0 GPU</span>
+            </div>
+            <div class="metric-sub" style="white-space:normal;margin-bottom:12px;">
+              Knows every cached Modal model, your Keep/Kill taste brain, and UKG/House artist sonic DNA. Automatically blends fresh artists &amp; keys, crafts anti-AI studio prompts, runs ACE-Step XL-SFT + 4-Stem Club Humanizer + 16-Bar DJ Mix, critiques, and shortlists winners on a continuous Cloudflare schedule.
+            </div>
+
+            <label class="director-switch-row" for="directorEnabledSwitch">
+              <span>
+                <strong>Continuous Autonomous Mode (Cloudflare 5-Min Scheduler)</strong>
+                <span id="directorScheduleSummary" class="toggle-hint">OFF — flip ON to let the Director run on your cadence within your daily budget cap.</span>
+              </span>
+              <input id="directorEnabledSwitch" type="checkbox" switch role="switch" />
+            </label>
+
+            <div class="director-grid-3" style="margin-top:12px;">
+              <div>
+                <label class="field-label" for="directorModeSelect" style="margin-top:0;"><span>Production Mode</span></label>
+                <select id="directorModeSelect">
+                  <option value="originals_only">Originals Only (Zero-Input)</option>
+                  <option value="mixed_auto">Mixed (Originals + Drive Remixes)</option>
+                  <option value="remixes_only">Drive Remixes Only</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="directorCadenceSelect" style="margin-top:0;"><span>Auto Cadence</span></label>
+                <select id="directorCadenceSelect">
+                  <option value="4">Every 4 hours</option>
+                  <option value="6" selected>Every 6 hours</option>
+                  <option value="12">Every 12 hours</option>
+                  <option value="24">Once daily (24h)</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="directorEngineSelect" style="margin-top:0;"><span>Engine Strategy</span></label>
+                <select id="directorEngineSelect">
+                  <option value="auto">Auto Best Human Fidelity (XL-SFT)</option>
+                  <option value="ace_step_15_xl_sft">ACE-Step 1.5 XL-SFT (50-Step)</option>
+                  <option value="humaneness_jukebox_12">LAION Jukebox 1.2 (MixGRPO)</option>
+                  <option value="ace_step_15_xl">ACE-Step 1.5 XL Turbo</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="director-grid-3" style="margin-top:10px;">
+              <div>
+                <label class="field-label" for="directorDailyCapInput" style="margin-top:0;"><span>Daily Cap (USD)</span></label>
+                <input id="directorDailyCapInput" type="number" min="0.25" max="10.00" step="0.25" value="2.00" />
+              </div>
+              <div>
+                <label class="field-label" for="directorSessionCapInput" style="margin-top:0;"><span>Per-Session Cap (USD)</span></label>
+                <input id="directorSessionCapInput" type="number" min="0.25" max="5.00" step="0.25" value="1.25" />
+              </div>
+              <div>
+                <label class="field-label" for="directorTracksInput" style="margin-top:0;"><span>Tracks / Session</span></label>
+                <input id="directorTracksInput" type="number" min="1" max="3" step="1" value="2" />
+              </div>
+            </div>
+
+            <div class="field-label" style="margin-top:12px;">
+              <span>Active Genre Rotation</span>
+              <span class="micro-badge cyan">UKG · Garage · House</span>
+            </div>
+            <div class="chip-row" id="directorGenreChips" role="group" aria-label="Director Genre Rotation">
+              <button type="button" class="chip active" data-dir-genre="uk_garage">UK Garage</button>
+              <button type="button" class="chip" data-dir-genre="speed_garage">Speed Garage</button>
+              <button type="button" class="chip" data-dir-genre="bassline">Bassline</button>
+              <button type="button" class="chip active" data-dir-genre="tech_house">Tech House</button>
+            </div>
+
+            <div class="field-label" style="margin-top:12px;">
+              <span>Your Favorite Artist DNA Roster (Tap to Star)</span>
+              <span id="directorFavCountBadge" class="micro-badge">6 Starred</span>
+            </div>
+            <div class="chip-row" id="directorFavoriteArtistsChips" role="group" aria-label="Favorite UKG and House Artists"></div>
+
+            <label class="field-label" for="directorCustomFavsInput">
+              <span>Custom Favorite Artists / Reference Tracks (comma-separated)</span>
+              <span class="micro-badge">Zero Names Sent to Synth</span>
+            </label>
+            <input
+              id="directorCustomFavsInput"
+              type="text"
+              placeholder="e.g. Fred again.. - Delilah, Max Dean, ANOTR, Todd Edwards"
+            />
+
+            <label class="field-label" for="directorVibeNoteInput">
+              <span>Standing Producer Direction</span>
+              <span class="micro-badge">Optional</span>
+            </label>
+            <input
+              id="directorVibeNoteInput"
+              type="text"
+              placeholder="e.g. Dark underground London club energy, crisp dry vocals, heavy sub"
+            />
+
+            <div class="compact-checks" style="margin-top:10px;">
+              <label class="compact-check">
+                <input id="directorHumanizeStemsCheck" type="checkbox" checked />
+                <span><strong>4-Stem Meta Stem Fission Humanizer + 16-Bar DJ Extended Mix</strong> — real kick sidechain ducking, shimmer removal, &amp; Serato hotcues on every master.</span>
+              </label>
+              <label class="compact-check">
+                <input id="directorRightsCheck" type="checkbox" />
+                <span><strong>Rights confirmed for autonomous runs</strong> — originals &amp; owned/private DJ prep tracks only.</span>
+              </label>
+            </div>
+
+            <div class="launch-row" style="margin-top:14px;">
+              <button type="button" class="btn btn-cta" id="btnRunDirectorNow">🚀 Run Autonomous Director Now</button>
+              <button type="button" class="btn btn-ghost" id="btnSaveDirectorConfig">Save Continuous Settings</button>
+            </div>
+            <div id="directorActionStatus" class="metric-sub" style="white-space:normal;margin-top:8px;" role="status" aria-live="polite"></div>
+          </section>
+
           <section class="panel" aria-label="Autopilot Session Launcher">
             <div id="autopilotControlsBox">
               <div class="panel-head">
@@ -1252,8 +1390,20 @@
           </section>
         </div>
 
-        <!-- RIGHT: Morning A&R Digest + Producer Taste Memory -->
+        <!-- RIGHT: Director Slate + Morning A&R Digest + Producer Taste Memory -->
         <div class="stack">
+          <section class="panel" id="directorSlateCard" aria-label="Autonomous Director Slate">
+            <div class="panel-head">
+              <h2 class="panel-title">Director Slate &amp; DNA History</h2>
+              <span id="directorSpendPill" class="micro-badge cyan">Today: $0.00 / $2.00</span>
+            </div>
+            <div id="directorHistoryList" class="digest-list">
+              <div class="metric-sub" style="white-space:normal;">
+                No Director sessions dispatched yet. Click <strong>🚀 Run Autonomous Director Now</strong> or flip <strong>Continuous Autonomous Mode</strong> ON above to begin.
+              </div>
+            </div>
+          </section>
+
           <section class="panel" id="morningDigestCard">
             <div class="panel-head">
               <h2 class="panel-title">Morning A&amp;R Digest (autopilot_digest.json)</h2>
@@ -5555,10 +5705,554 @@
         $("radarModeHighBtn").addEventListener("click", () => setRadarChatMode("high"));
         $("radarModeXhighBtn").addEventListener("click", () => setRadarChatMode("xhigh"));
 
+        // ====================================================================
+        // Autonomous Producer Director & AI Prompt Engineer Controller
+        // ====================================================================
+        const DIRECTOR_FALLBACK_ARTISTS = [
+          { id: "sammy_virji", name: "Sammy Virji", genre: "uk_garage", sweet_bpm: 134, swing_pct: 58.5, drum_dna: "Tight shuffled 2-step UKG kit, woody snare ghost hits, skippy hats", bass_dna: "Bouncy FM rubber bass and warm mono Reese swells", chord_synth_dna: "Staccato minor-7th Rhodes and M1 organ stabs" },
+          { id: "interplanetary_criminal", name: "Interplanetary Criminal", genre: "uk_garage", sweet_bpm: 133, swing_pct: 60.0, drum_dna: "Gritty 90s sampler-crunch 2-step drums with 60% MPC swing", bass_dna: "Deep dub-weight sine sub and raw detuned Reese bass", chord_synth_dna: "Moody minor-9th dusty Juno pads and 90s piano stabs" },
+          { id: "conducta", name: "Conducta", genre: "uk_garage", sweet_bpm: 132, swing_pct: 59.0, drum_dna: "Razor-sharp shuffled 2-step pocket and micro-swung shakers", bass_dna: "Warm rolling sub-bass with nimble octave jumps", chord_synth_dna: "Lush Neo-Soul minor-9th Fender Rhodes chords" },
+          { id: "overmono", name: "Overmono", genre: "uk_garage", sweet_bpm: 135, swing_pct: 56.5, drum_dna: "Hypnotic broken-beat UKG drums and chopped breakbeats", bass_dna: "Massive warm analog sub swells and saturated mid-bass", chord_synth_dna: "Euphoric melancholic detuned analog pads and tape echoes" },
+          { id: "disclosure", name: "Disclosure", genre: "uk_garage", sweet_bpm: 128, swing_pct: 57.5, drum_dna: "Punchy TR-909 meets shuffled UKG swing and velocity-accented hats", bass_dna: "Iconic analog Moog/Juno bouncy sub-bass with filter pluck", chord_synth_dna: "Rich polyphonic Prophet minor-9th chord progressions" },
+          { id: "oppidan", name: "Oppidan", genre: "uk_garage", sweet_bpm: 134, swing_pct: 58.0, drum_dna: "Hyper-detailed percussive UKG switching 2-step and 4x4 kicks", bass_dna: "Rubberized plucky FM bass with booming sub glides", chord_synth_dna: "Minimal dark staccato stabs leaving huge drum space" },
+          { id: "mj_cole", name: "MJ Cole", genre: "uk_garage", sweet_bpm: 131, swing_pct: 61.0, drum_dna: "Silky deeply swung 61% 2-step groove with brushed hats", bass_dna: "Smooth gliding sine sub walking under jazz chords", chord_synth_dna: "Sophisticated Rhodes minor-11th voicings and warm strings" },
+          { id: "mph", name: "MPH", genre: "uk_garage", sweet_bpm: 134, swing_pct: 57.5, drum_dna: "Clinical high-impact UKG drums and punchy clipped kick", bass_dna: "Surgical modulated neuro-Reese over rock-solid mono sub", chord_synth_dna: "Moody atmospheric warehouse stabs" },
+          { id: "salute", name: "Salute", genre: "uk_garage", sweet_bpm: 133, swing_pct: 57.0, drum_dna: "Uplifting driving 4x4/2-step hybrid with filtered claps", bass_dna: "Funky rubbery analog bassline with warm filter pump", chord_synth_dna: "Sun-drenched filter-swept French-house chords" },
+          { id: "higgo", name: "Higgo", genre: "uk_garage", sweet_bpm: 132, swing_pct: 59.0, drum_dna: "Silky swung 2-step drums, crisp shakers, warm kick", bass_dna: "Bouncy round sub-bass and melodic UKG organ bass", chord_synth_dna: "Warm sunset Rhodes chords and glossy pads" },
+          { id: "silva_bumpa", name: "Silva Bumpa", genre: "speed_garage", sweet_bpm: 136, swing_pct: 57.0, drum_dna: "Pounding 4x4 speed garage kick and heavy swung off-beat hats", bass_dna: "Warped time-stretched Reese bassline with resonant sweeps", chord_synth_dna: "Classic 90s house organ stabs and warehouse dub chords" },
+          { id: "main_phase", name: "Main Phase", genre: "speed_garage", sweet_bpm: 136, swing_pct: 58.0, drum_dna: "Deep swung 4x4/broken UKG hybrid with crisp rimshots", bass_dna: "Weighty dub-techno sub paired with grimy warped swells", chord_synth_dna: "Hypnotic tape-delayed minor dub stabs" },
+          { id: "bushbaby", name: "Bushbaby", genre: "speed_garage", sweet_bpm: 136, swing_pct: 56.5, drum_dna: "Punchy club-weapon 4x4 kick and razor off-beat open hats", bass_dna: "Snappy wobbly speed-garage sub with aggressive sidechain", chord_synth_dna: "Bright staccato organ and brassy rave stabs" },
+          { id: "chris_lorenzo", name: "Chris Lorenzo", genre: "bassline", sweet_bpm: 132, swing_pct: 54.0, drum_dna: "Heavy festival-ready 4x4 kick and razor-sharp clap", bass_dna: "Sculpted squelchy FM bass hooks over immovable sine sub", chord_synth_dna: "Minimal dark stabs and laser-focused synth ear-candy" },
+          { id: "flava_d", name: "Flava D", genre: "bassline", sweet_bpm: 138, swing_pct: 55.0, drum_dna: "Fast crisp 4x4 bassline kick and hyper-skippy 16th hats", bass_dna: "Gritty Sheffield organ-wobble bassline and rapid sub glides", chord_synth_dna: "Catchy minor-key organ and glassy grime synth plucks" },
+          { id: "zero_uk", name: "Zero (UK)", genre: "bassline", sweet_bpm: 138, swing_pct: 54.0, drum_dna: "Pounding 138 BPM 4x4 kick and rapid hi-hat rolls", bass_dna: "Aggressive filtered bassline growls and oscillating Reese subs", chord_synth_dna: "Eerie atmospheric warehouse pads and sharp rave stabs" },
+          { id: "chris_lake", name: "Chris Lake", genre: "tech_house", sweet_bpm: 128, swing_pct: 53.0, drum_dna: "Surgical 4x4 kick, razor clap, hypnotic swung shaker groove", bass_dna: "Fat rolling analog SH-101/Moog sub with syncopated octave bumps", chord_synth_dna: "Minimal quirky analog bleeps and sharp staccato hooks" },
+          { id: "pawsa", name: "PAWSA", genre: "tech_house", sweet_bpm: 129, swing_pct: 55.0, drum_dna: "Deeply hypnotic swung 909 drums, tight dry rimshots, crisp hats", bass_dna: "Infectious funky walking analog sub-bass locked to 16ths", chord_synth_dna: "Ultra-minimal funky stab accents and dark filtered swells" },
+          { id: "michael_bibi", name: "Michael Bibi", genre: "tech_house", sweet_bpm: 129, swing_pct: 54.5, drum_dna: "Relentless rolling club kick, driving shakers, organic conga hits", bass_dna: "Heavy warm booming low-end rolling under a dark groove", chord_synth_dna: "Dark warehouse stabs and hypnotic looping synth motifs" },
+          { id: "cloonee", name: "Cloonee", genre: "tech_house", sweet_bpm: 128, swing_pct: 54.0, drum_dna: "Bouncy ultra-punchy 4x4 kick and tight Latin-groove rim perc", bass_dna: "Rubberized bouncy sub-bass with playful syncopated slides", chord_synth_dna: "Sparse horn stabs and quirky minimal synth bleeps" },
+          { id: "mau_p", name: "Mau P", genre: "tech_house", sweet_bpm: 128, swing_pct: 52.5, drum_dna: "Thunderous tight 4x4 kick, clean claps, driving 16th hats", bass_dna: "Dark growling analog/acid sub-bass with warehouse weight", chord_synth_dna: "Gritty dark analog lead hooks and acid 303 accents" },
+          { id: "chris_stussy", name: "Chris Stussy", genre: "tech_house", sweet_bpm: 130, swing_pct: 56.5, drum_dna: "Silky deeply swung minimal 909 groove and shimmering hats", bass_dna: "Warm hypnotic analog bassline with subtle liquid filter", chord_synth_dna: "Lush deep-house minor-9th Juno pads and spacey dub chords" },
+          { id: "mochakk", name: "Mochakk", genre: "tech_house", sweet_bpm: 128, swing_pct: 55.5, drum_dna: "Infectious human-played groove with funky claps and live perc", bass_dna: "Funky rubbery analog bassline with warm tube drive", chord_synth_dna: "Playful jazzy Rhodes stabs and raw acid squelches" },
+          { id: "prospa", name: "Prospa", genre: "tech_house", sweet_bpm: 131, swing_pct: 55.0, drum_dna: "Crisp 909 club drums fused with subtle classic UK breakbeat layers", bass_dna: "Rich warm analog sub-bass with uplifting melodic movement", chord_synth_dna: "Euphoric 90s piano and rave-pad chords with analog warmth" }
+        ];
+
+        const directorState = {
+          artists: DIRECTOR_FALLBACK_ARTISTS.slice(),
+          studioPickedIds: [],
+          favIds: ["sammy_virji", "interplanetary_criminal", "overmono", "silva_bumpa", "chris_lake", "pawsa"],
+          selectedGenres: ["uk_garage", "tech_house"],
+          config: null
+        };
+
+        const escapeDirHtml = (val) =>
+          String(val == null ? "" : val)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+
+        function renderStudioDirectorArtistChips() {
+          const wrap = $("studioDirectorArtistChips");
+          if (!wrap) return;
+          const activeGenre = state.genre || "uk_garage";
+          const matching = directorState.artists.filter((a) => a.genre === activeGenre);
+          const others = directorState.artists.filter((a) => a.genre !== activeGenre).slice(0, 4);
+          const list = matching.concat(others);
+          wrap.innerHTML = list
+            .map((a) => {
+              const picked = directorState.studioPickedIds.includes(a.id);
+              const crossBadge = a.genre !== activeGenre ? " · Cross" : "";
+              return `<button type="button" class="director-artist-chip${picked ? " active" : ""}" data-studio-artist="${escapeDirHtml(a.id)}">${escapeDirHtml(a.name)}${crossBadge}</button>`;
+            })
+            .join("");
+          wrap.querySelectorAll("[data-studio-artist]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const id = btn.getAttribute("data-studio-artist");
+              if (!id) return;
+              const idx = directorState.studioPickedIds.indexOf(id);
+              if (idx >= 0) {
+                directorState.studioPickedIds.splice(idx, 1);
+              } else {
+                if (directorState.studioPickedIds.length >= 2) {
+                  directorState.studioPickedIds.shift();
+                }
+                directorState.studioPickedIds.push(id);
+              }
+              renderStudioDirectorArtistChips();
+            });
+          });
+          const badge = $("directorArtistPickBadge");
+          if (badge) {
+            if (directorState.studioPickedIds.length === 0) {
+              badge.textContent = "Pick 1–2 Artists or Auto-Blend";
+            } else {
+              const names = directorState.studioPickedIds
+                .map((id) => (directorState.artists.find((a) => a.id === id) || { name: id }).name)
+                .join(" × ");
+              badge.textContent = `DNA Blend: ${names}`;
+            }
+          }
+        }
+
+        function renderDirectorFavoriteChips() {
+          const wrap = $("directorFavoriteArtistsChips");
+          if (!wrap) return;
+          wrap.innerHTML = directorState.artists
+            .map((a) => {
+              const active = directorState.favIds.includes(a.id);
+              return `<button type="button" class="director-artist-chip${active ? " active" : ""}" data-fav-artist="${escapeDirHtml(a.id)}">${active ? "★ " : ""}${escapeDirHtml(a.name)}</button>`;
+            })
+            .join("");
+          wrap.querySelectorAll("[data-fav-artist]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const id = btn.getAttribute("data-fav-artist");
+              if (!id) return;
+              const idx = directorState.favIds.indexOf(id);
+              if (idx >= 0) {
+                directorState.favIds.splice(idx, 1);
+              } else {
+                directorState.favIds.push(id);
+              }
+              renderDirectorFavoriteChips();
+            });
+          });
+          if ($("directorFavCountBadge")) {
+            $("directorFavCountBadge").textContent = `${directorState.favIds.length} Starred`;
+          }
+        }
+
+        function applyDirectorBriefToStudio(brief) {
+          if (!brief) return;
+          if ($("creativePromptInput")) {
+            $("creativePromptInput").value = brief.describe_your_track_prompt || "";
+          }
+          if ($("autopilotPromptInput")) {
+            $("autopilotPromptInput").value = brief.describe_your_track_prompt || "";
+          }
+          if (brief.engine && typeof setEngine === "function") {
+            setEngine(brief.engine);
+          }
+          if ($("clubHumanizerCheck")) $("clubHumanizerCheck").checked = true;
+          if ($("clubHumanizeStemsCheck")) $("clubHumanizeStemsCheck").checked = true;
+          if ($("djExtendedMixCheck")) $("djExtendedMixCheck").checked = true;
+          const meta = $("directorBriefMetaLine");
+          if (meta) {
+            meta.textContent =
+              `Engineered: ${brief.title_concept || "Human Club Brief"} · Twist: ${brief.originality_twist_label || "Drop 2 Switch"} · Engine set to ${brief.engine || "ace_step_15_xl_sft"} + 4-Stem Club Humanizer + 16-Bar DJ Mix ON (zero artist names in synth prompt).`;
+            meta.classList.remove("hidden");
+          }
+        }
+
+        function buildOfflineDirectorBrief(genre, pickedIds, customNote, vocalStyle) {
+          const picked = pickedIds
+            .map((id) => directorState.artists.find((a) => a.id === id))
+            .filter(Boolean);
+          const pool = directorState.artists.filter((a) => a.genre === genre);
+          const a = picked[0] || pool[0] || DIRECTOR_FALLBACK_ARTISTS[0];
+          const b = picked[1] || pool[1] || null;
+          const bpm = b ? Math.round(((a.sweet_bpm + b.sweet_bpm) / 2) * 10) / 10 : a.sweet_bpm;
+          const swing = b ? Math.round(((a.swing_pct + b.swing_pct) / 2) * 10) / 10 : a.swing_pct;
+          const vocalNote =
+            vocalStyle === "instrumental_dub"
+              ? "Strictly instrumental club dubplate with zero lead vocals"
+              : vocalStyle === "minimal_spoken"
+                ? "Bone-dry deadpan club vocal refrain tucked cleanly over the groove"
+                : vocalStyle === "soulful_hook"
+                  ? "Warm soulful vocal hook with tasteful dub-delay throws"
+                  : "Chopped rhythmic UK vocal syllables sidechained tightly to the kick";
+          const noteClause = customNote ? `Producer direction: ${customNote}. ` : "";
+          let prompt =
+            `Authentic club ${genre.replace(/_/g, " ")} white-label record at ${bpm} BPM, ${swing}% unquantized human swing. ` +
+            noteClause +
+            `Drums: ${a.drum_dna}${b ? "; fused with " + b.drum_dna : ""}. ` +
+            `Bass: ${a.bass_dna}${b ? "; Drop 2 switches toward " + b.bass_dna : ""}. ` +
+            `Chords: ${a.chord_synth_dna}. Vocals: ${vocalNote}. ` +
+            `Strict mono sub <120 Hz, warm analog bus saturation, crisp dry transients, 16-bar DJ intro & outro.`;
+          directorState.artists.forEach((entry) => {
+            if (entry.name && entry.name.length >= 3) {
+              const esc = entry.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+              prompt = prompt.replace(new RegExp(`\\b${esc}\\b`, "gi"), "");
+            }
+          });
+          prompt = prompt.replace(/\s{2,}/g, " ").trim();
+          return {
+            title_concept: `${genre.replace(/_/g, " ").toUpperCase()} · ${a.name}${b ? " × " + b.name : ""} DNA (${bpm} BPM)`,
+            originality_twist_label: "Drop 2 Bass Topology Switch",
+            engine: "ace_step_15_xl_sft",
+            describe_your_track_prompt: prompt
+          };
+        }
+
+        async function craftDirectorPromptInStudio() {
+          const btn = $("btnCraftDirectorPrompt");
+          const origLabel = btn ? btn.textContent : "";
+          if (btn) {
+            btn.disabled = true;
+            btn.textContent = "Engineering...";
+          }
+          const genre = state.genre || "uk_garage";
+          const customNote = ($("directorCustomArtistInput") && $("directorCustomArtistInput").value || "").trim();
+          const vocalStyle = ($("directorVocalStyleSelect") && $("directorVocalStyleSelect").value) || "chopped_ukg";
+          const learned = state.learnedTasteProfile || null;
+          const payload = {
+            target_genre: genre,
+            mode: state.mode === "remix" ? "remix" : "create_original",
+            artists: directorState.studioPickedIds.slice(),
+            custom_vibe_note: customNote,
+            vocal_style: vocalStyle,
+            preferred_engine: "auto",
+            taste_traits: learned && Array.isArray(learned.positive_traits) ? learned.positive_traits.slice(0, 5) : [],
+            avoid_traits: learned && Array.isArray(learned.negative_avoidances) ? learned.negative_avoidances.slice(0, 5) : []
+          };
+
+          try {
+            if (hasStudioSession()) {
+              const res = await fetch(`${getStudioApiBase()}/api/studio/director/brief`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${state.studioJwt}`
+                },
+                body: JSON.stringify(payload)
+              });
+              if (res.ok) {
+                const data = await res.json();
+                if (data && data.brief) {
+                  applyDirectorBriefToStudio(data.brief);
+                  showToast("AI Director crafted your human-sounding club prompt & tuned all Studio dials.", "ok");
+                  return;
+                }
+              }
+            }
+            const offlineBrief = buildOfflineDirectorBrief(
+              genre,
+              directorState.studioPickedIds,
+              customNote,
+              vocalStyle
+            );
+            applyDirectorBriefToStudio(offlineBrief);
+            showToast("Crafted Artist-DNA club prompt & enabled Studio Fidelity + 4-Stem Humanizer.", "ok");
+          } catch {
+            const offlineBrief = buildOfflineDirectorBrief(
+              genre,
+              directorState.studioPickedIds,
+              customNote,
+              vocalStyle
+            );
+            applyDirectorBriefToStudio(offlineBrief);
+            showToast("Crafted offline Artist-DNA prompt & tuned Studio dials.", "ok");
+          } finally {
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = origLabel || "✨ Craft Human Banger Prompt";
+            }
+          }
+        }
+
+        function hydrateDirectorConfigUI(cfg) {
+          if (!cfg) return;
+          directorState.config = cfg;
+          if ($("directorEnabledSwitch")) $("directorEnabledSwitch").checked = Boolean(cfg.enabled);
+          if ($("directorModeSelect") && cfg.mode) $("directorModeSelect").value = cfg.mode;
+          if ($("directorCadenceSelect") && cfg.cadence_hours) {
+            $("directorCadenceSelect").value = String(cfg.cadence_hours);
+          }
+          if ($("directorEngineSelect") && cfg.preferred_engine) {
+            $("directorEngineSelect").value = cfg.preferred_engine;
+          }
+          if ($("directorDailyCapInput") && cfg.daily_budget_cap_usd != null) {
+            $("directorDailyCapInput").value = Number(cfg.daily_budget_cap_usd).toFixed(2);
+          }
+          if ($("directorSessionCapInput") && cfg.session_budget_cap_usd != null) {
+            $("directorSessionCapInput").value = Number(cfg.session_budget_cap_usd).toFixed(2);
+          }
+          if ($("directorTracksInput") && cfg.target_tracks != null) {
+            $("directorTracksInput").value = String(cfg.target_tracks);
+          }
+          if ($("directorCustomFavsInput")) {
+            $("directorCustomFavsInput").value = Array.isArray(cfg.custom_artists)
+              ? cfg.custom_artists.join(", ")
+              : "";
+          }
+          if ($("directorVibeNoteInput")) {
+            $("directorVibeNoteInput").value = cfg.custom_vibe_note || "";
+          }
+          if ($("directorHumanizeStemsCheck")) {
+            $("directorHumanizeStemsCheck").checked = cfg.club_humanize_stems !== false;
+          }
+          if ($("directorRightsCheck")) {
+            $("directorRightsCheck").checked = Boolean(cfg.rights_attestation_confirmed);
+          }
+          if (Array.isArray(cfg.genres) && cfg.genres.length > 0) {
+            directorState.selectedGenres = cfg.genres.slice();
+            document.querySelectorAll("#directorGenreChips [data-dir-genre]").forEach((chip) => {
+              chip.classList.toggle("active", directorState.selectedGenres.includes(chip.getAttribute("data-dir-genre")));
+            });
+          }
+          if (Array.isArray(cfg.favorite_artists) && cfg.favorite_artists.length > 0) {
+            directorState.favIds = cfg.favorite_artists.slice();
+            renderDirectorFavoriteChips();
+          }
+
+          const badge = $("directorStatusBadge");
+          if (badge) {
+            badge.textContent = cfg.enabled
+              ? `Active · Every ${cfg.cadence_hours}h`
+              : "Paused · $0 GPU";
+            badge.className = `micro-badge ${cfg.enabled ? "ok" : "warn"}`;
+          }
+          const summary = $("directorScheduleSummary");
+          if (summary) {
+            summary.textContent = cfg.enabled
+              ? `LIVE — Cloudflare 5-min cron dispatches every ${cfg.cadence_hours}h (Next due: ${cfg.next_due_utc ? cfg.next_due_utc.replace("T", " ").slice(0, 16) + "Z" : "next tick"}).`
+              : "OFF — flip ON and save to run continuously within your daily USD cap.";
+          }
+          const spendPill = $("directorSpendPill");
+          if (spendPill) {
+            spendPill.textContent = `Today: $${Number(cfg.today_spent_usd || 0).toFixed(2)} / $${Number(cfg.daily_budget_cap_usd || 2).toFixed(2)}`;
+          }
+        }
+
+        function renderDirectorHistoryList(doc, lastBriefFromD1) {
+          const wrap = $("directorHistoryList");
+          if (!wrap) return;
+          const items = [];
+          if (doc && Array.isArray(doc.history) && doc.history.length > 0) {
+            items.push(...doc.history.slice(0, 6));
+          } else if (lastBriefFromD1 && lastBriefFromD1.title_concept) {
+            items.push({
+              title_concept: lastBriefFromD1.title_concept,
+              engine_used: lastBriefFromD1.engine,
+              originality_twist_label: lastBriefFromD1.originality_twist_label,
+              status: "dispatched",
+              describe_your_track_prompt: lastBriefFromD1.describe_your_track_prompt
+            });
+          }
+          if (items.length === 0) return;
+          wrap.innerHTML = items
+            .map((item) => {
+              const scoreTxt = item.best_score ? ` · Score ${Number(item.best_score).toFixed(1)}/10` : "";
+              const badgeCls = item.shortlisted ? "ok" : "cyan";
+              const statusTxt = item.shortlisted ? "Shortlisted" : (item.status || "planned");
+              return `<div class="director-history-item">
+                <div class="director-history-top">
+                  <strong>${escapeDirHtml(item.title_concept || "Autonomous Track")}</strong>
+                  <span class="micro-badge ${badgeCls}">${escapeDirHtml(statusTxt)}${escapeDirHtml(scoreTxt)}</span>
+                </div>
+                <div class="metric-sub" style="white-space:normal;">
+                  Engine: <code>${escapeDirHtml(item.engine_used || "ace_step_15_xl_sft")}</code> · Twist: ${escapeDirHtml(item.originality_twist_label || "Original Blend")}
+                </div>
+                <div class="metric-sub" style="white-space:normal;color:var(--text-secondary);">
+                  ${escapeDirHtml((item.describe_your_track_prompt || "").slice(0, 220))}
+                </div>
+              </div>`;
+            })
+            .join("");
+        }
+
+        function readDirectorConfigFromUI() {
+          const customRaw = ($("directorCustomFavsInput") && $("directorCustomFavsInput").value || "").trim();
+          const customArr = customRaw
+            ? customRaw.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 12)
+            : [];
+          return {
+            enabled: Boolean($("directorEnabledSwitch") && $("directorEnabledSwitch").checked),
+            mode: ($("directorModeSelect") && $("directorModeSelect").value) || "originals_only",
+            cadence_hours: Number(($("directorCadenceSelect") && $("directorCadenceSelect").value) || 6),
+            genres: directorState.selectedGenres.length > 0 ? directorState.selectedGenres.slice() : ["uk_garage", "tech_house"],
+            favorite_artists: directorState.favIds.slice(),
+            custom_artists: customArr,
+            preferred_engine: ($("directorEngineSelect") && $("directorEngineSelect").value) || "auto",
+            target_tracks: Math.max(1, Math.min(3, Number(($("directorTracksInput") && $("directorTracksInput").value) || 2))),
+            session_budget_cap_usd: Math.max(0.25, Math.min(5, Number(($("directorSessionCapInput") && $("directorSessionCapInput").value) || 1.25))),
+            daily_budget_cap_usd: Math.max(0.25, Math.min(10, Number(($("directorDailyCapInput") && $("directorDailyCapInput").value) || 2.0))),
+            club_humanize_stems: Boolean($("directorHumanizeStemsCheck") && $("directorHumanizeStemsCheck").checked),
+            dj_extended_mix: Boolean($("directorHumanizeStemsCheck") && $("directorHumanizeStemsCheck").checked),
+            rights_attestation_confirmed: Boolean($("directorRightsCheck") && $("directorRightsCheck").checked),
+            custom_vibe_note: ($("directorVibeNoteInput") && $("directorVibeNoteInput").value || "").trim()
+          };
+        }
+
+        async function saveDirectorSettings() {
+          if (!hasStudioSession()) {
+            openStudioSignInModal(() => saveDirectorSettings());
+            return;
+          }
+          const payload = readDirectorConfigFromUI();
+          if (payload.enabled && !payload.rights_attestation_confirmed) {
+            showToast("Check 'Rights confirmed for autonomous runs' before enabling Continuous Mode.", "warn");
+            return;
+          }
+          const statusEl = $("directorActionStatus");
+          if (statusEl) statusEl.textContent = "Saving Continuous Producer Director settings to Cloudflare D1...";
+          try {
+            const res = await fetch(`${getStudioApiBase()}/api/studio/director/config`, {
+              method: "PUT",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${state.studioJwt}`
+              },
+              body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            hydrateDirectorConfigUI(data.config);
+            if (statusEl) {
+              statusEl.textContent = data.config.enabled
+                ? `Saved! Continuous Producer Director is LIVE (every ${data.config.cadence_hours}h, cap $${Number(data.config.daily_budget_cap_usd).toFixed(2)}/day).`
+                : "Saved! Continuous Producer Director is paused ($0 GPU spend).";
+            }
+            showToast("Autonomous Producer Director settings saved.", "ok");
+          } catch (err) {
+            if (statusEl) statusEl.textContent = `Save failed: ${err.message || err}`;
+            showToast(`Could not save Director settings: ${err.message || err}`, "err");
+          }
+        }
+
+        async function runDirectorNowFromUI() {
+          if (!hasStudioSession()) {
+            openStudioSignInModal(() => runDirectorNowFromUI());
+            return;
+          }
+          const cfg = readDirectorConfigFromUI();
+          if (!cfg.rights_attestation_confirmed) {
+            showToast("Confirm rights attestation first to launch the Autonomous Producer Director.", "warn");
+            return;
+          }
+          const statusEl = $("directorActionStatus");
+          if (statusEl) statusEl.textContent = "Engineering fresh Artist-DNA slate & dispatching audio-swarm-director...";
+          try {
+            // Save settings first so favorites/cadence stay synced, then trigger immediate run
+            await fetch(`${getStudioApiBase()}/api/studio/director/config`, {
+              method: "PUT",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${state.studioJwt}`
+              },
+              body: JSON.stringify(cfg)
+            });
+            const res = await fetch(`${getStudioApiBase()}/api/studio/director/run`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${state.studioJwt}`
+              },
+              body: JSON.stringify({
+                mode: cfg.mode,
+                genres: cfg.genres,
+                preferred_engine: cfg.preferred_engine,
+                target_tracks: cfg.target_tracks,
+                session_budget_cap_usd: cfg.session_budget_cap_usd,
+                rights_attestation_confirmed: true,
+                club_humanize_stems: cfg.club_humanize_stems,
+                dj_extended_mix: cfg.dj_extended_mix,
+                custom_vibe_note: cfg.custom_vibe_note
+              })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            if (data.config) hydrateDirectorConfigUI(data.config);
+            if (data.brief) renderDirectorHistoryList(null, data.brief);
+            if (statusEl) {
+              statusEl.textContent = `Dispatched! Concept: ${data.brief ? data.brief.title_concept : "Fresh Club Slate"} · Twist: ${data.brief ? data.brief.originality_twist_label : "Drop 2 Switch"}`;
+            }
+            showToast("Autonomous Producer Director dispatched! Check Activity or Shortlist in a few minutes.", "ok");
+          } catch (err) {
+            if (statusEl) statusEl.textContent = `Dispatch failed: ${err.message || err}`;
+            showToast(`Director dispatch failed: ${err.message || err}`, "err");
+          }
+        }
+
+        async function loadDirectorBootstrap() {
+          try {
+            const catRes = await fetch(`${getStudioApiBase()}/api/studio/director/catalog`, { cache: "no-store" });
+            if (catRes.ok) {
+              const catJson = await catRes.json();
+              if (Array.isArray(catJson.artists) && catJson.artists.length > 0) {
+                directorState.artists = catJson.artists;
+              }
+            }
+          } catch {
+            // Keep built-in 24-artist fallback
+          }
+          renderStudioDirectorArtistChips();
+          renderDirectorFavoriteChips();
+
+          let dirDoc = null;
+          try {
+            const stateText = await fetchRepoFileRaw("docs/director_state.json");
+            if (stateText) dirDoc = JSON.parse(stateText);
+          } catch {
+            // Optional before first Director run
+          }
+
+          if (hasStudioSession()) {
+            try {
+              const cfgRes = await fetch(`${getStudioApiBase()}/api/studio/director/config`, {
+                headers: { Authorization: `Bearer ${state.studioJwt}` },
+                cache: "no-store"
+              });
+              if (cfgRes.ok) {
+                const cfgJson = await cfgRes.json();
+                if (cfgJson && cfgJson.config) {
+                  hydrateDirectorConfigUI(cfgJson.config);
+                  renderDirectorHistoryList(dirDoc, cfgJson.config.last_brief);
+                  return;
+                }
+              }
+            } catch {
+              // Ignore if worker not yet updated
+            }
+          }
+          if (dirDoc) renderDirectorHistoryList(dirDoc, null);
+        }
+
+        if ($("btnCraftDirectorPrompt")) {
+          $("btnCraftDirectorPrompt").addEventListener("click", craftDirectorPromptInStudio);
+        }
+        if ($("btnSaveDirectorConfig")) {
+          $("btnSaveDirectorConfig").addEventListener("click", saveDirectorSettings);
+        }
+        if ($("btnRunDirectorNow")) {
+          $("btnRunDirectorNow").addEventListener("click", runDirectorNowFromUI);
+        }
+        document.querySelectorAll("#directorGenreChips [data-dir-genre]").forEach((chip) => {
+          chip.addEventListener("click", () => {
+            const g = chip.getAttribute("data-dir-genre");
+            if (!g) return;
+            const idx = directorState.selectedGenres.indexOf(g);
+            if (idx >= 0 && directorState.selectedGenres.length > 1) {
+              directorState.selectedGenres.splice(idx, 1);
+            } else if (idx < 0) {
+              directorState.selectedGenres.push(g);
+            }
+            chip.classList.toggle("active", directorState.selectedGenres.includes(g));
+          });
+        });
+        document.querySelectorAll("#genreChips [data-genre]").forEach((chip) => {
+          chip.addEventListener("click", () => {
+            setTimeout(renderStudioDirectorArtistChips, 0);
+          });
+        });
+        if ($("directorRightsCheck") && $("rightsToggle")) {
+          $("directorRightsCheck").checked = $("rightsToggle").checked;
+          $("directorRightsCheck").addEventListener("change", () => {
+            $("rightsToggle").checked = $("directorRightsCheck").checked;
+            if ($("autopilotRightsToggle")) $("autopilotRightsToggle").checked = $("directorRightsCheck").checked;
+          });
+          $("rightsToggle").addEventListener("change", () => {
+            $("directorRightsCheck").checked = $("rightsToggle").checked;
+          });
+        }
+
+        renderStudioDirectorArtistChips();
+        renderDirectorFavoriteChips();
+
         loadStudioBackendCapabilities().then(() => {
           if (hasStudioSession() || getPat()) {
             pollWorkflowRunsOnce();
           }
+          loadDirectorBootstrap();
         });
         loadTelemetryFiles();
         loadRadarTelemetry();

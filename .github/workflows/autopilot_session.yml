@@ -7,6 +7,7 @@ on:
     types:
       - audio-swarm-autopilot
       - audio-swarm-taste-feedback
+      - audio-swarm-director
   workflow_dispatch:
     inputs:
       original_filename:
@@ -237,4 +238,106 @@ jobs:
             git push origin HEAD:main
           else
             echo "Autopilot digest and telemetry unchanged; skipping commit."
+          fi
+
+  run_producer_director:
+    if: github.event_name == 'repository_dispatch' && github.event.action == 'audio-swarm-director'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system audio tools (ffmpeg, rubberband-cli, gpac/MP4Box)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg rubberband-cli gpac libsndfile1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12 and sync hub/dev dependencies
+        run: |
+          uv python install 3.12
+          uv sync --frozen --group dev --group hub
+
+      - name: Run Autonomous Producer Director end-to-end session
+        env:
+          DIR_MODE: ${{ github.event.client_payload.job.mode || 'originals_only' }}
+          DIR_GENRES: ${{ github.event.client_payload.job.genres || 'uk_garage,tech_house' }}
+          DIR_FAVORITES: ${{ github.event.client_payload.job.favorite_artists || '' }}
+          DIR_ARTISTS: ${{ github.event.client_payload.job.requested_artists || '' }}
+          DIR_FILENAME: ${{ github.event.client_payload.job.original_filename || '' }}
+          DIR_VIBE: ${{ github.event.client_payload.job.custom_vibe_note || '' }}
+          DIR_ENGINE: ${{ github.event.client_payload.job.preferred_engine || 'auto' }}
+          DIR_TARGET_TRACKS: ${{ format('{0}', github.event.client_payload.job.target_tracks) || '2' }}
+          DIR_MAX_ATTEMPTS: ${{ format('{0}', github.event.client_payload.job.max_attempts) || '3' }}
+          DIR_PASS_SCORE: ${{ format('{0}', github.event.client_payload.job.pass_score_threshold) || '8.5' }}
+          DIR_BUDGET_CAP: ${{ format('{0}', github.event.client_payload.job.session_budget_cap_usd) || '1.25' }}
+          DIR_STRICT_NEURAL: ${{ format('{0}', github.event.client_payload.job.strict_neural) || 'true' }}
+          DIR_RIGHTS_CONFIRMED: ${{ format('{0}', github.event.client_payload.job.rights_attestation_confirmed) || 'false' }}
+          DIR_PRIVATE_UNRELEASED: ${{ format('{0}', github.event.client_payload.job.is_private_unreleased) || 'false' }}
+          DIR_HUMANIZE_STEMS: ${{ format('{0}', github.event.client_payload.job.club_humanize_stems) || 'true' }}
+          DIR_DJ_EXTENDED: ${{ format('{0}', github.event.client_payload.job.dj_extended_mix) || 'true' }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          B2_BUCKET_NAME: ${{ secrets.B2_BUCKET_NAME }}
+          B2_ENDPOINT_URL: ${{ secrets.B2_ENDPOINT_URL }}
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          uv run python -m packages.orchestrator.producer_director run \
+            --mode "$DIR_MODE" \
+            --genres "$DIR_GENRES" \
+            --favorites "$DIR_FAVORITES" \
+            --artists "$DIR_ARTISTS" \
+            --filename "$DIR_FILENAME" \
+            --vibe "$DIR_VIBE" \
+            --engine "$DIR_ENGINE" \
+            --target-tracks "$DIR_TARGET_TRACKS" \
+            --max-attempts "$DIR_MAX_ATTEMPTS" \
+            --pass-score-threshold "$DIR_PASS_SCORE" \
+            --session-budget-cap-usd "$DIR_BUDGET_CAP" \
+            --strict-neural "$DIR_STRICT_NEURAL" \
+            --rights-confirmed "$DIR_RIGHTS_CONFIRMED" \
+            --private-unreleased "$DIR_PRIVATE_UNRELEASED" \
+            --club-humanize-stems "$DIR_HUMANIZE_STEMS" \
+            --dj-extended-mix "$DIR_DJ_EXTENDED" \
+            --director-state-path docs/director_state.json \
+            --digest-path docs/autopilot_digest.json \
+            --taste-memory-path docs/taste_memory.json \
+            --summary-path SUMMARY.md \
+            --latest-status-path docs/latest_status.json \
+            --run-history-path docs/run_history.json
+
+      - name: Publish Producer Director Report to GitHub Step Summary
+        if: always()
+        run: |
+          if [ -f SUMMARY.md ]; then
+            cat SUMMARY.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Commit and push Director state, A&R digest, and telemetry to main
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain docs/director_state.json docs/autopilot_digest.json docs/taste_memory.json docs/taste_profile_learned.json SUMMARY.md docs/latest_status.json docs/run_history.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add docs/director_state.json docs/autopilot_digest.json docs/taste_memory.json docs/taste_profile_learned.json SUMMARY.md docs/latest_status.json docs/run_history.json
+            git commit -m "chore(director): update Autonomous Producer Director state and A&R digest [skip ci]"
+            git pull --rebase --autostash origin main
+            git push origin HEAD:main
+          else
+            echo "Director state and telemetry unchanged; skipping commit."
           fi

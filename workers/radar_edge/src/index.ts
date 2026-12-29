@@ -30,10 +30,19 @@ import {
   handleStudioRuns,
 } from "./studio_proxy";
 import {
+  handleDirectorBrief,
+  handleDirectorCatalog,
+  handleDirectorGetConfig,
+  handleDirectorPutConfig,
+  handleDirectorRunNow,
+  runProducerDirectorTick,
+} from "./producer_director";
+import {
   deduplicateTelegramUpdate,
   extractChatIdFromUpdate,
   parseAllowedChatIds,
   processTelegramUpdate,
+  sendTelegramMessage,
   verifyTelegramWebhookSecret,
   type TelegramUpdate,
 } from "./telegram_bot";
@@ -293,6 +302,9 @@ export function createRadarApp(deps: { fetchImpl?: typeof fetch } = {}) {
     return c.json({ ok: true, accepted: true }, 200);
   });
 
+  // Public read-only Artist DNA catalog (no secrets, D1-free)
+  app.get("/api/studio/director/catalog", (c) => handleDirectorCatalog(c));
+
   // 6. JWT-protected Studio Research Chat, Manual Dive & Zero-Workaround Studio Backend Proxy
   app.use("/api/radar/chat/*", requireRadarJwtMiddleware());
   app.use("/api/radar/dive", requireRadarJwtMiddleware());
@@ -300,6 +312,9 @@ export function createRadarApp(deps: { fetchImpl?: typeof fetch } = {}) {
   app.use("/api/studio/runs", requireRadarJwtMiddleware());
   app.use("/api/studio/file", requireRadarJwtMiddleware());
   app.use("/api/studio/drive/*", requireRadarJwtMiddleware());
+  app.use("/api/studio/director/config", requireRadarJwtMiddleware());
+  app.use("/api/studio/director/brief", requireRadarJwtMiddleware());
+  app.use("/api/studio/director/run", requireRadarJwtMiddleware());
 
   app.post("/api/radar/chat/stream", (c) => handleChatStream(c, { fetchImpl: deps.fetchImpl }));
   app.post("/api/radar/dive", (c) => handleManualDive(c));
@@ -315,6 +330,14 @@ export function createRadarApp(deps: { fetchImpl?: typeof fetch } = {}) {
   );
   app.put("/api/studio/drive/upload", (c) =>
     handleStudioDriveUpload(c, { fetchImpl: deps.fetchImpl })
+  );
+  app.get("/api/studio/director/config", (c) => handleDirectorGetConfig(c));
+  app.put("/api/studio/director/config", (c) => handleDirectorPutConfig(c));
+  app.post("/api/studio/director/brief", (c) =>
+    handleDirectorBrief(c, { fetchImpl: deps.fetchImpl })
+  );
+  app.post("/api/studio/director/run", (c) =>
+    handleDirectorRunNow(c, { fetchImpl: deps.fetchImpl })
   );
 
   return app;
@@ -335,6 +358,27 @@ export default {
       runRadarCronTick(env).then((summary) => {
         console.log(JSON.stringify({ event: "radar_cron_tick", ...summary }));
       })
+    );
+    ctx.waitUntil(
+      runProducerDirectorTick(env, {
+        notifyTelegram: async (text: string) => {
+          const chats = parseAllowedChatIds(env.TELEGRAM_ALLOWED_CHAT_IDS);
+          for (const chatId of chats) {
+            await sendTelegramMessage(env, chatId, text);
+          }
+        },
+      })
+        .then((summary) => {
+          console.log(JSON.stringify({ event: "producer_director_tick", ...summary }));
+        })
+        .catch((err) => {
+          console.log(
+            JSON.stringify({
+              event: "producer_director_tick_error",
+              error: err instanceof Error ? err.message : String(err),
+            })
+          );
+        })
     );
   },
 };
