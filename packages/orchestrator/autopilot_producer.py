@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
-from packages.contracts import TargetGenre
+from packages.contracts import DSPAnalysisReport, TargetGenre
 from packages.mcp_dsp_analyzer import analyze_track
 from packages.mcp_gdrive_byos import GoogleDriveBYOSClient
 from packages.orchestrator.abc_remixer import (
@@ -108,6 +108,7 @@ class AttemptRunOutcome:
     clap2_text_sim: float | None = None
     clap2_scorer_mode: str | None = None
     clap2_tunejury_score: float | None = None
+    dsp_report: DSPAnalysisReport | None = None
 
 
 AttemptExecutor = Callable[[dict[str, Any]], AttemptRunOutcome]
@@ -296,33 +297,76 @@ def _update_studio_telemetry_files(
 
     winners = list(digest.get("shortlist_winners") or [])
     first_winner = winners[0] if winners else None
-    latest_payload: dict[str, Any] = {
-        "schema_version": "1.0",
-        "started_utc": digest["started_utc"],
-        "updated_utc": digest["updated_utc"],
-        "job_id": digest["session_id"],
-        "status": "completed" if digest["status"] in ("completed", "partial") else "failed",
-        "execution_mode": "autopilot",
-        "compute_tier": "modal_l4",
-        "engine_requested": digest["engine"],
-        "engine_used": digest["engine"],
-        "target_genre": digest["target_genre"],
-        "original_filename": (
-            first_winner["filename"]
-            if first_winner
-            else (digest["tracks"][0]["filename"] if digest.get("tracks") else "")
-        ),
-        "estimated_cost_usd": digest["session_spend_usd"],
-        "autopilot_session": {
-            "session_id": digest["session_id"],
-            "status": digest["status"],
-            "halt_reason": digest.get("halt_reason"),
-            "winners_count": len(winners),
-            "target_tracks": digest["target_tracks"],
-            "session_spend_usd": digest["session_spend_usd"],
-            "session_budget_cap_usd": digest["session_budget_cap_usd"],
-        },
-        "artifacts": {
+    tracks = list(digest.get("tracks") or [])
+    session_attempt_ids: set[str] = {
+        str(att.get("job_id") or "").strip()
+        for tr in tracks
+        if isinstance(tr, Mapping)
+        for att in (tr.get("attempts") or [])
+        if isinstance(att, Mapping) and str(att.get("job_id") or "").strip()
+    }
+    best_score = max(
+        (float(tr.get("best_score", 0.0)) for tr in tracks if isinstance(tr, Mapping)),
+        default=0.0,
+    )
+
+    autopilot_session_meta: dict[str, Any] = {
+        "session_id": digest["session_id"],
+        "status": digest["status"],
+        "halt_reason": digest.get("halt_reason"),
+        "winners_count": len(winners),
+        "target_tracks": digest["target_tracks"],
+        "best_score": round(best_score, 2),
+        "session_spend_usd": digest["session_spend_usd"],
+        "session_budget_cap_usd": digest["session_budget_cap_usd"],
+    }
+    if first_winner:
+        for sl_key in ("shortlist_aiff_link", "shortlist_mp3_link", "shortlist_dub_mp3_link"):
+            if first_winner.get(sl_key):
+                autopilot_session_meta[sl_key] = first_winner[sl_key]
+
+    existing_latest: dict[str, Any] | None = None
+    if latest_status_path.is_file():
+        with contextlib.suppress(OSError, ValueError):
+            parsed_latest = json.loads(latest_status_path.read_text(encoding="utf-8"))
+            if isinstance(parsed_latest, dict):
+                existing_latest = parsed_latest
+
+    existing_job_id = str(existing_latest.get("job_id") or "").strip() if existing_latest else ""
+    preserve_rich_latest = bool(
+        existing_latest and existing_job_id and existing_job_id in session_attempt_ids
+    )
+
+    if preserve_rich_latest and existing_latest is not None:
+        latest_payload = dict(existing_latest)
+        latest_payload["updated_utc"] = digest["updated_utc"]
+        latest_payload["autopilot_session"] = autopilot_session_meta
+        if first_winner:
+            raw_arts = latest_payload.get("artifacts")
+            merged_arts: dict[str, Any] = dict(raw_arts) if isinstance(raw_arts, Mapping) else {}
+            if first_winner.get("shortlist_aiff_link"):
+                merged_arts["shortlist_aiff_link"] = first_winner["shortlist_aiff_link"]
+            if first_winner.get("shortlist_mp3_link"):
+                merged_arts["shortlist_mp3_link"] = first_winner["shortlist_mp3_link"]
+            if first_winner.get("shortlist_dub_mp3_link"):
+                merged_arts["shortlist_dub_mp3_link"] = first_winner["shortlist_dub_mp3_link"]
+            if not merged_arts.get("aiff_link"):
+                merged_arts["aiff_link"] = first_winner.get(
+                    "shortlist_aiff_link"
+                ) or first_winner.get("drive_aiff_link")
+            if not merged_arts.get("mp3_link"):
+                merged_arts["mp3_link"] = first_winner.get(
+                    "shortlist_mp3_link"
+                ) or first_winner.get("drive_mp3_link")
+            if not merged_arts.get("dub_mp3_link") and (
+                first_winner.get("shortlist_dub_mp3_link") or first_winner.get("drive_dub_mp3_link")
+            ):
+                merged_arts["dub_mp3_link"] = first_winner.get(
+                    "shortlist_dub_mp3_link"
+                ) or first_winner.get("drive_dub_mp3_link")
+            latest_payload["artifacts"] = merged_arts
+    else:
+        fallback_arts: dict[str, Any] = {
             "status": "uploaded" if first_winner else "none",
             "aiff_link": (
                 (first_winner.get("shortlist_aiff_link") or first_winner.get("drive_aiff_link"))
@@ -334,9 +378,37 @@ def _update_studio_telemetry_files(
                 if first_winner
                 else None
             ),
-        },
-        "error": digest.get("halt_reason"),
-    }
+        }
+        if first_winner:
+            if first_winner.get("shortlist_dub_mp3_link") or first_winner.get("drive_dub_mp3_link"):
+                fallback_arts["dub_mp3_link"] = first_winner.get(
+                    "shortlist_dub_mp3_link"
+                ) or first_winner.get("drive_dub_mp3_link")
+            if first_winner.get("drive_acapella_mp3_link"):
+                fallback_arts["acapella_mp3_link"] = first_winner["drive_acapella_mp3_link"]
+            if first_winner.get("drive_stems_pack_link"):
+                fallback_arts["stems_pack_link"] = first_winner["drive_stems_pack_link"]
+        latest_payload = {
+            "schema_version": "1.0",
+            "started_utc": digest["started_utc"],
+            "updated_utc": digest["updated_utc"],
+            "job_id": digest["session_id"],
+            "status": "completed" if digest["status"] in ("completed", "partial") else "failed",
+            "execution_mode": "autopilot",
+            "compute_tier": "modal_l4",
+            "engine_requested": digest["engine"],
+            "engine_used": digest["engine"],
+            "target_genre": digest["target_genre"],
+            "original_filename": (
+                first_winner["filename"]
+                if first_winner
+                else (tracks[0]["filename"] if tracks else "")
+            ),
+            "estimated_cost_usd": digest["session_spend_usd"],
+            "autopilot_session": autopilot_session_meta,
+            "artifacts": fallback_arts,
+            "error": digest.get("halt_reason"),
+        }
 
     latest_status_path.parent.mkdir(parents=True, exist_ok=True)
     latest_status_path.write_text(json.dumps(latest_payload, indent=2) + "\n", encoding="utf-8")
@@ -350,7 +422,23 @@ def _update_studio_telemetry_files(
             elif isinstance(parsed, list):
                 existing_runs = [r for r in parsed if isinstance(r, dict)]
 
-    updated_runs = [latest_payload, *existing_runs][:15]
+    if preserve_rich_latest:
+        matched_idx = next(
+            (
+                idx
+                for idx, row in enumerate(existing_runs)
+                if str(row.get("job_id") or "").strip() == existing_job_id
+            ),
+            None,
+        )
+        if matched_idx is not None:
+            existing_runs[matched_idx] = latest_payload
+            updated_runs = existing_runs[:15]
+        else:
+            updated_runs = [latest_payload, *existing_runs][:15]
+    else:
+        updated_runs = [latest_payload, *existing_runs][:15]
+
     run_history_path.parent.mkdir(parents=True, exist_ok=True)
     run_history_path.write_text(
         json.dumps(
@@ -543,6 +631,9 @@ def run_autopilot_session(
             with contextlib.suppress(ValueError):
                 parsed_tj = round(float(raw_tj_str), 2)
 
+        raw_res_dsp = getattr(res, "dsp_report", None)
+        res_dsp_report = raw_res_dsp if isinstance(raw_res_dsp, DSPAnalysisReport) else None
+
         return AttemptRunOutcome(
             job_id=str(res.ticket.job_id),
             audio_path=local_mp3 or local_aiff,
@@ -569,6 +660,7 @@ def run_autopilot_session(
             clap2_tunejury_score=parsed_tj,
             engine_used=str(artifacts.get("engine_used") or params["engine"]),
             model_mode=model_mode,
+            dsp_report=res_dsp_report,
         )
 
     def _default_critic_evaluator(
@@ -579,17 +671,29 @@ def run_autopilot_session(
             raise FileNotFoundError(
                 "Candidate audio path unavailable for adversarial critic evaluation"
             )
+        master_dsp: DSPAnalysisReport | None = outcome.dsp_report
+        if master_dsp is None and outcome.aiff_path is not None and outcome.aiff_path.is_file():
+            with contextlib.suppress(Exception):
+                master_dsp = analyze_track(outcome.aiff_path)
+        spec_audio_path = (
+            outcome.aiff_path
+            if (outcome.aiff_path is not None and outcome.aiff_path.is_file())
+            else outcome.audio_path
+        )
         cand_affinity: float | None = None
         if learned_profile.total_ratings > 0:
             with contextlib.suppress(Exception):
-                cand_dsp = analyze_track(outcome.audio_path)
-                cand_spec = compute_spectral_band_profile(outcome.audio_path)
+                cand_dsp = (
+                    master_dsp if master_dsp is not None else analyze_track(outcome.audio_path)
+                )
+                cand_spec = compute_spectral_band_profile(spec_audio_path)
                 cand_sig = extract_dsp_signature(cand_dsp, spectral_profile=cand_spec)
                 cand_affinity = score_candidate_taste_affinity(
                     cand_sig, learned_profile, str(params["target_genre"])
                 )
         return evaluate_adversarial_critic(
             outcome.audio_path,
+            dsp_report=master_dsp,
             target_genre=str(params["target_genre"]),
             is_private_unreleased=bool(params["is_private_unreleased"]),
             clap2_anchor_sim=outcome.clap2_anchor_sim,
@@ -847,9 +951,23 @@ def run_autopilot_session(
                     )
                     with contextlib.suppress(Exception):
                         winner_sig: dict[str, float] = {}
-                        if outcome.audio_path is not None and outcome.audio_path.is_file():
-                            w_dsp = analyze_track(outcome.audio_path)
-                            w_spec = compute_spectral_band_profile(outcome.audio_path)
+                        sig_audio_path = (
+                            outcome.aiff_path
+                            if (outcome.aiff_path is not None and outcome.aiff_path.is_file())
+                            else outcome.audio_path
+                        )
+                        w_dsp: DSPAnalysisReport | None = outcome.dsp_report
+                        if (
+                            w_dsp is None
+                            and sig_audio_path is not None
+                            and sig_audio_path.is_file()
+                        ):
+                            w_dsp = analyze_track(sig_audio_path)
+                        if w_dsp is not None:
+                            w_spec = None
+                            if sig_audio_path is not None and sig_audio_path.is_file():
+                                with contextlib.suppress(Exception):
+                                    w_spec = compute_spectral_band_profile(sig_audio_path)
                             winner_sig = extract_dsp_signature(
                                 w_dsp,
                                 spectral_profile=w_spec,

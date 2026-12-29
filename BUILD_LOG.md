@@ -1036,3 +1036,22 @@
   - `npm --prefix apps/live-studio run typecheck && test`: `14 passed (14)`
   - `git diff main -- packages/contracts/`: empty (`0` changes); Modal cached Docker base layers untouched.
 - **Next Queued Action:** Merge Wave 5 PR into `main`, verify fast `Deploy Modal GPU Worker` & Cloudflare Pages deploy, dispatch FIRST-EVER live Autonomous Producer Director Speed Garage Original run (`audio-swarm-director`), verify `critic_gates.accepted == true` with live GPU CLAP2-L + TuneJury, listen directly via `view_file`, and run Desktop/Mobile live browser audit.
+
+## 2026-12-29T23:47:00Z — Wave 6: Lossless Master DSP Handoff, Rich Autopilot Telemetry Preservation & Underground Club Vocals (`feat/wave6-shortlist-telemetry-and-club-vocals`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave6-shortlist-telemetry-and-club-vocals` (from `main`)
+- **Fixes & Upgrades Shipped:**
+  1. **Lossless Master DSP Handoff & Lossy-MP3 Overshoot Tolerance (`packages/orchestrator/adversarial_critic.py`, `packages/orchestrator/autopilot_producer.py`):** Added `AttemptRunOutcome.dsp_report` + lossless `aiff_path` DSP fallback in `_default_critic_evaluator()` and shortlist taste recording so `-1.05 dBTP` lossless masters are scored on true master physics rather than LAME MP3 inter-sample overshoot; added `LOSSY_TRUE_PEAK_RED_FLAG_DBTP = 0.25` tolerance strictly when scoring lossy `.mp3`/`.m4a`/`.ogg`/`.aac` files directly without an explicit lossless `dsp_report` (preserving strict `-0.95 dBTP` on lossless files and `< 5.5 dB` crest checks).
+  2. **Preserve Rich Runner Telemetry in `docs/latest_status.json` & `docs/run_history.json` (`packages/orchestrator/autopilot_producer.py`):** Updated `_update_studio_telemetry_files()` to detect when `latest_status.json` was written by an executed session attempt, preserve all rich runner telemetry (`staging_provider: "modal_volume"`, `b2_egress_guard`, `free_tier_telemetry`, `dsp_physics`, `critic_gates`, all 5 `artifacts`, `stage_timings_sec`), attach `autopilot_session` + Shortlist links, and update the matching `job_id` row in `docs/run_history.json` in-place instead of prepending a blank stub row.
+  3. **Authentic Underground Club Vocals & Anti-Cliche Filter (`packages/orchestrator/songwriter_planner.py`):** Added `_CLICHE_LYRIC_BANNED_RE` (`city lights`, `neon night/glow`, `shadows creep/collide`, `stories left untold`, `velvet dark`, `lose control`, etc.) and `_enforce_club_vocal_sparsity()` (stripping Intro/Outro vocals and capping verbose ballads to max 1–2 lines/section), upgraded all 4 genre vocal templates to pure instrumental `[Intro]`/`[Outro]` + sparse underground hooks, expanded instrumental cue detection (`zero lead vocals`, `club dubplate`), and tightened Gemini songwriter rules for club-first vocal density.
+  4. **Sentence-Clean Prompt Trimming & Genre-Aware Reference Matching (`packages/orchestrator/producer_director.py`):** Added `_scrub_clean_boundary()` to prevent mid-word prompt truncation and `_select_genre_matching_references()` so `tech_house` briefs never pull 137 BPM UKG references into Matchering/Sound Cluster DNA.
+- **Files Modified / Created:** `packages/orchestrator/adversarial_critic.py`, `packages/orchestrator/autopilot_producer.py`, `packages/orchestrator/songwriter_planner.py`, `packages/orchestrator/producer_director.py`, `tests/unit/test_wave6_shortlist_telemetry_and_club_vocals.py`, `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `112 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 66 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `293 passed` (0 skipped)
+  - `npm --prefix workers/radar_edge run typecheck && test`: `22 passed (22)`
+  - `npm --prefix apps/live-studio run typecheck && test`: `14 passed (14)`
+  - `git diff main -- packages/contracts/`: empty (`0` changes); `packages/workers/modal_worker.py` untouched.
+- **Next Queued Action:** Merge Wave 6 PR into `main`, dispatch LIVE Tech House Autonomous Producer Director proof run (`audio-swarm-director`, `chris_stussy,pawsa`, `ace_music_v1_flash`) to verify first-ever live Shortlist Winner (`Audio-swarm/Shortlist`), first-ever live Auto-Taste Keep recording (`docs/taste_memory.json`), preserved rich `docs/latest_status.json`, underground club vocal pocket ear-test, and final live Desktop/Mobile browser audit.
