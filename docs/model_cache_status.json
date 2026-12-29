@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-29T16:59:32Z",
+  "updated_utc": "2026-12-29T17:53:47Z",
   "cache_mount": "/models_cache",
-  "last_warmup_target": "ace_step_xl_sft",
-  "total_size_gb": 107.6829,
+  "last_warmup_target": "scragvae",
+  "total_size_gb": 108.6256,
   "models": {
     "roformer": {
       "label": "BS-RoFormer + HTDemucs FT",
@@ -51,6 +51,15 @@
       "size_gb": 18.583,
       "repo_id": "ACE-Music/acestep-v15-xl-sft",
       "license_notice": "ACE-Music/acestep-v15-xl-sft (MIT license; non-distilled 4B XL DiT with 36-50 step CFG + APG guidance \u2014 eliminates 8-step turbo shimmer)."
+    },
+    "scragvae": {
+      "label": "ScragVAE (MIT Crisp >6 kHz Decoder for ACE-Step 1.5)",
+      "cache_dir": "/models_cache/acestep-v15-core/scragvae",
+      "cached": true,
+      "file_count": 18,
+      "size_gb": 0.9427,
+      "repo_id": "scragnog/Ace-Step-1.5-ScragVAE",
+      "license_notice": "scragnog/Ace-Step-1.5-ScragVAE (MIT license; drop-in retrained AutoencoderOobleck decoder restoring crisp >6 kHz transients and upper harmonic air for ACE-Step 1.5)."
     },
     "ace_music_v1_flash": {
       "label": "ACE-Music V1 Flash",
@@ -125,7 +134,7 @@
   },
   "loras": [],
   "warmup_results": {
-    "ace_step_xl_sft": "cached"
+    "scragvae": "cached"
   },
   "volume_committed": true
 }
