@@ -961,13 +961,19 @@ def _run_acemusic_flash_cli(
 
     runner = run_cmd if run_cmd is not None else subprocess.run
     start_timeout_sec = max(180, int(MODAL_COLD_WEIGHT_INIT_BUDGET_SEC))
-    run_timeout_sec = 240
-    cli_env = {**os.environ, "ACEMUSIC_PYTHON": sys.executable}
+    run_timeout_sec = 210
+    cli_t0 = time.monotonic()
+    cli_env = {**os.environ, "ACEMUSIC_PYTHON": sys.executable, "ACEMUSIC_AUTO_CONFIG": "0"}
     lib_dir = output_wav_path.parent / "acemusic_lib"
     lib_dir.mkdir(parents=True, exist_ok=True)
 
     cond = dict(conditioning or {})
     clean_prompt = _condense_acestep_dit_caption(prompt, max_chars=520)
+    raw_max_wall = cond.get("flash_max_wall_sec")
+    try:
+        max_total_wall_sec = max(0.0, float(raw_max_wall)) if raw_max_wall is not None else 260.0
+    except (TypeError, ValueError):
+        max_total_wall_sec = 260.0
 
     def _invoke(cmd: list[str], *, cmd_timeout: int = run_timeout_sec) -> Any:
         return runner(
@@ -992,37 +998,82 @@ def _run_acemusic_flash_cli(
     def _is_decodable_real_wav(path: Path) -> bool:
         return path.is_file() and path.stat().st_size >= 256
 
-    start_cmd: list[str] = [
-        acemusic_bin,
-        "service",
-        "start",
-        "--models",
-        str(model_dir),
-        "--out",
-        str(lib_dir),
-        "--backend",
-        "pytorch",
-        "--lm-backend",
-        "transformers",
-        "--model",
-        "flash",
-        "--json",
-    ]
-    if lora_path is not None:
-        start_cmd.extend(["--lora", str(lora_path), "--lora-scale", f"{float(lora_scale):g}"])
+    def _build_start_cmd(
+        *,
+        lm_backend: str,
+        target_dir: Path | None = None,
+        bits: int | None = None,
+        staged: bool = False,
+    ) -> list[str]:
+        cmd: list[str] = [
+            acemusic_bin,
+            "service",
+            "start",
+            "--models",
+            str(model_dir),
+            "--out",
+            str(lib_dir),
+            "--backend",
+            "pytorch",
+            "--lm-backend",
+            lm_backend,
+            "--model",
+            "flash",
+        ]
+        if target_dir is not None:
+            cmd.extend(["--target", str(target_dir)])
+        elif bits is not None:
+            cmd.extend(["--bits", str(int(bits))])
+        if staged:
+            cmd.append("--staged")
+        if lora_path is not None:
+            cmd.extend(["--lora", str(lora_path), "--lora-scale", f"{float(lora_scale):g}"])
+        cmd.append("--json")
+        return cmd
+
+    def _start_service(cmd: list[str], label: str) -> tuple[bool, int]:
+        t_start = time.monotonic()
+        proc = _invoke(cmd, cmd_timeout=start_timeout_sec)
+        elapsed = time.monotonic() - t_start
+        rc = int(getattr(proc, "returncode", 1))
+        if rc == 0:
+            _log_progress(
+                "synthesis",
+                f"acemusic service start ({label}) ready in {elapsed:.1f}s",
+            )
+            return True, 0
+        _log_cli_err(f"service start ({label})", proc)
+        return False, rc
+
+    lm_int8_dir = model_dir / "lm-int8"
+    if (lm_int8_dir / "config.json").is_file():
+        primary_start_cmd = _build_start_cmd(lm_backend="nanovllm", target_dir=lm_int8_dir)
+        primary_label = "nanovllm:lm-int8"
+    else:
+        primary_start_cmd = _build_start_cmd(lm_backend="nanovllm", bits=8)
+        primary_label = "nanovllm:bits8"
+    fallback_start_cmd = _build_start_cmd(lm_backend="transformers", staged=True)
 
     service_started = False
     _log_progress("model_cache", f"Invoking acemusic CLI with cached weights '{model_dir}'.")
     try:
-        start_proc = _invoke(start_cmd, cmd_timeout=start_timeout_sec)
-        if int(getattr(start_proc, "returncode", 1)) != 0:
-            _log_cli_err("service start", start_proc)
-            return (
-                False,
-                f"acemusic_service_start_exit_{getattr(start_proc, 'returncode', 1)}",
-                "dsp_ace_music_v1_flash_fallback",
-                checkpoint_id,
+        started_ok, start_rc = _start_service(primary_start_cmd, primary_label)
+        if not started_ok:
+            _log_progress(
+                "synthesis",
+                f"acemusic {primary_label} start failed (exit={start_rc}); "
+                "falling back to transformers --staged.",
             )
+            with contextlib.suppress(Exception):
+                _invoke([acemusic_bin, "service", "stop", "--json"], cmd_timeout=30)
+            started_ok, start_rc = _start_service(fallback_start_cmd, "transformers:staged")
+            if not started_ok:
+                return (
+                    False,
+                    f"acemusic_service_start_exit_{start_rc}",
+                    "dsp_ace_music_v1_flash_fallback",
+                    checkpoint_id,
+                )
         service_started = True
 
         if retake_at_sec is not None:
@@ -1057,6 +1108,7 @@ def _run_acemusic_flash_cli(
                     checkpoint_id,
                 )
 
+            t_retake = time.monotonic()
             proc = _invoke(
                 [
                     acemusic_bin,
@@ -1071,11 +1123,16 @@ def _run_acemusic_flash_cli(
                     "--json",
                 ]
             )
+            retake_elapsed = time.monotonic() - t_retake
             if (
                 int(getattr(proc, "returncode", 1)) == 0
                 and output_wav_path.is_file()
                 and output_wav_path.stat().st_size > 0
             ):
+                _log_progress(
+                    "synthesis",
+                    f"acemusic retake completed in {retake_elapsed:.1f}s.",
+                )
                 return True, None, "ace_music_v1_flash_gpu", checkpoint_id
             _log_cli_err("retake", proc)
             return (
@@ -1229,7 +1286,9 @@ def _run_acemusic_flash_cli(
             base_seed = int.from_bytes(os.urandom(4), "big") % 1_000_000
 
         if num_candidates == 1:
+            t_run = time.monotonic()
             proc = _invoke(_build_run_args(output_wav_path, base_seed))
+            run_elapsed = time.monotonic() - t_run
             if (
                 int(getattr(proc, "returncode", 1)) != 0
                 or not output_wav_path.is_file()
@@ -1242,6 +1301,10 @@ def _run_acemusic_flash_cli(
                     "dsp_ace_music_v1_flash_fallback",
                     checkpoint_id,
                 )
+            _log_progress(
+                "synthesis",
+                f"acemusic run seed={base_seed} completed in {run_elapsed:.1f}s.",
+            )
             if _is_decodable_real_wav(output_wav_path):
                 integrity = audit_audio_integrity(output_wav_path)
                 if not integrity.passed:
@@ -1251,7 +1314,9 @@ def _run_acemusic_flash_cli(
                         f"{base_seed} ({', '.join(integrity.failure_reasons)}); retrying new seed.",
                     )
                     retry_seed = (base_seed + 7919) % 1_000_000
+                    t_retry = time.monotonic()
                     retry_proc = _invoke(_build_run_args(output_wav_path, retry_seed))
+                    retry_elapsed = time.monotonic() - t_retry
                     if (
                         int(getattr(retry_proc, "returncode", 1)) != 0
                         or not output_wav_path.is_file()
@@ -1264,6 +1329,10 @@ def _run_acemusic_flash_cli(
                             "dsp_ace_music_v1_flash_fallback",
                             checkpoint_id,
                         )
+                    _log_progress(
+                        "synthesis",
+                        f"acemusic run retry seed={retry_seed} completed in {retry_elapsed:.1f}s.",
+                    )
             return True, None, "ace_music_v1_flash_gpu", checkpoint_id
 
         # Best-of-N multi-seed generation inside the SAME resident `acemusic` service!
@@ -1271,11 +1340,25 @@ def _run_acemusic_flash_cli(
         valid_wavs: list[Path] = []
         last_rc = 1
         for idx in range(num_candidates):
+            if idx > 0 and valid_wavs and (time.monotonic() - cli_t0) >= max_total_wall_sec:
+                _log_progress(
+                    "synthesis",
+                    "ACE-Music Flash Best-of-N wall-clock budget reached after "
+                    f"{len(valid_wavs)} valid candidate(s); returning best valid take.",
+                )
+                break
             seed_i = (base_seed + idx * 7919) % 1_000_000
             cand_path = lib_dir / f"flash_cand_{idx}.wav"
+            t_cand = time.monotonic()
             proc_i = _invoke(_build_run_args(cand_path, seed_i))
+            cand_elapsed = time.monotonic() - t_cand
             last_rc = int(getattr(proc_i, "returncode", 1))
             if last_rc == 0 and cand_path.is_file() and cand_path.stat().st_size > 0:
+                _log_progress(
+                    "synthesis",
+                    f"acemusic run cand {idx + 1}/{num_candidates} seed={seed_i} "
+                    f"completed in {cand_elapsed:.1f}s.",
+                )
                 cand_wavs.append(cand_path)
                 if _is_decodable_real_wav(cand_path):
                     if audit_audio_integrity(cand_path).passed:
@@ -1289,7 +1372,9 @@ def _run_acemusic_flash_cli(
             # One final rescue attempt with a fresh seed if every candidate tripped integrity
             rescue_seed = (base_seed + 104729) % 1_000_000
             rescue_path = lib_dir / "flash_cand_rescue.wav"
+            t_rescue = time.monotonic()
             rescue_proc = _invoke(_build_run_args(rescue_path, rescue_seed))
+            rescue_elapsed = time.monotonic() - t_rescue
             if (
                 int(getattr(rescue_proc, "returncode", 1)) == 0
                 and rescue_path.is_file()
@@ -1299,6 +1384,10 @@ def _run_acemusic_flash_cli(
                     or audit_audio_integrity(rescue_path).passed
                 )
             ):
+                _log_progress(
+                    "synthesis",
+                    f"acemusic rescue seed={rescue_seed} completed in {rescue_elapsed:.1f}s.",
+                )
                 valid_wavs.append(rescue_path)
             else:
                 reason = (

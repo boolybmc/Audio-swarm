@@ -1270,7 +1270,8 @@ def test_modal_synth_image_acemusic_layer_and_cli_workflow(
     assert [c[1] for c in recorded_cmds] == ["service", "run", "service"]
     assert recorded_cmds[0][2] == "start"
     assert "--backend" in recorded_cmds[0] and "pytorch" in recorded_cmds[0]
-    assert "--lm-backend" in recorded_cmds[0] and "transformers" in recorded_cmds[0]
+    assert "--lm-backend" in recorded_cmds[0] and "nanovllm" in recorded_cmds[0]
+    assert "--bits" in recorded_cmds[0] and "8" in recorded_cmds[0]
     assert "--model" in recorded_cmds[0] and "flash" in recorded_cmds[0]
     assert "--score" in recorded_cmds[1]
     assert "--format" in recorded_cmds[1] and "wav" in recorded_cmds[1]
