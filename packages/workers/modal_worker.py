@@ -1491,6 +1491,9 @@ def _run_acemusic_flash_cli(
                 if isinstance(cond.get("taste_profile"), Mapping)
                 else None
             )
+            crate_dna_cfg = (
+                cond.get("crate_dna") if isinstance(cond.get("crate_dna"), Mapping) else None
+            )
             best_idx, best_path, rank_report = rank_synthesis_candidates(
                 valid_wavs,
                 source_wav_path=(
@@ -1502,6 +1505,7 @@ def _run_acemusic_flash_cli(
                 target_bpm=target_bpm_val,
                 remix_strength=float(cond.get("remix_strength") or 0.65),
                 taste_profile=taste_prof,
+                crate_dna=crate_dna_cfg,
                 text_prompt=clean_prompt,
                 cache_dir=cache_dir,
             )
@@ -1702,6 +1706,7 @@ def rank_synthesis_candidates(
     target_bpm: float | None = None,
     remix_strength: float = 0.65,
     taste_profile: Mapping[str, Any] | None = None,
+    crate_dna: Mapping[str, Any] | None = None,
     text_prompt: str = "",
     cache_dir: Path | None = None,
 ) -> tuple[int, Path, dict[str, Any]]:
@@ -1720,6 +1725,7 @@ def rank_synthesis_candidates(
     from packages.mcp_dsp_analyzer import analyze_track, audit_audio_integrity
     from packages.orchestrator.adversarial_critic import compute_audiobox_aesthetics
     from packages.orchestrator.cluster_analyzer import compute_spectral_band_profile
+    from packages.orchestrator.crate_dna import compute_perceptual_eq_profile
     from packages.orchestrator.reward_engine import evaluate_three_pillar_reward
     from packages.orchestrator.taste_learner import (
         extract_dsp_signature,
@@ -1750,6 +1756,7 @@ def rank_synthesis_candidates(
 
         report = analyze_track(cand_path)
         spec_vec = compute_spectral_band_profile(cand_path)
+        cand_eq = compute_perceptual_eq_profile(cand_path)
         audiobox = compute_audiobox_aesthetics(cand_path, dsp_report=report)
         reward3 = evaluate_three_pillar_reward(
             cand_path,
@@ -1785,7 +1792,13 @@ def rank_synthesis_candidates(
             audiobox=audiobox.to_dict(),
             clap2_anchor_sim=anchor_sim,
         )
-        taste_affinity = score_candidate_taste_affinity(dsp_sig, taste_profile, target_genre)
+        taste_affinity = score_candidate_taste_affinity(
+            dsp_sig,
+            taste_profile,
+            target_genre,
+            crate_dna=crate_dna,
+            candidate_band_db=cand_eq,
+        )
 
         # 3. Transformation originality (anti-timid check)
         originality_score = 8.0
@@ -1851,6 +1864,7 @@ def rank_synthesis_candidates(
             "kurt6k": reward3.kurt6k,
             "hf_air_ratio": reward3.hf_air_ratio,
             "taste_affinity": taste_affinity,
+            "crate_eq_db": cand_eq,
             "originality_score": round(originality_score, 3),
             "rms_db": round(rms_db, 2),
             "clipped_ratio": round(clipped_ratio, 5),
@@ -2560,6 +2574,9 @@ def _run_acestep_v15_handler(
                     if isinstance(cond.get("taste_profile"), Mapping)
                     else None
                 )
+                crate_dna_cfg = (
+                    cond.get("crate_dna") if isinstance(cond.get("crate_dna"), Mapping) else None
+                )
                 best_idx, best_path, rank_report = rank_synthesis_candidates(
                     candidate_wavs,
                     source_wav_path=source_wav_path if has_source_audio else None,
@@ -2567,6 +2584,7 @@ def _run_acestep_v15_handler(
                     target_bpm=target_bpm_val,
                     remix_strength=float(remix_strength),
                     taste_profile=taste_prof,
+                    crate_dna=crate_dna_cfg,
                     text_prompt=dit_caption,
                     cache_dir=cache_dir,
                 )
@@ -5207,6 +5225,14 @@ def execute_modal_clap2_score(
             scorer=scorer,
         )
         is_fallback = metrics.source == "deterministic_spectral_fallback"
+        elapsed_sec = round(time.monotonic() - total_start, 3)
+        _log_progress(
+            "clap2",
+            f"Completed CLAP2-L scoring in {elapsed_sec:.2f}s "
+            f"(source={metrics.source}, anchor_sim={metrics.anchor_sim}, "
+            f"text_sim={metrics.text_sim}, tunejury={metrics.tunejury_preference_score}, "
+            f"fallback_reason={metrics.fallback_reason or 'none'}).",
+        )
         return {
             "anchor_sim": metrics.anchor_sim,
             "text_sim": metrics.text_sim,
@@ -5214,6 +5240,7 @@ def execute_modal_clap2_score(
             "model_id": metrics.model_id,
             "model_mode": metrics.source,
             "is_fallback": is_fallback,
+            "fallback_reason": metrics.fallback_reason,
             "repo_id": MODAL_CLAP2_REPO,
             "license": MODAL_CLAP2_LICENSE,
             "license_notice": MODAL_CLAP2_LICENSE_NOTICE,
@@ -5221,7 +5248,7 @@ def execute_modal_clap2_score(
             "sample_rate_internal_hz": CLAP2_SAMPLE_RATE_HZ,
             "max_segment_sec": CLAP2_MAX_SEGMENT_SEC,
             "cache_dir": str(resolved_cache_dir / "clap2-l"),
-            "elapsed_sec": round(time.monotonic() - total_start, 3),
+            "elapsed_sec": elapsed_sec,
         }
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)

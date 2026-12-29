@@ -1,10 +1,13 @@
 """Club mid/side mastering chain, Rubber Band R3 grid lock, and hard-gate verification."""
 
 from packages.club_midside_master.club_finisher import (
+    CRATE_EQ_BANDS,
     ClubHumanizerConfig,
     ClubHumanizerResult,
     apply_analog_console_warmth,
+    apply_crate_spectral_match,
     apply_kick_sidechain_ducking,
+    apply_vocal_sub_demasking,
     attenuate_diffusion_shimmer,
     carve_low_mid_mud,
     humanize_club_mix_2bus,
@@ -12,6 +15,7 @@ from packages.club_midside_master.club_finisher import (
     measure_hf_shimmer_and_mud,
     polish_vocal_stem,
     shape_drum_transients,
+    suppress_dub_vocal_bleed,
 )
 from packages.club_midside_master.dj_extended_mix import (
     DJExtendedMixResult,
@@ -41,6 +45,7 @@ from packages.club_midside_master.pipeline import (
 )
 
 __all__ = [
+    "CRATE_EQ_BANDS",
     "DEFAULT_COMPUTE_POLICY_PATH",
     "ClubHumanizerConfig",
     "ClubHumanizerResult",
@@ -53,10 +58,12 @@ __all__ = [
     "MasteringGateCheck",
     "SubprocessRunner",
     "apply_analog_console_warmth",
+    "apply_crate_spectral_match",
     "apply_kick_sidechain_ducking",
     "apply_lr4_highpass",
     "apply_midside_sub_mono",
     "apply_true_peak_brickwall_limiter",
+    "apply_vocal_sub_demasking",
     "attenuate_diffusion_shimmer",
     "build_dj_extended_club_mix",
     "carve_low_mid_mud",
@@ -70,4 +77,5 @@ __all__ = [
     "polish_vocal_stem",
     "run_club_mastering_chain",
     "shape_drum_transients",
+    "suppress_dub_vocal_bleed",
 ]

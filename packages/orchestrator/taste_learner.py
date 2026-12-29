@@ -778,13 +778,35 @@ def score_candidate_taste_affinity(
     candidate_sig: Mapping[str, Any] | None,
     learned_profile: LearnedProducerProfile | Mapping[str, Any] | None,
     genre: str = "uk_garage",
+    *,
+    crate_dna: Any | None = None,
+    candidate_band_db: Mapping[str, float] | None = None,
 ) -> float:
-    """Compute deterministic 0.0-1.0 acoustic taste affinity vs Kept/Killed centroids."""
-    if learned_profile is None or not candidate_sig:
+    """Compute 0.0-1.0 acoustic taste affinity vs Kept/Killed centroids & Crate Sound DNA."""
+    if not candidate_sig:
         return 0.5
+
+    crate_affinity: float | None = None
+    if crate_dna is not None:
+        from packages.orchestrator.crate_dna import (
+            _resolve_genre_crate_dna,
+            score_crate_dna_affinity,
+        )
+
+        if _resolve_genre_crate_dna(crate_dna, genre=genre) is not None:
+            crate_affinity = score_crate_dna_affinity(
+                candidate_sig,
+                crate_dna,
+                genre=genre,
+                candidate_band_db=candidate_band_db,
+            )
+
+    if learned_profile is None:
+        return crate_affinity if crate_affinity is not None else 0.5
+
     cand_vec = dsp_signature_to_vector(candidate_sig)
     if not cand_vec:
-        return 0.5
+        return crate_affinity if crate_affinity is not None else 0.5
 
     profile = (
         learned_profile
@@ -803,12 +825,14 @@ def score_candidate_taste_affinity(
         else profile.global_killed_centroid
     )
     if not kept_centroid and not killed_centroid:
-        return 0.5
+        return crate_affinity if crate_affinity is not None else 0.5
 
     cos_kept = _cosine_sim(cand_vec, kept_centroid) if kept_centroid else 0.0
     cos_killed = _cosine_sim(cand_vec, killed_centroid) if killed_centroid else 0.0
-    affinity = _clamp(0.5 + 0.5 * (cos_kept - cos_killed), 0.0, 1.0)
-    return round(affinity, 4)
+    learned_affinity = _clamp(0.5 + 0.5 * (cos_kept - cos_killed), 0.0, 1.0)
+    if crate_affinity is not None and profile.confidence_stage != "personalized":
+        return round(_clamp(0.75 * learned_affinity + 0.25 * crate_affinity, 0.0, 1.0), 4)
+    return round(learned_affinity, 4)
 
 
 def save_learned_taste_profile(

@@ -12,7 +12,9 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -99,6 +101,14 @@ from packages.orchestrator.cluster_analyzer import (
     compute_spectral_band_profile,
     parse_reference_cluster_json,
     score_cluster_match,
+)
+from packages.orchestrator.crate_dna import (
+    DEFAULT_CRATE_DNA_PATH,
+    CrateDNAProfile,
+    calibrate_crate_dna_from_drive,
+    compute_perceptual_eq_profile,
+    load_crate_dna,
+    save_crate_dna,
 )
 from packages.orchestrator.palette_store import (
     DEFAULT_PALETTES_JSON_PATH,
@@ -984,6 +994,32 @@ def build_default_swarm_dependencies(
     )
 
 
+class _PhaseTimer:
+    """Lightweight per-stage stopwatch emitting flushed `[phase]` progress lines to stdout."""
+
+    def __init__(self, *, emit: bool = True) -> None:
+        self._start = time.monotonic()
+        self._last = self._start
+        self._emit = bool(emit)
+        self.timings: dict[str, float] = {}
+
+    def mark(self, phase_name: str, *, detail: str = "") -> float:
+        now = time.monotonic()
+        dt = round(max(0.0, now - self._last), 2)
+        total = round(max(0.0, now - self._start), 2)
+        self._last = now
+        self.timings[phase_name] = round(self.timings.get(phase_name, 0.0) + dt, 2)
+        if self._emit:
+            suffix = f" ({detail})" if detail else ""
+            print(f"[phase] {phase_name}: {dt:.2f}s (total={total:.1f}s){suffix}", flush=True)
+        return dt
+
+    def to_dict(self) -> dict[str, float]:
+        out = dict(self.timings)
+        out["total_sec"] = round(max(0.0, time.monotonic() - self._start), 2)
+        return out
+
+
 def render_summary_markdown(
     ticket: JobTicket,
     *,
@@ -1012,6 +1048,7 @@ def render_summary_markdown(
     stemfx_telemetry: Mapping[str, Any] | None = None,
     universr_telemetry: Mapping[str, Any] | None = None,
     dettato_midi_telemetry: Mapping[str, Any] | None = None,
+    stage_timings_sec: Mapping[str, float] | None = None,
     error_message: str | None = None,
     timestamp_utc: str | None = None,
 ) -> str:
@@ -1249,6 +1286,13 @@ def render_summary_markdown(
                 f"`{dettato_midi_telemetry.get('license', 'Apache-2.0')}`)"
             )
 
+    if stage_timings_sec:
+        timing_parts = [
+            f"`{k}={float(v):.1f}s`" for k, v in stage_timings_sec.items() if float(v) > 0.0
+        ]
+        if timing_parts:
+            lines.extend(["", "## Stage Timings", "- " + " · ".join(timing_parts)])
+
     lines.extend(["", "## Output Artifacts"])
     if ticket.output_artifacts:
         for key, value in sorted(ticket.output_artifacts.items()):
@@ -1329,6 +1373,9 @@ def build_telemetry_payload(
     batch_id: str | None = None,
     staging_provider: str | None = None,
     gemini_critic_fallback_note: str | None = None,
+    clap2_scorer_mode: str | None = None,
+    clap2_tunejury_score: float | None = None,
+    clap2_fallback_reason: str | None = None,
     sound_cluster: Mapping[str, Any] | None = None,
     retake_at_sec: float | None = None,
     hotcues: Sequence[Mapping[str, Any]] | None = None,
@@ -1341,6 +1388,7 @@ def build_telemetry_payload(
     stemfx_telemetry: Mapping[str, Any] | None = None,
     universr_telemetry: Mapping[str, Any] | None = None,
     dettato_midi_telemetry: Mapping[str, Any] | None = None,
+    stage_timings_sec: Mapping[str, float] | None = None,
     b2_egress_guard: Mapping[str, Any] | None = None,
     error_message: str | None = None,
     started_utc: str | None = None,
@@ -1382,6 +1430,11 @@ def build_telemetry_payload(
             "dsp_failures": list(verdict.dsp_failures),
             "clap2_anchor_sim": round(float(verdict.clap2_anchor_sim), 4),
             "clap2_text_sim": round(float(verdict.clap2_text_sim), 4),
+            "clap2_scorer_mode": clap2_scorer_mode,
+            "clap2_tunejury_score": (
+                round(float(clap2_tunejury_score), 2) if clap2_tunejury_score is not None else None
+            ),
+            "clap2_fallback_reason": clap2_fallback_reason,
             "gemini_structure_score": (
                 round(float(verdict.gemini_structure_score), 4)
                 if verdict.gemini_structure_score is not None
@@ -1402,6 +1455,7 @@ def build_telemetry_payload(
     instrumental_link = (stems_artifacts or {}).get("instrumental_link") or artifacts.get(
         "drive_output_instrumental_link"
     )
+    dub_mp3_link = artifacts.get("drive_output_dub_mp3_link")
     output_obj: dict[str, Any] = {
         "drive_output_status": artifacts.get("drive_output_status"),
         "drive_output_filename": artifacts.get("drive_output_filename"),
@@ -1410,6 +1464,9 @@ def build_telemetry_payload(
         "drive_output_mp3_filename": artifacts.get("drive_output_mp3_filename"),
         "drive_output_mp3_file_id": artifacts.get("drive_output_mp3_file_id"),
         "drive_output_mp3_link": artifacts.get("drive_output_mp3_link"),
+        "drive_output_dub_mp3_filename": artifacts.get("drive_output_dub_mp3_filename"),
+        "drive_output_dub_mp3_file_id": artifacts.get("drive_output_dub_mp3_file_id"),
+        "drive_output_dub_mp3_link": dub_mp3_link,
         "midi_link": artifacts.get("drive_output_midi_link"),
         "stems_link": stems_link,
         "vocals_link": vocals_link,
@@ -1510,9 +1567,15 @@ def build_telemetry_payload(
         "dettato_midi_telemetry": (
             dict(dettato_midi_telemetry) if dettato_midi_telemetry is not None else None
         ),
+        "stage_timings_sec": (
+            {str(k): round(float(v), 2) for k, v in stage_timings_sec.items()}
+            if stage_timings_sec
+            else None
+        ),
         "artifacts": {
             "status": artifacts.get("drive_output_status"),
             "mp3_link": artifacts.get("drive_output_mp3_link"),
+            "dub_mp3_link": dub_mp3_link,
             "aiff_link": artifacts.get("drive_output_link"),
             "midi_link": artifacts.get("drive_output_midi_link"),
             "stems_link": stems_link,
@@ -2115,6 +2178,40 @@ def _invoke_modal_score_clap2(
     )
 
 
+def _prepare_compact_clap2_excerpt(
+    source_audio_path: Path,
+    dst_wav_path: Path,
+    *,
+    target_sr: int = 32000,
+    max_duration_sec: float = 45.0,
+) -> Path:
+    """Create a compact 32 kHz mono 16-bit WAV (<=45s slice, ~2.8 MB) for fast CLAP2 scoring."""
+    stereo, sr = load_stereo_audio(source_audio_path)
+    mono = to_mono(stereo)
+    if sr <= 0 or mono.size == 0:
+        return source_audio_path
+
+    max_src_samples = max(64, round(max_duration_sec * float(sr)))
+    if mono.size > max_src_samples:
+        start = max(0, (mono.size - max_src_samples) // 2)
+        mono = mono[start : start + max_src_samples]
+
+    if sr != target_sr:
+        import math as _math
+
+        from scipy import signal as _scipy_signal  # type: ignore[import-untyped]
+
+        g = _math.gcd(int(sr), int(target_sr))
+        up = int(target_sr) // g
+        down = int(sr) // g
+        mono = np.asarray(_scipy_signal.resample_poly(mono, up, down), dtype=np.float64)
+
+    mono = np.clip(np.nan_to_num(mono, nan=0.0, posinf=0.0, neginf=0.0), -1.0, 1.0)
+    dst_wav_path.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(str(dst_wav_path), mono, target_sr, subtype="PCM_16", format="WAV")
+    return dst_wav_path
+
+
 class ModalCLAP2Scorer:
     """Modal GPU CLAP2-L scorer with fail-soft fallback to CPU `SpectralAnchorCLAP2Scorer`."""
 
@@ -2139,6 +2236,9 @@ class ModalCLAP2Scorer:
         self._timeout_sec = timeout_sec
         self._fallback = fallback_scorer or SpectralAnchorCLAP2Scorer()
         self.last_mode: str = "uncalled"
+        self.last_tunejury_score: float | None = None
+        self.last_fallback_reason: str | None = None
+        self.last_uploaded_bytes: int = 0
 
     def score(
         self,
@@ -2149,9 +2249,22 @@ class ModalCLAP2Scorer:
         model_id: str,
     ) -> tuple[float, float]:
         cand_key = f"critic/{self._track_id}/candidate_clap2.wav"
+        bounded_timeout = min(float(self._timeout_sec or 120.0), 120.0)
+        tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-clap2-prep-"))
         try:
+            upload_path = candidate_audio_path
+            with contextlib.suppress(Exception):
+                compact = _prepare_compact_clap2_excerpt(
+                    candidate_audio_path,
+                    tmp_dir / "candidate_clap2_32k.wav",
+                )
+                if compact.is_file() and compact.stat().st_size > 0:
+                    upload_path = compact
+            self.last_uploaded_bytes = (
+                int(upload_path.stat().st_size) if upload_path.is_file() else 0
+            )
             self._b2_client.upload_file(
-                candidate_audio_path,
+                upload_path,
                 cand_key,
                 content_type="audio/wav",
             )
@@ -2169,10 +2282,14 @@ class ModalCLAP2Scorer:
                     text_prompt=text_prompt,
                     b2_config=self._b2_worker_cfg,
                     env=self._env,
-                    timeout_sec=self._timeout_sec,
+                    timeout_sec=bounded_timeout,
                 )
             raw_anchor = res.get("anchor_sim", res.get("anchor_similarity"))
             raw_text = res.get("text_sim", res.get("text_similarity"))
+            raw_tj = res.get("tunejury_preference_score")
+            if isinstance(raw_tj, (int, float)):
+                self.last_tunejury_score = round(float(raw_tj), 2)
+            raw_fb = str(res.get("fallback_reason") or "").strip() or None
             if isinstance(raw_text, (int, float)):
                 anchor_sim = (
                     max(0.0, min(1.0, float(raw_anchor)))
@@ -2181,9 +2298,29 @@ class ModalCLAP2Scorer:
                 )
                 text_sim = max(0.0, min(1.0, float(raw_text)))
                 self.last_mode = str(res.get("model_mode") or res.get("mode") or "modal_clap2_l")
+                if (
+                    bool(res.get("is_fallback"))
+                    or self.last_mode == "deterministic_spectral_fallback"
+                ):
+                    self.last_fallback_reason = raw_fb or "spectral_fallback"
+                else:
+                    self.last_fallback_reason = raw_fb
+                print(
+                    f"[phase] clap2_modal: mode={self.last_mode} "
+                    f"tunejury={self.last_tunejury_score} "
+                    f"upload_kb={self.last_uploaded_bytes // 1024} "
+                    f"fallback={self.last_fallback_reason or 'none'}",
+                    flush=True,
+                )
                 return anchor_sim, text_sim
-        except Exception:
-            pass
+        except Exception as exc:
+            self.last_fallback_reason = sanitize_error_message(exc, self._env)[:200]
+            print(
+                f"[phase] clap2_modal: error={self.last_fallback_reason}",
+                flush=True,
+            )
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
         self.last_mode = "spectral_anchor_fallback"
         return self._fallback.score(
             candidate_audio_path,
@@ -2338,6 +2475,7 @@ def run_cli_orchestration(
     resolved_remix_strength = _parse_clamped_float(
         remix_strength, default=0.65, min_value=0.15, max_value=0.95
     )
+    phase_timer = _PhaseTimer()
     learned_profile = LearnedProducerProfile()
     if taste_memory_path is not None and taste_memory_path.is_file():
         with contextlib.suppress(Exception):
@@ -2352,6 +2490,12 @@ def run_cli_orchestration(
         )
         if default_learned_path.is_file():
             learned_profile = load_learned_taste_profile(default_learned_path)
+    default_crate_dna_path = (
+        DEFAULT_CRATE_DNA_PATH
+        if summary_path == Path("SUMMARY.md")
+        else summary_path.parent / "docs" / "crate_dna.json"
+    )
+    crate_dna_profile = load_crate_dna(default_crate_dna_path)
     resolved_lora_scale = _parse_clamped_float(
         lora_scale, default=0.75, min_value=0.0, max_value=1.0
     )
@@ -2839,6 +2983,8 @@ def run_cli_orchestration(
                     env=source_env,
                 )
 
+            phase_timer.mark("setup_and_ingest")
+
             # 7. Real DSP Analysis (status: queued -> analyzing)
             ticket = resolved_store.upsert_job_ticket(
                 ticket.model_copy(update={"status": "analyzing"})
@@ -2854,6 +3000,38 @@ def run_cli_orchestration(
                 source_dsp_report,
                 hive_mind_store=resolved_store,
                 priority_recipes=priority_recipes,
+            )
+
+            # 7a-0. Personal Crate Sound DNA (auto-calibrate once from Drive /References if absent)
+            active_crate_dna = crate_dna_profile.for_genre(genre)
+            if (
+                active_crate_dna is None
+                and resolved_drive is not None
+                and hasattr(resolved_drive, "list_reference_tracks")
+                and (drive_client is None or readiness.drive_ready)
+            ):
+                with contextlib.suppress(Exception):
+                    calibrated_genre_dna = calibrate_crate_dna_from_drive(
+                        resolved_drive,
+                        genre=genre,
+                        max_tracks=6,
+                        rights_attestation_confirmed=rights_confirmed,
+                    )
+                    merged_crate_genres = dict(crate_dna_profile.genres)
+                    merged_crate_genres[calibrated_genre_dna.genre] = calibrated_genre_dna
+                    crate_dna_profile = CrateDNAProfile(
+                        schema_version="1.0",
+                        updated_utc=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        genres=merged_crate_genres,
+                    )
+                    save_crate_dna(crate_dna_profile, default_crate_dna_path)
+                    active_crate_dna = calibrated_genre_dna
+                    phase_timer.mark(
+                        "crate_dna_calibrate",
+                        detail=f"tracks={calibrated_genre_dna.track_count},bpm={calibrated_genre_dna.target_bpm}",
+                    )
+            active_crate_dict: dict[str, Any] | None = (
+                active_crate_dna.to_dict() if active_crate_dna is not None else None
             )
 
             # 7a. Optional Sound Cluster ("Mimic Palette") multi-reference analysis
@@ -2892,6 +3070,7 @@ def run_cli_orchestration(
                     cluster_analysis.blueprint if cluster_analysis is not None else ""
                 ),
                 learned_profile=learned_profile,
+                crate_dna=active_crate_dict,
                 auto_apply_taste=bool(auto_apply_taste),
                 explicit_remix_strength=(
                     None
@@ -2922,6 +3101,7 @@ def run_cli_orchestration(
                 if not extract_abc_from_text(creative_prompt)
                 else _merge_cluster_into_prompt(creative_prompt, cluster_analysis)
             )
+            phase_timer.mark("dsp_and_prompt")
 
             # 7b. Pass 4 Audio Surgery & Synthesis (BS-RoFormer, Stable Audio 3 Inpaint,
             #     Symbolic CPU bridge, Live Modal GPU; skipped for dsp_master_only)
@@ -3525,6 +3705,8 @@ def run_cli_orchestration(
                         "allow_noncommercial_private_prep": bool(allow_noncommercial_private_prep),
                         "taste_profile": learned_profile.to_dict(),
                     }
+                    if active_crate_dict is not None:
+                        conditioning_dict["crate_dna"] = active_crate_dict
                     abc_remix_result: ABCRemixResult | None = None
                     raw_abc_input = abc_score.strip() or (
                         extract_abc_from_text(effective_creative_prompt) or ""
@@ -3842,6 +4024,8 @@ def run_cli_orchestration(
                 if mg_result.applied and mg_result.output_path.is_file():
                     master_input_wav = mg_result.output_path
 
+            phase_timer.mark("modal_synth", detail=f"engine={engine_used}")
+
             # 8b. Post-Synthesis De-AI Club Humanizer (2-bus or Meta Stem Fission 4-stem mixdown)
             #     + optional 16-bar DJ Extended Club Mix builder (pure NumPy/SciPy, $0 extra GPU).
             effective_club_humanizer = (
@@ -3849,6 +4033,16 @@ def run_cli_orchestration(
                 if club_humanizer is not None
                 else (engine in _CLUB_HUMANIZER_DEFAULT_ENGINES)
             )
+            active_crate_target_band_db: Mapping[str, float] | None = (
+                active_crate_dna.target_band_db
+                if (
+                    active_crate_dna is not None
+                    and active_crate_dna.target_band_db
+                    and not matchering_applied
+                )
+                else None
+            )
+            crate_eq_applied_flag = False
             finisher_stems: dict[str, Path] = {}
             four_stem_roles = ("drums", "bass", "vocals", "other")
             if all(
@@ -3911,6 +4105,10 @@ def run_cli_orchestration(
                     synth_artifacts["club_humanize_stems_error"] = sanitize_error_message(
                         exc, source_env
                     )[:240]
+                phase_timer.mark(
+                    "stem_fission_4stem",
+                    detail=synth_artifacts.get("club_humanize_stems_source", "none"),
+                )
 
             if effective_club_humanizer and master_input_wav.is_file():
                 try:
@@ -3920,15 +4118,18 @@ def run_cli_orchestration(
                             finisher_stems,
                             humanized_wav,
                             target_genre=genre,
+                            target_band_db=active_crate_target_band_db,
                         )
                     else:
                         hum_res = humanize_club_mix_2bus(
                             master_input_wav,
                             humanized_wav,
                             target_genre=genre,
+                            target_band_db=active_crate_target_band_db,
                         )
                     if hum_res.output_path.is_file():
                         master_input_wav = hum_res.output_path
+                        crate_eq_applied_flag = bool(hum_res.crate_eq_applied)
                         synth_artifacts["club_humanizer_mode"] = hum_res.mode
                         synth_artifacts["club_humanizer_shimmer_delta"] = (
                             f"{hum_res.shimmer_index_before:.3f}->{hum_res.shimmer_index_after:.3f}"
@@ -3939,10 +4140,17 @@ def run_cli_orchestration(
                         synth_artifacts["club_humanizer_sidechain_db"] = (
                             f"{hum_res.sidechain_duck_db:.2f}"
                         )
+                        synth_artifacts["club_humanizer_vocal_demask_db"] = (
+                            f"{hum_res.vocal_demask_db:.2f}"
+                        )
+                        synth_artifacts["club_humanizer_crate_eq_applied"] = (
+                            "true" if hum_res.crate_eq_applied else "false"
+                        )
                 except Exception as exc:
                     synth_artifacts["club_humanizer_error"] = sanitize_error_message(
                         exc, source_env
                     )[:240]
+                phase_timer.mark("club_humanizer")
 
             extended_hotcues: list[Any] | None = None
             if dj_extended_mix and master_input_wav.is_file():
@@ -3971,6 +4179,7 @@ def run_cli_orchestration(
                     synth_artifacts["dj_extended_mix_error"] = sanitize_error_message(
                         exc, source_env
                     )[:240]
+                phase_timer.mark("dj_extended_mix")
 
             aiff_remote_name = f"{stem_name}_{genre}_master.aiff"
             raw_master_aiff = ws.path("output", f"{stem_name}_{genre}_raw_master.aiff")
@@ -3986,22 +4195,36 @@ def run_cli_orchestration(
                 ceiling_dbtp=_DSP_MASTER_ONLY_CEILING_DBTP,
             )
             dsp_report_for_summary = master_result.dsp_report
+            phase_timer.mark("club_master")
 
             with contextlib.suppress(Exception):
                 master_spec = compute_spectral_band_profile(master_result.output_path)
+                master_eq_db = compute_perceptual_eq_profile(master_result.output_path)
                 master_sig = extract_dsp_signature(
                     master_result.dsp_report,
                     spectral_profile=master_spec,
                 )
-                master_affinity = score_candidate_taste_affinity(master_sig, learned_profile, genre)
+                master_affinity = score_candidate_taste_affinity(
+                    master_sig,
+                    learned_profile,
+                    genre,
+                    crate_dna=active_crate_dna,
+                    candidate_band_db=master_eq_db,
+                )
                 taste_brain_for_summary = {
                     "confidence_stage": learned_profile.confidence_stage,
                     "auto_apply_taste": bool(auto_apply_taste),
                     "taste_affinity_score": master_affinity,
+                    "crate_dna_calibrated": active_crate_dna is not None,
+                    "crate_dna_track_count": (
+                        int(active_crate_dna.track_count) if active_crate_dna is not None else 0
+                    ),
+                    "crate_eq_applied": crate_eq_applied_flag,
                     "overrides_applied": dict(compiled_scaps.taste_overrides_applied),
                     "resolved_bpm": compiled_scaps.resolved_bpm,
                     "resolved_key_musical": compiled_scaps.resolved_key_musical,
                     "dsp_signature": master_sig,
+                    "master_eq_db": master_eq_db,
                 }
 
             if cluster_analysis is not None:
@@ -4095,12 +4318,34 @@ def run_cli_orchestration(
                         )
                     }
                 )
+            clap2_scorer_mode: str | None = (
+                active_clap2_scorer.last_mode
+                if isinstance(active_clap2_scorer, ModalCLAP2Scorer)
+                else "spectral_anchor_cpu"
+            )
+            clap2_tunejury_score: float | None = (
+                active_clap2_scorer.last_tunejury_score
+                if isinstance(active_clap2_scorer, ModalCLAP2Scorer)
+                else None
+            )
+            clap2_fallback_reason: str | None = (
+                active_clap2_scorer.last_fallback_reason
+                if isinstance(active_clap2_scorer, ModalCLAP2Scorer)
+                else None
+            )
+            if clap2_scorer_mode:
+                synth_artifacts["clap2_scorer_mode"] = clap2_scorer_mode
+            if clap2_tunejury_score is not None:
+                synth_artifacts["clap2_tunejury_score"] = f"{clap2_tunejury_score:.2f}"
+            if clap2_fallback_reason:
+                synth_artifacts["clap2_fallback_reason"] = clap2_fallback_reason[:180]
             verdict_for_summary = verdict
             resolved_store.log_critic_reward(
                 ticket.job_id,
                 verdict,
                 recipe_id=selected_recipe.recipe_id,
             )
+            phase_timer.mark("critic_3gate", detail=f"clap2={clap2_scorer_mode}")
 
             # 9. Serato/DJ Tagging & Container Sanitization (status: mastering -> tagging)
             ticket = resolved_store.upsert_job_ticket(
@@ -4212,6 +4457,7 @@ def run_cli_orchestration(
                 )
                 output_artifacts["drive_output_mp3_file_id"] = mp3_file_id
                 output_artifacts["drive_output_mp3_link"] = mp3_link
+            phase_timer.mark("tagging_and_upload")
 
             # 10b. Auto-export Club Instrumental Dub (drums + bass + other, zero vocals)
             if all(
@@ -4225,6 +4471,14 @@ def run_cli_orchestration(
                         dub_stems,
                         dub_hum_wav,
                         target_genre=genre,
+                        target_band_db=active_crate_target_band_db,
+                        dub_vocal_bleed_ref=finisher_stems.get("vocals"),
+                    )
+                    synth_artifacts["club_dub_bleed_suppression_db"] = (
+                        f"{dub_hum_res.dub_bleed_suppression_db:.2f}"
+                    )
+                    output_artifacts["club_dub_bleed_suppression_db"] = (
+                        f"{dub_hum_res.dub_bleed_suppression_db:.2f}"
                     )
                     dub_master_input = dub_hum_res.output_path
                     dub_hotcues_summary: list[dict[str, Any]] | None = None
@@ -4278,6 +4532,7 @@ def run_cli_orchestration(
                     dub_err = sanitize_error_message(dub_exc, source_env)[:240]
                     synth_artifacts["club_dub_export_error"] = dub_err
                     output_artifacts["club_dub_export_error"] = dub_err
+                phase_timer.mark("club_dub_export")
 
             if export_dettato_midi and symbolic_midi_path is None:
                 dettato_midi_out = ws.path("output", f"{stem_name}_{genre}_dettato.mid")
@@ -4362,6 +4617,7 @@ def run_cli_orchestration(
                 )
             )
 
+        stage_timings_snapshot = phase_timer.to_dict()
         b2_egress_guard = _build_b2_egress_guard(
             staged_bytes=b2_staged_bytes,
             egress_bytes=b2_egress_bytes,
@@ -4395,6 +4651,7 @@ def run_cli_orchestration(
             stemfx_telemetry=stemfx_telemetry_for_summary,
             universr_telemetry=universr_telemetry_for_summary,
             dettato_midi_telemetry=dettato_midi_telemetry_for_summary,
+            stage_timings_sec=stage_timings_snapshot,
             timestamp_utc=updated_utc,
         )
         written_path = write_summary_markdown(summary_path, summary_md)
@@ -4423,6 +4680,9 @@ def run_cli_orchestration(
             batch_id=cleaned_batch_id,
             staging_provider=active_staging_provider,
             gemini_critic_fallback_note=gemini_critic_fallback_note,
+            clap2_scorer_mode=clap2_scorer_mode,
+            clap2_tunejury_score=clap2_tunejury_score,
+            clap2_fallback_reason=clap2_fallback_reason,
             sound_cluster=sound_cluster_for_summary,
             retake_at_sec=parsed_retake_sec,
             hotcues=hotcues_for_summary,
@@ -4435,6 +4695,7 @@ def run_cli_orchestration(
             stemfx_telemetry=stemfx_telemetry_for_summary,
             universr_telemetry=universr_telemetry_for_summary,
             dettato_midi_telemetry=dettato_midi_telemetry_for_summary,
+            stage_timings_sec=stage_timings_snapshot,
             b2_egress_guard=b2_egress_guard,
             started_utc=started_utc,
             timestamp_utc=updated_utc,

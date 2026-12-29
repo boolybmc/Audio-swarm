@@ -59,6 +59,9 @@ class ClubHumanizerResult:
     crest_after_db: float
     sidechain_duck_db: float
     stems_processed: tuple[str, ...]
+    vocal_demask_db: float = 0.0
+    dub_bleed_suppression_db: float = 0.0
+    crate_eq_applied: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -73,6 +76,9 @@ class ClubHumanizerResult:
             "crest_after_db": round(self.crest_after_db, 2),
             "sidechain_duck_db": round(self.sidechain_duck_db, 2),
             "stems_processed": list(self.stems_processed),
+            "vocal_demask_db": round(self.vocal_demask_db, 2),
+            "dub_bleed_suppression_db": round(self.dub_bleed_suppression_db, 2),
+            "crate_eq_applied": bool(self.crate_eq_applied),
         }
 
 
@@ -582,6 +588,320 @@ def apply_bass_harmonic_warmth(
     return np.ascontiguousarray(pure_sub_mono + (above_85 - upper_bass) + warm_ub)
 
 
+CRATE_EQ_BANDS: tuple[tuple[str, float, float], ...] = (
+    ("sub_30_90", 30.0, 90.0),
+    ("punch_90_220", 90.0, 220.0),
+    ("low_mid_220_500", 220.0, 500.0),
+    ("mid_500_2000", 500.0, 2000.0),
+    ("presence_2k_6k", 2000.0, 6000.0),
+    ("air_6k_14k", 6000.0, 14000.0),
+)
+
+
+def _compute_vocal_activity_mask(
+    vocals_stereo: NDArray[np.float64],
+    sample_rate: int,
+    *,
+    low_hz: float = 250.0,
+    high_hz: float = 4500.0,
+    hold_ms: float = 15.0,
+    release_ms: float = 65.0,
+) -> NDArray[np.float64]:
+    """Compute a smooth 0.0-1.0 vocal activity envelope over the vocal presence band."""
+    voc = _ensure_stereo(vocals_stereo)
+    n_samples = voc.shape[0]
+    nyquist = 0.5 * float(sample_rate)
+    if sample_rate <= 0 or n_samples <= 64 or nyquist <= low_hz + 100.0:
+        return np.zeros(n_samples, dtype=np.float64)
+
+    lo_norm = max(0.001, min(0.88, low_hz / nyquist))
+    hi_norm = max(lo_norm + 0.01, min(0.94, min(high_hz, 0.46 * float(sample_rate)) / nyquist))
+    sos_voc = np.asarray(
+        signal.butter(2, [lo_norm, hi_norm], btype="bandpass", output="sos"),
+        dtype=np.float64,
+    )
+    voc_band = _safe_sos_apply(sos_voc, voc)
+    voc_rms = float(np.sqrt(np.mean(np.square(voc_band))))
+    voc_mono_abs = np.abs(0.5 * (voc_band[:, 0] + voc_band[:, 1]))
+    if voc_rms < 0.004 or float(np.max(voc_mono_abs)) < 0.008:
+        return np.zeros(n_samples, dtype=np.float64)
+
+    hold_samples = max(3, round(hold_ms * 1e-3 * float(sample_rate)))
+    held = np.asarray(
+        ndimage.maximum_filter1d(voc_mono_abs, size=hold_samples, mode="nearest"),
+        dtype=np.float64,
+    )
+    rel_samples = max(8.0, release_ms * 1e-3 * float(sample_rate))
+    alpha = math.exp(-1.0 / rel_samples)
+    smooth_env = np.asarray(
+        signal.lfilter([1.0 - alpha], [1.0, -alpha], held),
+        dtype=np.float64,
+    )
+    env_max = float(np.max(smooth_env))
+    if env_max < 0.008:
+        return np.zeros(n_samples, dtype=np.float64)
+
+    noise_floor = max(0.005, min(float(np.percentile(smooth_env, 15)), env_max * 0.22))
+    thresh = noise_floor + 0.12 * max(env_max - noise_floor, 0.0)
+    p95 = float(np.percentile(smooth_env, 95))
+    if p95 <= thresh:
+        return np.zeros(n_samples, dtype=np.float64)
+    return np.asarray(
+        np.clip((smooth_env - thresh) / max(p95 - thresh, 1e-6), 0.0, 1.0),
+        dtype=np.float64,
+    )
+
+
+def suppress_dub_vocal_bleed(
+    other_stereo: NDArray[np.float64],
+    vocals_stereo: NDArray[np.float64],
+    sample_rate: int,
+    *,
+    max_mid_duck_db: float = 14.0,
+) -> tuple[NDArray[np.float64], float]:
+    """Suppress vocal bleed inside `other` Mid 280-4200 Hz keyed by extracted `vocals` stem.
+
+    Preserves stereo Side energy (Rhodes, pads, reverb tails) and sub/air frequencies while
+    carving center-panned vocal ghosting during vocal phrases for clean Club Instrumental Dubs.
+    """
+    other = _ensure_stereo(other_stereo)
+    vocals = _ensure_stereo(vocals_stereo)
+    n_samples = min(other.shape[0], vocals.shape[0])
+    clamped_duck = max(0.0, min(24.0, float(max_mid_duck_db)))
+    nyquist = 0.5 * float(sample_rate)
+    if (
+        clamped_duck <= 0.0
+        or sample_rate <= 0
+        or n_samples <= 64
+        or nyquist <= 4500.0
+        or float(np.max(np.abs(other[:n_samples]))) <= 1e-12
+    ):
+        return other.copy(), 0.0
+
+    activity = _compute_vocal_activity_mask(
+        vocals[:n_samples],
+        sample_rate,
+        low_hz=250.0,
+        high_hz=4500.0,
+        hold_ms=15.0,
+        release_ms=65.0,
+    )
+    if float(np.max(activity)) <= 1e-4:
+        return other.copy(), 0.0
+
+    mid = 0.5 * (other[:n_samples, 0] + other[:n_samples, 1])
+    side = 0.5 * (other[:n_samples, 0] - other[:n_samples, 1])
+    lo_norm = max(0.002, min(0.88, 280.0 / nyquist))
+    hi_norm = max(lo_norm + 0.01, min(0.94, min(4200.0, 0.46 * float(sample_rate)) / nyquist))
+    sos_mid = np.asarray(
+        signal.butter(2, [lo_norm, hi_norm], btype="bandpass", output="sos"),
+        dtype=np.float64,
+    )
+    mid_band = _safe_sos_apply(sos_mid, np.column_stack([mid, mid]))[:, 0]
+
+    duck_db_curve = -clamped_duck * activity
+    mid_gain = np.power(10.0, duck_db_curve / 20.0)
+    mid_cleaned = (mid - mid_band) + mid_band * mid_gain
+
+    out = other.copy()
+    out[:n_samples, 0] = mid_cleaned + side
+    out[:n_samples, 1] = mid_cleaned - side
+    max_duck_applied = round(float(-np.min(duck_db_curve)), 3)
+    return np.ascontiguousarray(out), max_duck_applied
+
+
+def apply_vocal_sub_demasking(
+    vocals_stereo: NDArray[np.float64],
+    bass_stereo: NDArray[np.float64] | None,
+    other_stereo: NDArray[np.float64] | None,
+    drums_stereo: NDArray[np.float64] | None,
+    sample_rate: int,
+    *,
+    bass_pocket_db: float = 2.2,
+    other_pocket_db: float = 1.8,
+) -> tuple[
+    NDArray[np.float64],
+    NDArray[np.float64] | None,
+    NDArray[np.float64] | None,
+    float,
+]:
+    """Carve breakdown vocal HPF clarity and vocal-keyed mid-bass/synth pockets (<120 Hz safe)."""
+    voc = _ensure_stereo(vocals_stereo)
+    bass_out = _ensure_stereo(bass_stereo).copy() if bass_stereo is not None else None
+    other_out = _ensure_stereo(other_stereo).copy() if other_stereo is not None else None
+    n_samples = voc.shape[0]
+    nyquist = 0.5 * float(sample_rate)
+    if sample_rate <= 0 or n_samples <= 64 or nyquist <= 3000.0:
+        return voc.copy(), bass_out, other_out, 0.0
+
+    activity = _compute_vocal_activity_mask(
+        voc,
+        sample_rate,
+        low_hz=250.0,
+        high_hz=4000.0,
+        hold_ms=15.0,
+        release_ms=80.0,
+    )
+    if float(np.max(activity)) <= 1e-4:
+        return voc.copy(), bass_out, other_out, 0.0
+
+    # 1. Breakdown-aware 165 Hz HPF on vocals (cleans low-mid chest rumble when kick drops out)
+    breakdown_mask = np.zeros(n_samples, dtype=np.float64)
+    if drums_stereo is not None:
+        drums = _ensure_stereo(drums_stereo)
+        d_len = min(n_samples, drums.shape[0])
+        if d_len > 64:
+            k_lo = max(0.001, min(0.85, 35.0 / nyquist))
+            k_hi = max(k_lo + 0.005, min(0.92, 130.0 / nyquist))
+            sos_kick = np.asarray(
+                signal.butter(2, [k_lo, k_hi], btype="bandpass", output="sos"),
+                dtype=np.float64,
+            )
+            kick_band = _safe_sos_apply(sos_kick, drums[:d_len])
+            kick_abs = np.abs(0.5 * (kick_band[:, 0] + kick_band[:, 1]))
+            win = max(32, min(round(2.0 * float(sample_rate)), max(32, d_len // 4)))
+            kick_slow = np.asarray(
+                ndimage.uniform_filter1d(kick_abs, size=win, mode="nearest"),
+                dtype=np.float64,
+            )
+            p75_kick = float(np.percentile(kick_slow, 75))
+            if p75_kick > 1e-4:
+                bd_thresh = 0.30 * p75_kick
+                breakdown_mask[:d_len] = np.clip(
+                    (bd_thresh - kick_slow) / max(bd_thresh, 1e-6),
+                    0.0,
+                    1.0,
+                )
+            else:
+                breakdown_mask[:d_len] = 1.0
+    else:
+        breakdown_mask[:] = 1.0
+
+    sos_voc_hpf = np.asarray(
+        signal.butter(2, min(0.90, 165.0 / nyquist), btype="highpass", output="sos"),
+        dtype=np.float64,
+    )
+    voc_hpf = _safe_sos_apply(sos_voc_hpf, voc)
+    blend_bd = (breakdown_mask * activity)[:, np.newaxis]
+    voc_out = np.ascontiguousarray(voc * (1.0 - blend_bd) + voc_hpf * blend_bd)
+
+    max_demask_db = 0.0
+    # 2. Vocal-keyed 150-380 Hz pocket on bass (strictly leaves <120 Hz mono sub untouched)
+    clamped_bass_db = max(0.0, min(6.0, float(bass_pocket_db)))
+    if bass_out is not None and clamped_bass_db > 0.0:
+        b_len = min(n_samples, bass_out.shape[0])
+        b_lo = max(0.002, min(0.88, 150.0 / nyquist))
+        b_hi = max(b_lo + 0.005, min(0.92, 380.0 / nyquist))
+        sos_bp = np.asarray(
+            signal.butter(2, [b_lo, b_hi], btype="bandpass", output="sos"),
+            dtype=np.float64,
+        )
+        bass_mid = _safe_sos_apply(sos_bp, bass_out[:b_len])
+        bass_duck_db = -clamped_bass_db * activity[:b_len]
+        bass_gain = np.power(10.0, bass_duck_db / 20.0)
+        bass_out[:b_len] = (bass_out[:b_len] - bass_mid) + bass_mid * bass_gain[:, np.newaxis]
+        bass_out = np.ascontiguousarray(bass_out)
+        max_demask_db = max(max_demask_db, float(-np.min(bass_duck_db)))
+
+    # 3. Vocal-keyed 250-2600 Hz pocket on other (synths/Rhodes)
+    clamped_other_db = max(0.0, min(6.0, float(other_pocket_db)))
+    if other_out is not None and clamped_other_db > 0.0:
+        o_len = min(n_samples, other_out.shape[0])
+        o_lo = max(0.002, min(0.88, 250.0 / nyquist))
+        o_hi = max(o_lo + 0.01, min(0.94, 2600.0 / nyquist))
+        sos_op = np.asarray(
+            signal.butter(2, [o_lo, o_hi], btype="bandpass", output="sos"),
+            dtype=np.float64,
+        )
+        other_mid = _safe_sos_apply(sos_op, other_out[:o_len])
+        other_duck_db = -clamped_other_db * activity[:o_len]
+        other_gain = np.power(10.0, other_duck_db / 20.0)
+        other_out[:o_len] = (other_out[:o_len] - other_mid) + other_mid * other_gain[:, np.newaxis]
+        other_out = np.ascontiguousarray(other_out)
+        max_demask_db = max(max_demask_db, float(-np.min(other_duck_db)))
+
+    return voc_out, bass_out, other_out, round(max_demask_db, 3)
+
+
+def apply_crate_spectral_match(
+    stereo: NDArray[np.float64],
+    sample_rate: int,
+    target_band_db: Mapping[str, float],
+    *,
+    max_correction_db: float = 2.0,
+    blend: float = 0.55,
+) -> tuple[NDArray[np.float64], bool]:
+    """Gently nudge 6 club EQ bands toward personal Crate DNA (clamped +/-max_correction_db)."""
+    data = _ensure_stereo(stereo)
+    nyquist = 0.5 * float(sample_rate)
+    clamped_max = max(0.0, min(6.0, float(max_correction_db)))
+    clamped_blend = max(0.0, min(1.0, float(blend)))
+    if (
+        not target_band_db
+        or clamped_max <= 0.0
+        or clamped_blend <= 0.0
+        or sample_rate <= 0
+        or data.shape[0] <= 128
+        or nyquist <= 4000.0
+        or float(np.max(np.abs(data))) <= 1e-12
+    ):
+        return data.copy(), False
+
+    mono = 0.5 * (data[:, 0] + data[:, 1])
+    max_fft = min(mono.size, int(sample_rate) * 24)
+    start = max(0, (mono.size - max_fft) // 2)
+    seg = mono[start : start + max_fft]
+    psd = np.square(np.abs(np.fft.rfft(seg * np.hanning(seg.size))))
+    freqs = np.fft.rfftfreq(seg.size, d=1.0 / float(sample_rate))
+    total_e = float(np.sum(psd)) + 1e-18
+
+    adjustment = np.zeros_like(data)
+    applied_any = False
+    for band_name, lo_hz, hi_hz in CRATE_EQ_BANDS:
+        if band_name not in target_band_db:
+            continue
+        try:
+            target_val = float(target_band_db[band_name])
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(target_val):
+            continue
+
+        eff_hi = min(hi_hz, 0.46 * float(sample_rate))
+        if eff_hi <= lo_hz * 1.15:
+            continue
+        mask = (freqs >= lo_hz) & (freqs < eff_hi)
+        if not np.any(mask):
+            continue
+        band_power = float(np.sum(psd[mask]))
+        current_db = 10.0 * math.log10(max(band_power / total_e, 1e-12))
+        raw_delta = (target_val - current_db) * clamped_blend
+        delta_db = max(-clamped_max, min(clamped_max, raw_delta))
+        if abs(delta_db) < 0.08:
+            continue
+
+        lo_norm = max(0.001, min(0.90, lo_hz / nyquist))
+        hi_norm = max(lo_norm + 0.005, min(0.95, eff_hi / nyquist))
+        sos = np.asarray(
+            signal.butter(2, [lo_norm, hi_norm], btype="bandpass", output="sos"),
+            dtype=np.float64,
+        )
+        band_sig = _safe_sos_apply(sos, data)
+        if band_name == "sub_30_90":
+            sub_m = 0.5 * (band_sig[:, 0] + band_sig[:, 1])
+            band_sig = np.column_stack([sub_m, sub_m])
+        gain_delta = (10.0 ** (delta_db / 20.0)) - 1.0
+        adjustment += band_sig * gain_delta
+        applied_any = True
+
+    if not applied_any:
+        return data.copy(), False
+
+    matched = np.ascontiguousarray(data + adjustment)
+    matched = _safe_headroom_normalize(matched, headroom_dbfs=-0.8)
+    return matched, True
+
+
 def _genre_tuned_config(
     target_genre: str, config: ClubHumanizerConfig | None
 ) -> ClubHumanizerConfig:
@@ -615,6 +935,7 @@ def humanize_club_mix_2bus(
     *,
     target_genre: str = "uk_garage",
     config: ClubHumanizerConfig | None = None,
+    target_band_db: Mapping[str, float] | None = None,
 ) -> ClubHumanizerResult:
     """Apply deterministic 2-bus De-AI club finishing before `master_for_club()`."""
     cfg = _genre_tuned_config(target_genre, config)
@@ -639,6 +960,9 @@ def humanize_club_mix_2bus(
         drive=cfg.analog_drive,
         stereo_width_above_250hz=cfg.stereo_width_above_250hz,
     )
+    crate_eq_applied = False
+    if target_band_db:
+        stage, crate_eq_applied = apply_crate_spectral_match(stage, sr, target_band_db)
     finished = _safe_headroom_normalize(stage, headroom_dbfs=cfg.headroom_dbfs)
 
     shimmer_after, mud_after = measure_hf_shimmer_and_mud(finished, sr)
@@ -658,6 +982,9 @@ def humanize_club_mix_2bus(
         crest_after_db=crest_after,
         sidechain_duck_db=0.0,
         stems_processed=("mix_2bus",),
+        vocal_demask_db=0.0,
+        dub_bleed_suppression_db=0.0,
+        crate_eq_applied=crate_eq_applied,
     )
 
 
@@ -667,6 +994,8 @@ def humanize_club_stems_mixdown(
     *,
     target_genre: str = "uk_garage",
     config: ClubHumanizerConfig | None = None,
+    target_band_db: Mapping[str, float] | None = None,
+    dub_vocal_bleed_ref: Path | None = None,
 ) -> ClubHumanizerResult:
     """Process separated `drums`, `bass`, `vocals`, `other` stems and sum into a club mixdown."""
     cfg = _genre_tuned_config(target_genre, config)
@@ -698,6 +1027,8 @@ def humanize_club_stems_mixdown(
 
     processed: dict[str, NDArray[np.float64]] = {}
     max_sidechain_db = 0.0
+    vocal_demask_db = 0.0
+    dub_bleed_suppression_db = 0.0
 
     drums_proc: NDArray[np.float64] | None = None
     if "drums" in loaded:
@@ -763,6 +1094,33 @@ def humanize_club_stems_mixdown(
         )
         processed["other"] = o
 
+    if "vocals" in processed:
+        voc_cl, bass_cl, other_cl, vocal_demask_db = apply_vocal_sub_demasking(
+            processed["vocals"],
+            processed.get("bass"),
+            processed.get("other"),
+            drums_proc,
+            sample_rate,
+        )
+        processed["vocals"] = voc_cl
+        if bass_cl is not None:
+            processed["bass"] = bass_cl
+        if other_cl is not None:
+            processed["other"] = other_cl
+    elif (
+        dub_vocal_bleed_ref is not None
+        and Path(dub_vocal_bleed_ref).is_file()
+        and "other" in processed
+    ):
+        ref_arr, _ref_sr = load_stereo_audio(Path(dub_vocal_bleed_ref))
+        ref_vocals = _ensure_stereo(ref_arr)[:min_len]
+        cleaned_other, dub_bleed_suppression_db = suppress_dub_vocal_bleed(
+            processed["other"],
+            ref_vocals,
+            sample_rate,
+        )
+        processed["other"] = cleaned_other
+
     summed = np.zeros((min_len, 2), dtype=np.float64)
     for arr in processed.values():
         summed += arr
@@ -773,6 +1131,9 @@ def humanize_club_stems_mixdown(
         drive=cfg.analog_drive * 0.5,
         stereo_width_above_250hz=1.04,
     )
+    crate_eq_applied = False
+    if target_band_db:
+        summed, crate_eq_applied = apply_crate_spectral_match(summed, sample_rate, target_band_db)
     finished = _safe_headroom_normalize(summed, headroom_dbfs=cfg.headroom_dbfs)
 
     shimmer_after, mud_after = measure_hf_shimmer_and_mud(finished, sample_rate)
@@ -792,4 +1153,7 @@ def humanize_club_stems_mixdown(
         crest_after_db=crest_after,
         sidechain_duck_db=round(max_sidechain_db, 3),
         stems_processed=tuple(sorted(processed.keys())),
+        vocal_demask_db=round(vocal_demask_db, 3),
+        dub_bleed_suppression_db=round(dub_bleed_suppression_db, 3),
+        crate_eq_applied=crate_eq_applied,
     )
