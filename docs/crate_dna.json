@@ -1,5 +1,34 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "",
-  "genres": {}
+  "updated_utc": "2026-12-29T20:25:49Z",
+  "genres": {
+    "uk_garage": {
+      "genre": "uk_garage",
+      "track_count": 5,
+      "target_bpm": 132.51,
+      "target_swing_pct": 60.27,
+      "target_crest_db": 11.85,
+      "target_lufs": -8.54,
+      "target_sub_mono_corr": 0.9992,
+      "target_band_db": {
+        "sub_30_90": -2.46,
+        "punch_90_220": -6.43,
+        "low_mid_220_500": -12.45,
+        "mid_500_2000": -15.99,
+        "presence_2k_6k": -15.12,
+        "air_6k_14k": -17.88
+      },
+      "centroid": [
+        0.152216,
+        0.222864,
+        0.470935,
+        -0.044016,
+        0.59289,
+        0.588121,
+        0.075381,
+        0.018891
+      ],
+      "sonic_summary": "Calibrated uk garage crate physics (5 references): median 132.5 BPM, 60.3% 16th-note swing, 11.8 dB crest punch, -8.5 LUFS club loudness, 0.999 mono sub lock (<120 Hz), EQ anchor sub=-2.5 dB / punch=-6.4 dB / air=-17.9 dB."
+    }
+  }
 }
