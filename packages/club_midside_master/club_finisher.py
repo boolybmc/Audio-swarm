@@ -1,0 +1,683 @@
+"""Hybrid Stem-Level Club Humanizer & De-AI Finisher (pure NumPy/SciPy, $0 extra GPU).
+
+Addresses the primary acoustic tells that expose AI-generated club tracks on real PA systems:
+1. Dynamic transient-preserving attenuation of sustained 6-14 kHz diffusion/RVQ shimmer.
+2. Dynamic 210-420 Hz low-mid mud carving (only applied when congestion exceeds clean baseline).
+3. Dual-envelope drum transient shaping (punchy attack restoration + smeared-tail tightening).
+4. Authentic 35-130 Hz kick-envelope-triggered sidechain ducking on bass & synth stems.
+5. Subtle asymmetric even-order analog console/tape warmth above 130 Hz + M/S width >250 Hz.
+6. Isolated vocal stem de-essing, 95 Hz HPF, and studio presence polish.
+
+Uses exclusively `numpy`, `scipy`, and `soundfile` — NEVER `pedalboard`.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import scipy.ndimage as ndimage  # type: ignore[import-untyped]
+import scipy.signal as signal  # type: ignore[import-untyped]
+import soundfile as sf  # type: ignore[import-untyped]
+from numpy.typing import NDArray
+
+from packages.mcp_dsp_analyzer import load_stereo_audio
+
+
+@dataclass(frozen=True)
+class ClubHumanizerConfig:
+    """Parameters governing deterministic 2-bus and 4-stem club humanization."""
+
+    shimmer_strength: float = 0.55
+    mud_cut_db: float = 1.8
+    drum_transient_attack: float = 0.32
+    drum_sustain_tighten: float = 0.14
+    kick_sidechain_bass_db: float = 3.4
+    kick_sidechain_other_db: float = 1.6
+    sidechain_release_ms: float = 110.0
+    analog_drive: float = 0.20
+    stereo_width_above_250hz: float = 1.16
+    headroom_dbfs: float = -1.5
+
+
+@dataclass(frozen=True)
+class ClubHumanizerResult:
+    """Telemetry and output path from `humanize_club_mix_2bus` or `humanize_club_stems_mixdown`."""
+
+    output_path: Path
+    mode: str
+    sample_rate: int
+    shimmer_index_before: float
+    shimmer_index_after: float
+    mud_ratio_before: float
+    mud_ratio_after: float
+    crest_before_db: float
+    crest_after_db: float
+    sidechain_duck_db: float
+    stems_processed: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "output_path": str(self.output_path),
+            "mode": self.mode,
+            "sample_rate": int(self.sample_rate),
+            "shimmer_index_before": round(self.shimmer_index_before, 4),
+            "shimmer_index_after": round(self.shimmer_index_after, 4),
+            "mud_ratio_before": round(self.mud_ratio_before, 4),
+            "mud_ratio_after": round(self.mud_ratio_after, 4),
+            "crest_before_db": round(self.crest_before_db, 2),
+            "crest_after_db": round(self.crest_after_db, 2),
+            "sidechain_duck_db": round(self.sidechain_duck_db, 2),
+            "stems_processed": list(self.stems_processed),
+        }
+
+
+def _ensure_stereo(audio: NDArray[np.float64]) -> NDArray[np.float64]:
+    arr = np.asarray(audio, dtype=np.float64)
+    arr = np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
+    if arr.ndim == 1:
+        return np.column_stack([arr, arr])
+    if arr.ndim != 2 or arr.shape[1] < 2:
+        raise ValueError("Expected stereo array with shape (num_samples, 2)")
+    return np.ascontiguousarray(arr[:, :2], dtype=np.float64)
+
+
+def _safe_sos_apply(
+    sos: NDArray[np.float64],
+    stereo: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Apply SOS filter zero-phase when length permits, else forward-only safely."""
+    n_samples = stereo.shape[0]
+    padlen_needed = 3 * (2 * sos.shape[0] + 1)
+    if n_samples > max(64, padlen_needed + 4):
+        left = np.asarray(signal.sosfiltfilt(sos, stereo[:, 0]), dtype=np.float64)
+        right = np.asarray(signal.sosfiltfilt(sos, stereo[:, 1]), dtype=np.float64)
+    else:
+        left = np.asarray(signal.sosfilt(sos, stereo[:, 0]), dtype=np.float64)
+        right = np.asarray(signal.sosfilt(sos, stereo[:, 1]), dtype=np.float64)
+    return np.column_stack([left, right])
+
+
+def _compute_crest_db(stereo: NDArray[np.float64]) -> float:
+    data = _ensure_stereo(stereo)
+    if data.size == 0:
+        return 0.0
+    rms = float(np.sqrt(np.mean(np.square(data))))
+    peak = float(np.max(np.abs(data)))
+    if rms <= 1e-12 or peak <= 1e-12:
+        return 0.0
+    return round(20.0 * math.log10(peak / rms), 2)
+
+
+def _safe_headroom_normalize(
+    stereo: NDArray[np.float64],
+    *,
+    headroom_dbfs: float = -1.5,
+) -> NDArray[np.float64]:
+    data = _ensure_stereo(stereo)
+    peak = float(np.max(np.abs(data))) if data.size else 0.0
+    ceiling = 10.0 ** (float(headroom_dbfs) / 20.0)
+    if peak > ceiling and peak > 1e-12:
+        data = data * (ceiling / peak)
+    return np.ascontiguousarray(np.nan_to_num(data, nan=0.0, posinf=0.0, neginf=0.0))
+
+
+def measure_hf_shimmer_and_mud(
+    stereo: NDArray[np.float64],
+    sample_rate: int,
+) -> tuple[float, float]:
+    """Measure 6-14 kHz diffusion shimmer index and 200-450 Hz low-mid mud ratio (both 0.0-1.0)."""
+    data = _ensure_stereo(stereo)
+    if sample_rate <= 0 or data.shape[0] < 64:
+        return 0.0, 0.0
+    mono = 0.5 * (data[:, 0] + data[:, 1])
+    if float(np.max(np.abs(mono))) <= 1e-12:
+        return 0.0, 0.0
+
+    max_fft = min(mono.size, int(sample_rate) * 12)
+    start = max(0, (mono.size - max_fft) // 2)
+    seg = mono[start : start + max_fft]
+    win = np.hanning(seg.size)
+    psd = np.square(np.abs(np.fft.rfft(seg * win)))
+    freqs = np.fft.rfftfreq(seg.size, d=1.0 / float(sample_rate))
+
+    total_e = float(np.sum(psd)) + 1e-18
+    hf_high = min(14000.0, 0.48 * float(sample_rate))
+    hf_mask = (freqs >= 6000.0) & (freqs <= hf_high)
+    if np.any(hf_mask):
+        hf_psd = psd[hf_mask]
+        hf_mean = float(np.mean(hf_psd))
+        hf_energy_share = float(np.sum(hf_psd) / total_e)
+        if hf_mean > 1e-18:
+            geo_mean = float(np.exp(np.mean(np.log(hf_psd + 1e-18))))
+            flatness = max(0.0, min(1.0, geo_mean / (hf_mean + 1e-18)))
+        else:
+            flatness = 0.0
+        # Strictly monotonic energy-weighted flatness catches noisy 6-14 kHz AI fizz
+        energy_weight = hf_energy_share / (hf_energy_share + 0.08)
+        shimmer_index = max(0.0, min(1.0, flatness * energy_weight))
+    else:
+        shimmer_index = 0.0
+
+    mud_mask = (freqs >= 200.0) & (freqs <= 450.0)
+    ref_mask = (freqs >= 60.0) & (freqs <= min(4000.0, 0.48 * float(sample_rate)))
+    if np.any(mud_mask) and np.any(ref_mask):
+        mud_e = float(np.sum(psd[mud_mask]))
+        ref_e = float(np.sum(psd[ref_mask])) + 1e-18
+        mud_ratio = max(0.0, min(1.0, mud_e / ref_e))
+    else:
+        mud_ratio = 0.0
+
+    return round(shimmer_index, 4), round(mud_ratio, 4)
+
+
+def attenuate_diffusion_shimmer(
+    stereo: NDArray[np.float64],
+    sample_rate: int,
+    *,
+    strength: float = 0.55,
+) -> NDArray[np.float64]:
+    """Dynamically attenuate sustained glassy 6-14 kHz AI fizz while preserving hat/clap attacks."""
+    data = _ensure_stereo(stereo)
+    clamped_strength = max(0.0, min(1.0, float(strength)))
+    nyquist = 0.5 * float(sample_rate)
+    if (
+        clamped_strength <= 0.0
+        or sample_rate <= 0
+        or data.shape[0] <= 64
+        or nyquist <= 6500.0
+        or float(np.max(np.abs(data))) <= 1e-12
+    ):
+        return data.copy()
+
+    low_norm = min(0.92, 6000.0 / nyquist)
+    high_norm = min(0.96, min(14000.0, 0.46 * float(sample_rate)) / nyquist)
+    if high_norm <= low_norm + 0.01:
+        return data.copy()
+
+    sos_hf = np.asarray(
+        signal.butter(2, [low_norm, high_norm], btype="bandpass", output="sos"),
+        dtype=np.float64,
+    )
+    hf_band = _safe_sos_apply(sos_hf, data)
+    hf_mono = 0.5 * (np.abs(hf_band[:, 0]) + np.abs(hf_band[:, 1]))
+
+    fast_win = max(3, round(0.003 * float(sample_rate)))
+    slow_win = max(fast_win + 2, round(0.035 * float(sample_rate)))
+    fast_env = np.asarray(
+        ndimage.uniform_filter1d(hf_mono, size=fast_win, mode="nearest"), dtype=np.float64
+    )
+    slow_env = np.asarray(
+        ndimage.uniform_filter1d(hf_mono, size=slow_win, mode="nearest"), dtype=np.float64
+    )
+
+    transient_mask = np.clip((fast_env - slow_env) / (slow_env + 1e-7), 0.0, 1.0)
+    sustained_mask = 1.0 - transient_mask
+    gain_db = -4.5 * clamped_strength * sustained_mask
+    hf_gain = np.power(10.0, gain_db / 20.0)
+    return np.ascontiguousarray((data - hf_band) + hf_band * hf_gain[:, np.newaxis])
+
+
+def carve_low_mid_mud(
+    stereo: NDArray[np.float64],
+    sample_rate: int,
+    *,
+    cut_db: float = 1.8,
+) -> NDArray[np.float64]:
+    """Dynamically carve 210-420 Hz low-mid congestion scaled to measured mud excess."""
+    data = _ensure_stereo(stereo)
+    target_cut = max(0.0, min(6.0, float(cut_db)))
+    nyquist = 0.5 * float(sample_rate)
+    if (
+        target_cut <= 0.0
+        or sample_rate <= 0
+        or data.shape[0] <= 64
+        or nyquist <= 600.0
+        or float(np.max(np.abs(data))) <= 1e-12
+    ):
+        return data.copy()
+
+    _, mud_ratio = measure_hf_shimmer_and_mud(data, sample_rate)
+    if mud_ratio <= 0.16:
+        return data.copy()
+    scale = min(1.0, (mud_ratio - 0.16) / 0.24)
+    effective_cut_db = target_cut * scale
+
+    low_norm = max(0.002, min(0.90, 210.0 / nyquist))
+    high_norm = max(low_norm + 0.01, min(0.94, 420.0 / nyquist))
+    sos_mud = np.asarray(
+        signal.butter(2, [low_norm, high_norm], btype="bandpass", output="sos"),
+        dtype=np.float64,
+    )
+    mud_band = _safe_sos_apply(sos_mud, data)
+    mud_gain = 10.0 ** (-effective_cut_db / 20.0)
+    return np.ascontiguousarray((data - mud_band) + mud_band * mud_gain)
+
+
+def shape_drum_transients(
+    stereo: NDArray[np.float64],
+    sample_rate: int,
+    *,
+    attack_boost: float = 0.32,
+    sustain_tighten: float = 0.14,
+) -> NDArray[np.float64]:
+    """Restore crisp drum attack and tighten smeared decay tails via dual-envelope shaping."""
+    data = _ensure_stereo(stereo)
+    if sample_rate <= 0 or data.shape[0] <= 64 or float(np.max(np.abs(data))) <= 1e-12:
+        return data.copy()
+
+    mono_abs = 0.5 * (np.abs(data[:, 0]) + np.abs(data[:, 1]))
+    fast_win = max(3, round(0.003 * float(sample_rate)))
+    slow_win = max(fast_win + 4, round(0.045 * float(sample_rate)))
+    fast_env = np.asarray(
+        ndimage.uniform_filter1d(mono_abs, size=fast_win, mode="nearest"), dtype=np.float64
+    )
+    slow_env = np.asarray(
+        ndimage.uniform_filter1d(mono_abs, size=slow_win, mode="nearest"), dtype=np.float64
+    )
+
+    floor = max(float(np.median(slow_env)) * 0.15, 1e-6)
+    attack_delta = np.clip(np.maximum(0.0, fast_env - slow_env) / (slow_env + floor), 0.0, 1.5)
+    sustain_delta = np.clip(np.maximum(0.0, slow_env - fast_env) / (slow_env + floor), 0.0, 1.0)
+    raw_gain = np.clip(
+        1.0
+        + max(0.0, float(attack_boost)) * attack_delta
+        - max(0.0, float(sustain_tighten)) * sustain_delta,
+        0.78,
+        1.45,
+    )
+    smooth_win = max(3, round(0.0015 * float(sample_rate)))
+    gain = np.asarray(
+        ndimage.uniform_filter1d(raw_gain, size=smooth_win, mode="nearest"), dtype=np.float64
+    )
+    return np.ascontiguousarray(data * gain[:, np.newaxis])
+
+
+def apply_kick_sidechain_ducking(
+    target_stereo: NDArray[np.float64],
+    drums_stereo: NDArray[np.float64],
+    sample_rate: int,
+    *,
+    depth_db: float = 3.4,
+    release_ms: float = 110.0,
+) -> tuple[NDArray[np.float64], float]:
+    """Duck `target_stereo` (bass/synths) cleanly from the 35-130 Hz kick envelope of `drums`."""
+    target = _ensure_stereo(target_stereo)
+    drums = _ensure_stereo(drums_stereo)
+    n_samples = min(target.shape[0], drums.shape[0])
+    target_depth = max(0.0, min(12.0, float(depth_db)))
+    nyquist = 0.5 * float(sample_rate)
+    if (
+        target_depth <= 0.0
+        or sample_rate <= 0
+        or n_samples <= 64
+        or nyquist <= 200.0
+        or float(np.max(np.abs(drums[:n_samples]))) <= 1e-12
+    ):
+        return target.copy(), 0.0
+
+    low_norm = max(0.001, min(0.85, 35.0 / nyquist))
+    high_norm = max(low_norm + 0.005, min(0.92, 130.0 / nyquist))
+    sos_kick = np.asarray(
+        signal.butter(2, [low_norm, high_norm], btype="bandpass", output="sos"),
+        dtype=np.float64,
+    )
+    kick_band = _safe_sos_apply(sos_kick, drums[:n_samples])
+    kick_mono = np.abs(0.5 * (kick_band[:, 0] + kick_band[:, 1]))
+
+    hold_samples = max(3, round(0.004 * float(sample_rate)))
+    held = np.asarray(
+        ndimage.maximum_filter1d(kick_mono, size=hold_samples, mode="nearest"),
+        dtype=np.float64,
+    )
+    rel_samples = max(8.0, float(release_ms) * 1e-3 * float(sample_rate))
+    alpha = math.exp(-1.0 / rel_samples)
+    smooth_env = np.asarray(
+        signal.lfilter([1.0 - alpha], [1.0, -alpha], held),
+        dtype=np.float64,
+    )
+
+    env_std = float(np.std(smooth_env))
+    env_max = float(np.max(smooth_env))
+    if env_std < 1e-7 or env_max < 1e-5:
+        return target.copy(), 0.0
+
+    thresh = float(np.median(smooth_env)) + 1.5 * env_std
+    peak_above = max(env_max - thresh, 1e-9)
+    if env_max <= thresh:
+        return target.copy(), 0.0
+
+    trigger = np.clip((smooth_env - thresh) / peak_above, 0.0, 1.0)
+    duck_db_curve = -target_depth * trigger
+    gain = np.power(10.0, duck_db_curve / 20.0)
+    max_duck_db = round(float(-np.min(duck_db_curve)), 3)
+
+    out = target.copy()
+    out[:n_samples] = target[:n_samples] * gain[:, np.newaxis]
+    return np.ascontiguousarray(out), max_duck_db
+
+
+def apply_analog_console_warmth(
+    stereo: NDArray[np.float64],
+    sample_rate: int,
+    *,
+    drive: float = 0.20,
+    stereo_width_above_250hz: float = 1.16,
+) -> NDArray[np.float64]:
+    """Apply subtle even-order console warmth above 130 Hz and M/S width expansion above 250 Hz."""
+    data = _ensure_stereo(stereo)
+    nyquist = 0.5 * float(sample_rate)
+    if sample_rate <= 0 or data.shape[0] <= 64 or nyquist <= 400.0:
+        return data.copy()
+    if float(np.max(np.abs(data))) <= 1e-12:
+        return data.copy()
+
+    sub_cut = min(0.90, 130.0 / nyquist)
+    wide_cut = min(0.92, 250.0 / nyquist)
+    sos_sub = np.asarray(signal.butter(2, sub_cut, btype="lowpass", output="sos"), dtype=np.float64)
+    sos_lowmid = np.asarray(
+        signal.butter(2, wide_cut, btype="lowpass", output="sos"), dtype=np.float64
+    )
+
+    sub_band = _safe_sos_apply(sos_sub, data)
+    above_130 = data - sub_band
+    low_250 = _safe_sos_apply(sos_lowmid, above_130)
+    high_250 = above_130 - low_250
+
+    d = max(0.0, min(1.0, float(drive)))
+
+    def _warm_tape(x: NDArray[np.float64]) -> NDArray[np.float64]:
+        if d <= 0.0:
+            return x
+        asym = x + (0.14 * d) * (x * x)
+        asym = asym - np.mean(asym, axis=0, keepdims=True)
+        k = 1.0 + 0.6 * d
+        return np.asarray(np.tanh(k * asym) / k, dtype=np.float64)
+
+    warm_lowmid = _warm_tape(low_250)
+    warm_high = _warm_tape(high_250)
+
+    width = max(0.8, min(1.45, float(stereo_width_above_250hz)))
+    mid_hi = 0.5 * (warm_high[:, 0] + warm_high[:, 1])
+    side_hi = 0.5 * (warm_high[:, 0] - warm_high[:, 1]) * width
+    widened_high = np.column_stack([mid_hi + side_hi, mid_hi - side_hi])
+
+    return np.ascontiguousarray(sub_band + warm_lowmid + widened_high)
+
+
+def polish_vocal_stem(
+    vocals_stereo: NDArray[np.float64],
+    sample_rate: int,
+) -> NDArray[np.float64]:
+    """Apply 95 Hz HPF, dynamic 5.5-10.5 kHz de-esser, studio presence, and stereo focus."""
+    data = _ensure_stereo(vocals_stereo)
+    nyquist = 0.5 * float(sample_rate)
+    if sample_rate <= 0 or data.shape[0] <= 64 or nyquist <= 6000.0:
+        return data.copy()
+    if float(np.max(np.abs(data))) <= 1e-12:
+        return data.copy()
+
+    # 1. 95 Hz LR4 HPF to strip sub rumble from vocal stem
+    sos_hpf = np.asarray(
+        signal.butter(2, min(0.90, 95.0 / nyquist), btype="highpass", output="sos"),
+        dtype=np.float64,
+    )
+    cleaned = _safe_sos_apply(sos_hpf, data)
+
+    # 2. Dynamic sibilance / AI fizz de-esser (5.5-10.5 kHz)
+    sib_low = min(0.92, 5500.0 / nyquist)
+    sib_high = min(0.96, min(10500.0, 0.46 * float(sample_rate)) / nyquist)
+    if sib_high > sib_low + 0.01:
+        sos_sib = np.asarray(
+            signal.butter(2, [sib_low, sib_high], btype="bandpass", output="sos"),
+            dtype=np.float64,
+        )
+        sib_band = _safe_sos_apply(sos_sib, cleaned)
+        sib_env = np.asarray(
+            ndimage.uniform_filter1d(
+                0.5 * (np.abs(sib_band[:, 0]) + np.abs(sib_band[:, 1])),
+                size=max(3, round(0.008 * float(sample_rate))),
+                mode="nearest",
+            ),
+            dtype=np.float64,
+        )
+        sib_std = float(np.std(sib_env))
+        if sib_std > 1e-8:
+            thresh = float(np.median(sib_env)) + 1.5 * sib_std
+            excess = np.clip(
+                (sib_env - thresh) / max(float(np.max(sib_env)) - thresh, 1e-9), 0.0, 1.0
+            )
+            sib_gain = np.power(10.0, (-3.5 * excess) / 20.0)
+            cleaned = (cleaned - sib_band) + sib_band * sib_gain[:, np.newaxis]
+
+    # 3. Gentle +1.0 dB studio vocal presence (2.8-4.5 kHz)
+    pres_low = min(0.88, 2800.0 / nyquist)
+    pres_high = min(0.94, 4500.0 / nyquist)
+    if pres_high > pres_low + 0.01:
+        sos_pres = np.asarray(
+            signal.butter(2, [pres_low, pres_high], btype="bandpass", output="sos"),
+            dtype=np.float64,
+        )
+        pres_band = _safe_sos_apply(sos_pres, cleaned)
+        pres_boost = 10.0 ** (1.0 / 20.0) - 1.0
+        cleaned = cleaned + pres_band * pres_boost
+
+    # 4. Gentle center vocal focus
+    mid = 0.5 * (cleaned[:, 0] + cleaned[:, 1])
+    side = 0.5 * (cleaned[:, 0] - cleaned[:, 1]) * 0.78
+    return np.ascontiguousarray(np.column_stack([mid + side, mid - side]))
+
+
+def _genre_tuned_config(
+    target_genre: str, config: ClubHumanizerConfig | None
+) -> ClubHumanizerConfig:
+    if config is not None:
+        return config
+    g = (target_genre or "uk_garage").strip().lower()
+    if g == "tech_house":
+        return ClubHumanizerConfig(
+            shimmer_strength=0.58,
+            mud_cut_db=2.0,
+            drum_transient_attack=0.35,
+            kick_sidechain_bass_db=4.0,
+            kick_sidechain_other_db=2.0,
+            sidechain_release_ms=115.0,
+        )
+    if g in ("speed_garage", "bassline"):
+        return ClubHumanizerConfig(
+            shimmer_strength=0.60,
+            mud_cut_db=1.9,
+            drum_transient_attack=0.34,
+            kick_sidechain_bass_db=3.2,
+            kick_sidechain_other_db=1.8,
+            sidechain_release_ms=95.0,
+        )
+    return ClubHumanizerConfig()
+
+
+def humanize_club_mix_2bus(
+    input_path: Path,
+    output_path: Path,
+    *,
+    target_genre: str = "uk_garage",
+    config: ClubHumanizerConfig | None = None,
+) -> ClubHumanizerResult:
+    """Apply deterministic 2-bus De-AI club finishing before `master_for_club()`."""
+    cfg = _genre_tuned_config(target_genre, config)
+    stereo, sr = load_stereo_audio(input_path)
+    data = _ensure_stereo(stereo)
+
+    shimmer_before, mud_before = measure_hf_shimmer_and_mud(data, sr)
+    crest_before = _compute_crest_db(data)
+
+    stage = attenuate_diffusion_shimmer(data, sr, strength=cfg.shimmer_strength)
+    stage = carve_low_mid_mud(stage, sr, cut_db=cfg.mud_cut_db)
+    # Gentle 2-bus transient polish (half drum-stem intensity so vocals/pads stay smooth)
+    stage = shape_drum_transients(
+        stage,
+        sr,
+        attack_boost=cfg.drum_transient_attack * 0.45,
+        sustain_tighten=cfg.drum_sustain_tighten * 0.40,
+    )
+    stage = apply_analog_console_warmth(
+        stage,
+        sr,
+        drive=cfg.analog_drive,
+        stereo_width_above_250hz=cfg.stereo_width_above_250hz,
+    )
+    finished = _safe_headroom_normalize(stage, headroom_dbfs=cfg.headroom_dbfs)
+
+    shimmer_after, mud_after = measure_hf_shimmer_and_mud(finished, sr)
+    crest_after = _compute_crest_db(finished)
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(str(output_path), finished, sr, subtype="PCM_24", format="WAV")
+    return ClubHumanizerResult(
+        output_path=output_path,
+        mode="2bus_de_ai_finisher",
+        sample_rate=sr,
+        shimmer_index_before=shimmer_before,
+        shimmer_index_after=shimmer_after,
+        mud_ratio_before=mud_before,
+        mud_ratio_after=mud_after,
+        crest_before_db=crest_before,
+        crest_after_db=crest_after,
+        sidechain_duck_db=0.0,
+        stems_processed=("mix_2bus",),
+    )
+
+
+def humanize_club_stems_mixdown(
+    stem_paths: Mapping[str, Path],
+    output_path: Path,
+    *,
+    target_genre: str = "uk_garage",
+    config: ClubHumanizerConfig | None = None,
+) -> ClubHumanizerResult:
+    """Process separated `drums`, `bass`, `vocals`, `other` stems and sum into a club mixdown."""
+    cfg = _genre_tuned_config(target_genre, config)
+    loaded: dict[str, NDArray[np.float64]] = {}
+    sample_rate = 48000
+    min_len: int | None = None
+    for role in ("drums", "bass", "vocals", "other"):
+        path = stem_paths.get(role)
+        if path is not None and Path(path).is_file():
+            arr, sr = load_stereo_audio(Path(path))
+            stereo = _ensure_stereo(arr)
+            sample_rate = int(sr)
+            loaded[role] = stereo
+            min_len = stereo.shape[0] if min_len is None else min(min_len, stereo.shape[0])
+
+    if not loaded or min_len is None or min_len == 0:
+        raise FileNotFoundError(
+            "humanize_club_stems_mixdown requires at least one readable stem WAV"
+        )
+
+    for role in list(loaded):
+        loaded[role] = loaded[role][:min_len]
+
+    raw_sum = np.zeros((min_len, 2), dtype=np.float64)
+    for arr in loaded.values():
+        raw_sum += arr
+    shimmer_before, mud_before = measure_hf_shimmer_and_mud(raw_sum, sample_rate)
+    crest_before = _compute_crest_db(raw_sum)
+
+    processed: dict[str, NDArray[np.float64]] = {}
+    max_sidechain_db = 0.0
+
+    drums_proc: NDArray[np.float64] | None = None
+    if "drums" in loaded:
+        d = attenuate_diffusion_shimmer(loaded["drums"], sample_rate, strength=cfg.shimmer_strength)
+        d = shape_drum_transients(
+            d,
+            sample_rate,
+            attack_boost=cfg.drum_transient_attack,
+            sustain_tighten=cfg.drum_sustain_tighten,
+        )
+        drums_proc = d
+        processed["drums"] = d
+
+    if "bass" in loaded:
+        b = loaded["bass"]
+        # Phase-coherent mono lock below 130 Hz on bass stem
+        nyquist = 0.5 * float(sample_rate)
+        if min_len > 64 and nyquist > 200.0:
+            sos_lp = np.asarray(
+                signal.butter(2, min(0.90, 130.0 / nyquist), btype="lowpass", output="sos"),
+                dtype=np.float64,
+            )
+            low = _safe_sos_apply(sos_lp, b)
+            low_m = 0.5 * (low[:, 0] + low[:, 1])
+            high = b - low
+            b = np.column_stack([low_m + high[:, 0], low_m + high[:, 1]])
+        if drums_proc is not None:
+            b, duck_b = apply_kick_sidechain_ducking(
+                b,
+                drums_proc,
+                sample_rate,
+                depth_db=cfg.kick_sidechain_bass_db,
+                release_ms=cfg.sidechain_release_ms,
+            )
+            max_sidechain_db = max(max_sidechain_db, duck_b)
+        processed["bass"] = b
+
+    if "vocals" in loaded:
+        v = polish_vocal_stem(loaded["vocals"], sample_rate)
+        processed["vocals"] = v
+
+    if "other" in loaded:
+        o = attenuate_diffusion_shimmer(
+            loaded["other"], sample_rate, strength=cfg.shimmer_strength * 0.85
+        )
+        o = carve_low_mid_mud(o, sample_rate, cut_db=cfg.mud_cut_db)
+        if drums_proc is not None:
+            o, duck_o = apply_kick_sidechain_ducking(
+                o,
+                drums_proc,
+                sample_rate,
+                depth_db=cfg.kick_sidechain_other_db,
+                release_ms=cfg.sidechain_release_ms,
+            )
+            max_sidechain_db = max(max_sidechain_db, duck_o)
+        o = apply_analog_console_warmth(
+            o,
+            sample_rate,
+            drive=cfg.analog_drive,
+            stereo_width_above_250hz=cfg.stereo_width_above_250hz,
+        )
+        processed["other"] = o
+
+    summed = np.zeros((min_len, 2), dtype=np.float64)
+    for arr in processed.values():
+        summed += arr
+
+    summed = apply_analog_console_warmth(
+        summed,
+        sample_rate,
+        drive=cfg.analog_drive * 0.5,
+        stereo_width_above_250hz=1.04,
+    )
+    finished = _safe_headroom_normalize(summed, headroom_dbfs=cfg.headroom_dbfs)
+
+    shimmer_after, mud_after = measure_hf_shimmer_and_mud(finished, sample_rate)
+    crest_after = _compute_crest_db(finished)
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(str(output_path), finished, sample_rate, subtype="PCM_24", format="WAV")
+    return ClubHumanizerResult(
+        output_path=output_path,
+        mode="4stem_hybrid_club_mixdown",
+        sample_rate=sample_rate,
+        shimmer_index_before=shimmer_before,
+        shimmer_index_after=shimmer_after,
+        mud_ratio_before=mud_before,
+        mud_ratio_after=mud_after,
+        crest_before_db=crest_before,
+        crest_after_db=crest_after,
+        sidechain_duck_db=round(max_sidechain_db, 3),
+        stems_processed=tuple(sorted(processed.keys())),
+    )

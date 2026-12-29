@@ -23,7 +23,7 @@ on:
           - bassline
           - tech_house
       engine:
-        description: "Synthesis / audio surgery engine (8 selectable engines)"
+        description: "Synthesis / audio surgery engine (9 selectable engines)"
         required: false
         default: "ace_music_v1_flash"
         type: choice
@@ -32,6 +32,7 @@ on:
           - magenta_rt3_layer
           - symbolic_music_skill
           - ace_step_15_xl
+          - ace_step_15_xl_sft
           - humaneness_jukebox_12
           - dsp_master_only
           - stem_lab_roformer
@@ -52,7 +53,7 @@ on:
         default: "0.65"
         type: string
       separation_mode:
-        description: "Stem separation mode (vocals_inst, four_stem, dereverb_clean_inst, subroformer_4stem_48k, stem_fission_4stem, stem_fission_dereverb)"
+        description: "Stem separation mode (vocals_inst, four_stem, dereverb_clean_inst, subroformer_4stem_48k, stem_fission_4stem, stem_fission_large, stem_fission_fast, stem_fission_full_dereverb, stem_fission_dereverb)"
         required: false
         default: "four_stem"
         type: choice
@@ -62,9 +63,12 @@ on:
           - dereverb_clean_inst
           - subroformer_4stem_48k
           - stem_fission_4stem
+          - stem_fission_large
+          - stem_fission_fast
+          - stem_fission_full_dereverb
           - stem_fission_dereverb
       pre_clean_vocals:
-        description: "Run BS-RoFormer dereverb_clean_inst pre-pass before remix/MRT3"
+        description: "Run BS-RoFormer / Stem Fission dereverb pre-pass before remix/MRT3"
         required: false
         default: false
         type: boolean
@@ -99,7 +103,7 @@ on:
         default: true
         type: boolean
       extra_options_json:
-        description: "Optional JSON overrides for mrt3_role, mrt3_mirror, flow_music_source_url, export_stems_and_midi, export_dettato_midi, universr_pre_restore, main_drive_file_id, cluster_matchering_enabled, retake_at_sec, inpaint_start_sec, inpaint_end_sec, lora_adapter_name, lora_scale, batch_id, tutorial_youtube_url"
+        description: "Optional JSON overrides for club_humanizer, club_humanize_stems, dj_extended_mix, mrt3_role, mrt3_mirror, flow_music_source_url, export_stems_and_midi, export_dettato_midi, universr_pre_restore, main_drive_file_id, cluster_matchering_enabled, retake_at_sec, inpaint_start_sec, inpaint_end_sec, lora_adapter_name, lora_scale, batch_id, tutorial_youtube_url"
         required: false
         default: "{}"
         type: string
@@ -166,6 +170,9 @@ jobs:
           SWARM_QUALITY_MODE: ${{ github.event.client_payload.job.quality_mode || github.event.client_payload.quality_mode || '' }}
           SWARM_AUTO_APPLY_TASTE: ${{ format('{0}', github.event.client_payload.job.auto_apply_taste) || format('{0}', github.event.client_payload.auto_apply_taste) || '' }}
           SWARM_STUDIO_MODE: ${{ github.event.client_payload.job.studio_mode || github.event.client_payload.studio_mode || '' }}
+          SWARM_CLUB_HUMANIZER: ${{ format('{0}', github.event.client_payload.job.club_humanizer) || format('{0}', github.event.client_payload.club_humanizer) || '' }}
+          SWARM_CLUB_HUMANIZE_STEMS: ${{ format('{0}', github.event.client_payload.job.club_humanize_stems) || format('{0}', github.event.client_payload.club_humanize_stems) || '' }}
+          SWARM_DJ_EXTENDED_MIX: ${{ format('{0}', github.event.client_payload.job.dj_extended_mix) || format('{0}', github.event.client_payload.dj_extended_mix) || '' }}
           SWARM_EXTRA_OPTIONS_JSON: ${{ inputs.extra_options_json || github.event.client_payload.job.extra_options_json || github.event.client_payload.extra_options_json || '{}' }}
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           B2_BUCKET_NAME: ${{ secrets.B2_BUCKET_NAME }}
@@ -216,6 +223,9 @@ jobs:
             --universr-pre-restore "$SWARM_UNIVERSR_PRE_RESTORE" \
             --export-dettato-midi "$SWARM_EXPORT_DETTATO_MIDI" \
             --studio-mode "$SWARM_STUDIO_MODE" \
+            --club-humanizer "$SWARM_CLUB_HUMANIZER" \
+            --club-humanize-stems "$SWARM_CLUB_HUMANIZE_STEMS" \
+            --dj-extended-mix "$SWARM_DJ_EXTENDED_MIX" \
             --extra-options-json "$SWARM_EXTRA_OPTIONS_JSON" \
             --require-live \
             --summary-path SUMMARY.md

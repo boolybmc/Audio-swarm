@@ -24,6 +24,7 @@ import {
   getStudioCapabilities,
   handleStudioDispatch,
   handleStudioDriveFiles,
+  handleStudioDriveStream,
   handleStudioDriveUpload,
   handleStudioFile,
   handleStudioRuns,
@@ -308,6 +309,9 @@ export function createRadarApp(deps: { fetchImpl?: typeof fetch } = {}) {
   app.get("/api/studio/file", (c) => handleStudioFile(c, { fetchImpl: deps.fetchImpl }));
   app.get("/api/studio/drive/files", (c) =>
     handleStudioDriveFiles(c, { fetchImpl: deps.fetchImpl })
+  );
+  app.get("/api/studio/drive/stream", (c) =>
+    handleStudioDriveStream(c, { fetchImpl: deps.fetchImpl })
   );
   app.put("/api/studio/drive/upload", (c) =>
     handleStudioDriveUpload(c, { fetchImpl: deps.fetchImpl })

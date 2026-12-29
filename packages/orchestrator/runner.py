@@ -33,6 +33,10 @@ from packages.agents import (
 )
 from packages.club_midside_master import (
     MasteringConfig,
+    build_dj_extended_club_mix,
+    grid_lock_stem,
+    humanize_club_mix_2bus,
+    humanize_club_stems_mixdown,
     master_for_club,
     run_club_mastering_chain,
 )
@@ -128,6 +132,7 @@ from packages.workers import (
     validate_modal_config,
 )
 from packages.workers.dettato_midi import transcribe_audio_to_multitrack_midi
+from packages.workers.modal_worker import MODAL_CLAP2_FUNCTION_NAME
 from packages.workers.stemfx_bridge import (
     apply_stemfx_transfer,
     restore_full_mix_universr,
@@ -182,6 +187,7 @@ SynthEngineChoice = Literal[
     "magenta_rt3_layer",
     "symbolic_music_skill",
     "ace_step_15_xl",
+    "ace_step_15_xl_sft",
     "humaneness_jukebox_12",
     "dsp_master_only",
     "stem_lab_roformer",
@@ -193,6 +199,7 @@ SYNTH_ENGINE_CHOICES: tuple[SynthEngineChoice, ...] = (
     "magenta_rt3_layer",
     "symbolic_music_skill",
     "ace_step_15_xl",
+    "ace_step_15_xl_sft",
     "humaneness_jukebox_12",
     "dsp_master_only",
     "stem_lab_roformer",
@@ -207,8 +214,19 @@ _ZERO_INPUT_CREATE_ENGINES: frozenset[str] = frozenset(
     {
         "ace_music_v1_flash",
         "ace_step_15_xl",
+        "ace_step_15_xl_sft",
         "humaneness_jukebox_12",
         "symbolic_music_skill",
+    }
+)
+_CLUB_HUMANIZER_DEFAULT_ENGINES: frozenset[str] = frozenset(
+    {
+        "ace_step_15_xl",
+        "ace_step_15_xl_sft",
+        "humaneness_jukebox_12",
+        "ace_music_v1_flash",
+        "magenta_rt3_layer",
+        "stable_audio_3_inpaint",
     }
 )
 _ZERO_INPUT_GENRE_DEFAULTS: dict[str, tuple[float, float]] = {
@@ -2036,6 +2054,107 @@ def _invoke_modal_inpaint_stable_audio(
     )
 
 
+def _invoke_modal_score_clap2(
+    *,
+    b2_candidate_key: str,
+    b2_anchor_key: str = "",
+    text_prompt: str = "",
+    b2_config: dict[str, str],
+    env: Mapping[str, str] | None = None,
+    timeout_sec: float | None = None,
+) -> Mapping[str, Any]:
+    """Invoke deployed Modal `audio-swarm-synth` -> `score_clap2_similarity` (CLAP2-L)."""
+    return _invoke_modal_remote_function(
+        MODAL_CLAP2_FUNCTION_NAME,
+        {
+            "b2_candidate_key": b2_candidate_key,
+            "b2_anchor_key": b2_anchor_key,
+            "text_prompt": text_prompt,
+            "b2_config": b2_config,
+        },
+        env=env,
+        timeout_sec=timeout_sec,
+    )
+
+
+class ModalCLAP2Scorer:
+    """Modal GPU CLAP2-L scorer with fail-soft fallback to CPU `SpectralAnchorCLAP2Scorer`."""
+
+    def __init__(
+        self,
+        *,
+        b2_client: B2StagingClient,
+        b2_worker_cfg: dict[str, str],
+        track_id: str,
+        b2_anchor_key: str = "",
+        invoker: Callable[..., Mapping[str, Any]] | None = None,
+        env: Mapping[str, str] | None = None,
+        timeout_sec: float | None = None,
+        fallback_scorer: SpectralAnchorCLAP2Scorer | None = None,
+    ) -> None:
+        self._b2_client = b2_client
+        self._b2_worker_cfg = dict(b2_worker_cfg)
+        self._track_id = track_id
+        self._b2_anchor_key = b2_anchor_key
+        self._invoker = invoker
+        self._env = env
+        self._timeout_sec = timeout_sec
+        self._fallback = fallback_scorer or SpectralAnchorCLAP2Scorer()
+        self.last_mode: str = "uncalled"
+
+    def score(
+        self,
+        candidate_audio_path: Path,
+        *,
+        anchor_audio_path: Path | None,
+        text_prompt: str,
+        model_id: str,
+    ) -> tuple[float, float]:
+        cand_key = f"critic/{self._track_id}/candidate_clap2.wav"
+        try:
+            self._b2_client.upload_file(
+                candidate_audio_path,
+                cand_key,
+                content_type="audio/wav",
+            )
+            if self._invoker is not None:
+                res = self._invoker(
+                    b2_candidate_key=cand_key,
+                    b2_anchor_key=self._b2_anchor_key,
+                    text_prompt=text_prompt,
+                    b2_config=self._b2_worker_cfg,
+                )
+            else:
+                res = _invoke_modal_score_clap2(
+                    b2_candidate_key=cand_key,
+                    b2_anchor_key=self._b2_anchor_key,
+                    text_prompt=text_prompt,
+                    b2_config=self._b2_worker_cfg,
+                    env=self._env,
+                    timeout_sec=self._timeout_sec,
+                )
+            raw_anchor = res.get("anchor_sim", res.get("anchor_similarity"))
+            raw_text = res.get("text_sim", res.get("text_similarity"))
+            if isinstance(raw_text, (int, float)):
+                anchor_sim = (
+                    max(0.0, min(1.0, float(raw_anchor)))
+                    if isinstance(raw_anchor, (int, float))
+                    else 0.85
+                )
+                text_sim = max(0.0, min(1.0, float(raw_text)))
+                self.last_mode = str(res.get("model_mode") or res.get("mode") or "modal_clap2_l")
+                return anchor_sim, text_sim
+        except Exception:
+            pass
+        self.last_mode = "spectral_anchor_fallback"
+        return self._fallback.score(
+            candidate_audio_path,
+            anchor_audio_path=anchor_audio_path,
+            text_prompt=text_prompt,
+            model_id=model_id,
+        )
+
+
 def _call_custom_modal_invoker(
     invoker: Callable[..., Mapping[str, Any]],
     *,
@@ -2124,6 +2243,9 @@ def run_cli_orchestration(
     universr_pre_restore: bool = False,
     export_dettato_midi: bool = False,
     studio_mode: str = "",
+    club_humanizer: bool | None = None,
+    club_humanize_stems: bool = False,
+    dj_extended_mix: bool = False,
     allow_noncommercial_private_prep: bool = False,
     lyrics: str = "",
     taste_memory_path: Path | None = None,
@@ -2138,6 +2260,7 @@ def run_cli_orchestration(
     modal_synth_invoker: Callable[..., Mapping[str, Any]] | None = None,
     modal_roformer_invoker: Callable[..., Mapping[str, Any]] | None = None,
     modal_inpaint_invoker: Callable[..., Mapping[str, Any]] | None = None,
+    modal_clap2_invoker: Callable[..., Mapping[str, Any]] | None = None,
     modal_monthly_spend_usd: float = 0.0,
     modal_timeout_sec: float | None = None,
     swarm_deps: SwarmDependencies | None = None,
@@ -2806,6 +2929,7 @@ def run_cli_orchestration(
                     "ace_music_v1_flash",
                     "magenta_rt3_layer",
                     "ace_step_15_xl",
+                    "ace_step_15_xl_sft",
                     "humaneness_jukebox_12",
                 )
                 and (modal_roformer_invoker is not None or readiness.modal_ready)
@@ -2813,10 +2937,15 @@ def run_cli_orchestration(
             ):
                 try:
                     pre_prefix = f"stems/{track_id}/pre_clean"
+                    pre_clean_mode = (
+                        "stem_fission_full_dereverb"
+                        if str(separation_mode or "").startswith("stem_fission")
+                        else "dereverb_clean_inst"
+                    )
                     pre_res = _run_roformer_pass(
                         source_key=active_b2_source_key,
                         output_prefix=pre_prefix,
-                        mode="dereverb_clean_inst",
+                        mode=pre_clean_mode,
                     )
                     clean_inst_key = str(pre_res.get("clean_instrumental_b2_key") or "")
                     if clean_inst_key:
@@ -2843,6 +2972,7 @@ def run_cli_orchestration(
                     "ace_music_v1_flash",
                     "magenta_rt3_layer",
                     "ace_step_15_xl",
+                    "ace_step_15_xl_sft",
                     "humaneness_jukebox_12",
                 )
                 and (modal_synth_invoker is not None or readiness.modal_ready)
@@ -3254,14 +3384,57 @@ def run_cli_orchestration(
                         if cluster_analysis.reference_wavs:
                             primary_ref_wav = cluster_analysis.reference_wavs[0]
                             if primary_ref_wav.is_file():
+                                upload_ref_wav = primary_ref_wav
+                                # MusicMorpher (arXiv:2612.35949) insight: beat-aligning reference
+                                # audio before neural conditioning prevents timing shimmer.
+                                ref_bpm = float(
+                                    (
+                                        cluster_analysis.references[0].get("bpm")
+                                        if cluster_analysis.references
+                                        else 0.0
+                                    )
+                                    or 0.0
+                                )
+                                align_target_bpm = (
+                                    float(source_dsp_report.bpm)
+                                    if not zero_input_create
+                                    and float(source_dsp_report.bpm or 0.0) > 0.0
+                                    else float(
+                                        compiled_scaps.resolved_bpm
+                                        or cluster_analysis.cluster_dna.get("target_bpm")
+                                        or 0.0
+                                    )
+                                )
+                                if (
+                                    ref_bpm > 0.0
+                                    and align_target_bpm > 0.0
+                                    and abs(ref_bpm - align_target_bpm) > 0.5
+                                    and 0.65 <= (align_target_bpm / ref_bpm) <= 1.50
+                                ):
+                                    aligned_ref_wav = ws.path(
+                                        "stems", f"{stem_name}_aligned_ref_48k.wav"
+                                    )
+                                    with contextlib.suppress(Exception):
+                                        grid_lock_stem(
+                                            primary_ref_wav,
+                                            aligned_ref_wav,
+                                            source_bpm=ref_bpm,
+                                            target_bpm=align_target_bpm,
+                                            preserve_formants=True,
+                                        )
+                                        if aligned_ref_wav.is_file():
+                                            upload_ref_wav = aligned_ref_wav
+                                            synth_artifacts["reference_beat_aligned"] = (
+                                                f"{ref_bpm:.1f}->{align_target_bpm:.1f}bpm"
+                                            )
                                 with contextlib.suppress(Exception):
                                     b2_ref_key = f"refs/{track_id}/primary_ref_48k.wav"
                                     resolved_b2.upload_file(
-                                        primary_ref_wav,
+                                        upload_ref_wav,
                                         b2_ref_key,
                                         content_type="audio/wav",
                                     )
-                                    b2_staged_bytes += int(primary_ref_wav.stat().st_size)
+                                    b2_staged_bytes += int(upload_ref_wav.stat().st_size)
                                     conditioning_dict["b2_reference_audio_key"] = b2_ref_key
                     if parsed_retake_sec is not None:
                         conditioning_dict["retake_at_sec"] = parsed_retake_sec
@@ -3469,6 +3642,108 @@ def run_cli_orchestration(
                 if mg_result.applied and mg_result.output_path.is_file():
                     master_input_wav = mg_result.output_path
 
+            # 8b. Post-Synthesis De-AI Club Humanizer (2-bus or Meta Stem Fission 4-stem mixdown)
+            #     + optional 16-bar DJ Extended Club Mix builder (pure NumPy/SciPy, $0 extra GPU).
+            effective_club_humanizer = (
+                bool(club_humanizer)
+                if club_humanizer is not None
+                else (engine in _CLUB_HUMANIZER_DEFAULT_ENGINES)
+            )
+            finisher_stems: dict[str, Path] = {}
+            four_stem_roles = ("drums", "bass", "vocals", "other")
+            if all(
+                k in stem_drive_upload_files and stem_drive_upload_files[k].is_file()
+                for k in four_stem_roles
+            ):
+                finisher_stems = {k: stem_drive_upload_files[k] for k in four_stem_roles}
+            elif (
+                club_humanize_stems
+                and master_input_wav.is_file()
+                and (modal_roformer_invoker is not None or readiness.modal_ready)
+                and modal_monthly_spend_usd < modal_policy.soft_cap_usd
+            ):
+                with contextlib.suppress(Exception):
+                    finisher_src_key = f"stems/{track_id}/finisher_src.wav"
+                    resolved_b2.upload_file(
+                        master_input_wav,
+                        finisher_src_key,
+                        content_type="audio/wav",
+                    )
+                    b2_staged_bytes += int(master_input_wav.stat().st_size)
+                    fin_res = _run_roformer_pass(
+                        source_key=finisher_src_key,
+                        output_prefix=f"stems/{track_id}/finisher_stems",
+                        mode="stem_fission_large",
+                    )
+                    fin_keys = fin_res.get("stems_b2_keys") or fin_res.get("stem_b2_keys")
+                    if isinstance(fin_keys, Mapping):
+                        for role in four_stem_roles:
+                            b2_k = str(fin_keys.get(role) or "")
+                            if b2_k:
+                                local_s = ws.path("stems", f"{stem_name}_finisher_{role}.wav")
+                                resolved_b2.download_file(b2_k, local_s)
+                                if local_s.is_file():
+                                    sz = int(local_s.stat().st_size)
+                                    b2_staged_bytes += sz
+                                    b2_egress_bytes += sz
+                                    finisher_stems[role] = local_s
+                    if finisher_stems:
+                        synth_artifacts["club_humanize_stems_source"] = str(
+                            fin_res.get("model_mode", "stem_fission_large")
+                        )
+
+            if effective_club_humanizer and master_input_wav.is_file():
+                with contextlib.suppress(Exception):
+                    humanized_wav = ws.path("output", f"{stem_name}_{genre}_humanized.wav")
+                    if len(finisher_stems) >= 2 and "drums" in finisher_stems:
+                        hum_res = humanize_club_stems_mixdown(
+                            finisher_stems,
+                            humanized_wav,
+                            target_genre=genre,
+                        )
+                    else:
+                        hum_res = humanize_club_mix_2bus(
+                            master_input_wav,
+                            humanized_wav,
+                            target_genre=genre,
+                        )
+                    if hum_res.output_path.is_file():
+                        master_input_wav = hum_res.output_path
+                        synth_artifacts["club_humanizer_mode"] = hum_res.mode
+                        synth_artifacts["club_humanizer_shimmer_delta"] = (
+                            f"{hum_res.shimmer_index_before:.3f}->{hum_res.shimmer_index_after:.3f}"
+                        )
+                        synth_artifacts["club_humanizer_mud_delta"] = (
+                            f"{hum_res.mud_ratio_before:.3f}->{hum_res.mud_ratio_after:.3f}"
+                        )
+                        synth_artifacts["club_humanizer_sidechain_db"] = (
+                            f"{hum_res.sidechain_duck_db:.2f}"
+                        )
+
+            extended_hotcues: list[Any] | None = None
+            if dj_extended_mix and master_input_wav.is_file():
+                with contextlib.suppress(Exception):
+                    ext_wav = ws.path("output", f"{stem_name}_{genre}_dj_extended.wav")
+                    ext_bpm = float(compiled_scaps.resolved_bpm or source_dsp_report.bpm or 132.0)
+                    ext_res = build_dj_extended_club_mix(
+                        master_input_wav,
+                        ext_wav,
+                        bpm=ext_bpm,
+                        stem_paths=finisher_stems or None,
+                    )
+                    if ext_res.output_path.is_file():
+                        master_input_wav = ext_res.output_path
+                        extended_hotcues = list(ext_res.hotcues)
+                        synth_artifacts["dj_extended_mix_bars"] = (
+                            f"{ext_res.intro_bars}+{ext_res.outro_bars}"
+                        )
+                        synth_artifacts["dj_extended_mix_used_stems"] = (
+                            "true" if ext_res.used_stems else "false"
+                        )
+                        synth_artifacts["dj_extended_mix_duration_sec"] = (
+                            f"{ext_res.total_duration_sec:.2f}"
+                        )
+
             aiff_remote_name = f"{stem_name}_{genre}_master.aiff"
             raw_master_aiff = ws.path("output", f"{stem_name}_{genre}_raw_master.aiff")
             master_target_lufs = (
@@ -3531,8 +3806,29 @@ def run_cli_orchestration(
                     )
                     active_gemini_critic = None
 
+            use_modal_clap2 = modal_clap2_invoker is not None or (
+                readiness.modal_ready
+                and engine not in ("dsp_master_only", "symbolic_music_skill")
+                and modal_synth_invoker is None
+                and modal_roformer_invoker is None
+                and modal_inpaint_invoker is None
+                and modal_monthly_spend_usd < modal_policy.soft_cap_usd
+            )
+            active_clap2_scorer: Any = (
+                ModalCLAP2Scorer(
+                    b2_client=resolved_b2,
+                    b2_worker_cfg=b2_worker_cfg,
+                    track_id=str(track_id),
+                    b2_anchor_key=active_b2_source_key,
+                    invoker=modal_clap2_invoker,
+                    env=source_env,
+                    timeout_sec=resolved_modal_timeout_sec,
+                )
+                if use_modal_clap2
+                else SpectralAnchorCLAP2Scorer()
+            )
             critic = CalibratedThreeGateCritic(
-                clap2_scorer=SpectralAnchorCLAP2Scorer(),
+                clap2_scorer=active_clap2_scorer,
                 gemini_critic=active_gemini_critic,
             )
             genre_label = genre.replace("_", " ")
@@ -3552,7 +3848,7 @@ def run_cli_orchestration(
                     raise
                 gemini_critic_fallback_note = sanitize_error_message(gemini_exc, source_env)
                 fallback_critic = CalibratedThreeGateCritic(
-                    clap2_scorer=SpectralAnchorCLAP2Scorer(),
+                    clap2_scorer=active_clap2_scorer,
                     gemini_critic=None,
                 )
                 fallback_verdict = fallback_critic.evaluate(
@@ -3586,12 +3882,15 @@ def run_cli_orchestration(
             version_hash = f"v{manifest.output_version}-{manifest.source_sha256[:12]}"
             auto_hotcue_objs: list[Any] | None = None
             if auto_serato_hotcues:
-                with contextlib.suppress(Exception):
-                    bg_analysis = extract_beatgrid_and_hotcues(
-                        master_result.output_path,
-                        fallback_bpm=master_result.dsp_report.bpm,
-                    )
-                    auto_hotcue_objs = list(bg_analysis.hotcues)
+                if extended_hotcues:
+                    auto_hotcue_objs = list(extended_hotcues)
+                else:
+                    with contextlib.suppress(Exception):
+                        bg_analysis = extract_beatgrid_and_hotcues(
+                            master_result.output_path,
+                            fallback_bpm=master_result.dsp_report.bpm,
+                        )
+                        auto_hotcue_objs = list(bg_analysis.hotcues)
             metadata_plan = dj_server.build_metadata_plan_from_analysis(
                 master_result.dsp_report,
                 version_hash=version_hash,
@@ -3948,6 +4247,18 @@ def _resolve_bool_override(
     return default
 
 
+def _resolve_optional_bool_override(
+    explicit: str,
+    extra: Mapping[str, Any],
+    key: str,
+) -> bool | None:
+    if explicit.strip():
+        return _parse_bool(explicit)
+    if key in extra and extra[key] is not None and str(extra[key]).strip() != "":
+        return _parse_bool(extra[key])
+    return None
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint invoked by `.github/workflows/swarm_dispatch.yml`."""
     parser = argparse.ArgumentParser(description="Audio-swarm $0 Cloud Orchestrator CLI")
@@ -3964,7 +4275,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--engine",
         default=DEFAULT_SYNTH_ENGINE,
         choices=list(SYNTH_ENGINE_CHOICES),
-        help="Synthesis engine routing (ace_music_v1_flash, ace_step_15_xl, dsp_master_only)",
+        help=(
+            "Synthesis engine routing "
+            "(ace_music_v1_flash, ace_step_15_xl, ace_step_15_xl_sft, dsp_master_only)"
+        ),
     )
     parser.add_argument(
         "--flow-music-url",
@@ -3999,7 +4313,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--pre-clean-vocals",
         default="false",
-        help="Run BS-RoFormer dereverb_clean_inst pre-pass before remix/MRT3",
+        help="Run BS-RoFormer / Meta Stem Fission dereverb pre-pass before remix/MRT3",
     )
     parser.add_argument(
         "--separation-mode",
@@ -4010,12 +4324,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             "dereverb_clean_inst",
             "subroformer_4stem_48k",
             "stem_fission_4stem",
+            "stem_fission_large",
+            "stem_fission_fast",
+            "stem_fission_full_dereverb",
             "stem_fission_dereverb",
         ],
         help=(
             "Stem separation mode "
             "(vocals_inst, four_stem, dereverb_clean_inst, subroformer_4stem_48k, "
-            "stem_fission_4stem, stem_fission_dereverb)"
+            "stem_fission_4stem, stem_fission_large, stem_fission_fast, "
+            "stem_fission_full_dereverb, stem_fission_dereverb)"
         ),
     )
     parser.add_argument(
@@ -4104,6 +4422,30 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Export Dettato Apache-2.0 4-track MIDI (.mid) to Drive /Output (true/false)",
     )
     parser.add_argument(
+        "--club-humanizer",
+        default="",
+        help=(
+            "Run post-synthesis De-AI Club Humanizer before club mastering "
+            "(true/false; empty defaults ON for neural engines)"
+        ),
+    )
+    parser.add_argument(
+        "--club-humanize-stems",
+        default="",
+        help=(
+            "Split AI output via Meta Stem Fission for per-stem kick sidechain & "
+            "drum/vocal/bass humanization (true/false)"
+        ),
+    )
+    parser.add_argument(
+        "--dj-extended-mix",
+        default="",
+        help=(
+            "Wrap track with beat-locked 16-bar DJ Intro & Outro + "
+            "exact Serato hotcues (true/false)"
+        ),
+    )
+    parser.add_argument(
         "--studio-mode",
         default="",
         help="Optional Studio workflow mode (create, remix, flow, master, autopilot)",
@@ -4130,7 +4472,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "Optional JSON object overriding advanced flags when unset "
             "(e.g. main_drive_file_id, retake_at_sec, lora_adapter_name, batch_id, abc_score, "
             "quality_mode, auto_apply_taste, stemfx_transfer, lavasr_vocal_restore, "
-            "universr_pre_restore, export_dettato_midi, studio_mode)"
+            "universr_pre_restore, export_dettato_midi, club_humanizer, club_humanize_stems, "
+            "dj_extended_mix, studio_mode)"
         ),
     )
     parser.add_argument("--palettes-json-path", default="")
@@ -4186,6 +4529,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.export_dettato_midi,
         extra_opts,
         "export_dettato_midi",
+        default=False,
+    )
+    club_humanizer_opt = _resolve_optional_bool_override(
+        args.club_humanizer,
+        extra_opts,
+        "club_humanizer",
+    )
+    club_humanize_stems_ok = _resolve_bool_override(
+        args.club_humanize_stems,
+        extra_opts,
+        "club_humanize_stems",
+        default=False,
+    )
+    dj_extended_mix_ok = _resolve_bool_override(
+        args.dj_extended_mix,
+        extra_opts,
+        "dj_extended_mix",
         default=False,
     )
     resolved_studio_mode = _resolve_str_override(args.studio_mode, extra_opts, "studio_mode")
@@ -4310,6 +4670,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             lavasr_vocal_restore=lavasr_ok,
             universr_pre_restore=universr_ok,
             export_dettato_midi=dettato_midi_ok,
+            club_humanizer=club_humanizer_opt,
+            club_humanize_stems=club_humanize_stems_ok,
+            dj_extended_mix=dj_extended_mix_ok,
             studio_mode=resolved_studio_mode,
             allow_noncommercial_private_prep=noncommercial_ok,
             lyrics=resolved_lyrics,

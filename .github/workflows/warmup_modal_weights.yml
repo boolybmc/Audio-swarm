@@ -14,6 +14,7 @@ on:
           - subroformer
           - stem_fission
           - ace_step_xl_turbo
+          - ace_step_xl_sft
           - humaneness_jukebox_12
           - ace_music_v1_flash
           - mrt3

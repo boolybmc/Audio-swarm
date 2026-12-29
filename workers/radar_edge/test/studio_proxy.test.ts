@@ -347,4 +347,116 @@ describe("Booly Audio 1-Login Server-Side Studio Backend (/api/studio/*)", () =>
     );
     expect(oauthCalls.length).toBe(1);
   });
+
+  it("streams private Drive audio with Range scrubbing, enforces JWT, and rejects invalid or .lock files", async () => {
+    const db = new MockRadarD1();
+    const passHash = await derivePassphraseHashHex("booly-secret-2026", "studio-salt-2026");
+    const env = createStudioTestEnv(db, { RADAR_PASSPHRASE_HASH: passHash });
+    const app = createRadarApp();
+
+    // Unauthenticated request rejected
+    const unauth = await app.fetch(
+      new Request("https://radar.boolyaudio.com/api/studio/drive/stream?fileId=validFileId12345"),
+      env
+    );
+    expect(unauth.status).toBe(401);
+
+    const authRes = await app.fetch(
+      new Request("https://radar.boolyaudio.com/api/studio/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ passphrase: "booly-secret-2026" }),
+      }),
+      env
+    );
+    const { token } = (await authRes.json()) as { token: string };
+
+    // Bad fileId rejected with 400
+    const badId = await app.fetch(
+      new Request("https://radar.boolyaudio.com/api/studio/drive/stream?fileId=../etc", {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env
+    );
+    expect(badId.status).toBe(400);
+
+    let capturedMediaRange = "";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "https://oauth2.googleapis.com/token") {
+        return new Response(
+          JSON.stringify({ access_token: "server-drive-access-token", expires_in: 3600 }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("/files/lockFileId12345?")) {
+        return new Response(
+          JSON.stringify({
+            id: "lockFileId12345",
+            name: "session.lock",
+            mimeType: "text/plain",
+            size: "12",
+            trashed: false,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("/files/mp3MasterId12345?fields=")) {
+        return new Response(
+          JSON.stringify({
+            id: "mp3MasterId12345",
+            name: "ukg_club_master.mp3",
+            mimeType: "audio/mpeg",
+            size: "2048",
+            trashed: false,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("/files/mp3MasterId12345?alt=media")) {
+        const hdrs = (init?.headers || {}) as Record<string, string>;
+        capturedMediaRange = hdrs.Range || "";
+        return new Response(new Uint8Array([0x49, 0x44, 0x33, 0x04]), {
+          status: 206,
+          headers: {
+            "Content-Type": "audio/mpeg",
+            "Content-Length": "4",
+            "Content-Range": "bytes 0-3/2048",
+          },
+        });
+      }
+      throw new Error(`Unexpected fetch URL in stream test: ${url}`);
+    });
+
+    // .lock file must be blocked
+    const lockRes = await app.fetch(
+      new Request("https://radar.boolyaudio.com/api/studio/drive/stream?fileId=lockFileId12345", {
+        headers: { Authorization: `Bearer ${token}`, Origin: "https://boolyaudio.com" },
+      }),
+      env
+    );
+    expect(lockRes.status).toBe(400);
+
+    // Valid audio stream forwards Range and preserves 206 + CORS headers
+    const streamRes = await app.fetch(
+      new Request("https://radar.boolyaudio.com/api/studio/drive/stream?fileId=mp3MasterId12345", {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Origin: "https://boolyaudio.com",
+          Range: "bytes=0-3",
+        },
+      }),
+      env
+    );
+    expect(streamRes.status).toBe(206);
+    expect(capturedMediaRange).toBe("bytes=0-3");
+    expect(streamRes.headers.get("Content-Type")).toBe("audio/mpeg");
+    expect(streamRes.headers.get("Content-Range")).toBe("bytes 0-3/2048");
+    expect(streamRes.headers.get("Accept-Ranges")).toBe("bytes");
+    expect(streamRes.headers.get("Access-Control-Allow-Origin")).toBe("https://boolyaudio.com");
+    expect(streamRes.headers.get("Access-Control-Expose-Headers")).toContain("Content-Range");
+    const bytes = new Uint8Array(await streamRes.arrayBuffer());
+    expect(Array.from(bytes)).toEqual([0x49, 0x44, 0x33, 0x04]);
+  });
 });
+

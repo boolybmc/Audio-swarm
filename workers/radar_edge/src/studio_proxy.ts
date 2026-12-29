@@ -187,14 +187,11 @@ export async function handleStudioFile(
     return c.json({ error: `File ${repoPath} HTTP ${res.status}` }, res.status === 404 ? 404 : 502);
   }
   const text = await res.text();
-  return new Response(text, {
-    status: 200,
-    headers: {
-      "Content-Type": repoPath.endsWith(".json")
-        ? "application/json; charset=utf-8"
-        : "text/plain; charset=utf-8",
-      "Cache-Control": "no-store",
-    },
+  return c.newResponse(text, 200, {
+    "Content-Type": repoPath.endsWith(".json")
+      ? "application/json; charset=utf-8"
+      : "text/plain; charset=utf-8",
+    "Cache-Control": "no-store",
   });
 }
 
@@ -500,3 +497,137 @@ export async function handleStudioDriveUpload(
     return c.json({ error: msg }, 502);
   }
 }
+
+const DRIVE_FILE_ID_RE = /^[A-Za-z0-9_-]{8,128}$/;
+
+function inferAudioMimeType(filename: string, driveMime?: string): string {
+  const cleanDriveMime = String(driveMime || "").trim().toLowerCase();
+  if (cleanDriveMime.startsWith("audio/")) {
+    return cleanDriveMime;
+  }
+  const lower = filename.toLowerCase();
+  if (lower.endsWith(".mp3")) return "audio/mpeg";
+  if (lower.endsWith(".wav")) return "audio/wav";
+  if (lower.endsWith(".aiff") || lower.endsWith(".aif")) return "audio/aiff";
+  if (lower.endsWith(".flac")) return "audio/flac";
+  if (lower.endsWith(".m4a")) return "audio/mp4";
+  return "application/octet-stream";
+}
+
+export async function handleStudioDriveStream(
+  c: Context<{ Bindings: RadarEnv }>,
+  deps: { fetchImpl?: typeof fetch } = {}
+): Promise<Response> {
+  const fetchFn = deps.fetchImpl ?? fetch;
+  const fileId = (c.req.query("fileId") || "").trim();
+  if (!DRIVE_FILE_ID_RE.test(fileId)) {
+    return c.json({ error: "Invalid or missing Google Drive fileId" }, 400);
+  }
+
+  let accessToken: string;
+  try {
+    accessToken = await getServerDriveAccessToken(c.env, fetchFn);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg === "DRIVE_NOT_CONFIGURED") {
+      return c.json(
+        {
+          error: "Server Google Drive is not configured yet (missing GDRIVE_* Worker secrets).",
+          code: "DRIVE_NOT_CONFIGURED",
+        },
+        503
+      );
+    }
+    return c.json({ error: msg }, 502);
+  }
+
+  try {
+    const encodedId = encodeURIComponent(fileId);
+    const metaRes = await fetchFn(
+      `${DRIVE_API_BASE}/files/${encodedId}?fields=id,name,mimeType,size,trashed`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }
+    );
+    if (metaRes.status === 404) {
+      return c.json({ error: "Audio file not found in Google Drive" }, 404);
+    }
+    if (!metaRes.ok) {
+      const errText = await metaRes.text();
+      return c.json(
+        { error: `Drive metadata HTTP ${metaRes.status}: ${errText || metaRes.statusText}` },
+        502
+      );
+    }
+
+    const meta = (await metaRes.json()) as {
+      id?: string;
+      name?: string;
+      mimeType?: string;
+      size?: string;
+      trashed?: boolean;
+    };
+    if (meta.trashed) {
+      return c.json({ error: "Audio file is in Google Drive Trash" }, 404);
+    }
+
+    const filename = String(meta.name || "").trim();
+    const driveMime = String(meta.mimeType || "").trim().toLowerCase();
+    const isLock = filename.toLowerCase().endsWith(".lock");
+    const isAudio = driveMime.startsWith("audio/") || AUDIO_EXT_RE.test(filename);
+    if (isLock || !isAudio) {
+      return c.json(
+        { error: "Only audio files (.mp3, .wav, .aiff, .flac, .m4a) may be streamed." },
+        400
+      );
+    }
+
+    const mediaHeaders: Record<string, string> = {
+      Authorization: `Bearer ${accessToken}`,
+    };
+    const rangeHeader = c.req.header("Range");
+    if (rangeHeader) {
+      mediaHeaders.Range = rangeHeader;
+    }
+
+    const mediaRes = await fetchFn(`${DRIVE_API_BASE}/files/${encodedId}?alt=media`, {
+      headers: mediaHeaders,
+    });
+    if (mediaRes.status === 404) {
+      return c.json({ error: "Audio media payload not found in Google Drive" }, 404);
+    }
+    if (mediaRes.status === 416) {
+      return c.json({ error: "Requested byte range not satisfiable" }, 416);
+    }
+    if (!mediaRes.ok && mediaRes.status !== 206) {
+      const errText = await mediaRes.text();
+      return c.json(
+        { error: `Drive media stream HTTP ${mediaRes.status}: ${errText || mediaRes.statusText}` },
+        502
+      );
+    }
+
+    const safeHeaderName = (filename || `${fileId}.mp3`).replace(/["\\\r\n]/g, "_");
+    const outHeaders: Record<string, string> = {
+      "Content-Type": inferAudioMimeType(filename, meta.mimeType),
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "private, max-age=300",
+      "Content-Disposition": `inline; filename="${safeHeaderName}"`,
+    };
+    const upstreamLen =
+      mediaRes.headers.get("Content-Length") || (mediaRes.status === 200 ? meta.size : null);
+    if (upstreamLen) {
+      outHeaders["Content-Length"] = upstreamLen;
+    }
+    const upstreamRange = mediaRes.headers.get("Content-Range");
+    if (upstreamRange) {
+      outHeaders["Content-Range"] = upstreamRange;
+    }
+
+    return c.newResponse(mediaRes.body, mediaRes.status as 200 | 206, outHeaders);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return c.json({ error: msg }, 502);
+  }
+}
+

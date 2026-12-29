@@ -2900,3 +2900,141 @@ dialog.studio-dialog::backdrop {
     border: 2px solid CanvasText;
   }
 }
+
+/* ==========================================================================
+   Producer Labels, Accessible Toggletips & Inline Keep/Kill Controls
+   ========================================================================== */
+.mode-explainer {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  background: var(--bg-well);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.55rem 0.78rem;
+  margin-block: 0.55rem 0.9rem;
+  line-height: 1.45;
+}
+
+.metric-k-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.toggletip-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 18px;
+  block-size: 18px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.toggletip-btn:hover,
+.toggletip-btn:focus-visible {
+  color: var(--text);
+  border-color: var(--cyan-border);
+  background: var(--cyan-soft);
+}
+
+.toggletip-pop {
+  inline-size: max-content;
+  max-inline-size: min(290px, 86vw);
+  padding: 0.65rem 0.8rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: normal;
+  text-transform: none;
+  text-align: left;
+  white-space: normal;
+  box-shadow: var(--shadow-modal);
+  margin: auto;
+}
+
+@supports (position-area: block-start) {
+  .toggletip-pop {
+    margin: 0;
+    position-area: block-start span-all;
+    position-try-fallbacks: flip-block, flip-inline;
+    margin-block-end: 8px;
+  }
+}
+
+.engine-best {
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  line-height: 1.38;
+}
+
+.engine-tag.exp {
+  background: var(--amber-soft);
+  border-color: var(--amber-border);
+  color: var(--amber-text);
+}
+
+.deliverable-rate-box {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.deliverable-rate-box .field-label {
+  margin: 0;
+}
+
+.deliverable-rate-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.history-rate-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.history-mini-btn {
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  border-radius: var(--radius-xs);
+  padding: 3px 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.history-mini-btn.keep {
+  border-color: var(--emerald-border);
+  background: var(--emerald-soft);
+  color: var(--emerald-text);
+}
+.history-mini-btn.kill {
+  border-color: var(--rose-border);
+  background: var(--rose-soft);
+  color: var(--rose-text);
+}
+

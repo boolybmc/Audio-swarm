@@ -81,6 +81,9 @@ MODAL_SEPARATION_MODES: tuple[str, ...] = (
     "dereverb_clean_inst",
     "subroformer_4stem_48k",
     "stem_fission_4stem",
+    "stem_fission_large",
+    "stem_fission_fast",
+    "stem_fission_full_dereverb",
     "stem_fission_dereverb",
 )
 MODAL_ROFORMER_VOCAL_CKPT = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
@@ -107,6 +110,18 @@ MODAL_STEM_FISSION_LICENSE_NOTICE = (
     "48 kHz stereo (internal 44.1 kHz STFT + 24 kHz PupuM2D encoder; returns input sample rate)."
 )
 MODAL_ACE_STEP_XL_TURBO_REPO = "ACE-Music/acestep-v15-xl-turbo"
+MODAL_ACE_STEP_XL_SFT_REPO = "ACE-Music/acestep-v15-xl-sft"
+MODAL_ACE_STEP_XL_SFT_LICENSE_NOTICE = (
+    "ACE-Music/acestep-v15-xl-sft (MIT license; non-distilled 4B XL DiT with 36-50 step CFG "
+    "+ APG guidance — eliminates 8-step turbo shimmer)."
+)
+MODAL_TUNEJURY_REPO = "TuneJury/tunejury"
+MODAL_TUNEJURY_B1L_FILE = "B1L_clap2_large_audio_only.pt"
+MODAL_TUNEJURY_LICENSE_NOTICE = (
+    "TuneJury B1L CLAP2-Large audio-only preference head (Apache-2.0 weights + Apache-2.0 "
+    "CLAP2-Large encoder; trained on open human preference pairs including SongEval CC-BY-NC-SA "
+    "— used strictly as a ranking/selection critic, never synthesizes audio)."
+)
 MODAL_ACE_STEP_CORE_REPO = "ACE-Step/Ace-Step1.5"
 MODAL_ACE_STEP_CORE_PATTERNS: tuple[str, ...] = (
     "vae/*",
@@ -142,6 +157,7 @@ MODAL_WARMUP_TARGETS: tuple[str, ...] = (
     "subroformer",
     "stem_fission",
     "ace_step_xl_turbo",
+    "ace_step_xl_sft",
     "ace_music_v1_flash",
     "humaneness_jukebox_12",
     "mrt3",
@@ -164,6 +180,12 @@ NONCOMMERCIAL_EXPERIMENTAL_TOOLS: dict[str, dict[str, str]] = {
         "repo_id": "MuScriptor",
         "license": "CC-BY-NC-4.0",
         "task": "Audio-to-MIDI transcription",
+        "stamp": NONCOMMERCIAL_PRIVATE_PREP_STAMP,
+    },
+    "muq_eval_critic": {
+        "repo_id": "zhudi2825/MuQ-Eval-A1 (OpenMuQ/MuQ-large-msd-iter)",
+        "license": "CC-BY-NC-4.0",
+        "task": "Per-sample MOS quality critic (MuQ-310M backbone)",
         "stamp": NONCOMMERCIAL_PRIVATE_PREP_STAMP,
     },
 }
@@ -707,6 +729,8 @@ def _resolve_engine_cache_dir(resolved_engine: str, cache_dir: Path) -> Path:
         return cache_dir / "ace-music-v1-flash"
     if resolved_engine == "humaneness_jukebox_12":
         return cache_dir / "humaneness-jukebox-1.2"
+    if resolved_engine == "ace_step_15_xl_sft":
+        return cache_dir / "acestep-v15-xl-sft"
     if resolved_engine == "magenta_rt3_layer":
         return cache_dir / "mrt3"
     turbo_dir = cache_dir / "acestep-v15-xl-turbo"
@@ -1249,6 +1273,7 @@ def rank_synthesis_candidates(
     remix_strength: float = 0.65,
     taste_profile: Mapping[str, Any] | None = None,
     text_prompt: str = "",
+    cache_dir: Path | None = None,
 ) -> tuple[int, Path, dict[str, Any]]:
     """Score and rank Best-of-N synthesis candidates via DSP physics, Audiobox, and Taste Affinity.
 
@@ -1300,6 +1325,7 @@ def rank_synthesis_candidates(
             target_genre=target_genre,
             dsp_report=report,
             audiobox_mean=float(audiobox.mean_score),
+            cache_dir=cache_dir,
         )
         anchor_sim = (
             _compute_simple_spectral_cosine(cand_path, source_wav_path)
@@ -1439,6 +1465,87 @@ def _extract_audio_entry_to_wav(audio_item: Any, dest_path: Path) -> bool:
     return False
 
 
+def _remap_diffusers_dit_state_dict_to_native(
+    raw_sd: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Map diffusers `AceStepTransformer1DModel` keys 1:1 onto native `handler.model.decoder`."""
+    remapped: dict[str, Any] = {}
+    for raw_key, tensor in raw_sd.items():
+        key = str(raw_key)
+        if key.startswith("model."):
+            key = key[len("model.") :]
+        if key.startswith("decoder."):
+            key = key[len("decoder.") :]
+        if key.startswith("proj_in_conv."):
+            key = "proj_in.1." + key[len("proj_in_conv.") :]
+        elif key.startswith("proj_out_conv."):
+            key = "proj_out.1." + key[len("proj_out_conv.") :]
+        key = (
+            key.replace(".to_q.", ".q_proj.")
+            .replace(".to_k.", ".k_proj.")
+            .replace(".to_v.", ".v_proj.")
+            .replace(".to_out.0.", ".o_proj.")
+            .replace(".norm_q.", ".q_norm.")
+            .replace(".norm_k.", ".k_norm.")
+        )
+        remapped[key] = tensor
+    return remapped
+
+
+def _apply_jukebox_12_dit_overlay(handler: Any, dit_pt_path: Path) -> tuple[int, int]:
+    """Overlay `dit/dit_full_bf16.pt` MixGRPO weights onto `handler.model.decoder`."""
+    torch_mod: Any = importlib.import_module("torch")
+    loaded = torch_mod.load(str(dit_pt_path), map_location="cpu", weights_only=False)
+    if isinstance(loaded, Mapping) and isinstance(loaded.get("state_dict"), Mapping):
+        raw_sd: Mapping[str, Any] = loaded["state_dict"]
+    elif isinstance(loaded, Mapping):
+        raw_sd = loaded
+    else:
+        raise RuntimeError(
+            f"Unsupported Jukebox 1.2 DiT checkpoint format: {type(loaded).__name__}"
+        )
+
+    remapped = _remap_diffusers_dit_state_dict_to_native(raw_sd)
+    model_obj = getattr(handler, "model", None)
+    if model_obj is None:
+        raise RuntimeError("AceStepHandler has no initialized .model attribute for Jukebox overlay")
+    target = getattr(model_obj, "decoder", model_obj)
+    target_sd = target.state_dict()
+    total_params = len(target_sd)
+    if total_params == 0:
+        raise RuntimeError("Target ACE-Step decoder has empty state_dict")
+
+    filtered: dict[str, Any] = {}
+    for key, ref_tensor in target_sd.items():
+        cand = remapped.get(key)
+        if cand is None:
+            continue
+        if (
+            hasattr(cand, "shape")
+            and hasattr(ref_tensor, "shape")
+            and cand.shape != ref_tensor.shape
+        ):
+            continue
+        if hasattr(cand, "to") and hasattr(ref_tensor, "dtype") and hasattr(ref_tensor, "device"):
+            cand = cand.to(device=ref_tensor.device, dtype=ref_tensor.dtype)
+        filtered[key] = cand
+
+    matched = len(filtered)
+    ratio = float(matched) / float(total_params)
+    _log_progress(
+        "model_cache",
+        f"Jukebox 1.2 DiT overlay matched {matched}/{total_params} decoder tensors "
+        f"({ratio * 100.0:.1f}%) from '{dit_pt_path.name}'.",
+    )
+    if ratio < 0.80:
+        raise RuntimeError(
+            f"Jukebox 1.2 DiT overlay matched only {matched}/{total_params} tensors "
+            f"({ratio * 100.0:.1f}% < 80% threshold); refusing unpatched execution."
+        )
+    target.load_state_dict(filtered, strict=False)
+    return matched, total_params
+
+
 def _run_acestep_v15_handler(
     *,
     model_dir: Path,
@@ -1457,11 +1564,14 @@ def _run_acestep_v15_handler(
     conditioning: Mapping[str, Any] | None = None,
     reference_wav_path: Path | None = None,
     ranking_out: dict[str, Any] | None = None,
+    effective_engine: str = "ace_step_15_xl",
+    repaint_end_sec: float | None = None,
 ) -> tuple[bool, str | None, str, str] | None:
     """Run official ACE-Step 1.5 (`acestep.handler.AceStepHandler` + `generate_music`).
 
     Supports native BPM, keyscale, timesignature, reference_audio timbre conditioning,
-    full 2000-char SCAPs captions, and Best-of-N (`batch_size` 1..3) taste reranking.
+    full 2000-char SCAPs captions, Humaneness Jukebox 1.2 DiT overlay, bounded section
+    repaint, and Best-of-N (`batch_size` 1..3) taste reranking.
     """
     try:
         handler_mod: Any = importlib.import_module("acestep.handler")
@@ -1476,22 +1586,65 @@ def _run_acestep_v15_handler(
         return None
 
     cond = dict(conditioning or {})
+    dit_pt_path = model_dir / "dit" / "dit_full_bf16.pt"
+    is_jukebox_overlay = (
+        effective_engine == "humaneness_jukebox_12"
+        and dit_pt_path.is_file()
+        and not (model_dir / "config.json").is_file()
+    )
+    is_sft_cfg_model = effective_engine == "ace_step_15_xl_sft"
+
     try:
         num_candidates = max(1, min(3, int(cond.get("num_candidates") or 1)))
     except (TypeError, ValueError):
         num_candidates = 1
+    default_steps = 40 if is_sft_cfg_model else (36 if is_jukebox_overlay else 8)
     try:
-        inference_steps = max(8, min(16, int(cond.get("inference_steps") or 8)))
+        raw_steps = int(cond.get("inference_steps") or default_steps)
     except (TypeError, ValueError):
-        inference_steps = 8
+        raw_steps = default_steps
+    inference_steps = (
+        max(28, min(50, raw_steps))
+        if (is_jukebox_overlay or is_sft_cfg_model)
+        else max(8, min(16, raw_steps))
+    )
 
     staged_root = Path(tempfile.mkdtemp(prefix="acestep_v15_stage_"))
     try:
         core_dir = _ensure_acestep_v15_core_components(cache_dir)
         checkpoints_dir = staged_root / "checkpoints"
         checkpoints_dir.mkdir(parents=True, exist_ok=True)
-        config_name = model_dir.name or "acestep-v15-xl-turbo"
-        (checkpoints_dir / config_name).symlink_to(model_dir.resolve(), target_is_directory=True)
+        if is_jukebox_overlay:
+            base_xl_dir = _resolve_engine_cache_dir("ace_step_15_xl", cache_dir)
+            if not base_xl_dir.is_dir() or not (base_xl_dir / "config.json").is_file():
+                return (
+                    False,
+                    "jukebox_base_acestep_missing",
+                    "dsp_club_conditioning_warmup_fallback",
+                    checkpoint_id,
+                )
+            config_name = "humaneness-jukebox-1.2"
+            staged_ckpt = checkpoints_dir / config_name
+            staged_ckpt.mkdir(parents=True, exist_ok=True)
+            for entry in base_xl_dir.iterdir():
+                if entry.name == "config.json":
+                    continue
+                (staged_ckpt / entry.name).symlink_to(
+                    entry.resolve(), target_is_directory=entry.is_dir()
+                )
+            base_cfg = json.loads((base_xl_dir / "config.json").read_text(encoding="utf-8"))
+            base_cfg["is_turbo"] = False
+            base_cfg["model_version"] = "base"
+            (staged_ckpt / "config.json").write_text(
+                json.dumps(base_cfg, indent=2), encoding="utf-8"
+            )
+        else:
+            config_name = model_dir.name or (
+                "acestep-v15-xl-sft" if is_sft_cfg_model else "acestep-v15-xl-turbo"
+            )
+            (checkpoints_dir / config_name).symlink_to(
+                model_dir.resolve(), target_is_directory=True
+            )
         (checkpoints_dir / "vae").symlink_to((core_dir / "vae").resolve(), target_is_directory=True)
         (checkpoints_dir / "Qwen3-Embedding-0.6B").symlink_to(
             (core_dir / "Qwen3-Embedding-0.6B").resolve(), target_is_directory=True
@@ -1500,9 +1653,10 @@ def _run_acestep_v15_handler(
         _log_progress(
             "model_cache",
             f"Initializing ACE-Step 1.5 AceStepHandler for '{checkpoint_id}' "
-            f"(config_path={config_name}, remix_strength={remix_strength:g}, "
-            f"candidates={num_candidates}, steps={inference_steps}, "
-            f"ref_timbre={bool(reference_wav_path)}, "
+            f"(config_path={config_name}, jukebox_overlay={is_jukebox_overlay}, "
+            f"sft_cfg={is_sft_cfg_model}, "
+            f"remix_strength={remix_strength:g}, candidates={num_candidates}, "
+            f"steps={inference_steps}, ref_timbre={bool(reference_wav_path)}, "
             f"lora={lora_path.name if lora_path else 'none'}).",
         )
         handler = handler_cls()
@@ -1551,6 +1705,8 @@ def _run_acestep_v15_handler(
             )
 
         _reinitialize_acestep_v15_nonpersistent_buffers(handler)
+        if is_jukebox_overlay:
+            _apply_jukebox_12_dit_overlay(handler, dit_pt_path)
 
         if lora_path is not None:
             add_lora = getattr(handler, "add_lora", None) or getattr(handler, "load_lora", None)
@@ -1564,7 +1720,7 @@ def _run_acestep_v15_handler(
                     _log_progress(
                         "model_cache",
                         f"ACE-Step 1.5 LoRA load skipped ({type(lora_exc).__name__}); "
-                        "continuing with base XL Turbo checkpoint.",
+                        "continuing with base XL checkpoint.",
                     )
 
         if retake_at_sec is not None and has_source_audio:
@@ -1596,7 +1752,7 @@ def _run_acestep_v15_handler(
             "src_audio": str(source_wav_path) if has_source_audio else None,
             "audio_cover_strength": float(remix_strength),
             "repainting_start": float(retake_at_sec) if retake_at_sec is not None else 0.0,
-            "repainting_end": -1.0,
+            "repainting_end": float(repaint_end_sec) if repaint_end_sec is not None else -1.0,
             "thinking": False,
             "use_cot_metas": False,
             "use_cot_caption": False,
@@ -1604,6 +1760,12 @@ def _run_acestep_v15_handler(
             "timesignature": "4",
             "infer_method": "sde" if num_candidates > 1 else "ode",
         }
+        if is_jukebox_overlay or is_sft_cfg_model:
+            default_cfg = 5.0 if is_sft_cfg_model else 4.5
+            try:
+                raw_gen_params["guidance_scale"] = float(cond.get("guidance_scale") or default_cfg)
+            except (TypeError, ValueError):
+                raw_gen_params["guidance_scale"] = default_cfg
 
         raw_bpm = cond.get("bpm")
         if raw_bpm is not None:
@@ -1687,6 +1849,7 @@ def _run_acestep_v15_handler(
                 remix_strength=float(remix_strength),
                 taste_profile=taste_prof,
                 text_prompt=clean_prompt,
+                cache_dir=cache_dir,
             )
             output_wav_path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(best_path, output_wav_path)
@@ -1703,12 +1866,19 @@ def _run_acestep_v15_handler(
             shutil.copy2(candidate_wavs[0], output_wav_path)
 
         if output_wav_path.is_file() and output_wav_path.stat().st_size > 0:
-            mode_label = (
-                "ace_step_15_xl_turbo_a2a_routed"
-                if routed_flash_to_xl_turbo
-                else "ace_step_15_xl_turbo_gpu"
-            )
-            return True, None, mode_label, checkpoint_id
+            if effective_engine == "humaneness_jukebox_12":
+                mode_label = "humaneness_jukebox_12_gpu"
+                out_ckpt = MODAL_HUMANENESS_JUKEBOX_12_REPO
+            elif effective_engine == "ace_step_15_xl_sft":
+                mode_label = "ace_step_15_xl_sft_gpu"
+                out_ckpt = MODAL_ACE_STEP_XL_SFT_REPO
+            elif routed_flash_to_xl_turbo:
+                mode_label = "ace_step_15_xl_turbo_a2a_routed"
+                out_ckpt = checkpoint_id
+            else:
+                mode_label = "ace_step_15_xl_turbo_gpu"
+                out_ckpt = checkpoint_id
+            return True, None, mode_label, out_ckpt
 
         return (
             False,
@@ -1746,10 +1916,7 @@ def _try_run_ace_step_15_xl_gpu(
     reference_wav_path: Path | None = None,
     ranking_out: dict[str, Any] | None = None,
 ) -> tuple[bool, str | None, str, str]:
-    """Run real ACE-Step 1.5 XL Turbo / ACE-Music V1 Flash GPU inference from `/models_cache`.
-
-    Returns `(used_neural, fallback_reason, model_mode, checkpoint_id)`.
-    """
+    """Run real ACE-Step 1.5 XL Turbo / XL-SFT / ACE-Music V1 Flash / Jukebox 1.2 GPU inference."""
     active_engine = resolved_engine or request.engine
     if not (
         active_engine.startswith("ace_step_15")
@@ -1776,6 +1943,8 @@ def _try_run_ace_step_15_xl_gpu(
         checkpoint_id = MODAL_ACE_MUSIC_FLASH_REPO
     elif effective_engine == "humaneness_jukebox_12":
         checkpoint_id = MODAL_HUMANENESS_JUKEBOX_12_REPO
+    elif effective_engine == "ace_step_15_xl_sft":
+        checkpoint_id = MODAL_ACE_STEP_XL_SFT_REPO
     elif effective_engine == "magenta_rt3_layer":
         checkpoint_id = MODAL_MRT3_REPO
     else:
@@ -1834,7 +2003,7 @@ def _try_run_ace_step_15_xl_gpu(
         )
 
     # 2. Official ACE-Step 1.5 handler (`acestep.handler.AceStepHandler` + `generate_music`)
-    if effective_engine.startswith("ace_step_15"):
+    if effective_engine.startswith("ace_step_15") or effective_engine == "humaneness_jukebox_12":
         v15_outcome = _run_acestep_v15_handler(
             model_dir=model_dir,
             cache_dir=cache_dir,
@@ -1852,6 +2021,7 @@ def _try_run_ace_step_15_xl_gpu(
             conditioning=conditioning,
             reference_wav_path=reference_wav_path,
             ranking_out=ranking_out,
+            effective_engine=effective_engine,
         )
         if v15_outcome is not None:
             return v15_outcome
@@ -2515,7 +2685,14 @@ def _dsp_midside_stem_separation_fallback(
     stem_paths["vocals"] = vocals_path
     stem_paths["instrumental"] = inst_path
 
-    if separation_mode in ("four_stem", "subroformer_4stem_48k", "stem_fission_4stem"):
+    if separation_mode in (
+        "four_stem",
+        "subroformer_4stem_48k",
+        "stem_fission_4stem",
+        "stem_fission_large",
+        "stem_fission_fast",
+        "stem_fission_full_dereverb",
+    ):
         bass_cut = min(0.90, max(0.002, 160.0 / nyquist))
         sos_bass = signal.butter(2, bass_cut, btype="lowpass", output="sos")
         bass_mono = signal.sosfiltfilt(sos_bass, inst_mid)
@@ -2855,38 +3032,60 @@ def _try_run_stem_fission_separator(
     model_variant: str | None = None,
     quality: str | None = None,
 ) -> tuple[dict[str, Path] | None, str | None]:
-    """Run Meta FAIR `facebook/stem-fission` (MIT, 7 GB bf16 VRAM) using cached weights only."""
+    """Run Meta FAIR `facebook/stem-fission` (MIT, 7 GB bf16 VRAM) using cached weights only.
+
+    Modes:
+    - `stem_fission_4stem` / `stem_fission_large`: 4-stem (`v1-Large`) + summed `instrumental.wav`.
+    - `stem_fission_fast`: 4-stem (`v1-Small`, 40x fast) + summed `instrumental.wav`.
+    - `stem_fission_dereverb`: direct `dereverb-v1-Large` on an isolated vocal track (`vocals`,
+      `reverb`, and `instrumental` copy of `reverb`).
+    - `stem_fission_full_dereverb`: 2-stage full-mix 4-stem (`v1-Large`) followed by
+      `dereverb-v1-Large` on the extracted `vocals` stem (`vocals`, `vocal_reverb`, `drums`,
+      `bass`, `other`, and summed `instrumental.wav`).
+    """
     sf_dir = cache_dir / "stem-fission"
     if not sf_dir.is_dir() or not any(sf_dir.iterdir()):
         return None, f"stem_fission_weights_not_cached:{sf_dir}"
 
-    is_dereverb = separation_mode == "stem_fission_dereverb"
-    resolved_variant = (
-        model_variant
-        if model_variant is not None
-        else ("dereverb-v1-Large" if is_dereverb else "v1-Large")
-    )
+    is_direct_dereverb = separation_mode == "stem_fission_dereverb"
+    is_full_dereverb = separation_mode == "stem_fission_full_dereverb"
+    if model_variant is not None:
+        resolved_variant = model_variant
+    elif is_direct_dereverb:
+        resolved_variant = "dereverb-v1-Large"
+    elif separation_mode == "stem_fission_fast":
+        resolved_variant = "v1-Small"
+    else:
+        resolved_variant = "v1-Large"
     if resolved_variant not in MODAL_STEM_FISSION_MODELS:
         return None, f"stem_fission_unsupported_variant:{resolved_variant}"
 
-    ckpts = _find_stem_fission_checkpoints(sf_dir, model_variant=resolved_variant)
-    if not ckpts:
-        return None, f"stem_fission_checkpoint_missing:{resolved_variant}:{sf_dir}"
+    def _validate_variant_cache(variant_name: str) -> str | None:
+        ckpts = _find_stem_fission_checkpoints(sf_dir, model_variant=variant_name)
+        if not ckpts:
+            return f"stem_fission_checkpoint_missing:{variant_name}:{sf_dir}"
+        ckpt_names = [p.name.lower() for p in ckpts]
+        if not any("-encoder-" in name for name in ckpt_names):
+            return f"stem_fission_encoder_missing:{variant_name}:{sf_dir}"
+        if variant_name == "v1-Large":
+            missing_parts = [
+                part
+                for part in ("vocals", "drums", "bass")
+                if not any(f"-{part}-" in n for n in ckpt_names)
+            ]
+            if missing_parts:
+                return f"stem_fission_parts_missing:{','.join(missing_parts)}"
+        elif not any("-separator-" in name for name in ckpt_names):
+            return f"stem_fission_separator_missing:{variant_name}:{sf_dir}"
+        return None
 
-    # Verify encoder + expected separator weights are present so inference never auto-downloads
-    ckpt_names = [p.name.lower() for p in ckpts]
-    if not any("-encoder-" in name for name in ckpt_names):
-        return None, f"stem_fission_encoder_missing:{resolved_variant}:{sf_dir}"
-    if resolved_variant == "v1-Large":
-        missing_parts = [
-            part
-            for part in ("vocals", "drums", "bass")
-            if not any(f"-{part}-" in n for n in ckpt_names)
-        ]
-        if missing_parts:
-            return None, f"stem_fission_parts_missing:{','.join(missing_parts)}"
-    elif not any("-separator-" in name for name in ckpt_names):
-        return None, f"stem_fission_separator_missing:{resolved_variant}:{sf_dir}"
+    cache_err = _validate_variant_cache(resolved_variant)
+    if cache_err is not None:
+        return None, cache_err
+    if is_full_dereverb:
+        derev_err = _validate_variant_cache("dereverb-v1-Large")
+        if derev_err is not None:
+            return None, derev_err
 
     try:
         sf_mod: Any = importlib.import_module("stem_fission")
@@ -2901,22 +3100,38 @@ def _try_run_stem_fission_separator(
         return None, "stem_fission_package_not_installed"
 
     resolved_quality = quality or ("medium" if resolved_variant == "v1-Small" else "highest")
-    target_stems = ["vocals", "reverb"] if is_dereverb else ["vocals", "drums", "bass", "other"]
+    target_stems = (
+        ["vocals", "reverb"] if is_direct_dereverb else ["vocals", "drums", "bass", "other"]
+    )
     out_dir.mkdir(parents=True, exist_ok=True)
 
     try:
         separator = separator_cls.from_pretrained(
             resolved_variant,
-            stems=None if is_dereverb else target_stems,
+            stems=None if is_direct_dereverb else target_stems,
             weights_dir=str(sf_dir),
             quality=resolved_quality,
         )
         waveform, sample_rate = load_audio_fn(str(source_wav_path))
         sr_int = int(sample_rate)
-        outputs: Mapping[str, Any] = separator.separate(waveform, sr_int)
+        outputs: dict[str, Any] = dict(separator.separate(waveform, sr_int) or {})
 
+        if is_full_dereverb and "vocals" in outputs:
+            derev_sep = separator_cls.from_pretrained(
+                "dereverb-v1-Large",
+                stems=None,
+                weights_dir=str(sf_dir),
+                quality="highest",
+            )
+            derev_out = dict(derev_sep.separate(outputs["vocals"], sr_int) or {})
+            if "vocals" in derev_out:
+                outputs["vocals"] = derev_out["vocals"]
+            if "reverb" in derev_out:
+                outputs["vocal_reverb"] = derev_out["reverb"]
+
+        write_keys = [*target_stems, "vocal_reverb"] if is_full_dereverb else list(target_stems)
         stem_files: dict[str, Path] = {}
-        for stem_key in target_stems:
+        for stem_key in write_keys:
             if stem_key not in outputs:
                 continue
             dest = out_dir / f"{stem_key}.wav"
@@ -2938,7 +3153,7 @@ def _try_run_stem_fission_separator(
         if missing:
             return None, f"stem_fission_incomplete_outputs:{','.join(missing)}"
 
-        if is_dereverb:
+        if is_direct_dereverb:
             inst_path = out_dir / "instrumental.wav"
             shutil.copy2(stem_files["reverb"], inst_path)
             stem_files["instrumental"] = inst_path
@@ -2961,7 +3176,7 @@ def _try_run_stem_fission_separator(
     except Exception as exc:
         _log_progress(
             "stem_fission",
-            f"Stem Fission separation failed ({type(exc).__name__}: {exc}).",
+            f"Stem Fission ({resolved_variant}) separation failed ({type(exc).__name__}: {exc}).",
         )
         return None, f"stem_fission_error:{type(exc).__name__}"
 
@@ -2987,7 +3202,13 @@ def execute_modal_stem_separation(
     resolved_cache_dir = cache_dir if cache_dir is not None else Path(MODAL_MODELS_CACHE_MOUNT)
     clean_prefix = b2_output_prefix.strip().strip("/") or "stems/output"
     gpu_type, compute_tier = _detect_gpu_runtime()
-    is_stem_fission = mode in ("stem_fission_4stem", "stem_fission_dereverb")
+    is_stem_fission = mode in (
+        "stem_fission_4stem",
+        "stem_fission_large",
+        "stem_fission_fast",
+        "stem_fission_full_dereverb",
+        "stem_fission_dereverb",
+    )
     dataset_license_notice = (
         MODAL_SUBROFORMER_LICENSE_NOTICE
         if mode == "subroformer_4stem_48k"
@@ -3048,8 +3269,14 @@ def execute_modal_stem_separation(
             if mode == "subroformer_4stem_48k":
                 model_mode = "subroformer_4stem_48k_gpu"
                 checkpoint_label = MODAL_SUBROFORMER_REPO
-            elif mode == "stem_fission_4stem":
+            elif mode in ("stem_fission_4stem", "stem_fission_large"):
                 model_mode = "stem_fission_v1_large_gpu"
+                checkpoint_label = MODAL_STEM_FISSION_REPO
+            elif mode == "stem_fission_fast":
+                model_mode = "stem_fission_v1_small_gpu"
+                checkpoint_label = MODAL_STEM_FISSION_REPO
+            elif mode == "stem_fission_full_dereverb":
+                model_mode = "stem_fission_full_dereverb_gpu"
                 checkpoint_label = MODAL_STEM_FISSION_REPO
             elif mode == "stem_fission_dereverb":
                 model_mode = "stem_fission_dereverb_gpu"
@@ -3094,7 +3321,9 @@ def execute_modal_stem_separation(
                 separation_mode=mode,
                 out_dir=stems_dir,
             )
-            if mode == "subroformer_4stem_48k":
+            if is_stem_fission:
+                model_mode = "dsp_midside_stem_fission_fallback"
+            elif mode == "subroformer_4stem_48k":
                 model_mode = "dsp_midside_subroformer_fallback"
             elif is_stem_fission:
                 model_mode = "dsp_midside_stem_fission_fallback"
@@ -3318,6 +3547,61 @@ def _try_run_stable_audio_inpaint_gpu(
         return False, f"stable_audio_error:{type(exc).__name__}"
 
 
+def _try_run_acestep_v15_repaint_gpu(
+    source_wav_path: Path,
+    output_wav_path: Path,
+    *,
+    inpaint_start_sec: float,
+    inpaint_end_sec: float,
+    creative_prompt: str,
+    target_genre: str,
+    cache_dir: Path,
+) -> tuple[bool, str | None, str, str]:
+    """Run real 48 kHz GPU section repaint using cached ACE-Step 1.5 XL Turbo weights."""
+    model_dir = _resolve_engine_cache_dir("ace_step_15_xl", cache_dir)
+    if not model_dir.is_dir() or not any(model_dir.iterdir()):
+        return False, "acestep_repaint_weights_not_cached", "", ""
+
+    try:
+        torch_mod: Any = importlib.import_module("torch")
+        if not bool(torch_mod.cuda.is_available()):
+            return False, "cuda_unavailable", "", ""
+    except Exception:
+        return False, "torch_unavailable", "", ""
+
+    try:
+        src_info = sf.info(str(source_wav_path))
+        source_duration = max(1.0, float(src_info.duration))
+    except Exception:
+        source_duration = max(8.0, float(inpaint_end_sec))
+
+    prompt = creative_prompt.strip() or f"{target_genre.replace('_', ' ')} club fill transition"
+    outcome = _run_acestep_v15_handler(
+        model_dir=model_dir,
+        cache_dir=cache_dir,
+        source_wav_path=source_wav_path,
+        output_wav_path=output_wav_path,
+        prompt=prompt,
+        duration_sec=source_duration,
+        checkpoint_id=MODAL_ACE_STEP_XL_TURBO_REPO,
+        routed_flash_to_xl_turbo=False,
+        has_source_audio=True,
+        retake_at_sec=float(inpaint_start_sec),
+        repaint_end_sec=float(inpaint_end_sec),
+        remix_strength=0.75,
+        lora_path=None,
+        lora_scale=0.75,
+        conditioning={"target_genre": target_genre},
+        effective_engine="ace_step_15_xl",
+    )
+    if outcome is None:
+        return False, "acestep_handler_unavailable", "", ""
+    used_neural, fb_reason, _mode_hint, ckpt_id = outcome
+    if used_neural and output_wav_path.is_file() and output_wav_path.stat().st_size > 0:
+        return True, None, "ace_step_15_xl_repaint_gpu", ckpt_id or MODAL_ACE_STEP_XL_TURBO_REPO
+    return False, fb_reason or "acestep_repaint_failed", "", ""
+
+
 def execute_modal_inpaint(
     *,
     b2_source_key: str,
@@ -3366,6 +3650,8 @@ def execute_modal_inpaint(
         output_wav = tmp_dir / "inpainted_48k.wav"
         cache_before = _snapshot_cache_state(resolved_cache_dir)
 
+        neural_mode_label = "stable_audio_3_gpu"
+        neural_ckpt_label = "stable-audio-3"
         if inpaint_runner is not None:
             used_neural, fallback_reason = inpaint_runner(decoded_wav, output_wav)
         else:
@@ -3379,18 +3665,35 @@ def execute_modal_inpaint(
                 cache_dir=resolved_cache_dir,
                 hf_token=hf_token,
             )
+            if not used_neural:
+                ace_ok, ace_fb, ace_mode, ace_ckpt = _try_run_acestep_v15_repaint_gpu(
+                    decoded_wav,
+                    output_wav,
+                    inpaint_start_sec=start_s,
+                    inpaint_end_sec=end_s,
+                    creative_prompt=creative_prompt,
+                    target_genre=target_genre,
+                    cache_dir=resolved_cache_dir,
+                )
+                if ace_ok:
+                    used_neural = True
+                    fallback_reason = None
+                    neural_mode_label = ace_mode or "ace_step_15_xl_repaint_gpu"
+                    neural_ckpt_label = ace_ckpt or MODAL_ACE_STEP_XL_TURBO_REPO
+                elif ace_fb and not fallback_reason:
+                    fallback_reason = ace_fb
 
         cache_after = _snapshot_cache_state(resolved_cache_dir)
         volume_committed = _commit_volume_if_updated(volume, cache_before, cache_after)
 
         is_fallback = False
         if used_neural and output_wav.is_file() and output_wav.stat().st_size > 0:
-            model_mode = "stable_audio_3_gpu"
+            model_mode = neural_mode_label
             out_info = sf.info(str(output_wav))
             out_sr = int(out_info.samplerate)
             duration_sec = round(float(out_info.duration), 3)
             fallback_reason = None
-            checkpoint_label = "stable-audio-3"
+            checkpoint_label = neural_ckpt_label
         else:
             is_fallback = True
             checkpoint_label = ""
@@ -3482,6 +3785,12 @@ def inspect_model_cache_inventory(
             "path": root / "acestep-v15-xl-turbo",
             "repo_id": MODAL_ACE_STEP_XL_TURBO_REPO,
         },
+        "ace_step_xl_sft": {
+            "label": "ACE-Step 1.5 XL-SFT (50-Step CFG Studio Fidelity)",
+            "path": root / "acestep-v15-xl-sft",
+            "repo_id": MODAL_ACE_STEP_XL_SFT_REPO,
+            "license_notice": MODAL_ACE_STEP_XL_SFT_LICENSE_NOTICE,
+        },
         "ace_music_v1_flash": {
             "label": "ACE-Music V1 Flash",
             "path": root / "ace-music-v1-flash",
@@ -3500,7 +3809,7 @@ def inspect_model_cache_inventory(
             "license_notice": MODAL_SHEETSAGE2_LICENSE_NOTICE,
         },
         "clap2_l": {
-            "label": "CLAP2-L (Audio-Text & Anchor Critic)",
+            "label": "CLAP2-L + TuneJury B1L (Audio-Text & Preference Critic)",
             "path": root / "clap2-l",
             "repo_id": MODAL_CLAP2_REPO,
             "license_notice": MODAL_CLAP2_LICENSE_NOTICE,
@@ -3542,6 +3851,11 @@ def inspect_model_cache_inventory(
             "file_count": file_count,
             "size_gb": round(byte_count / (1024.0**3), 4),
         }
+        if key == "clap2_l":
+            models_inventory[key]["tunejury_b1l_cached"] = (
+                path / MODAL_TUNEJURY_B1L_FILE
+            ).is_file()
+            models_inventory[key]["tunejury_license_notice"] = MODAL_TUNEJURY_LICENSE_NOTICE
         if "repo_id" in spec:
             models_inventory[key]["repo_id"] = spec["repo_id"]
         if "checkpoints" in spec:
@@ -3654,6 +3968,13 @@ def execute_modal_warmup_weights(
             if hf_downloader is None:
                 _ensure_acestep_v15_core_components(resolved_cache_dir)
             results["ace_step_xl_turbo"] = "cached"
+        elif item == "ace_step_xl_sft":
+            dest = resolved_cache_dir / "acestep-v15-xl-sft"
+            _log_progress("warmup_hf", f"Downloading {MODAL_ACE_STEP_XL_SFT_REPO} -> {dest}")
+            dl_fn(MODAL_ACE_STEP_XL_SFT_REPO, dest, token)
+            if hf_downloader is None:
+                _ensure_acestep_v15_core_components(resolved_cache_dir)
+            results["ace_step_xl_sft"] = "cached"
         elif item == "ace_music_v1_flash":
             dest = resolved_cache_dir / "ace-music-v1-flash"
             _log_progress("warmup_hf", f"Downloading {MODAL_ACE_MUSIC_FLASH_REPO} -> {dest}")
@@ -3676,6 +3997,19 @@ def execute_modal_warmup_weights(
             dest = resolved_cache_dir / "clap2-l"
             _log_progress("warmup_hf", f"Downloading {MODAL_CLAP2_REPO} -> {dest}")
             dl_fn(MODAL_CLAP2_REPO, dest, token)
+            if hf_downloader is None:
+                with contextlib.suppress(Exception):
+                    hf_hub: Any = importlib.import_module("huggingface_hub")
+                    _log_progress(
+                        "warmup_hf",
+                        f"Downloading {MODAL_TUNEJURY_REPO}/{MODAL_TUNEJURY_B1L_FILE} -> {dest}",
+                    )
+                    hf_hub.hf_hub_download(
+                        repo_id=MODAL_TUNEJURY_REPO,
+                        filename=MODAL_TUNEJURY_B1L_FILE,
+                        local_dir=str(dest),
+                        token=token,
+                    )
             results["clap2_l"] = "cached"
         elif item == "humaneness_jukebox_12":
             dest = resolved_cache_dir / "humaneness-jukebox-1.2"
@@ -4074,6 +4408,7 @@ def execute_modal_clap2_score(
         return {
             "anchor_sim": metrics.anchor_sim,
             "text_sim": metrics.text_sim,
+            "tunejury_preference_score": metrics.tunejury_preference_score,
             "model_id": metrics.model_id,
             "model_mode": metrics.source,
             "is_fallback": is_fallback,
