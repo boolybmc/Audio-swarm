@@ -27,16 +27,22 @@ from packages.contracts import (
     TrackManifest,
 )
 from packages.mcp_gdrive_byos import B2Config, B2StagingClient, ScratchWorkspace
-from packages.mcp_gdrive_byos.b2_staging import sanitize_b2_key_segment
+from packages.mcp_gdrive_byos.b2_staging import (
+    DEFAULT_MODAL_STAGING_VOLUME,
+    sanitize_b2_key_segment,
+)
 from packages.orchestrator.runner import (
+    _build_b2_egress_guard,
     _build_rekordbox_cue_xml,
     _export_dj_acapella_and_stems_pack,
     build_telemetry_payload,
+    inspect_live_readiness,
     run_cli_orchestration,
 )
 from packages.orchestrator.songwriter_planner import plan_song_blueprint
 from packages.orchestrator.taste_learner import GenreLearnedPriors, LearnedProducerProfile
 from packages.workers import clap2_scorer
+from packages.workers.modal_worker import _resolve_b2_config_for_worker
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -774,3 +780,167 @@ def test_wave4b_studio_clap2_badge_compact_labels_and_css_containment() -> None:
     assert ".metric-tile .micro-badge" in studio_css
     assert "flex-wrap: wrap;" in studio_css
     assert "max-inline-size: 100%;" in studio_css
+
+
+def test_wave4c_modal_volume_staging_upload_download_list_cleanup(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Confirm B2StagingClient(B2Config.modal_volume()) runs end-to-end with zero boto3 calls."""
+    import boto3  # type: ignore[import-untyped]
+
+    def _forbid_boto3(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("boto3.client must not be invoked for modal_volume staging")
+
+    monkeypatch.setattr(boto3, "client", _forbid_boto3)
+
+    class _FakeBatch:
+        def __init__(self, store: dict[str, bytes]) -> None:
+            self._store = store
+
+        def __enter__(self) -> _FakeBatch:
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def put_file(self, local_file: str, remote_path: str) -> None:
+            self._store[remote_path.lstrip("/")] = Path(local_file).read_bytes()
+
+    class _FakeModalVolume:
+        def __init__(self) -> None:
+            self.store: dict[str, bytes] = {}
+            self.removed: list[tuple[str, bool]] = []
+
+        def batch_upload(self, *, force: bool = False) -> _FakeBatch:
+            assert force is True
+            return _FakeBatch(self.store)
+
+        def read_file_into_fileobj(self, path: str, fileobj: Any) -> int:
+            key = path.lstrip("/")
+            if key not in self.store:
+                raise FileNotFoundError(key)
+            data = self.store[key]
+            fileobj.write(data)
+            return len(data)
+
+        def listdir(self, path: str, *, recursive: bool = False) -> list[Any]:
+            prefix = path.lstrip("/")
+            entries: list[Any] = []
+            for k in sorted(self.store):
+                if not prefix or k.startswith(prefix):
+                    entries.append(SimpleNamespace(path=k, type=1))
+            # Include a directory entry (type=2) to verify filtering
+            entries.append(SimpleNamespace(path=f"{prefix}/dir_placeholder", type=2))
+            return entries
+
+        def remove_file(self, path: str, *, recursive: bool = False) -> None:
+            self.removed.append((path, recursive))
+            key = path.lstrip("/")
+            if recursive:
+                for k in [k for k in self.store if k == key or k.startswith(f"{key}/")]:
+                    del self.store[k]
+            elif key in self.store:
+                del self.store[key]
+            else:
+                raise FileNotFoundError(key)
+
+    fake_vol = _FakeModalVolume()
+    cfg = B2Config.modal_volume()
+    assert cfg.provider == "modal_volume"
+    assert cfg.bucket_name == DEFAULT_MODAL_STAGING_VOLUME
+    assert cfg.endpoint_url == f"modal://{DEFAULT_MODAL_STAGING_VOLUME}"
+
+    client = B2StagingClient(cfg, modal_volume=fake_vol)
+    src = tmp_path / "source.mp3"
+    payload = b"ID3_ZERO_EGRESS_MODAL_VOLUME_V2_AUDIO" * 32
+    src.write_bytes(payload)
+
+    uploaded_key = client.upload_file(src, "staging/track-1/Diffrent_-_Closer.mp3")
+    assert uploaded_key == "staging/track-1/Diffrent_-_Closer.mp3"
+    client.upload_file(src, "staging/track-1/extra.wav")
+
+    keys = client.list_keys("staging/track-1")
+    assert keys == ["staging/track-1/Diffrent_-_Closer.mp3", "staging/track-1/extra.wav"]
+
+    dl_path = tmp_path / "out" / "source_dl.mp3"
+    assert client.download_file(uploaded_key, dl_path) == dl_path
+    assert dl_path.read_bytes() == payload
+
+    client.delete_object(uploaded_key)
+    assert client.list_keys("staging/track-1") == ["staging/track-1/extra.wav"]
+
+    client.cleanup_prefix("staging/track-1")
+    assert client.list_keys("staging/track-1") == []
+    assert ("/staging/track-1", True) in fake_vol.removed
+
+
+def test_wave4c_modal_worker_resolves_modal_volume_b2_config() -> None:
+    """Confirm modal_worker resolves modal_volume b2_config without requiring B2 secrets."""
+    cfg = _resolve_b2_config_for_worker(
+        {"provider": "modal_volume", "bucket_name": "audio-swarm-staging"}
+    )
+    assert cfg.provider == "modal_volume"
+    assert cfg.bucket_name == "audio-swarm-staging"
+    assert cfg.endpoint_url == "modal://audio-swarm-staging"
+
+    cfg_uri = _resolve_b2_config_for_worker({"endpoint_url": "modal://custom-staging-vol"})
+    assert cfg_uri.provider == "modal_volume"
+    assert cfg_uri.bucket_name == "custom-staging-vol"
+
+
+def test_wave4c_readiness_and_egress_guard_prefer_modal_volume_over_b2_and_keep_r2_first() -> None:
+    """Confirm staging priority: cloudflare_r2 > modal_volume > backblaze_b2 (with opt-out)."""
+    base_b2 = {
+        "B2_ENDPOINT_URL": "https://s3.us-west-004.backblazeb2.com",
+        "B2_BUCKET_NAME": "b2-bucket",
+        "B2_KEY_ID": "b2-key",
+        "B2_APP_KEY": "b2-secret",
+    }
+    base_modal = {
+        "MODAL_TOKEN_ID": "ak-modal-id",
+        "MODAL_TOKEN_SECRET": "as-modal-secret",
+    }
+    base_r2 = {
+        "R2_ENDPOINT_URL": "https://acct.r2.cloudflarestorage.com",
+        "R2_BUCKET_NAME": "r2-bucket",
+        "R2_ACCESS_KEY_ID": "r2-key",
+        "R2_SECRET_ACCESS_KEY": "r2-secret",
+    }
+
+    # Priority 1: R2 wins even when Modal and B2 are also configured
+    r_r2 = inspect_live_readiness({**base_b2, **base_modal, **base_r2})
+    assert r_r2.staging_provider == "cloudflare_r2"
+    assert r_r2.b2_ready is True
+
+    # Priority 2: Modal Volume v2 wins over Backblaze B2 when Modal tokens are set
+    r_modal = inspect_live_readiness({**base_b2, **base_modal})
+    assert r_modal.staging_provider == "modal_volume"
+    assert r_modal.b2_ready is True
+
+    # Opt-out to Backblaze B2 works explicitly
+    r_opt_out = inspect_live_readiness(
+        {**base_b2, **base_modal, "AUDIO_SWARM_STAGING_PROVIDER": "backblaze_b2"}
+    )
+    assert r_opt_out.staging_provider == "backblaze_b2"
+    assert r_opt_out.b2_ready is True
+
+    # Priority 3: Backblaze B2 when Modal is absent
+    r_b2 = inspect_live_readiness(base_b2)
+    assert r_b2.staging_provider == "backblaze_b2"
+    assert r_b2.b2_ready is True
+
+    # Egress guard reports zero-egress ok for modal_volume
+    guard = _build_b2_egress_guard(
+        staged_bytes=50 * 1024 * 1024,
+        egress_bytes=200 * 1024 * 1024,
+        staging_provider="modal_volume",
+    )
+    assert guard["status"] == "ok"
+    assert guard["free_tier_rule"] == "modal_volume_v2_zero_egress"
+    assert guard["staging_provider"] == "modal_volume"
+
+    # Studio UI renders Modal Volume v2 badge
+    studio_html = (REPO_ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+    assert 'prov === "modal_volume"' in studio_html
+    assert "Modal Volume v2 ($0 egress · zero daily cap)" in studio_html

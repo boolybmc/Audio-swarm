@@ -35,7 +35,11 @@ import yaml  # type: ignore[import-untyped]
 from scipy import signal  # type: ignore[import-untyped]
 
 from packages.contracts import SynthesisRequest
-from packages.mcp_gdrive_byos.b2_staging import B2Config, B2StagingClient
+from packages.mcp_gdrive_byos.b2_staging import (
+    DEFAULT_MODAL_STAGING_VOLUME,
+    B2Config,
+    B2StagingClient,
+)
 
 
 def _resolve_config_path(filename: str, *, anchor_file: str | Path = __file__) -> Path:
@@ -562,6 +566,17 @@ def _resolve_b2_config_for_worker(b2_config: Mapping[str, str] | None) -> B2Conf
         or b2_config.get("B2_BUCKET_NAME")
         or ""
     ).strip()
+    if provider == "modal_volume" or endpoint.lower().startswith("modal://"):
+        vol_name = (
+            bucket
+            or (
+                endpoint[len("modal://") :].strip("/")
+                if endpoint.lower().startswith("modal://")
+                else ""
+            )
+            or DEFAULT_MODAL_STAGING_VOLUME
+        )
+        return B2Config.modal_volume(vol_name)
     key_id = (
         b2_config.get("access_key_id")
         or b2_config.get("R2_ACCESS_KEY_ID")
