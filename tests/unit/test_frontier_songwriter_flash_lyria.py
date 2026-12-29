@@ -305,6 +305,7 @@ def test_acemusic_flash_cli_nanovllm_int8_target_fallback_and_wall_budget(
 
     out_int8 = tmp_path / "out_int8" / "flash.wav"
     out_int8.parent.mkdir(parents=True)
+    rank_int8: dict[str, Any] = {}
     ok_1, reason_1, mode_1, _ = modal_worker_mod._run_acemusic_flash_cli(
         acemusic_bin="/usr/local/bin/acemusic",
         model_dir=model_dir,
@@ -314,6 +315,7 @@ def test_acemusic_flash_cli_nanovllm_int8_target_fallback_and_wall_budget(
         duration_sec=90.0,
         checkpoint_id=modal_worker_mod.MODAL_ACE_MUSIC_FLASH_REPO,
         conditioning={"bpm": 132},
+        ranking_out=rank_int8,
         run_cmd=_runner_int8,
     )
     assert ok_1 is True
@@ -327,15 +329,24 @@ def test_acemusic_flash_cli_nanovllm_int8_target_fallback_and_wall_budget(
     assert start_cmd_1[start_cmd_1.index("--target") + 1] == str(lm_int8_dir)
     assert "--bits" not in start_cmd_1
     assert seen_envs and seen_envs[0].get("ACEMUSIC_AUTO_CONFIG") == "0"
+    assert seen_envs[0].get("ACEMUSIC_COMPILE") == "0"
+    svc_log_env = seen_envs[0].get("ACEMUSIC_SERVICE_LOG", "")
+    assert "acemusic_lib" in svc_log_env and svc_log_env.endswith("service.log")
+    assert rank_int8.get("flash_lm_backend") == "nanovllm:lm-int8"
+    assert isinstance(rank_int8.get("flash_service_start_sec"), float)
 
-    # 2. Primary nanovllm start exits 1 -> stops and falls back to transformers --staged
+    # 2. nanovllm TimeoutExpired -> caught cleanly, falls back to transformers --staged
     seen_fb: list[list[str]] = []
 
     def _runner_fallback(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        _ = kwargs
         seen_fb.append(list(cmd))
         if cmd[1:3] == ["service", "start"] and "nanovllm" in cmd:
-            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="nanovllm init failed")
+            raise subprocess.TimeoutExpired(
+                cmd=cmd,
+                timeout=int(kwargs.get("timeout") or 120),
+                output="",
+                stderr="triton compile timeout",
+            )
         if len(cmd) > 1 and cmd[1] == "run":
             out_path = Path(cmd[cmd.index("-o") + 1])
             _write_clean_club_wav(out_path, duration_sec=3.0)
@@ -343,6 +354,7 @@ def test_acemusic_flash_cli_nanovllm_int8_target_fallback_and_wall_budget(
 
     out_fb = tmp_path / "out_fb" / "flash_fb.wav"
     out_fb.parent.mkdir(parents=True)
+    rank_fb: dict[str, Any] = {}
     ok_2, reason_2, mode_2, _ = modal_worker_mod._run_acemusic_flash_cli(
         acemusic_bin="/usr/local/bin/acemusic",
         model_dir=model_dir,
@@ -352,6 +364,7 @@ def test_acemusic_flash_cli_nanovllm_int8_target_fallback_and_wall_budget(
         duration_sec=90.0,
         checkpoint_id=modal_worker_mod.MODAL_ACE_MUSIC_FLASH_REPO,
         conditioning={"bpm": 132},
+        ranking_out=rank_fb,
         run_cmd=_runner_fallback,
     )
     assert ok_2 is True
@@ -362,6 +375,32 @@ def test_acemusic_flash_cli_nanovllm_int8_target_fallback_and_wall_budget(
     assert "nanovllm" in start_cmds_2[0]
     assert "transformers" in start_cmds_2[1]
     assert "--staged" in start_cmds_2[1]
+    assert rank_fb.get("flash_lm_backend") == "transformers:staged"
+
+    # 2b. Dual start failure surfaces service.log tail in returned reason
+    def _runner_dual_fail(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        env_map = kwargs.get("env") or {}
+        svc_log = env_map.get("ACEMUSIC_SERVICE_LOG")
+        if svc_log and cmd[1:3] == ["service", "start"]:
+            Path(svc_log).write_text("FATAL: CUDA OOM during decoder init\n", encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+
+    out_fail = tmp_path / "out_fail" / "flash_fail.wav"
+    out_fail.parent.mkdir(parents=True)
+    ok_fail, reason_fail, mode_fail, _ = modal_worker_mod._run_acemusic_flash_cli(
+        acemusic_bin="/usr/local/bin/acemusic",
+        model_dir=model_dir,
+        source_wav_path=src_wav,
+        output_wav_path=out_fail,
+        prompt="Dark UK garage 132 BPM",
+        duration_sec=90.0,
+        checkpoint_id=modal_worker_mod.MODAL_ACE_MUSIC_FLASH_REPO,
+        conditioning={"bpm": 132},
+        run_cmd=_runner_dual_fail,
+    )
+    assert ok_fail is False
+    assert mode_fail == "dsp_ace_music_v1_flash_fallback"
+    assert reason_fail is not None and "CUDA OOM during decoder init" in reason_fail
 
     # 3. Wall-clock guard: num_candidates=3 with flash_max_wall_sec=0.0 stops after 1 valid take
     seen_wall: list[list[str]] = []
@@ -395,6 +434,65 @@ def test_acemusic_flash_cli_nanovllm_int8_target_fallback_and_wall_budget(
     wall_runs = [c for c in seen_wall if len(c) > 1 and c[1] == "run"]
     assert len(wall_runs) == 1
     assert rank_wall.get("num_candidates") == 1
+    assert rank_wall.get("flash_lm_backend") == "nanovllm:lm-int8"
+
+
+def test_modal_synth_image_trailing_gcc_layer_preserves_cached_layers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorded_ops: list[tuple[str, tuple[Any, ...]]] = []
+
+    class _FakeImg:
+        def apt_install(self, *args: Any, **_kwargs: Any) -> _FakeImg:
+            recorded_ops.append(("apt_install", args))
+            return self
+
+        def pip_install(self, *args: Any, **_kwargs: Any) -> _FakeImg:
+            recorded_ops.append(("pip_install", args))
+            return self
+
+        def run_commands(self, *args: Any, **_kwargs: Any) -> _FakeImg:
+            recorded_ops.append(("run_commands", args))
+            return self
+
+        def add_local_python_source(self, *args: Any, **_kwargs: Any) -> _FakeImg:
+            recorded_ops.append(("add_local_python_source", args))
+            return self
+
+        def add_local_dir(self, *args: Any, **_kwargs: Any) -> _FakeImg:
+            recorded_ops.append(("add_local_dir", args))
+            return self
+
+        def add_local_file(self, *args: Any, **_kwargs: Any) -> _FakeImg:
+            recorded_ops.append(("add_local_file", args))
+            return self
+
+    class _FakeImgCls:
+        @staticmethod
+        def debian_slim(**_kwargs: Any) -> _FakeImg:
+            return _FakeImg()
+
+    class _FakeVolume:
+        @staticmethod
+        def from_name(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            return {"args": args, "kwargs": kwargs}
+
+    class _FakeModal:
+        App = staticmethod(lambda name: {"app_name": name})
+        Volume = _FakeVolume
+        Image = _FakeImgCls
+
+    monkeypatch.setattr(modal_worker_mod, "modal", _FakeModal)
+    modal_worker_mod._build_modal_runtime_objects()
+
+    run_indices = [i for i, (op, _) in enumerate(recorded_ops) if op == "run_commands"]
+    local_src_idx = next(
+        i for i, (op, _) in enumerate(recorded_ops) if op == "add_local_python_source"
+    )
+    assert len(run_indices) >= 3
+    trailing_run_cmds = " ".join(str(a) for a in recorded_ops[run_indices[-1]][1])
+    assert "gcc libc6-dev" in trailing_run_cmds
+    assert run_indices[-1] < local_src_idx
 
 
 def test_scragvae_warmup_inventory_and_handler_symlink_activation(
