@@ -960,40 +960,76 @@ def _run_acemusic_flash_cli(
     from packages.mcp_dsp_analyzer import audit_audio_integrity
 
     runner = run_cmd if run_cmd is not None else subprocess.run
-    start_timeout_sec = max(180, int(MODAL_COLD_WEIGHT_INIT_BUDGET_SEC))
-    run_timeout_sec = 210
+    start_timeout_sec = 120
+    run_timeout_sec = 180
     cli_t0 = time.monotonic()
-    cli_env = {**os.environ, "ACEMUSIC_PYTHON": sys.executable, "ACEMUSIC_AUTO_CONFIG": "0"}
     lib_dir = output_wav_path.parent / "acemusic_lib"
     lib_dir.mkdir(parents=True, exist_ok=True)
+    service_log_path = lib_dir / "service.log"
+    cli_env = {
+        **os.environ,
+        "ACEMUSIC_PYTHON": sys.executable,
+        "ACEMUSIC_AUTO_CONFIG": "0",
+        "ACEMUSIC_COMPILE": "0",
+        "ACEMUSIC_SERVICE_LOG": str(service_log_path),
+        "XDG_DATA_HOME": str(lib_dir / "xdg_data"),
+        "XDG_CONFIG_HOME": str(lib_dir / "xdg_config"),
+    }
 
     cond = dict(conditioning or {})
     clean_prompt = _condense_acestep_dit_caption(prompt, max_chars=520)
     raw_max_wall = cond.get("flash_max_wall_sec")
     try:
-        max_total_wall_sec = max(0.0, float(raw_max_wall)) if raw_max_wall is not None else 260.0
+        max_total_wall_sec = max(0.0, float(raw_max_wall)) if raw_max_wall is not None else 300.0
     except (TypeError, ValueError):
-        max_total_wall_sec = 260.0
+        max_total_wall_sec = 300.0
+
+    def _read_service_log_tail(max_chars: int = 400) -> str:
+        for candidate_log in (
+            service_log_path,
+            lib_dir / "xdg_data" / "acemusic" / "service.log",
+        ):
+            try:
+                if candidate_log.is_file() and candidate_log.stat().st_size > 0:
+                    raw_text = candidate_log.read_text(encoding="utf-8", errors="replace")
+                    flat = " ".join(raw_text.split())
+                    if flat:
+                        return flat[-max_chars:]
+            except OSError:
+                continue
+        return ""
+
+    def _extract_failure_detail(proc: Any, *, max_chars: int = 220) -> str:
+        stderr_txt = " ".join(str(getattr(proc, "stderr", "") or "").split())
+        stdout_txt = " ".join(str(getattr(proc, "stdout", "") or "").split())
+        detail = stderr_txt or stdout_txt or _read_service_log_tail(max_chars)
+        return detail[:max_chars] if detail else ""
 
     def _invoke(cmd: list[str], *, cmd_timeout: int = run_timeout_sec) -> Any:
-        return runner(
-            cmd,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=cmd_timeout,
-            env=cli_env,
-        )
+        try:
+            return runner(
+                cmd,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=cmd_timeout,
+                env=cli_env,
+            )
+        except subprocess.TimeoutExpired as exc:
+            out_raw = exc.stdout if isinstance(exc.stdout, str) else ""
+            err_raw = exc.stderr if isinstance(exc.stderr, str) else ""
+            tail = _read_service_log_tail(300) or " ".join(err_raw.split())[-300:]
+            msg = f"timeout after {cmd_timeout}s" + (f"; {tail}" if tail else "")
+            return subprocess.CompletedProcess(cmd, 124, stdout=out_raw, stderr=msg)
 
-    def _log_cli_err(stage: str, proc: Any) -> None:
-        stderr_txt = str(getattr(proc, "stderr", "") or "").strip()
-        stdout_txt = str(getattr(proc, "stdout", "") or "").strip()
-        detail = stderr_txt or stdout_txt
+    def _log_cli_err(stage: str, proc: Any) -> str:
+        detail = _extract_failure_detail(proc, max_chars=300)
         if detail:
             _log_progress(
                 "synthesis",
-                f"acemusic {stage} exit={getattr(proc, 'returncode', 1)} detail={detail[:300]}",
+                f"acemusic {stage} exit={getattr(proc, 'returncode', 1)} detail={detail}",
             )
+        return detail[:220]
 
     def _is_decodable_real_wav(path: Path) -> bool:
         return path.is_file() and path.stat().st_size >= 256
@@ -1031,7 +1067,7 @@ def _run_acemusic_flash_cli(
         cmd.append("--json")
         return cmd
 
-    def _start_service(cmd: list[str], label: str) -> tuple[bool, int]:
+    def _start_service(cmd: list[str], label: str) -> tuple[bool, int, float, str]:
         t_start = time.monotonic()
         proc = _invoke(cmd, cmd_timeout=start_timeout_sec)
         elapsed = time.monotonic() - t_start
@@ -1041,9 +1077,9 @@ def _run_acemusic_flash_cli(
                 "synthesis",
                 f"acemusic service start ({label}) ready in {elapsed:.1f}s",
             )
-            return True, 0
-        _log_cli_err(f"service start ({label})", proc)
-        return False, rc
+            return True, 0, elapsed, ""
+        detail = _log_cli_err(f"service start ({label})", proc)
+        return False, rc, elapsed, detail
 
     lm_int8_dir = model_dir / "lm-int8"
     if (lm_int8_dir / "config.json").is_file():
@@ -1055,9 +1091,13 @@ def _run_acemusic_flash_cli(
     fallback_start_cmd = _build_start_cmd(lm_backend="transformers", staged=True)
 
     service_started = False
+    active_lm_backend = primary_label
+    service_start_elapsed_sec = 0.0
     _log_progress("model_cache", f"Invoking acemusic CLI with cached weights '{model_dir}'.")
     try:
-        started_ok, start_rc = _start_service(primary_start_cmd, primary_label)
+        started_ok, start_rc, service_start_elapsed_sec, start_detail = _start_service(
+            primary_start_cmd, primary_label
+        )
         if not started_ok:
             _log_progress(
                 "synthesis",
@@ -1066,11 +1106,18 @@ def _run_acemusic_flash_cli(
             )
             with contextlib.suppress(Exception):
                 _invoke([acemusic_bin, "service", "stop", "--json"], cmd_timeout=30)
-            started_ok, start_rc = _start_service(fallback_start_cmd, "transformers:staged")
+            active_lm_backend = "transformers:staged"
+            started_ok, start_rc, service_start_elapsed_sec, fb_detail = _start_service(
+                fallback_start_cmd, "transformers:staged"
+            )
             if not started_ok:
+                detail = fb_detail or start_detail or _read_service_log_tail(220)
+                reason = f"acemusic_service_start_exit_{start_rc}" + (
+                    f":{detail}" if detail else ""
+                )
                 return (
                     False,
-                    f"acemusic_service_start_exit_{start_rc}",
+                    reason,
                     "dsp_ace_music_v1_flash_fallback",
                     checkpoint_id,
                 )
@@ -1079,10 +1126,11 @@ def _run_acemusic_flash_cli(
         if retake_at_sec is not None:
             upload_proc = _invoke([acemusic_bin, "upload", str(source_wav_path), "--json"])
             if int(getattr(upload_proc, "returncode", 1)) != 0:
-                _log_cli_err("upload", upload_proc)
+                detail = _log_cli_err("upload", upload_proc)
                 return (
                     False,
-                    f"acemusic_upload_exit_{getattr(upload_proc, 'returncode', 1)}",
+                    f"acemusic_upload_exit_{getattr(upload_proc, 'returncode', 1)}"
+                    + (f":{detail}" if detail else ""),
                     "dsp_ace_music_v1_flash_fallback",
                     checkpoint_id,
                 )
@@ -1100,10 +1148,11 @@ def _run_acemusic_flash_cli(
 
             encode_proc = _invoke([acemusic_bin, "encode", song_id, "--json"])
             if int(getattr(encode_proc, "returncode", 1)) != 0:
-                _log_cli_err("encode", encode_proc)
+                detail = _log_cli_err("encode", encode_proc)
                 return (
                     False,
-                    f"acemusic_encode_exit_{getattr(encode_proc, 'returncode', 1)}",
+                    f"acemusic_encode_exit_{getattr(encode_proc, 'returncode', 1)}"
+                    + (f":{detail}" if detail else ""),
                     "dsp_ace_music_v1_flash_fallback",
                     checkpoint_id,
                 )
@@ -1134,10 +1183,11 @@ def _run_acemusic_flash_cli(
                     f"acemusic retake completed in {retake_elapsed:.1f}s.",
                 )
                 return True, None, "ace_music_v1_flash_gpu", checkpoint_id
-            _log_cli_err("retake", proc)
+            detail = _log_cli_err("retake", proc)
             return (
                 False,
-                f"acemusic_cli_exit_{getattr(proc, 'returncode', 1)}",
+                f"acemusic_cli_exit_{getattr(proc, 'returncode', 1)}"
+                + (f":{detail}" if detail else ""),
                 "dsp_ace_music_v1_flash_fallback",
                 checkpoint_id,
             )
@@ -1294,10 +1344,11 @@ def _run_acemusic_flash_cli(
                 or not output_wav_path.is_file()
                 or output_wav_path.stat().st_size == 0
             ):
-                _log_cli_err("run", proc)
+                detail = _log_cli_err("run", proc)
                 return (
                     False,
-                    f"acemusic_cli_exit_{getattr(proc, 'returncode', 1)}",
+                    f"acemusic_cli_exit_{getattr(proc, 'returncode', 1)}"
+                    + (f":{detail}" if detail else ""),
                     "dsp_ace_music_v1_flash_fallback",
                     checkpoint_id,
                 )
@@ -1333,25 +1384,54 @@ def _run_acemusic_flash_cli(
                         "synthesis",
                         f"acemusic run retry seed={retry_seed} completed in {retry_elapsed:.1f}s.",
                     )
+            if ranking_out is not None:
+                ranking_out.clear()
+                ranking_out.update(
+                    {
+                        "num_candidates": 1,
+                        "selected_index": 0,
+                        "flash_lm_backend": active_lm_backend,
+                        "flash_service_start_sec": round(service_start_elapsed_sec, 2),
+                    }
+                )
             return True, None, "ace_music_v1_flash_gpu", checkpoint_id
 
         # Best-of-N multi-seed generation inside the SAME resident `acemusic` service!
         cand_wavs: list[Path] = []
         valid_wavs: list[Path] = []
         last_rc = 1
+        last_detail = ""
+        last_cand_elapsed = 0.0
         for idx in range(num_candidates):
-            if idx > 0 and valid_wavs and (time.monotonic() - cli_t0) >= max_total_wall_sec:
+            elapsed_wall = time.monotonic() - cli_t0
+            est_next = max(30.0, last_cand_elapsed * 1.15)
+            if (
+                idx > 0
+                and valid_wavs
+                and (
+                    elapsed_wall >= max_total_wall_sec
+                    or (max_total_wall_sec > 0.0 and elapsed_wall + est_next > max_total_wall_sec)
+                )
+            ):
                 _log_progress(
                     "synthesis",
                     "ACE-Music Flash Best-of-N wall-clock budget reached after "
-                    f"{len(valid_wavs)} valid candidate(s); returning best valid take.",
+                    f"{len(valid_wavs)} valid candidate(s) "
+                    f"(elapsed={elapsed_wall:.1f}s, est_next={est_next:.1f}s, "
+                    f"cap={max_total_wall_sec:.0f}s); returning best valid take.",
                 )
                 break
             seed_i = (base_seed + idx * 7919) % 1_000_000
             cand_path = lib_dir / f"flash_cand_{idx}.wav"
+            cand_timeout = (
+                max(45, min(run_timeout_sec, int(max_total_wall_sec - (time.monotonic() - cli_t0))))
+                if max_total_wall_sec > 0.0
+                else run_timeout_sec
+            )
             t_cand = time.monotonic()
-            proc_i = _invoke(_build_run_args(cand_path, seed_i))
+            proc_i = _invoke(_build_run_args(cand_path, seed_i), cmd_timeout=cand_timeout)
             cand_elapsed = time.monotonic() - t_cand
+            last_cand_elapsed = cand_elapsed
             last_rc = int(getattr(proc_i, "returncode", 1))
             if last_rc == 0 and cand_path.is_file() and cand_path.stat().st_size > 0:
                 _log_progress(
@@ -1366,7 +1446,7 @@ def _run_acemusic_flash_cli(
                 else:
                     valid_wavs.append(cand_path)
             else:
-                _log_cli_err(f"run cand {idx + 1}", proc_i)
+                last_detail = _log_cli_err(f"run cand {idx + 1}", proc_i)
 
         if not valid_wavs:
             # One final rescue attempt with a fresh seed if every candidate tripped integrity
@@ -1390,10 +1470,12 @@ def _run_acemusic_flash_cli(
                 )
                 valid_wavs.append(rescue_path)
             else:
+                rescue_detail = _log_cli_err("run rescue", rescue_proc)
+                detail = rescue_detail or last_detail
                 reason = (
                     "acemusic_integrity_failed_all_candidates"
                     if cand_wavs
-                    else f"acemusic_cli_exit_{last_rc}"
+                    else f"acemusic_cli_exit_{last_rc}" + (f":{detail}" if detail else "")
                 )
                 return False, reason, "dsp_ace_music_v1_flash_fallback", checkpoint_id
 
@@ -1427,6 +1509,8 @@ def _run_acemusic_flash_cli(
             if ranking_out is not None:
                 ranking_out.clear()
                 ranking_out.update(rank_report)
+                ranking_out["flash_lm_backend"] = active_lm_backend
+                ranking_out["flash_service_start_sec"] = round(service_start_elapsed_sec, 2)
             _log_progress(
                 "synthesis",
                 f"ACE-Music Flash Best-of-{len(valid_wavs)} selected candidate "
@@ -1436,7 +1520,14 @@ def _run_acemusic_flash_cli(
             shutil.copy2(valid_wavs[0], output_wav_path)
             if ranking_out is not None:
                 ranking_out.clear()
-                ranking_out.update({"num_candidates": len(valid_wavs), "selected_index": 0})
+                ranking_out.update(
+                    {
+                        "num_candidates": len(valid_wavs),
+                        "selected_index": 0,
+                        "flash_lm_backend": active_lm_backend,
+                        "flash_service_start_sec": round(service_start_elapsed_sec, 2),
+                    }
+                )
 
         return True, None, "ace_music_v1_flash_gpu", checkpoint_id
     except Exception as exc:
@@ -5212,6 +5303,10 @@ def _build_modal_runtime_objects() -> tuple[Any, Any, Any]:
             "python -c 'from acestep.handler import AceStepHandler; "
             "from acestep.inference import GenerationParams, GenerationConfig, generate_music; "
             "print(AceStepHandler, generate_music)'",
+        )
+        .run_commands(
+            "apt-get update && apt-get install -y --no-install-recommends "
+            "gcc libc6-dev && rm -rf /var/lib/apt/lists/* && gcc --version",
         )
         .add_local_python_source("packages")
     )

@@ -877,3 +877,20 @@
   - `git diff main -- packages/contracts/`: empty (`0` changes).
 - **Next Queued Action:** Merge PR into `main`, verify `Deploy Modal GPU Worker` succeeds, execute LIVE `Audio Swarm Dispatch` UKG Create Original on `ace_music_v1_flash`, download Drive `.mp3`, and perform DSP + direct audio listening verification.
 
+## 2026-12-29T18:34:00Z — ACE-Music Flash Triton `gcc` Layer, `ACEMUSIC_COMPILE=0` & `service.log` X-Ray Diagnostics (`fix/acemusic-flash-triton-gcc-and-xray`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `fix/acemusic-flash-triton-gcc-and-xray` (from `main` `f8d2355`)
+- **Root Cause & Fix:**
+  - Live run `52583392891` hit `480s` timeout because `modal.Image.debian_slim` lacked `gcc`/`libc6-dev` (required by Triton to JIT-compile `nanovllm`'s CUDA-graph kernels), default `ACEMUSIC_COMPILE=1` triggered ~60s+ cold TorchInductor compilation on every ephemeral Modal container, and `subprocess.TimeoutExpired` escaped `_start_service` without surfacing `service.log`.
+  - Added ONE trailing `.run_commands(...)` installing `gcc libc6-dev` in `_build_modal_runtime_objects()` strictly after existing cached PyTorch/`acemusic`/`ACE-Step-1.5` layers and before `.add_local_python_source("packages")`.
+  - Updated `_run_acemusic_flash_cli` in `packages/workers/modal_worker.py` to set `ACEMUSIC_COMPILE=0`, isolate `ACEMUSIC_SERVICE_LOG` / `XDG_DATA_HOME` / `XDG_CONFIG_HOME` inside `acemusic_lib`, catch `subprocess.TimeoutExpired` cleanly inside `_invoke`, propagate `service.log` tails into failure reasons, record `flash_lm_backend` & `flash_service_start_sec` in `ranking_out`, and enforce predictive Best-of-N wall-clock budgeting (`300s` default + dynamic per-run timeouts).
+- **Files Modified:** `packages/workers/modal_worker.py`, `tests/unit/test_frontier_songwriter_flash_lyria.py`, `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `104 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 64 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `252 passed`
+  - `git diff main -- packages/contracts/`: empty (`0` changes).
+- **Next Queued Action:** Merge PR into `main`, verify `Deploy Modal GPU Worker` completes with `success`, execute LIVE `Audio Swarm Dispatch` UKG Create Original on `ace_music_v1_flash`, download Drive `.mp3`, and perform DSP + direct `view_file` listening verification.
+
+
