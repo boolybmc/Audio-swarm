@@ -164,6 +164,10 @@ export interface RadarEnv {
   HF_TOKEN?: string;
   HF_WEBHOOK_SECRET?: string;
   GITHUB_TOKEN?: string;
+  GDRIVE_CLIENT_ID?: string;
+  GDRIVE_CLIENT_SECRET?: string;
+  GDRIVE_REFRESH_TOKEN?: string;
+  STUDIO_JWT_TTL_SEC?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
   TELEGRAM_ALLOWED_CHAT_IDS?: string;

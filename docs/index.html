@@ -72,15 +72,16 @@
           <span id="liveStatusDot" class="dot"></span>
           <span id="liveStatusText">$0/mo Guardrail · Connecting...</span>
         </div>
-        <div id="driveConnectedPill" class="drive-pill hidden" title="Google Drive API v3 OAuth session active">
+        <div id="driveConnectedPill" class="drive-pill hidden" title="Cloud Google Drive connected automatically">
           <span class="dot ok"></span>
-          <span>DRIVE</span>
+          <span>CLOUD DRIVE</span>
         </div>
         <a href="./live/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm mobile-live-link">Live ↗</a>
-        <button type="button" class="btn btn-emerald btn-sm" id="connectDriveBtn"><span class="btn-label-full">Connect Drive</span><span class="btn-label-short">Drive</span></button>
-        <button type="button" class="btn btn-ghost btn-sm" id="settingsToggleBtn" aria-label="Open Settings">
+        <button type="button" class="btn btn-emerald btn-sm hidden" id="connectDriveBtn"><span class="btn-label-full">Connect Drive</span><span class="btn-label-short">Drive</span></button>
+        <button type="button" class="btn btn-emerald btn-sm" id="studioSignInHeaderBtn">Sign In</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="settingsToggleBtn" aria-label="Open Account and Settings">
           <span id="connDot" class="dot"></span>
-          <span id="settingsBtnLabel">Settings</span>
+          <span id="settingsBtnLabel">Account</span>
         </button>
       </div>
     </div>
@@ -315,13 +316,13 @@
         </div>
       </div>
 
-      <!-- Calm 1-Line Setup Strip (auto-hidden once GitHub PAT is saved) -->
-      <div id="setupConnectStrip" class="setup-strip" role="region" aria-label="Quick Connection Setup">
+      <!-- Calm 1-Line Sign-In Strip (auto-hidden for 30 days once signed in) -->
+      <div id="setupConnectStrip" class="setup-strip" role="region" aria-label="Studio Sign In">
         <div class="setup-strip-copy">
-          <span class="dot warn" aria-hidden="true"></span>
-          <span><strong>One-time setup:</strong> Save your GitHub token in Settings to run cloud GPU tracks.</span>
+          <span class="dot ok" aria-hidden="true"></span>
+          <span><strong>Sign in once</strong> to generate cloud tracks and access your Drive library—stays signed in for 30 days.</span>
         </div>
-        <a href="#settings" data-route="settings" class="btn btn-emerald btn-sm">Connect GitHub →</a>
+        <button type="button" id="setupSignInBtn" class="btn btn-emerald btn-sm">Sign In →</button>
       </div>
 
       <div class="studio-grid">
@@ -1454,119 +1455,181 @@
     </section>
 
     <!-- ====================================================================
-         PAGE 6: SETTINGS & CONNECTIONS (#settings)
+         PAGE 6: ACCOUNT & SETTINGS (#settings)
          ==================================================================== -->
     <section id="page-settings" class="page-view" data-page="settings" hidden aria-labelledby="settingsHeading">
       <div class="page-header">
         <div class="page-title-group">
-          <span class="page-kicker">05 · Browser-Only Credentials</span>
-          <h1 id="settingsHeading" class="page-title" tabindex="-1">Connections &amp; Studio Settings</h1>
-          <p class="page-subtitle">All tokens and IDs stay strictly inside this browser's <code>localStorage</code> and are never committed to Git or transmitted to third-party servers.</p>
-        </div>
-        <div class="header-actions">
-          <button type="button" class="btn btn-emerald" id="saveCredsBtn">Save Connection</button>
-          <button type="button" class="btn btn-ghost" id="clearCredsBtn">Clear Saved Credentials</button>
+          <span class="page-kicker">05 · Account &amp; Connections</span>
+          <h1 id="settingsHeading" class="page-title" tabindex="-1">Account &amp; Studio Settings</h1>
+          <p class="page-subtitle">Sign in once with your Studio password to unlock cloud GPU renders, automatic Google Drive access, and Silent Radar for 30 days—zero OAuth popups or manual tokens.</p>
         </div>
       </div>
 
-      <section id="settingsDrawer" aria-label="GitHub Repo, Google Drive and Radar Connection Settings">
-        <div class="settings-grid">
-          <div class="panel">
-            <div class="panel-head">
-              <h2 class="panel-title">GitHub Actions Orchestrator</h2>
-              <span class="micro-badge">localStorage only</span>
-            </div>
-            <label class="field-label" for="repoInput" style="margin-top:0;">
-              <span>GitHub Repo (owner/repo)</span>
-            </label>
-            <input id="repoInput" type="text" placeholder="boolybmc/Audio-swarm" />
+      <!-- Primary Normal-Website Account Card -->
+      <section class="panel account-hero-card" id="studioAccountCard" aria-label="Booly Audio Account">
+        <div class="panel-head">
+          <h2 class="panel-title">Booly Audio Account</h2>
+          <span id="accountSessionBadge" class="micro-badge warn">Signed Out</span>
+        </div>
 
-            <label class="field-label" for="patInput">
-              <span>Fine-Grained PAT (Contents: Read &amp; Write + Actions: Read &amp; Write)</span>
-              <span class="micro-badge">Required for dispatch</span>
-            </label>
-            <input id="patInput" type="password" placeholder="Paste fine-grained token" autocomplete="off" />
-            <div class="metric-sub" style="white-space:normal;margin-top:8px;">
-              Scope the token strictly to <code>boolybmc/Audio-swarm</code> with <strong>Contents: Read &amp; Write</strong> and <strong>Actions: Read &amp; Write</strong> so Studio can dispatch runs and read status.
-            </div>
-            <div style="margin-top:10px;">
-              <a
-                href="https://github.com/settings/personal-access-tokens/new"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="btn btn-cyan btn-sm"
-              >Create GitHub Token ↗</a>
-            </div>
+        <div class="account-status-grid">
+          <div class="metric-tile">
+            <div class="metric-k">Session</div>
+            <div id="accountSessionVal" class="metric-v" style="font-size:0.92rem;">Not signed in</div>
+            <div id="accountSessionSub" class="metric-sub">30-day encrypted session</div>
           </div>
-
-          <div class="panel">
-            <div class="panel-head">
-              <h2 class="panel-title">Google Drive BYOS</h2>
-              <span class="micro-badge ok">Drive API v3</span>
-            </div>
-            <label class="field-label" for="gdriveClientIdInput" style="margin-top:0;">
-              <span>Google OAuth Client ID (Browser GIS — no secret needed)</span>
-            </label>
-            <input
-              id="gdriveClientIdInput"
-              type="text"
-              placeholder="1234567890-abc.apps.googleusercontent.com"
-              autocomplete="off"
-            />
-            <div class="metric-sub" style="white-space:normal;margin-top:10px;">
-              Make sure <code>https://boolyaudio.com</code> is added under <strong>Authorized JavaScript origins</strong> in Google Cloud Console before clicking Connect Google Drive.
-            </div>
-            <div style="margin-top:12px;">
-              <button type="button" class="btn btn-emerald btn-sm" id="settingsConnectDriveBtn">Connect Google Drive Now</button>
-            </div>
+          <div class="metric-tile">
+            <div class="metric-k">Cloud Drive</div>
+            <div id="accountDriveVal" class="metric-v" style="font-size:0.92rem;">Checking...</div>
+            <div class="metric-sub">Server-side · zero OAuth popups</div>
           </div>
+          <div class="metric-tile">
+            <div class="metric-k">Cloud Dispatch</div>
+            <div id="accountDispatchVal" class="metric-v" style="font-size:0.92rem;">Checking...</div>
+            <div class="metric-sub">Modal L4 + GitHub Actions</div>
+          </div>
+        </div>
 
-          <div class="panel">
-            <div class="panel-head">
-              <h2 class="panel-title">Silent Radar Edge (Cloudflare Worker)</h2>
-              <span class="micro-badge cyan">D1 Hot Cache</span>
-            </div>
-            <label class="field-label" for="radarUrlInput" style="margin-top:0;">
-              <span>Silent Radar Worker URL</span>
-            </label>
+        <div id="accountSignedOutBox" style="margin-top:16px;">
+          <label class="field-label" for="studioAccountPassInput" style="margin-top:0;">
+            <span>Studio Password</span>
+            <span class="micro-badge ok">Stays signed in 30 days</span>
+          </label>
+          <div class="radar-audit-row" style="margin-top:6px;">
             <input
-              id="radarUrlInput"
-              type="url"
-              placeholder="https://radar.boolyaudio.com"
-              autocomplete="off"
-            />
-            <label class="field-label" for="radarPassInput">
-              <span>Radar Passphrase (PBKDF2 → 7-Day JWT)</span>
-              <span class="micro-badge">localStorage only</span>
-            </label>
-            <input
-              id="radarPassInput"
+              id="studioAccountPassInput"
               type="password"
-              placeholder="Enter Radar passphrase"
-              autocomplete="off"
+              placeholder="Enter your Studio password"
+              autocomplete="current-password"
             />
-            <div style="margin-top:12px;">
-              <button type="button" class="btn btn-cyan btn-sm" id="connectRadarBtn">Connect Radar</button>
-            </div>
+            <button type="button" class="btn btn-emerald" id="studioAccountSignInBtn">Sign In</button>
           </div>
+          <div id="accountSignInNote" class="metric-sub" style="white-space:normal;margin-top:8px;">
+            Works across Mac, iPhone, and iPad without asking for Google OAuth or GitHub tokens.
+          </div>
+        </div>
 
-          <div class="panel">
-            <div class="panel-head">
-              <h2 class="panel-title">Companion Apps &amp; Legal</h2>
-              <span class="micro-badge">boolyaudio.com</span>
-            </div>
-            <p class="metric-sub" style="white-space:normal;margin:0 0 14px;">
-              Standalone static apps and public OAuth legal documents hosted on your custom domain.
-            </p>
-            <div class="header-actions">
-              <a href="./live/" target="_blank" rel="noopener" class="btn btn-emerald btn-sm">Live Jam Studio ↗</a>
-              <a href="./privacy.html" class="btn btn-ghost btn-sm">Privacy Policy</a>
-              <a href="./terms.html" class="btn btn-ghost btn-sm">Terms of Service</a>
-              <a href="https://github.com/boolybmc/Audio-swarm" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">GitHub Repo ↗</a>
-            </div>
+        <div id="accountSignedInBox" class="hidden" style="margin-top:16px;">
+          <div class="header-actions">
+            <a href="#studio" data-route="studio" class="btn btn-emerald">Back to Studio →</a>
+            <button type="button" class="btn btn-ghost" id="studioSignOutBtn">Sign Out</button>
           </div>
         </div>
       </section>
+
+      <!-- Companion Apps & Legal (Clean Always-Visible Card) -->
+      <section class="panel" style="margin-top:18px;">
+        <div class="panel-head">
+          <h2 class="panel-title">Companion Apps &amp; Legal</h2>
+          <span class="micro-badge">boolyaudio.com</span>
+        </div>
+        <div class="header-actions">
+          <a href="./live/" target="_blank" rel="noopener" class="btn btn-emerald btn-sm">Live Jam Studio ↗</a>
+          <a href="./privacy.html" class="btn btn-ghost btn-sm">Privacy Policy</a>
+          <a href="./terms.html" class="btn btn-ghost btn-sm">Terms of Service</a>
+          <a href="https://github.com/boolybmc/Audio-swarm" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">GitHub Repo ↗</a>
+        </div>
+      </section>
+
+      <!-- Collapsed Legacy / Direct Browser Override Drawer (Hidden from Normal Flow) -->
+      <details class="rack-drawer" id="legacyManualCredsDrawer" style="margin-top:18px;">
+        <summary>
+          <span class="rack-summary-left">
+            <span class="rack-chevron" aria-hidden="true">▸</span>
+            <span>Advanced: Direct Browser Credentials (Optional Fallback)</span>
+          </span>
+          <span class="micro-badge">Not needed when signed in</span>
+        </summary>
+        <div class="rack-drawer-body">
+          <div class="header-actions" style="margin-bottom:14px;">
+            <button type="button" class="btn btn-emerald btn-sm" id="saveCredsBtn">Save Connection</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="clearCredsBtn">Clear Saved Credentials</button>
+          </div>
+          <section id="settingsDrawer" aria-label="GitHub Repo, Google Drive and Radar Connection Settings">
+            <div class="settings-grid">
+              <div class="panel">
+                <div class="panel-head">
+                  <h2 class="panel-title">GitHub Actions Orchestrator</h2>
+                  <span class="micro-badge">localStorage only</span>
+                </div>
+                <label class="field-label" for="repoInput" style="margin-top:0;">
+                  <span>GitHub Repo (owner/repo)</span>
+                </label>
+                <input id="repoInput" type="text" placeholder="boolybmc/Audio-swarm" />
+
+                <label class="field-label" for="patInput">
+                  <span>Fine-Grained PAT (Contents: Read &amp; Write + Actions: Read &amp; Write)</span>
+                  <span class="micro-badge">Optional override</span>
+                </label>
+                <input id="patInput" type="password" placeholder="Paste fine-grained token" autocomplete="off" />
+                <div class="metric-sub" style="white-space:normal;margin-top:8px;">
+                  Only needed if bypassing the Studio backend. Scope to <code>boolybmc/Audio-swarm</code> with <strong>Contents: Read &amp; Write</strong> and <strong>Actions: Read &amp; Write</strong>.
+                </div>
+                <div style="margin-top:10px;">
+                  <a
+                    href="https://github.com/settings/personal-access-tokens/new"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-cyan btn-sm"
+                  >Create GitHub Token ↗</a>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head">
+                  <h2 class="panel-title">Google Drive Direct Browser OAuth</h2>
+                  <span class="micro-badge ok">Drive API v3</span>
+                </div>
+                <label class="field-label" for="gdriveClientIdInput" style="margin-top:0;">
+                  <span>Google OAuth Client ID (Browser GIS — optional fallback)</span>
+                </label>
+                <input
+                  id="gdriveClientIdInput"
+                  type="text"
+                  placeholder="1234567890-abc.apps.googleusercontent.com"
+                  autocomplete="off"
+                />
+                <div class="metric-sub" style="white-space:normal;margin-top:10px;">
+                  Not needed when signed in above. Only used if you want direct browser Google OAuth.
+                </div>
+                <div style="margin-top:12px;">
+                  <button type="button" class="btn btn-emerald btn-sm" id="settingsConnectDriveBtn">Connect Google Drive Now</button>
+                </div>
+              </div>
+
+              <div class="panel" style="grid-column: 1 / -1;">
+                <div class="panel-head">
+                  <h2 class="panel-title">Studio &amp; Silent Radar Backend (Cloudflare Worker)</h2>
+                  <span class="micro-badge cyan">D1 Hot Cache</span>
+                </div>
+                <label class="field-label" for="radarUrlInput" style="margin-top:0;">
+                  <span>Studio / Radar Worker URL</span>
+                </label>
+                <input
+                  id="radarUrlInput"
+                  type="url"
+                  placeholder="https://radar.boolyaudio.com"
+                  autocomplete="off"
+                />
+                <label class="field-label" for="radarPassInput">
+                  <span>Radar Passphrase (PBKDF2 → JWT)</span>
+                  <span class="micro-badge">Synced with Sign In</span>
+                </label>
+                <input
+                  id="radarPassInput"
+                  type="password"
+                  placeholder="Enter Studio / Radar password"
+                  autocomplete="off"
+                />
+                <div style="margin-top:12px;">
+                  <button type="button" class="btn btn-cyan btn-sm" id="connectRadarBtn">Connect Radar</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </details>
     </section>
   </main>
 
@@ -1619,12 +1682,40 @@
     </a>
     <a href="#settings" data-route="settings">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="3" />
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+        <circle cx="12" cy="7" r="4" />
       </svg>
-      <span>Settings</span>
+      <span>Account</span>
     </a>
   </nav>
+
+  <!-- Native Modal Dialog: 1-Login Studio Sign In -->
+  <dialog id="studioSignInModal" class="studio-dialog studio-signin-dialog" closedby="any" aria-labelledby="studioSignInTitle">
+    <div class="dialog-head">
+      <h1 id="studioSignInTitle" class="dialog-title">Sign in to Booly Audio</h1>
+      <button type="button" class="btn btn-sm" id="closeSignInModalBtn">Close</button>
+    </div>
+    <form class="dialog-body" id="studioSignInForm">
+      <p class="metric-sub" style="white-space:normal;margin:0 0 14px;">
+        Enter your Studio password once to unlock cloud GPU renders, automatic Google Drive access, and Silent Radar for <strong>30 days</strong>—no OAuth popups or GitHub tokens needed.
+      </p>
+      <label class="field-label" for="studioModalPassInput" style="margin-top:0;">
+        <span>Studio Password</span>
+        <span class="micro-badge ok">30-Day Session</span>
+      </label>
+      <input
+        id="studioModalPassInput"
+        type="password"
+        placeholder="Enter your Studio password"
+        autocomplete="current-password"
+        required
+      />
+      <div id="studioModalSignInError" class="metric-sub hidden" style="color:var(--rose-text);margin-top:8px;white-space:normal;"></div>
+      <div style="margin-top:16px;">
+        <button type="submit" class="btn btn-cta" id="studioModalSignInBtn">Sign In</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- Native Modal Dialog: Strudel Sketchpad -->
   <dialog id="strudelModal" class="studio-dialog" closedby="any" aria-labelledby="strudelModalTitle">
@@ -1660,7 +1751,7 @@
         type="text"
         placeholder="Search audio files by name (.wav, .mp3, .aiff, .flac, .m4a)..."
       />
-      <div id="driveBrowserStatus" class="metric-sub" style="margin-top:8px;">Connect Google Drive to browse your folders.</div>
+      <div id="driveBrowserStatus" class="metric-sub" style="margin-top:8px;">Loading your cloud audio library...</div>
       <div id="driveFileList" class="drive-file-list"></div>
     </div>
   </dialog>
@@ -1836,6 +1927,15 @@
         pollTimer: null,
         pollingActive: false,
         radarJwt: "",
+        studioJwt: "",
+        studioJwtExpiresAt: 0,
+        studioCaps: {
+          studio_backend: true,
+          auth_configured: true,
+          github_configured: false,
+          drive_configured: false
+        },
+        pendingAfterSignIn: null,
         radarCategory: "ALL",
         radarChatMode: "high",
         radarSessionId: "studio-main",
@@ -2012,6 +2112,26 @@
         measure();
       }
 
+      function getStudioApiBase() {
+        const val = ($("radarUrlInput") && $("radarUrlInput").value || "").trim().replace(/\/+$/, "");
+        return val || "https://radar.boolyaudio.com";
+      }
+
+      function hasStudioSession() {
+        return Boolean(
+          state.studioJwt &&
+            (!state.studioJwtExpiresAt || Date.now() < state.studioJwtExpiresAt - 60000)
+        );
+      }
+
+      function canUseServerDrive() {
+        return Boolean(hasStudioSession() && state.studioCaps && state.studioCaps.drive_configured);
+      }
+
+      function canUseServerDispatch() {
+        return Boolean(hasStudioSession() && (state.studioCaps.github_configured || !getPat()));
+      }
+
       function getGdriveClientId() {
         return ($("gdriveClientIdInput").value || "").trim();
       }
@@ -2020,18 +2140,203 @@
         return Boolean(state.driveAccessToken && Date.now() < state.driveTokenExpiresAt - 15000);
       }
 
+      function openStudioSignInModal(onSignedIn = null) {
+        state.pendingAfterSignIn = typeof onSignedIn === "function" ? onSignedIn : null;
+        const errEl = $("studioModalSignInError");
+        if (errEl) {
+          errEl.textContent = "";
+          errEl.classList.add("hidden");
+        }
+        const passInput = $("studioModalPassInput");
+        if (passInput) passInput.value = "";
+        openDialogModal("studioSignInModal");
+        if (passInput) setTimeout(() => passInput.focus(), 40);
+      }
+
+      function renderAccountStatusUI() {
+        const signedIn = hasStudioSession();
+        const caps = state.studioCaps || {};
+        const headerSignBtn = $("studioSignInHeaderBtn");
+        if (headerSignBtn) {
+          headerSignBtn.classList.toggle("hidden", signedIn);
+        }
+        if ($("accountSessionBadge")) {
+          $("accountSessionBadge").textContent = signedIn ? "Signed In" : "Signed Out";
+          $("accountSessionBadge").className = `micro-badge ${signedIn ? "ok" : "warn"}`;
+        }
+        if ($("accountSessionVal")) {
+          if (signedIn) {
+            const daysLeft = state.studioJwtExpiresAt
+              ? Math.max(1, Math.round((state.studioJwtExpiresAt - Date.now()) / (24 * 60 * 60 * 1000)))
+              : 30;
+            $("accountSessionVal").textContent = "Active";
+            if ($("accountSessionSub")) {
+              $("accountSessionSub").textContent = `Stays signed in · ${daysLeft}d left`;
+            }
+          } else {
+            $("accountSessionVal").textContent = "Not signed in";
+            if ($("accountSessionSub")) {
+              $("accountSessionSub").textContent = "30-day encrypted session";
+            }
+          }
+        }
+        if ($("accountDriveVal")) {
+          $("accountDriveVal").textContent = caps.drive_configured
+            ? signedIn
+              ? "Connected"
+              : "Ready on sign-in"
+            : hasActiveDriveToken()
+              ? "Browser OAuth"
+              : "Setup pending";
+        }
+        if ($("accountDispatchVal")) {
+          $("accountDispatchVal").textContent = caps.github_configured
+            ? signedIn
+              ? "Ready"
+              : "Ready on sign-in"
+            : getPat()
+              ? "Browser PAT"
+              : "Setup pending";
+        }
+        if ($("accountSignedOutBox")) {
+          $("accountSignedOutBox").classList.toggle("hidden", signedIn);
+        }
+        if ($("accountSignedInBox")) {
+          $("accountSignedInBox").classList.toggle("hidden", !signedIn);
+        }
+      }
+
+      async function loadStudioBackendCapabilities() {
+        try {
+          const res = await fetch(`${getStudioApiBase()}/api/studio/status`, { cache: "no-store" });
+          if (res.ok) {
+            const data = await res.json();
+            state.studioCaps = {
+              studio_backend: true,
+              auth_configured: Boolean(data.auth_configured),
+              github_configured: Boolean(data.github_configured),
+              drive_configured: Boolean(data.drive_configured)
+            };
+          }
+        } catch (_err) {
+          // Offline or worker unreachable; keep safe defaults
+        }
+        updateConnectionBadge();
+        updateDrivePill();
+      }
+
+      async function signInToStudio(passphrase) {
+        const cleanPass = String(passphrase || "").trim();
+        if (!cleanPass) {
+          throw new Error("Enter your Studio password.");
+        }
+        const res = await fetch(`${getStudioApiBase()}/api/studio/auth`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ passphrase: cleanPass })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.token) {
+          throw new Error(data.error || `Sign-in failed (HTTP ${res.status})`);
+        }
+        const ttlSec = Number(data.expires_in_sec || 30 * 24 * 60 * 60);
+        const expiresAt = Date.now() + ttlSec * 1000;
+        state.studioJwt = data.token;
+        state.studioJwtExpiresAt = expiresAt;
+        state.radarJwt = data.token;
+        if (data.studio && typeof data.studio === "object") {
+          state.studioCaps = {
+            studio_backend: true,
+            auth_configured: Boolean(data.studio.auth_configured),
+            github_configured: Boolean(data.studio.github_configured),
+            drive_configured: Boolean(data.studio.drive_configured)
+          };
+        }
+        localStorage.setItem("cas_studio_jwt", data.token);
+        localStorage.setItem("cas_studio_jwt_exp", String(expiresAt));
+        sessionStorage.setItem("cas_radar_jwt", data.token);
+        updateConnectionBadge();
+        updateDrivePill();
+        closeDialogModal("studioSignInModal");
+        showToast("Signed in to Booly Audio — staying logged in for 30 days.", "ok");
+        loadTelemetryFiles();
+        loadRadarTelemetry();
+        pollWorkflowRunsOnce();
+        const cb = state.pendingAfterSignIn;
+        state.pendingAfterSignIn = null;
+        if (typeof cb === "function") cb();
+        return true;
+      }
+
+      function signOutOfStudio() {
+        state.studioJwt = "";
+        state.studioJwtExpiresAt = 0;
+        state.radarJwt = "";
+        state.pendingAfterSignIn = null;
+        localStorage.removeItem("cas_studio_jwt");
+        localStorage.removeItem("cas_studio_jwt_exp");
+        sessionStorage.removeItem("cas_radar_jwt");
+        updateConnectionBadge();
+        updateDrivePill();
+        showToast("Signed out of Booly Audio.", "info");
+      }
+
+      function uploadFileToServerDrive(file, folderType, onProgress) {
+        return new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          const url = `${getStudioApiBase()}/api/studio/drive/upload?folder=${encodeURIComponent(
+            folderType
+          )}&name=${encodeURIComponent(file.name)}`;
+          xhr.open("PUT", url);
+          xhr.setRequestHeader("Authorization", `Bearer ${state.studioJwt}`);
+          xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+          xhr.upload.onprogress = (ev) => {
+            if (ev.lengthComputable && typeof onProgress === "function") {
+              onProgress(Math.round((ev.loaded / ev.total) * 100));
+            }
+          };
+          xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              try {
+                resolve(JSON.parse(xhr.responseText));
+              } catch {
+                resolve({ name: file.name, id: "" });
+              }
+            } else {
+              let msg = xhr.responseText || `HTTP ${xhr.status}`;
+              try {
+                const parsed = JSON.parse(xhr.responseText);
+                if (parsed && parsed.error) msg = parsed.error;
+              } catch {
+                // Keep raw response text
+              }
+              reject(new Error(msg));
+            }
+          };
+          xhr.onerror = () => reject(new Error("Network error uploading file to Cloud Drive."));
+          xhr.send(file);
+        });
+      }
+
       function updateDrivePill() {
-        const connected = hasActiveDriveToken();
+        const serverReady = canUseServerDrive();
+        const connected = serverReady || hasActiveDriveToken();
         $("driveConnectedPill").classList.toggle("hidden", !connected);
         const btn = $("connectDriveBtn");
-        const fullSpan = btn.querySelector(".btn-label-full");
-        const shortSpan = btn.querySelector(".btn-label-short");
-        if (fullSpan && shortSpan) {
-          fullSpan.textContent = connected ? "Reconnect Drive" : "Connect Google Drive";
-          shortSpan.textContent = connected ? "Reconnect" : "Drive";
-        } else {
-          btn.textContent = connected ? "Reconnect Drive" : "Connect Google Drive";
+        if (btn) {
+          // Only show legacy browser OAuth button if user explicitly configured a browser GIS Client ID
+          const showLegacyBtn = !serverReady && Boolean(getGdriveClientId());
+          btn.classList.toggle("hidden", !showLegacyBtn);
+          const fullSpan = btn.querySelector(".btn-label-full");
+          const shortSpan = btn.querySelector(".btn-label-short");
+          if (fullSpan && shortSpan) {
+            fullSpan.textContent = connected ? "Reconnect Drive" : "Connect Google Drive";
+            shortSpan.textContent = connected ? "Reconnect" : "Drive";
+          } else {
+            btn.textContent = connected ? "Reconnect Drive" : "Connect Google Drive";
+          }
         }
+        renderAccountStatusUI();
       }
 
       async function driveFetchJson(url, options = {}) {
@@ -2290,21 +2595,38 @@
           showToast("Unsupported format. Use .wav, .mp3, .aiff, .flac, or .m4a.", "err");
           return;
         }
-        if (!hasActiveDriveToken()) {
-          connectGoogleDrive(() => handleMainFileUpload(file));
+        const useServer = canUseServerDrive();
+        if (!useServer && !hasActiveDriveToken()) {
+          if (!hasStudioSession()) {
+            openStudioSignInModal(() => handleMainFileUpload(file));
+            return;
+          }
+          if (getGdriveClientId()) {
+            connectGoogleDrive(() => handleMainFileUpload(file));
+            return;
+          }
+          showToast("Cloud Drive backend is still waiting for server Drive secrets in Cloudflare.", "err");
           return;
         }
         try {
-          const folders = await ensureDriveWorkspaceFolders();
           $("mainUploadProgressWrap").classList.remove("hidden");
           $("mainUploadLabel").textContent = `Uploading ${file.name} to Audio-swarm/Input...`;
           $("mainUploadPct").textContent = "0%";
           $("mainUploadBar").style.width = "0%";
 
-          const uploaded = await uploadFileToDrive(file, folders.input, (pct) => {
-            $("mainUploadPct").textContent = `${pct}%`;
-            $("mainUploadBar").style.width = `${pct}%`;
-          });
+          let uploaded;
+          if (useServer) {
+            uploaded = await uploadFileToServerDrive(file, "input", (pct) => {
+              $("mainUploadPct").textContent = `${pct}%`;
+              $("mainUploadBar").style.width = `${pct}%`;
+            });
+          } else {
+            const folders = await ensureDriveWorkspaceFolders();
+            uploaded = await uploadFileToDrive(file, folders.input, (pct) => {
+              $("mainUploadPct").textContent = `${pct}%`;
+              $("mainUploadBar").style.width = `${pct}%`;
+            });
+          }
           $("mainUploadPct").textContent = "100%";
           $("mainUploadBar").style.width = "100%";
           setSelectedMainTrack(uploaded.name || file.name, uploaded.id || "");
@@ -2419,15 +2741,24 @@
           showToast(`Sound Cluster already has ${MAX_CLUSTER_REFS} tracks. Remove one first.`, "err");
           return;
         }
-        if (!hasActiveDriveToken()) {
-          connectGoogleDrive(() => handleClusterRefsUpload(files));
+        const useServer = canUseServerDrive();
+        if (!useServer && !hasActiveDriveToken()) {
+          if (!hasStudioSession()) {
+            openStudioSignInModal(() => handleClusterRefsUpload(files));
+            return;
+          }
+          if (getGdriveClientId()) {
+            connectGoogleDrive(() => handleClusterRefsUpload(files));
+            return;
+          }
+          showToast("Cloud Drive backend is still waiting for server Drive secrets in Cloudflare.", "err");
           return;
         }
         const batch = files.slice(0, remaining);
         const progList = $("clusterUploadProgressList");
         progList.innerHTML = "";
         try {
-          const folders = await ensureDriveWorkspaceFolders();
+          const folders = useServer ? null : await ensureDriveWorkspaceFolders();
           for (const file of batch) {
             const row = document.createElement("div");
             row.className = "upload-progress-wrap";
@@ -2440,10 +2771,13 @@
             `;
             row.querySelector(".u-name").textContent = `Uploading ref: ${file.name}`;
             progList.appendChild(row);
-            const uploaded = await uploadFileToDrive(file, folders.references, (pct) => {
+            const onProg = (pct) => {
               row.querySelector(".u-pct").textContent = `${pct}%`;
               row.querySelector(".u-bar").style.width = `${pct}%`;
-            });
+            };
+            const uploaded = useServer
+              ? await uploadFileToServerDrive(file, "references", onProg)
+              : await uploadFileToDrive(file, folders.references, onProg);
             row.querySelector(".u-pct").textContent = "100%";
             row.querySelector(".u-bar").style.width = "100%";
             addClusterReference({
@@ -2470,6 +2804,24 @@
         $("driveBrowserStatus").textContent = "Loading audio files from Google Drive...";
         $("driveFileList").innerHTML = "";
         try {
+          if (canUseServerDrive()) {
+            const res = await fetch(
+              `${getStudioApiBase()}/api/studio/drive/files?tab=${encodeURIComponent(tab)}`,
+              {
+                headers: { Authorization: `Bearer ${state.studioJwt}` },
+                cache: "no-store"
+              }
+            );
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              throw new Error(data.error || `Cloud Drive HTTP ${res.status}`);
+            }
+            state.driveModalFiles = (data.files || []).filter(
+              (f) => !String(f.name || "").toLowerCase().endsWith(".lock")
+            );
+            renderDriveBrowserList();
+            return;
+          }
           const folders = await ensureDriveWorkspaceFolders();
           let q;
           if (tab === "input") {
@@ -2545,8 +2897,16 @@
       }
 
       function openDriveBrowserModal(mode) {
-        if (!hasActiveDriveToken()) {
-          connectGoogleDrive(() => openDriveBrowserModal(mode));
+        if (!canUseServerDrive() && !hasActiveDriveToken()) {
+          if (!hasStudioSession()) {
+            openStudioSignInModal(() => openDriveBrowserModal(mode));
+            return;
+          }
+          if (getGdriveClientId()) {
+            connectGoogleDrive(() => openDriveBrowserModal(mode));
+            return;
+          }
+          showToast("Cloud Drive backend is still waiting for server Drive secrets in Cloudflare.", "err");
           return;
         }
         state.driveModalMode = mode;
@@ -2592,12 +2952,14 @@
       }
 
       function updateConnectionBadge() {
-        const hasCreds = Boolean(getRepo() && getPat());
+        const signedIn = hasStudioSession();
+        const hasCreds = Boolean(signedIn || (getRepo() && getPat()));
         $("connDot").className = hasCreds ? "dot ok" : "dot warn";
-        $("settingsBtnLabel").textContent = hasCreds ? "Connected" : "Settings";
+        $("settingsBtnLabel").textContent = signedIn ? "Signed In" : getPat() ? "Connected" : "Account";
         if ($("setupConnectStrip")) {
           $("setupConnectStrip").classList.toggle("hidden", hasCreds);
         }
+        renderAccountStatusUI();
         updateRepoActionLinks();
       }
 
@@ -3234,6 +3596,20 @@
       }
 
       async function fetchRepoFileRaw(repoPath) {
+        if (canUseServerDispatch()) {
+          try {
+            const res = await fetch(
+              `${getStudioApiBase()}/api/studio/file?path=${encodeURIComponent(repoPath)}`,
+              {
+                headers: { Authorization: `Bearer ${state.studioJwt}` },
+                cache: "no-store"
+              }
+            );
+            if (res.ok) return await res.text();
+          } catch (_err) {
+            // Fall through to static file or PAT fallback
+          }
+        }
         const repo = getRepo();
         const pat = getPat();
         if (pat) {
@@ -3244,10 +3620,10 @@
           if (!res.ok) throw new Error(`${repoPath} HTTP ${res.status}`);
           return await res.text();
         }
-        // Fallback for public GitHub Pages relative read when PAT is not entered yet
+        // Fallback for public Cloudflare Pages / GitHub Pages relative read
         const relPath = repoPath.replace(/^docs\//, "./");
         const relRes = await fetch(relPath, { cache: "no-store" });
-        if (!relRes.ok) throw new Error(`${repoPath} HTTP ${relRes.status} (enter PAT in Settings for private repos)`);
+        if (!relRes.ok) throw new Error(`${repoPath} HTTP ${relRes.status}`);
         return await relRes.text();
       }
 
@@ -3363,15 +3739,21 @@
       }
 
       async function pollWorkflowRunsOnce() {
+        const useServer = canUseServerDispatch();
         const repo = getRepo();
         const pat = getPat();
-        if (!pat) return;
+        if (!useServer && !pat) return;
 
         try {
-          const res = await fetch(
-            `https://api.github.com/repos/${repo}/actions/workflows/swarm_dispatch.yml/runs?per_page=10`,
-            { headers: buildHeaders(false), cache: "no-store" }
-          );
+          const res = useServer
+            ? await fetch(`${getStudioApiBase()}/api/studio/runs`, {
+                headers: { Authorization: `Bearer ${state.studioJwt}` },
+                cache: "no-store"
+              })
+            : await fetch(
+                `https://api.github.com/repos/${repo}/actions/workflows/swarm_dispatch.yml/runs?per_page=10`,
+                { headers: buildHeaders(false), cache: "no-store" }
+              );
           if (!res.ok) throw new Error(`Actions API HTTP ${res.status}`);
           const data = await res.json();
           const runs = data.workflow_runs || [];
@@ -3485,19 +3867,39 @@
         return job;
       }
 
-      async function dispatchJobPayload(repo, job) {
+      async function sendStudioDispatchPayload(dispatchPayload) {
+        if (canUseServerDispatch()) {
+          const res = await fetch(`${getStudioApiBase()}/api/studio/dispatch`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${state.studioJwt}`,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify(dispatchPayload)
+          });
+          if (!res.ok) {
+            const errBody = await res.text();
+            throw new Error(`Studio API ${res.status}: ${errBody || res.statusText}`);
+          }
+          return;
+        }
+        const repo = getRepo();
         const res = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
           method: "POST",
           headers: { ...buildHeaders(false), "Content-Type": "application/json" },
-          body: JSON.stringify({
-            event_type: "new_track_ingest",
-            client_payload: { job }
-          })
+          body: JSON.stringify(dispatchPayload)
         });
         if (!res.ok) {
           const errBody = await res.text();
           throw new Error(`GitHub API ${res.status}: ${errBody || res.statusText}`);
         }
+      }
+
+      async function dispatchJobPayload(repo, job) {
+        await sendStudioDispatchPayload({
+          event_type: "new_track_ingest",
+          client_payload: { job }
+        });
       }
 
       function renderBatchQueue() {
@@ -3566,16 +3968,25 @@
         showToast("Cleared Batch Queue.", "info");
       }
 
+      function ensureDispatchReady(onReadyCallback) {
+        if (canUseServerDispatch()) return true;
+        if (getRepo() && getPat()) return true;
+        if (!hasStudioSession()) {
+          openStudioSignInModal(onReadyCallback);
+          return false;
+        }
+        showToast(
+          "Cloud Dispatch is waiting for GITHUB_TOKEN in Cloudflare (or enter a manual PAT under Account → Advanced).",
+          "err"
+        );
+        return false;
+      }
+
       async function runBatchQueue() {
         hideToast();
         if (state.batchRunning || state.batchQueue.length === 0) return;
+        if (!ensureDispatchReady(() => runBatchQueue())) return;
         const repo = getRepo();
-        const pat = getPat();
-        if (!repo || !pat) {
-          openSettingsPage();
-          showToast("Open Settings and save your GitHub Repo & Fine-Grained PAT first.", "err");
-          return;
-        }
         state.batchRunning = true;
         renderBatchQueue();
         const total = state.batchQueue.length;
@@ -3623,13 +4034,8 @@
 
       async function launchCloudJob() {
         hideToast();
+        if (!ensureDispatchReady(() => launchCloudJob())) return;
         const repo = getRepo();
-        const pat = getPat();
-        if (!repo || !pat) {
-          openSettingsPage();
-          showToast("Open Settings and save your GitHub Repo & Fine-Grained PAT first.", "err");
-          return;
-        }
         const job = buildValidatedJobFromForm("");
         if (!job) return;
 
@@ -3665,11 +4071,17 @@
       async function loadRawRuns() {
         $("rawLogOutput").textContent = "Loading recent swarm_dispatch.yml runs...";
         try {
+          const useServer = canUseServerDispatch();
           const repo = getRepo();
-          const res = await fetch(
-            `https://api.github.com/repos/${repo}/actions/workflows/swarm_dispatch.yml/runs?per_page=10`,
-            { headers: buildHeaders(false), cache: "no-store" }
-          );
+          const res = useServer
+            ? await fetch(`${getStudioApiBase()}/api/studio/runs`, {
+                headers: { Authorization: `Bearer ${state.studioJwt}` },
+                cache: "no-store"
+              })
+            : await fetch(
+                `https://api.github.com/repos/${repo}/actions/workflows/swarm_dispatch.yml/runs?per_page=10`,
+                { headers: buildHeaders(false), cache: "no-store" }
+              );
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const data = await res.json();
           const runs = data.workflow_runs || [];
@@ -3908,13 +4320,7 @@
       }
 
       async function dispatchTasteFeedback(payload) {
-        const repo = getRepo();
-        const pat = getPat();
-        if (!repo || !pat) {
-          openSettingsPage();
-          showToast("Save your GitHub Repo & Fine-Grained PAT in Settings to record Keep/Kill taste feedback.", "err");
-          return;
-        }
+        if (!ensureDispatchReady(() => dispatchTasteFeedback(payload))) return;
         const notes = ($("tasteQuickNoteInput").value || "").trim();
         const strengthVal =
           payload.remix_strength != null && String(payload.remix_strength).trim() !== ""
@@ -3937,15 +4343,10 @@
           tags: ""
         };
         try {
-          const res = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
-            method: "POST",
-            headers: { ...buildHeaders(false), "Content-Type": "application/json" },
-            body: JSON.stringify({
-              event_type: "audio-swarm-taste-feedback",
-              client_payload: { job: tasteJob }
-            })
+          await sendStudioDispatchPayload({
+            event_type: "audio-swarm-taste-feedback",
+            client_payload: { job: tasteJob }
           });
-          if (!res.ok) throw new Error(`GitHub API ${res.status}`);
           showToast(
             `Recorded ${tasteJob.verdict === "keep" ? "👍 Keep" : "👎 Kill"} for ${tasteJob.track_filename} via audio-swarm-taste-feedback.`,
             "ok"
@@ -3958,13 +4359,7 @@
 
       async function launchAutopilotSession() {
         hideToast();
-        const repo = getRepo();
-        const pat = getPat();
-        if (!repo || !pat) {
-          openSettingsPage();
-          showToast("Open Settings and save your GitHub Repo & Fine-Grained PAT first.", "err");
-          return;
-        }
+        if (!ensureDispatchReady(() => launchAutopilotSession())) return;
         if (!$("rightsToggle").checked) {
           showToast("Rights attestation must be confirmed before launching an Autopilot Session.", "err");
           return;
@@ -4008,15 +4403,10 @@
         btn.disabled = true;
         btn.textContent = "Dispatching Autopilot Session...";
         try {
-          const res = await fetch(`https://api.github.com/repos/${repo}/dispatches`, {
-            method: "POST",
-            headers: { ...buildHeaders(false), "Content-Type": "application/json" },
-            body: JSON.stringify({
-              event_type: "audio-swarm-autopilot",
-              client_payload: { job: autopilotJob }
-            })
+          await sendStudioDispatchPayload({
+            event_type: "audio-swarm-autopilot",
+            client_payload: { job: autopilotJob }
           });
-          if (!res.ok) throw new Error(`GitHub API ${res.status}`);
           showToast(
             `Dispatched Autopilot Session (${autopilotJob.target_tracks} tracks · ${autopilotJob.max_attempts} attempts · cap $${autopilotJob.session_budget_cap_usd}).`,
             "ok"
@@ -4272,14 +4662,22 @@
       }
 
       async function ensureRadarJwt() {
+        if (hasStudioSession()) {
+          state.radarJwt = state.studioJwt;
+          return state.studioJwt;
+        }
         if (state.radarJwt) return state.radarJwt;
         const stored = sessionStorage.getItem("cas_radar_jwt") || "";
         if (stored) {
           state.radarJwt = stored;
           return stored;
         }
-        const ok = await authenticateRadarWorker();
-        return ok ? state.radarJwt : "";
+        if (getRadarPassphrase()) {
+          const ok = await authenticateRadarWorker();
+          return ok ? state.radarJwt : "";
+        }
+        openStudioSignInModal();
+        return "";
       }
 
       async function runRadarPasteAudit() {
@@ -4400,7 +4798,22 @@
         $("gdriveClientIdInput").value = localStorage.getItem("cas_gdrive_client_id") || "";
         $("radarUrlInput").value = localStorage.getItem("cas_radar_url") || "https://radar.boolyaudio.com";
         $("radarPassInput").value = localStorage.getItem("cas_radar_pass") || "";
-        state.radarJwt = sessionStorage.getItem("cas_radar_jwt") || "";
+
+        // Restore 30-day Studio JWT session if valid
+        const savedStudioJwt = localStorage.getItem("cas_studio_jwt") || "";
+        const savedStudioExp = Number(localStorage.getItem("cas_studio_jwt_exp") || 0);
+        if (savedStudioJwt && (!savedStudioExp || Date.now() < savedStudioExp - 60000)) {
+          state.studioJwt = savedStudioJwt;
+          state.studioJwtExpiresAt = savedStudioExp;
+          state.radarJwt = savedStudioJwt;
+        } else {
+          if (savedStudioJwt) {
+            localStorage.removeItem("cas_studio_jwt");
+            localStorage.removeItem("cas_studio_jwt_exp");
+          }
+          state.radarJwt = sessionStorage.getItem("cas_radar_jwt") || "";
+        }
+
         updateConnectionBadge();
         updateDrivePill();
         renderStrudelModal();
@@ -4456,6 +4869,79 @@
           });
         }
 
+        // 1-Login Studio Sign-In Modal & Account Controls
+        if ($("studioSignInHeaderBtn")) {
+          $("studioSignInHeaderBtn").addEventListener("click", () => openStudioSignInModal());
+        }
+        if ($("setupSignInBtn")) {
+          $("setupSignInBtn").addEventListener("click", () => openStudioSignInModal());
+        }
+        if ($("closeSignInModalBtn")) {
+          $("closeSignInModalBtn").addEventListener("click", () => closeDialogModal("studioSignInModal"));
+        }
+        if ($("studioSignInForm")) {
+          $("studioSignInForm").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const errEl = $("studioModalSignInError");
+            const btn = $("studioModalSignInBtn");
+            if (errEl) {
+              errEl.textContent = "";
+              errEl.classList.add("hidden");
+            }
+            if (btn) {
+              btn.disabled = true;
+              btn.textContent = "Signing in...";
+            }
+            try {
+              await signInToStudio($("studioModalPassInput").value);
+            } catch (err) {
+              if (errEl) {
+                errEl.textContent = err.message || "Sign-in failed.";
+                errEl.classList.remove("hidden");
+              }
+            } finally {
+              if (btn) {
+                btn.disabled = false;
+                btn.textContent = "Sign In & Stay Signed In";
+              }
+            }
+          });
+        }
+        const handleAccountPageSignIn = async () => {
+          const btn = $("studioAccountSignInBtn");
+          const input = $("studioAccountPassInput");
+          if (!input) return;
+          if (btn) {
+            btn.disabled = true;
+            btn.textContent = "Signing in...";
+          }
+          try {
+            await signInToStudio(input.value);
+            input.value = "";
+          } catch (err) {
+            showToast(err.message || "Sign-in failed.", "err");
+          } finally {
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = "Sign In";
+            }
+          }
+        };
+        if ($("studioAccountSignInBtn")) {
+          $("studioAccountSignInBtn").addEventListener("click", handleAccountPageSignIn);
+        }
+        if ($("studioAccountPassInput")) {
+          $("studioAccountPassInput").addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              handleAccountPageSignIn();
+            }
+          });
+        }
+        if ($("studioSignOutBtn")) {
+          $("studioSignOutBtn").addEventListener("click", signOutOfStudio);
+        }
+
         $("settingsToggleBtn").addEventListener("click", () => {
           navigateToPage(state.currentPage === "settings" ? "studio" : "settings");
         });
@@ -4466,7 +4952,9 @@
           localStorage.setItem("cas_radar_url", getRadarUrl());
           localStorage.setItem("cas_radar_pass", getRadarPassphrase());
           updateConnectionBadge();
+          updateDrivePill();
           showToast("Connection, Google OAuth Client ID & Radar settings saved in localStorage only.", "ok");
+          loadStudioBackendCapabilities();
           loadTelemetryFiles();
           loadRadarTelemetry();
           pollWorkflowRunsOnce();
@@ -4475,12 +4963,16 @@
           localStorage.removeItem("cas_pat");
           localStorage.removeItem("cas_gdrive_client_id");
           localStorage.removeItem("cas_radar_pass");
+          localStorage.removeItem("cas_studio_jwt");
+          localStorage.removeItem("cas_studio_jwt_exp");
           sessionStorage.removeItem("cas_radar_jwt");
           $("patInput").value = "";
           $("gdriveClientIdInput").value = "";
           $("radarPassInput").value = "";
           state.driveAccessToken = "";
           state.driveTokenExpiresAt = 0;
+          state.studioJwt = "";
+          state.studioJwtExpiresAt = 0;
           state.radarJwt = "";
           updateConnectionBadge();
           updateDrivePill();
@@ -4721,12 +5213,14 @@
         $("radarModeHighBtn").addEventListener("click", () => setRadarChatMode("high"));
         $("radarModeXhighBtn").addEventListener("click", () => setRadarChatMode("xhigh"));
 
+        loadStudioBackendCapabilities().then(() => {
+          if (hasStudioSession() || getPat()) {
+            pollWorkflowRunsOnce();
+          }
+        });
         loadTelemetryFiles();
         loadRadarTelemetry();
         state.radarTimer = setInterval(loadRadarTelemetry, 5 * 60 * 1000);
-        if (getPat()) {
-          pollWorkflowRunsOnce();
-        }
       });
     })();
   </script>

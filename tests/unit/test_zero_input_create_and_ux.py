@@ -512,3 +512,30 @@ def test_desktop_and_mobile_studio_ux_and_workflow_guardrails() -> None:
     assert "schedule" not in on_block
     dispatch_inputs = (on_block.get("workflow_dispatch") or {}).get("inputs") or {}
     assert len(dispatch_inputs) <= 25
+
+
+def test_one_login_studio_backend_ui_wiring() -> None:
+    """Verify normal-website 1-login Studio UI and server-side proxy routes."""
+    html = (REPO_ROOT / "docs" / "index.html").read_text(encoding="utf-8")
+    css = (REPO_ROOT / "docs" / "studio.css").read_text(encoding="utf-8")
+
+    required_tokens = [
+        'id="studioSignInHeaderBtn"',
+        'id="studioSignInModal"',
+        'id="studioSignInForm"',
+        'id="studioAccountCard"',
+        'id="legacyManualCredsDrawer"',
+        "/api/studio/status",
+        "/api/studio/auth",
+        "/api/studio/dispatch",
+        "/api/studio/runs",
+        "/api/studio/file",
+        "/api/studio/drive/files",
+        "/api/studio/drive/upload",
+        "cas_studio_jwt",
+    ]
+    for token in required_tokens:
+        assert token in html, f"Missing 1-login Studio token in docs/index.html: {token}"
+
+    assert ".studio-signin-dialog" in css
+    assert ".account-status-grid" in css

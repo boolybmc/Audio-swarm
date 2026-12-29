@@ -2803,6 +2803,54 @@ dialog.studio-dialog::backdrop {
   }
 }
 
+/* ==========================================================================
+   1-Login Studio Account Card & Sign-In Dialog
+   ========================================================================== */
+
+.studio-signin-dialog {
+  inline-size: min(92dvw, 440px);
+}
+
+.studio-signin-dialog .modal-body {
+  padding: 20px;
+}
+
+.account-hero-card {
+  grid-column: 1 / -1;
+}
+
+.account-status-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-block-end: 16px;
+}
+
+.account-signin-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.account-signin-row input[type="password"] {
+  flex: 1 1 240px;
+}
+
+@media (max-width: 960px) {
+  #studioSignInHeaderBtn {
+    padding: 6px 12px;
+    font-size: 0.78rem;
+    min-block-size: 34px;
+  }
+}
+
+@media (max-width: 720px) {
+  .account-status-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (pointer: coarse) {
   .btn-cta,
   .chip,

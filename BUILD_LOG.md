@@ -673,3 +673,25 @@
   - `apps/live-studio` (`tsc --noEmit` + Vitest): `14 passed` (exit 0)
   - `git diff main -- packages/contracts/`: empty (`0` changes); Modal Docker base layers untouched.
 - **Next Task:** Merge PR for `feat/producer-ux-zero-input-create` into `main` (auto-deploys Modal via `.github/workflows/deploy_modal.yml`), then launch a zero-input **Create Original** track right from `https://boolyaudio.com/` on Mac or phone.
+
+### Normal-Website 1-Login Studio Backend & Zero-OAuth Frontend (`2026-12-29T03:13:00Z`)
+- **Agent / Model:** Antigravity (devbox Linux)
+- **Branch:** `feat/normal-website-studio-backend` (branched from `main` `b5c7eb0`)
+- **Files Created / Modified:**
+  - `workers/radar_edge/src/studio_proxy.ts` (NEW), `workers/radar_edge/src/index.ts`, `workers/radar_edge/src/auth_guard.ts`, `workers/radar_edge/src/types.ts`, `workers/radar_edge/wrangler.toml` — added `$0/month` server-side Studio backend routes on `audio-swarm-radar-edge` (`https://radar.boolyaudio.com/`): public `GET /api/studio/status` (zero Neon queries), `POST /api/studio/auth` (PBKDF2 + `timingSafeEqual` issuing 30-day HMAC-HS256 JWT `STUDIO_JWT_TTL_SECONDS`), and JWT-protected `POST /api/studio/dispatch` (strict event allowlist + 1-key `client_payload.job` check), `GET /api/studio/runs`, `GET /api/studio/file` (strict path allowlist), `GET /api/studio/drive/files`, and `PUT /api/studio/drive/upload` (server-side Google Drive OAuth refresh-token exchange with isolate token cache, audio extension validation, `.lock` block, `<= 95 MB` resumable upload). Added `PUT` to CORS `Access-Control-Allow-Methods` strictly before auth middleware.
+  - `docs/index.html` & `docs/studio.css` — converted `https://boolyaudio.com/` to a normal 1-login website: hid the `Connect Google Drive` header OAuth button, added single `Sign In` button + native `<dialog id="studioSignInModal">` (30-day `localStorage` session synced with Silent Radar JWT), upgraded `#page-settings` into a clean **Booly Audio Account** card (`Session`, `Cloud Drive`, `Cloud Dispatch`) with all legacy manual PAT/OAuth/Radar inputs tucked inside collapsed `<details id="legacyManualCredsDrawer">`, and transparently routed Drive uploads/browsing, GitHub dispatches, workflow polling, and repo file reads through `/api/studio/*` when signed in. Strictly zero `AudioContext`, `<audio`, `<canvas`, `webgl`, or hardcoded secrets; every dispatch keeps literal 1-key `client_payload: { job }`.
+  - `workers/radar_edge/test/studio_proxy.test.ts` (NEW) & `tests/unit/test_zero_input_create_and_ux.py` — added 5 Vitest suites for `/api/studio/*` and Python assertions for 1-login Studio UI tokens and CSS.
+- **Verification Outputs (devbox Linux):**
+  - `node` inline JS syntax check (`docs/index.html`): `Inline script #0 syntax OK` (exit 0)
+  - `workers/radar_edge` (`tsc --noEmit` + Vitest): `16 passed` (`2 test files`, exit 0)
+  - `apps/live-studio` (`tsc --noEmit` + Vitest): `14 passed` (exit 0)
+  - `uv run --no-sync ruff check .`: `All checks passed!` (exit 0)
+  - `uv run --no-sync ruff format --check .`: `92 files already formatted` (exit 0)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 58 source files` (exit 0)
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `213 passed, 25 warnings in 68.50s` (exit 0)
+  - `git diff main -- packages/contracts/`: empty (`CONTRACTS_CLEAN`).
+- **Live Cloud Deployment & Audit Verified:**
+  - Cloudflare Worker `audio-swarm-radar-edge` deployed (`Version ID: d3d1a3e7-978c-4b0d-9759-2319b26173c4`); `GET https://radar.boolyaudio.com/api/studio/status` returned `200` (`studio_backend: true`, `auth_configured: true`, `neon_queried: false`); `OPTIONS /api/studio/drive/upload` returned `204` allowing `PUT` from `https://boolyaudio.com`.
+  - Cloudflare Pages `audio-swarm-studio` deployed (`https://dd1ed9f3.audio-swarm-studio.pages.dev` -> `https://boolyaudio.com/`); live Desktop (`1440×900`) and Mobile (`390×844`) browser audit passed with 0 console errors and 0 horizontal overflow.
+- **Next Task:** Push `GITHUB_TOKEN`, `GDRIVE_CLIENT_ID`, `GDRIVE_CLIENT_SECRET`, and `GDRIVE_REFRESH_TOKEN` once into Cloudflare Worker `audio-swarm-radar-edge` via `wrangler secret put` so server-side Drive & GitHub proxy flips to `drive_configured: true` and `github_configured: true` permanently, then merge PR into `main`.
+
