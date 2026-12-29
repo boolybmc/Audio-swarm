@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-29T14:22:22Z",
+  "updated_utc": "2026-12-29T14:23:29Z",
   "cache_mount": "/models_cache",
-  "last_warmup_target": "ace_step_xl_sft",
-  "total_size_gb": 107.6766,
+  "last_warmup_target": "clap2_l",
+  "total_size_gb": 107.6829,
   "models": {
     "roformer": {
       "label": "BS-RoFormer + HTDemucs FT",
@@ -82,9 +82,9 @@
       "label": "CLAP2-L + TuneJury B1L (Audio-Text & Preference Critic)",
       "cache_dir": "/models_cache/clap2-l",
       "cached": true,
-      "file_count": 36,
-      "size_gb": 2.5379,
-      "tunejury_b1l_cached": false,
+      "file_count": 39,
+      "size_gb": 2.5442,
+      "tunejury_b1l_cached": true,
       "tunejury_license_notice": "TuneJury B1L CLAP2-Large audio-only preference head (Apache-2.0 weights + Apache-2.0 CLAP2-Large encoder; trained on open human preference pairs including SongEval CC-BY-NC-SA \u2014 used strictly as a ranking/selection critic, never synthesizes audio).",
       "repo_id": "laion/clap2-large-audioxl-s1B",
       "license_notice": "laion/clap2-large-audioxl-s1B (340.1M params, Apache-2.0) loaded via open_clip_torch>=4.2.1; resamples internally to 32 kHz mono with 30 s segment pooling. Avoids LAION-AI/clap2 training package (contains banned tensorflow/yt-dlp deps)."
@@ -125,7 +125,7 @@
   },
   "loras": [],
   "warmup_results": {
-    "ace_step_xl_sft": "cached"
+    "clap2_l": "cached"
   },
   "volume_committed": true
 }
