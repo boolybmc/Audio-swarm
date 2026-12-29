@@ -28,7 +28,7 @@
   <!-- Global Responsive Top Site Navigation -->
   <header class="site-header is-wide" id="siteHeader">
     <div class="header-inner" id="headerInner">
-      <a class="site-brand" href="#home" data-route="home" aria-label="Booly Audio Overview">
+      <a class="site-brand" href="#studio" data-route="studio" aria-label="Booly Audio Studio">
         <span class="brand-mark" aria-hidden="true">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
             <rect x="1.5" y="6" width="2" height="4" rx="1" fill="currentColor" opacity="0.6" />
@@ -56,11 +56,11 @@
         </button>
 
         <ul id="site-menu" class="site-menu">
-          <li><a href="#home" data-route="home" aria-current="page">Overview</a></li>
-          <li><a href="#studio" data-route="studio">Studio</a></li>
+          <li><a href="#studio" data-route="studio" aria-current="page">Studio</a></li>
           <li><a href="#autopilot" data-route="autopilot">Autopilot</a></li>
           <li><a href="#radar" data-route="radar">Radar</a></li>
           <li><a href="#activity" data-route="activity">Activity</a></li>
+          <li><a href="#home" data-route="home">Overview</a></li>
           <li>
             <a href="./live/" target="_blank" rel="noopener" class="nav-external">Live Jam ↗</a>
           </li>
@@ -76,7 +76,8 @@
           <span class="dot ok"></span>
           <span>DRIVE</span>
         </div>
-        <button type="button" class="btn btn-emerald btn-sm" id="connectDriveBtn"><span class="btn-label-full">Connect Google Drive</span><span class="btn-label-short">Drive</span></button>
+        <a href="./live/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm mobile-live-link">Live ↗</a>
+        <button type="button" class="btn btn-emerald btn-sm" id="connectDriveBtn"><span class="btn-label-full">Connect Drive</span><span class="btn-label-short">Drive</span></button>
         <button type="button" class="btn btn-ghost btn-sm" id="settingsToggleBtn" aria-label="Open Settings">
           <span id="connDot" class="dot"></span>
           <span id="settingsBtnLabel">Settings</span>
@@ -95,12 +96,12 @@
     <!-- ====================================================================
          PAGE 1: OVERVIEW (#home)
          ==================================================================== -->
-    <section id="page-home" class="page-view" data-page="home" aria-labelledby="homeHeading">
+    <section id="page-home" class="page-view" data-page="home" hidden aria-labelledby="homeHeading">
       <div class="hero-section">
         <div class="hero-copy">
           <h1 id="homeHeading" tabindex="-1">Cloud Neural Studio for Club Production</h1>
           <p class="hero-lead">
-            Remix, master, separate 48&nbsp;kHz stems, run overnight Autopilot A&amp;R sessions, and track silent AI audio releases—all routed on $0/month cloud GPUs with zero local MacBook load.
+            Create original tracks from scratch, remix Drive audio, separate 48&nbsp;kHz stems, run overnight Autopilot sessions, and track silent AI releases—all on $0/month cloud GPUs.
           </p>
           <div class="hero-cta-row">
             <a href="#studio" data-route="studio" class="btn btn-primary-hero">Open Studio Workbench</a>
@@ -166,12 +167,12 @@
         </div>
         <div class="ribbon-card">
           <span class="ribbon-label">Cached Neural Weights</span>
-          <span id="homeCachedModels" class="ribbon-value">0 / 6 Ready</span>
+          <span id="homeCachedModels" class="ribbon-value">0 / 10 Ready</span>
           <span id="homeCachedGb" class="ribbon-meta">Volume v2 /models_cache</span>
         </div>
         <div class="ribbon-card">
           <span class="ribbon-label">5-Min Silent Radar</span>
-          <span id="homeRadarStatus" class="ribbon-value">17 Models</span>
+          <span id="homeRadarStatus" class="ribbon-value">14 Models</span>
           <span id="homeRadarBudget" class="ribbon-meta">Cloudflare D1 · $0.00 / $2.00</span>
         </div>
       </div>
@@ -189,7 +190,7 @@
               <span class="micro-badge ok">8 Engines</span>
             </div>
             <h3>Studio Workbench</h3>
-            <p>Remix Google Drive tracks, split 48&nbsp;kHz stems with SubRoformer, run Sound Cluster style transfer, and master with Serato hotcues.</p>
+            <p>Generate original club tracks from scratch with zero input files, remix Drive audio, split 48&nbsp;kHz stems, and master with Serato hotcues.</p>
           </div>
           <div class="dir-card-foot">
             <span>Open Studio</span>
@@ -293,18 +294,18 @@
     </section>
 
     <!-- ====================================================================
-         PAGE 2: STUDIO WORKBENCH (#studio)
+         PAGE 2: STUDIO WORKBENCH (#studio — Primary Landing View)
          ==================================================================== -->
-    <section id="page-studio" class="page-view" data-page="studio" hidden aria-labelledby="studioHeading">
-      <div class="page-header">
+    <section id="page-studio" class="page-view" data-page="studio" aria-labelledby="studioHeading">
+      <div class="page-header studio-page-header">
         <div class="page-title-group">
-          <span class="page-kicker">01 · Produce &amp; Master</span>
-          <h1 id="studioHeading" class="page-title" tabindex="-1">Studio Workbench</h1>
-          <p class="page-subtitle">Configure your source track, choose a neural engine, and inspect real-time DSP physics, critic gates, and Drive deliverables.</p>
+          <span class="page-kicker">Studio · Cloud Neural Production</span>
+          <h1 id="studioHeading" class="page-title" tabindex="-1">Create &amp; Remix</h1>
+          <p class="page-subtitle">Generate original club tracks straight from a prompt—no input file needed—or remix audio from Google Drive.</p>
         </div>
-        <div class="header-actions">
-          <span id="activeModeBadge" class="micro-badge cyan">Mode: Remix Drive Track</span>
-          <button type="button" class="btn btn-sm" id="studioStrudelBtn">Strudel Sketchpad</button>
+        <div class="header-actions studio-header-tools">
+          <span id="activeModeBadge" class="micro-badge ok">Create Original</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="studioStrudelBtn">Strudel</button>
           <a
             class="btn btn-ghost btn-sm"
             href="https://www.flowmusic.app/ShowSolar70"
@@ -314,33 +315,31 @@
         </div>
       </div>
 
-      <div class="studio-grid">
-        <!-- LEFT: Create / Remix Console -->
-        <section class="panel" aria-label="Create and Remix Console">
-          <div class="panel-head">
-            <h2 class="panel-title">Create / Remix Console</h2>
-            <span id="selectedEngineBadge" class="micro-badge ok">ace_music_v1_flash</span>
-          </div>
+      <!-- Calm 1-Line Setup Strip (auto-hidden once GitHub PAT is saved) -->
+      <div id="setupConnectStrip" class="setup-strip" role="region" aria-label="Quick Connection Setup">
+        <div class="setup-strip-copy">
+          <span class="dot warn" aria-hidden="true"></span>
+          <span><strong>One-time setup:</strong> Save your GitHub token in Settings to run cloud GPU tracks.</span>
+        </div>
+        <a href="#settings" data-route="settings" class="btn btn-emerald btn-sm">Connect GitHub →</a>
+      </div>
 
-          <!-- 5 Mode Tabs (Single-row accessible tablist) -->
+      <div class="studio-grid">
+        <!-- LEFT: Clean Producer Composer -->
+        <section class="panel studio-composer" aria-label="Create and Remix Console">
+          <!-- Step 1: Mode Selector Rail -->
           <div class="mode-tabs" role="tablist" aria-label="Studio Mode Tabs">
-            <button type="button" class="mode-tab active" data-mode="remix" role="tab" aria-selected="true">Remix Drive Track</button>
-            <button type="button" class="mode-tab" data-mode="create" role="tab" aria-selected="false">Create Original</button>
+            <button type="button" class="mode-tab active" data-mode="create" role="tab" aria-selected="true">Create Original</button>
+            <button type="button" class="mode-tab" data-mode="remix" role="tab" aria-selected="false">Remix Track</button>
             <button type="button" class="mode-tab" data-mode="flow" role="tab" aria-selected="false">From Flow Music</button>
-            <button type="button" class="mode-tab" data-mode="master" role="tab" aria-selected="false">Club Master Only</button>
+            <button type="button" class="mode-tab" data-mode="master" role="tab" aria-selected="false">Club Master</button>
             <button type="button" class="mode-tab" data-mode="autopilot" role="tab" aria-selected="false">Autopilot Session</button>
           </div>
 
-          <!-- Clickable Genre Preset Chips -->
-          <div class="field-label">
-            <span>Target Club Genre Preset</span>
-            <span id="genreMeta" class="micro-badge">132 BPM · 60% swing</span>
-          </div>
-          <div class="chip-row" id="genreChips">
-            <button type="button" class="chip active" data-genre="uk_garage">UK Garage (132 BPM)</button>
-            <button type="button" class="chip" data-genre="speed_garage">Speed Garage (135 BPM)</button>
-            <button type="button" class="chip" data-genre="bassline">Bassline (138 BPM)</button>
-            <button type="button" class="chip" data-genre="tech_house">Tech House (128 BPM)</button>
+          <!-- Zero-Input Hint Pill (visible in Create Original mode) -->
+          <div id="createZeroInputHint" class="zero-input-hint">
+            <span class="dot ok" aria-hidden="true"></span>
+            <span><strong>No input file needed</strong> — describe your track below and cloud GPUs will compose, master, and save straight to Google Drive <code>/Output</code>.</span>
           </div>
 
           <!-- Flow Music Prompt Builder (visible in From Flow Music mode) -->
@@ -352,180 +351,33 @@
             <div id="lyriaPromptOutput" class="prompt-preview"></div>
             <div class="chip-row">
               <button type="button" class="btn btn-cyan btn-sm" id="copyLyriaPromptBtn">Copy Lyria 4 Prompt</button>
-              <button type="button" class="btn btn-sm" id="applyLyriaPromptBtn">Use as Creative Prompt</button>
+              <button type="button" class="btn btn-sm" id="applyLyriaPromptBtn">Use as Prompt</button>
             </div>
             <div class="checklist-box">
-              <strong>Lyria 4 → Audio-Swarm Studio Workflow Checklist:</strong>
+              <strong>Lyria 4 → Booly Audio Workflow:</strong>
               <ul>
-                <li>Feed a <strong>Strudel loop</strong> or <strong>hummed melody</strong> into <code>flowmusic.app/ShowSolar70</code> using Lyria 4's Audio Ref &amp; Stem Edits (48 kHz · up to 5 min).</li>
-                <li>Export the 48 kHz WAV and drop it straight into the upload zone below (or pick it from Google Drive).</li>
-                <li>Load 2–5 club references in the <strong>Sound Cluster</strong> drawer + <strong>Matchering 2.0</strong> mastering chain for DJ-ready -1.0 dBTP &amp; &lt;120 Hz mono club polish.</li>
+                <li>Sketch a melody in <code>flowmusic.app/ShowSolar70</code> using Lyria 4's Audio Ref &amp; Stem Edits.</li>
+                <li>Export the 48 kHz WAV and drop it below (or pick it from Google Drive).</li>
+                <li>Optionally add 2–5 club references in the <strong>Sound Cluster</strong> drawer for DJ-ready mastering.</li>
               </ul>
             </div>
           </div>
 
-          <!-- 7 Selectable Engine Cards -->
-          <div class="field-label">
-            <span>Cloud Engine Router ($0/month Guardrail · 8 Engines)</span>
-            <span class="micro-badge">Modal L4 / CPU</span>
-          </div>
-          <div class="engine-grid" id="engineCards">
-            <button type="button" class="engine-card active" data-engine="ace_music_v1_flash">
-              <div class="engine-name">
-                <span>ace_music_v1_flash</span>
-                <span class="engine-tag">Modal L4</span>
-              </div>
-              <div class="engine-sub">48 kHz Fast · Modal L4 neural remix &amp; generation</div>
-            </button>
-
-            <button type="button" class="engine-card" data-engine="magenta_rt3_layer">
-              <div class="engine-name">
-                <span>magenta_rt3_layer</span>
-                <span class="engine-tag">Modal L4</span>
-              </div>
-              <div class="engine-sub">Phase-Locked Stem Layering · Modal L4 (MRT3 role &amp; mirror)</div>
-            </button>
-
-            <button type="button" class="engine-card" data-engine="stem_lab_roformer">
-              <div class="engine-name">
-                <span>Stem Lab (BS-RoFormer / SubRoformer 48k)</span>
-                <span class="engine-tag">Modal L4</span>
-              </div>
-              <div class="engine-sub"><code>stem_lab_roformer</code> · 4-Stem Split, SubRoformer 48k, Vocals/Inst &amp; Dereverb Clean Inst</div>
-            </button>
-
-            <button type="button" class="engine-card" data-engine="stable_audio_3_inpaint">
-              <div class="engine-name">
-                <span>Stable Audio 3 Inpaint</span>
-                <span class="engine-tag">Modal L4</span>
-              </div>
-              <div class="engine-sub"><code>stable_audio_3_inpaint</code> · Bar-accurate masked section fill &amp; bridge</div>
-            </button>
-
-            <button type="button" class="engine-card" data-engine="symbolic_music_skill">
-              <div class="engine-name">
-                <span>symbolic_music_skill</span>
-                <span class="engine-tag cpu">CPU $0 GPU</span>
-              </div>
-              <div class="engine-sub">Original Score + MIDI/Stems · CPU $0 GPU</div>
-            </button>
-
-            <button type="button" class="engine-card" data-engine="ace_step_15_xl">
-              <div class="engine-name">
-                <span>ace_step_15_xl</span>
-                <span class="engine-tag">Modal L4</span>
-              </div>
-              <div class="engine-sub">Audio-to-Audio Remix · Modal L4 (LoKr/cover + SCAPs)</div>
-            </button>
-
-            <button type="button" class="engine-card" data-engine="humaneness_jukebox_12">
-              <div class="engine-name">
-                <span>LAION Jukebox 1.2</span>
-                <span class="engine-tag">MixGRPO + DPO</span>
-              </div>
-              <div class="engine-sub"><code>humaneness_jukebox_12</code> · 4.17B DiT + APG Negative CFG · MITNC-1.1</div>
-            </button>
-
-            <button type="button" class="engine-card" data-engine="dsp_master_only" style="grid-column: 1 / -1;">
-              <div class="engine-name">
-                <span>dsp_master_only</span>
-                <span class="engine-tag cpu">CPU · ~30s</span>
-              </div>
-              <div class="engine-sub">Club Mid/Side Master (-8.9 LUFS, -1.0 dBTP, &lt;120 Hz mono) + Serato DJ Tags · 0 GPU sec</div>
-            </button>
-          </div>
-
-          <!-- Stem Lab (BS-RoFormer / SubRoformer 48k) Controls -->
-          <div id="stemLabControls" class="sub-box hidden">
-            <div class="sub-box-title">
-              <span>Stem Lab Separation Mode (<code>separation_mode</code>)</span>
-              <span class="micro-badge cyan">Modal L4 Snapshot</span>
-            </div>
-            <div class="chip-row" id="separationModeChips">
-              <button type="button" class="chip active" data-sep-mode="four_stem">4-Stem Split</button>
-              <button type="button" class="chip" data-sep-mode="subroformer_4stem_48k">SubRoformer 48k (Single-Pass)</button>
-              <button type="button" class="chip" data-sep-mode="vocals_inst">Vocals + Inst</button>
-              <button type="button" class="chip" data-sep-mode="dereverb_clean_inst">Dereverb Clean Inst</button>
-            </div>
-            <div id="subroformerNotice" class="metric-sub hidden" style="white-space:normal;margin-top:8px;color:var(--amber-text);">
-              <strong>Dataset License Notice:</strong> <code>archimickey/SubRoformer</code> runs native single-pass 48 kHz 4-stem separation; review upstream MUSDB18-HQ research dataset terms before commercial release.
-            </div>
-          </div>
-
-          <!-- Stable Audio 3 Inpaint Window Controls -->
-          <div id="inpaintControls" class="sub-box hidden">
-            <div class="sub-box-title">
-              <span>Stable Audio 3 Masked Inpaint Section (<code>inpaint_start_sec</code> – <code>inpaint_end_sec</code>)</span>
-              <span class="micro-badge cyan">Bar-Accurate</span>
-            </div>
-            <div class="inpaint-grid">
-              <div>
-                <label class="field-label" for="inpaintStartInput" style="margin-top:0;">
-                  <span>Inpaint Start (sec)</span>
-                </label>
-                <input id="inpaintStartInput" type="number" min="0" step="0.5" placeholder="e.g. 16.0" />
-              </div>
-              <div>
-                <label class="field-label" for="inpaintEndInput" style="margin-top:0;">
-                  <span>Inpaint End (sec)</span>
-                </label>
-                <input id="inpaintEndInput" type="number" min="0.5" step="0.5" placeholder="e.g. 32.0" />
-              </div>
-            </div>
-          </div>
-
-          <!-- Magenta RT3 Controls -->
-          <div id="mrt3Controls" class="sub-box hidden">
-            <div class="sub-box-title">
-              <span>Magenta RT3 Phase-Locked Layering Controls</span>
-              <span class="micro-badge cyan">mrt3_role &amp; mrt3_mirror</span>
-            </div>
-            <div class="field-label" style="margin-top:4px;"><span>Target Layer Role (<code>mrt3_role</code>)</span></div>
-            <div class="chip-row" id="mrt3RoleChips">
-              <button type="button" class="chip active" data-role="drums">drums</button>
-              <button type="button" class="chip" data-role="bass">bass</button>
-              <button type="button" class="chip" data-role="bass_and_drums">bass_and_drums</button>
-              <button type="button" class="chip" data-role="other">other</button>
-            </div>
-            <div class="field-label">
-              <span>Harmonic / Rhythm Mirror Strength (<code>mrt3_mirror</code>)</span>
-            </div>
-            <div class="range-row">
-              <input id="mrt3MirrorSlider" type="range" min="0" max="1" step="0.05" value="0.35" />
-              <span id="mrt3MirrorVal" class="range-val">0.35</span>
-            </div>
-          </div>
-
-          <!-- Symbolic Music Skill Controls -->
-          <div id="symbolicControls" class="sub-box emerald hidden">
-            <div class="sub-box-title">
-              <span>Symbolic Music Skill Composition Options</span>
-              <span class="micro-badge ok">CPU $0 GPU</span>
-            </div>
-            <label class="toggle-item" style="margin:0;">
-              <input id="exportStemsMidiCheck" type="checkbox" checked />
-              <span>
-                <strong>Export Stems &amp; MIDI (<code>export_stems_and_midi</code>)</strong>
-                <span class="toggle-hint">Generates multi-track MIDI &amp; separated stems alongside mastered club WAV/AIFF/MP3.</span>
-              </span>
-            </label>
-          </div>
-
-          <!-- Main Track Interactive Upload & Picker Zone -->
-          <div id="filenameFieldWrap">
-            <label class="field-label" for="filenameInput">
-              <span>Main Track Source (<code>Audio-swarm/Input</code> · <code>main_drive_file_id</code>)</span>
+          <!-- Source Track Card (hidden automatically in Create Original mode) -->
+          <div id="filenameFieldWrap" class="composer-block hidden">
+            <div class="field-label" style="margin-top:0;">
+              <span>Source Track</span>
               <span id="filenameReqBadge" class="micro-badge">Required</span>
-            </label>
+            </div>
             <div id="mainDropzone" class="dropzone">
               <div class="dropzone-head">
                 <div class="dropzone-copy">
-                  <strong>Drop club track here or upload straight to Google Drive /Input</strong>
-                  <span>Accepts .wav, .mp3, .aiff, .flac, .m4a · Resumable Drive API v3 upload</span>
+                  <strong>Drop an audio file or pick from Google Drive</strong>
+                  <span>WAV, MP3, AIFF, FLAC, or M4A · Resumable upload to <code>Audio-swarm/Input</code></span>
                 </div>
-                <div class="chip-row">
-                  <button type="button" class="btn btn-cyan btn-sm" id="uploadMainBtn">Upload from Computer</button>
-                  <button type="button" class="btn btn-sm" id="pickMainDriveBtn">Pick from Google Drive</button>
+                <div class="dropzone-actions">
+                  <button type="button" class="btn btn-cyan btn-sm" id="uploadMainBtn">Upload Track</button>
+                  <button type="button" class="btn btn-sm" id="pickMainDriveBtn">Pick from Drive</button>
                 </div>
               </div>
               <input
@@ -546,93 +398,267 @@
               <div id="selectedMainChip" class="selected-track-chip hidden">
                 <div>
                   <strong id="selectedMainName">—</strong>
-                  <div id="selectedMainMeta" class="drive-file-meta">ID: —</div>
+                  <div id="selectedMainMeta" class="drive-file-meta">Ready in Drive</div>
                 </div>
                 <button type="button" class="btn-icon-remove" id="clearMainTrackBtn" title="Clear selected track">×</button>
               </div>
             </div>
-            <div style="margin-top:8px;">
-              <input
-                id="filenameInput"
-                type="text"
-                placeholder="Manual fallback filename in Audio-swarm/Input (e.g. test_track.mp3)"
-              />
+            <details class="inline-disclosure">
+              <summary>Or enter Drive filename manually</summary>
+              <div class="inline-disclosure-body">
+                <input
+                  id="filenameInput"
+                  type="text"
+                  placeholder="Filename inside Audio-swarm/Input (e.g. test_track.mp3)"
+                />
+              </div>
+            </details>
+          </div>
+
+          <!-- Step 2: Genre & Sound Direction -->
+          <div class="composer-block">
+            <div class="field-label" style="margin-top:0;">
+              <span>Genre &amp; Tempo</span>
+              <span id="genreMeta" class="micro-badge">132 BPM · 60% swing</span>
+            </div>
+            <div class="chip-row rail-scroll" id="genreChips">
+              <button type="button" class="chip active" data-genre="uk_garage">UK Garage · 132</button>
+              <button type="button" class="chip" data-genre="speed_garage">Speed Garage · 135</button>
+              <button type="button" class="chip" data-genre="bassline">Bassline · 138</button>
+              <button type="button" class="chip" data-genre="tech_house">Tech House · 128</button>
             </div>
           </div>
 
-          <!-- ACE Music V1 Flash Retake From (sec) Control -->
-          <div id="retakeAtSecWrap" class="sub-box hidden">
-            <div class="sub-box-title">
-              <span>ACE Music V1 Flash — Partial-Song Retake (<code>retake_at_sec</code>)</span>
-              <span class="micro-badge cyan">Optional</span>
-            </div>
-            <input
-              id="retakeAtSecInput"
-              type="number"
-              min="0"
-              step="0.5"
-              placeholder="Optional — keep intro up to X sec and regenerate the rest"
-            />
-          </div>
-
-          <!-- Remix Transform Strength Slider -->
-          <div id="remixStrengthWrap" class="sub-box">
-            <div class="sub-box-title">
-              <span>Remix Transform Strength (<code>remix_strength</code>)</span>
-              <span id="remixStrengthVal" class="micro-badge cyan">0.65 · Balanced</span>
-            </div>
-            <div class="range-row" style="margin-top:2px;">
-              <span class="metric-sub" style="margin:0;">0.20 Subtle</span>
-              <input id="remixStrengthSlider" type="range" min="0.20" max="0.90" step="0.05" value="0.65" />
-              <span class="metric-sub" style="margin:0;">0.90 Radical</span>
+          <div class="composer-block">
+            <label class="field-label" for="creativePromptInput" style="margin-top:0;">
+              <span>Describe Your Track</span>
+              <span class="micro-badge">Groove · Bass · Energy</span>
+            </label>
+            <textarea
+              id="creativePromptInput"
+              placeholder="e.g. Dark 2-step UK Garage roller with crisp shuffled hats, warm organ stabs, chopped soulful vocal hooks, and heavy mono Reese sub..."
+            ></textarea>
+            <div class="prompt-starter-row" aria-label="Quick Prompt Ideas">
+              <button type="button" class="starter-pill" data-prompt-starter="Dark 2-step UK Garage roller at 132 BPM, crisp swung hats, warm FM organ chords, chopped vocal hooks, and heavy mono Reese sub bass.">2-Step UKG Roller</button>
+              <button type="button" class="starter-pill" data-prompt-starter="Punchy 128 BPM Tech House groove, tight 909 kick, hypnotic rolling sub-bass pocket, dry spoken vocal hook, and crisp minimal percussion.">128 Tech House Groove</button>
+              <button type="button" class="starter-pill" data-prompt-starter="High-energy 138 BPM UK Bassline club drop, tight 4x4 kick, aggressive FM wobble bass with pitch bends, and energetic rave vocal chops.">138 Bassline Drop</button>
             </div>
           </div>
 
-          <!-- Quality & Adaptive Producer Taste Controls -->
-          <div id="qualityTasteWrap" class="sub-box emerald">
-            <div class="sub-box-title">
-              <span>Quality &amp; Adaptive Taste (<code>quality_mode</code>)</span>
+          <!-- Step 3: Render Quality + Compact Taste & Rights -->
+          <div id="qualityTasteWrap" class="composer-block quality-card">
+            <div class="field-label" style="margin-top:0;">
+              <span>Render Quality</span>
               <span id="qualityModeBadge" class="micro-badge ok">Studio Best-of-2</span>
             </div>
-            <div class="chip-row" id="qualityModeChips" role="group" aria-label="Render Quality Mode">
-              <button type="button" class="chip" data-quality-mode="fast">Fast (1x)</button>
-              <button type="button" class="chip active" data-quality-mode="studio">Studio Best-of-2</button>
-              <button type="button" class="chip" data-quality-mode="master">Master Best-of-3</button>
+            <div class="chip-row rail-scroll" id="qualityModeChips" role="group" aria-label="Render Quality Mode">
+              <button type="button" class="chip" data-quality-mode="fast">Fast · 1x</button>
+              <button type="button" class="chip active" data-quality-mode="studio">Studio · Best of 2</button>
+              <button type="button" class="chip" data-quality-mode="master">Master · Best of 3</button>
             </div>
-            <label class="toggle-item" style="margin-top:10px;">
-              <input id="autoApplyTasteCheck" type="checkbox" checked />
-              <span>
-                <strong>Auto-Apply Learned Producer Taste (<code>auto_apply_taste</code>)</strong>
-                <span class="toggle-hint">Injects your Keep/Kill traits, optimal remix strength, and Best-of-N acoustic taste reranking automatically.</span>
-              </span>
-            </label>
+            <div class="compact-checks">
+              <label class="compact-check">
+                <input id="autoApplyTasteCheck" type="checkbox" checked />
+                <span><strong>Apply my Learned Producer Taste</strong> — adapts prompts &amp; reranks picks using your Keep/Kill ratings.</span>
+              </label>
+              <label class="compact-check">
+                <input id="rightsToggle" type="checkbox" />
+                <span><strong>Rights confirmed</strong> — I own or have rights to this audio, or this is strictly for private DJ prep.</span>
+              </label>
+            </div>
           </div>
 
-          <label class="field-label" for="creativePromptInput">
-            <span>Creative Prompt (<code>creative_prompt</code>)</span>
-            <span class="micro-badge">Arrangement &amp; Texture</span>
-          </label>
-          <textarea
-            id="creativePromptInput"
-            placeholder="Describe groove, bassline architecture, vocal chops, and drop energy..."
-          ></textarea>
-
-          <!-- Required Rights Attestation -->
-          <div class="toggle-list" style="margin-bottom:0;">
-            <label class="toggle-item">
-              <input id="rightsToggle" type="checkbox" />
-              <span>
-                <strong>Rights Attestation Confirmed (<code>rights_attestation_confirmed</code>)</strong>
-                <span class="toggle-hint">Required before launch: I confirm this track is owned, licensed, or strictly for private DJ prep.</span>
-              </span>
-            </label>
-          </div>
-
-          <!-- Primary Launch Row -->
+          <!-- Step 4: Primary Action Row -->
           <div class="launch-row">
-            <button type="button" class="btn btn-cta" id="launchBtn">Launch Cloud Job</button>
-            <button type="button" class="btn btn-cyan" id="addToBatchBtn">+ Add to Batch Queue</button>
+            <button type="button" class="btn btn-cta" id="launchBtn">Generate Original Track</button>
+            <button type="button" class="btn btn-ghost" id="addToBatchBtn">+ Queue</button>
           </div>
+
+          <!-- Progressive Disclosure Drawer 0: AI Engine & Mix Controls (Collapsed by Default) -->
+          <details class="rack-drawer" id="engineRackDrawer">
+            <summary>
+              <span class="rack-summary-left">
+                <span class="rack-chevron" aria-hidden="true">▸</span>
+                <span>AI Engine &amp; Mix Controls</span>
+              </span>
+              <span id="selectedEngineBadge" class="micro-badge ok">ace_music_v1_flash</span>
+            </summary>
+            <div class="rack-drawer-body">
+              <div class="field-label" style="margin-top:0;">
+                <span>Cloud Engine Router ($0/month Guardrail · 8 Engines)</span>
+                <span class="micro-badge">Modal L4 / CPU</span>
+              </div>
+              <div class="engine-grid" id="engineCards">
+                <button type="button" class="engine-card active" data-engine="ace_music_v1_flash">
+                  <div class="engine-name">
+                    <span>ACE Music Flash</span>
+                    <span class="engine-tag">Modal L4</span>
+                  </div>
+                  <div class="engine-sub"><code>ace_music_v1_flash</code> · Fast 48 kHz neural generation &amp; remix</div>
+                </button>
+
+                <button type="button" class="engine-card" data-engine="ace_step_15_xl">
+                  <div class="engine-name">
+                    <span>ACE-Step 1.5 XL Turbo</span>
+                    <span class="engine-tag">Modal L4</span>
+                  </div>
+                  <div class="engine-sub"><code>ace_step_15_xl</code> · Full-song &amp; audio-to-audio remix with LoRA + SCAPs</div>
+                </button>
+
+                <button type="button" class="engine-card" data-engine="humaneness_jukebox_12">
+                  <div class="engine-name">
+                    <span>LAION Jukebox 1.2</span>
+                    <span class="engine-tag">MixGRPO + DPO</span>
+                  </div>
+                  <div class="engine-sub"><code>humaneness_jukebox_12</code> · 4.17B DiT + APG Negative CFG · MITNC-1.1</div>
+                </button>
+
+                <button type="button" class="engine-card" data-engine="magenta_rt3_layer">
+                  <div class="engine-name">
+                    <span>Magenta RT3 Layer</span>
+                    <span class="engine-tag">Modal L4</span>
+                  </div>
+                  <div class="engine-sub"><code>magenta_rt3_layer</code> · Phase-locked drum, bass &amp; top layering</div>
+                </button>
+
+                <button type="button" class="engine-card" data-engine="stem_lab_roformer">
+                  <div class="engine-name">
+                    <span>Stem Lab (SubRoformer 48k)</span>
+                    <span class="engine-tag">Modal L4</span>
+                  </div>
+                  <div class="engine-sub"><code>stem_lab_roformer</code> · 4-stem split, SubRoformer 48k &amp; dereverb clean inst</div>
+                </button>
+
+                <button type="button" class="engine-card" data-engine="stable_audio_3_inpaint">
+                  <div class="engine-name">
+                    <span>Stable Audio 3 Inpaint</span>
+                    <span class="engine-tag">Modal L4</span>
+                  </div>
+                  <div class="engine-sub"><code>stable_audio_3_inpaint</code> · Bar-accurate masked section fill &amp; bridge</div>
+                </button>
+
+                <button type="button" class="engine-card" data-engine="symbolic_music_skill">
+                  <div class="engine-name">
+                    <span>Symbolic Composer</span>
+                    <span class="engine-tag cpu">CPU $0 GPU</span>
+                  </div>
+                  <div class="engine-sub"><code>symbolic_music_skill</code> · Original score + multi-track MIDI &amp; stems</div>
+                </button>
+
+                <button type="button" class="engine-card" data-engine="dsp_master_only">
+                  <div class="engine-name">
+                    <span>Club Master Only</span>
+                    <span class="engine-tag cpu">CPU · ~30s</span>
+                  </div>
+                  <div class="engine-sub"><code>dsp_master_only</code> · -8.9 LUFS, -1.0 dBTP, &lt;120 Hz mono + Serato tags</div>
+                </button>
+              </div>
+
+              <!-- Remix Transform Strength Slider -->
+              <div id="remixStrengthWrap" class="sub-box hidden">
+                <div class="sub-box-title">
+                  <span>Remix Transform Strength</span>
+                  <span id="remixStrengthVal" class="micro-badge cyan">0.65 · Balanced</span>
+                </div>
+                <div class="range-row" style="margin-top:2px;">
+                  <span class="metric-sub" style="margin:0;">0.20 Subtle</span>
+                  <input id="remixStrengthSlider" type="range" min="0.20" max="0.90" step="0.05" value="0.65" />
+                  <span class="metric-sub" style="margin:0;">0.90 Radical</span>
+                </div>
+              </div>
+
+              <!-- ACE Music V1 Flash Retake From (sec) Control -->
+              <div id="retakeAtSecWrap" class="sub-box hidden">
+                <div class="sub-box-title">
+                  <span>Partial-Song Retake (<code>retake_at_sec</code>)</span>
+                  <span class="micro-badge cyan">Optional</span>
+                </div>
+                <input
+                  id="retakeAtSecInput"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  placeholder="Keep intro up to X sec and regenerate the rest"
+                />
+              </div>
+
+              <!-- Stem Lab (BS-RoFormer / SubRoformer 48k) Controls -->
+              <div id="stemLabControls" class="sub-box hidden">
+                <div class="sub-box-title">
+                  <span>Stem Lab Separation Mode</span>
+                  <span class="micro-badge cyan">Modal L4</span>
+                </div>
+                <div class="chip-row" id="separationModeChips">
+                  <button type="button" class="chip active" data-sep-mode="four_stem">4-Stem Split</button>
+                  <button type="button" class="chip" data-sep-mode="subroformer_4stem_48k">SubRoformer 48k (Single-Pass)</button>
+                  <button type="button" class="chip" data-sep-mode="vocals_inst">Vocals + Inst</button>
+                  <button type="button" class="chip" data-sep-mode="dereverb_clean_inst">Dereverb Clean Inst</button>
+                </div>
+                <div id="subroformerNotice" class="metric-sub hidden" style="white-space:normal;margin-top:8px;color:var(--amber-text);">
+                  <strong>Dataset License Notice:</strong> <code>archimickey/SubRoformer</code> runs native single-pass 48 kHz 4-stem separation; review upstream MUSDB18-HQ research dataset terms before commercial release.
+                </div>
+              </div>
+
+              <!-- Stable Audio 3 Inpaint Window Controls -->
+              <div id="inpaintControls" class="sub-box hidden">
+                <div class="sub-box-title">
+                  <span>Masked Inpaint Window</span>
+                  <span class="micro-badge cyan">Bar-Accurate</span>
+                </div>
+                <div class="inpaint-grid">
+                  <div>
+                    <label class="field-label" for="inpaintStartInput" style="margin-top:0;">
+                      <span>Start (sec)</span>
+                    </label>
+                    <input id="inpaintStartInput" type="number" min="0" step="0.5" placeholder="e.g. 16.0" />
+                  </div>
+                  <div>
+                    <label class="field-label" for="inpaintEndInput" style="margin-top:0;">
+                      <span>End (sec)</span>
+                    </label>
+                    <input id="inpaintEndInput" type="number" min="0.5" step="0.5" placeholder="e.g. 32.0" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Magenta RT3 Controls -->
+              <div id="mrt3Controls" class="sub-box hidden">
+                <div class="sub-box-title">
+                  <span>Magenta RT3 Phase-Locked Layering</span>
+                  <span class="micro-badge cyan">Role &amp; Mirror</span>
+                </div>
+                <div class="field-label" style="margin-top:4px;"><span>Target Layer Role</span></div>
+                <div class="chip-row" id="mrt3RoleChips">
+                  <button type="button" class="chip active" data-role="drums">drums</button>
+                  <button type="button" class="chip" data-role="bass">bass</button>
+                  <button type="button" class="chip" data-role="bass_and_drums">bass_and_drums</button>
+                  <button type="button" class="chip" data-role="other">other</button>
+                </div>
+                <div class="field-label">
+                  <span>Mirror Strength</span>
+                </div>
+                <div class="range-row">
+                  <input id="mrt3MirrorSlider" type="range" min="0" max="1" step="0.05" value="0.35" />
+                  <span id="mrt3MirrorVal" class="range-val">0.35</span>
+                </div>
+              </div>
+
+              <!-- Symbolic Music Skill Controls -->
+              <div id="symbolicControls" class="sub-box emerald hidden">
+                <div class="sub-box-title">
+                  <span>Symbolic Composer Options</span>
+                  <span class="micro-badge ok">CPU $0 GPU</span>
+                </div>
+                <label class="toggle-item" style="margin:0;">
+                  <input id="exportStemsMidiCheck" type="checkbox" checked />
+                  <span>
+                    <strong>Export Multi-Track Stems &amp; MIDI</strong>
+                    <span class="toggle-hint">Generates multi-track MIDI &amp; separated stems alongside the club master.</span>
+                  </span>
+                </label>
+              </div>
+            </div>
+          </details>
 
           <!-- Progressive Disclosure Drawer 1: Sound Cluster & Style Transfer -->
           <details class="rack-drawer" id="clusterRackDrawer">
@@ -1456,10 +1482,21 @@
             <input id="repoInput" type="text" placeholder="boolybmc/Audio-swarm" />
 
             <label class="field-label" for="patInput">
-              <span>Fine-Grained PAT (Contents: Read + Actions: Write)</span>
+              <span>Fine-Grained PAT (Contents: Read &amp; Write + Actions: Read &amp; Write)</span>
               <span class="micro-badge">Required for dispatch</span>
             </label>
             <input id="patInput" type="password" placeholder="Paste fine-grained token" autocomplete="off" />
+            <div class="metric-sub" style="white-space:normal;margin-top:8px;">
+              Scope the token strictly to <code>boolybmc/Audio-swarm</code> with <strong>Contents: Read &amp; Write</strong> and <strong>Actions: Read &amp; Write</strong> so Studio can dispatch runs and read status.
+            </div>
+            <div style="margin-top:10px;">
+              <a
+                href="https://github.com/settings/personal-access-tokens/new"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn-cyan btn-sm"
+              >Create GitHub Token ↗</a>
+            </div>
           </div>
 
           <div class="panel">
@@ -1538,17 +1575,56 @@
     <div class="footer-inner">
       <span><strong>BOOLY AUDIO</strong> · $0/Month Cloud Neural Audio &amp; DJ-Prep Platform</span>
       <div class="footer-links">
-        <a href="#home" data-route="home">Overview</a>
         <a href="#studio" data-route="studio">Studio</a>
         <a href="#autopilot" data-route="autopilot">Autopilot</a>
         <a href="#radar" data-route="radar">Radar</a>
         <a href="#activity" data-route="activity">Activity</a>
+        <a href="#home" data-route="home">Overview</a>
         <a href="./live/" target="_blank" rel="noopener">Live Jam ↗</a>
         <a href="./privacy.html">Privacy</a>
         <a href="./terms.html">Terms</a>
       </div>
     </div>
   </footer>
+
+  <!-- Dedicated Native-Feel Mobile Bottom Tab Bar (< 960px only) -->
+  <nav class="mobile-tabbar" id="mobileTabbar" aria-label="Mobile Navigation">
+    <a href="#studio" data-route="studio" aria-current="page">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" />
+        <line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" />
+        <line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" />
+        <line x1="2" y1="14" x2="6" y2="14" /><line x1="10" y1="8" x2="14" y2="8" /><line x1="18" y1="16" x2="22" y2="16" />
+      </svg>
+      <span>Studio</span>
+    </a>
+    <a href="#autopilot" data-route="autopilot">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+      </svg>
+      <span>Autopilot</span>
+    </a>
+    <a href="#radar" data-route="radar">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4" />
+        <line x1="12" y1="12" x2="18.4" y2="5.6" />
+      </svg>
+      <span>Radar</span>
+    </a>
+    <a href="#activity" data-route="activity">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+      </svg>
+      <span>Activity</span>
+    </a>
+    <a href="#settings" data-route="settings">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="3" />
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+      </svg>
+      <span>Settings</span>
+    </a>
+  </nav>
 
   <!-- Native Modal Dialog: Strudel Sketchpad -->
   <dialog id="strudelModal" class="studio-dialog" closedby="any" aria-labelledby="strudelModalTitle">
@@ -1656,8 +1732,13 @@
         },
         create: {
           label: "Create Original",
-          defaultEngine: "symbolic_music_skill",
-          preferredEngines: ["symbolic_music_skill", "ace_music_v1_flash", "humaneness_jukebox_12"],
+          defaultEngine: "ace_music_v1_flash",
+          preferredEngines: [
+            "ace_music_v1_flash",
+            "ace_step_15_xl",
+            "humaneness_jukebox_12",
+            "symbolic_music_skill"
+          ],
           requireFilename: false,
           showFilename: false,
           showFlow: false,
@@ -1723,7 +1804,7 @@
       ];
 
       const state = {
-        mode: "remix",
+        mode: "create",
         genre: "uk_garage",
         engine: "ace_music_v1_flash",
         separationMode: "four_stem",
@@ -1761,7 +1842,7 @@
         radarModels: RADAR_BASELINE_PREVIEW.slice(),
         radarDiffs: [],
         radarTimer: null,
-        currentPage: "home"
+        currentPage: "studio"
       };
 
       const VALID_PAGES = ["home", "studio", "autopilot", "radar", "activity", "settings"];
@@ -1808,7 +1889,7 @@
         document.querySelectorAll(".page-view[data-page]").forEach((sec) => {
           sec.hidden = sec.dataset.page !== page;
         });
-        document.querySelectorAll('.site-menu a[data-route]').forEach((link) => {
+        document.querySelectorAll('.site-menu a[data-route], .mobile-tabbar a[data-route]').forEach((link) => {
           if (link.dataset.route === page) {
             link.setAttribute("aria-current", "page");
           } else {
@@ -1829,7 +1910,7 @@
       }
 
       function navigateToPage(rawPage, opts = {}) {
-        const page = VALID_PAGES.includes(rawPage) ? rawPage : "home";
+        const page = VALID_PAGES.includes(rawPage) ? rawPage : "studio";
         const pushHash = opts.pushHash !== false;
         const focusHeading = opts.focusHeading !== false;
         closeNavPopoverIfOpen();
@@ -2514,7 +2595,18 @@
         const hasCreds = Boolean(getRepo() && getPat());
         $("connDot").className = hasCreds ? "dot ok" : "dot warn";
         $("settingsBtnLabel").textContent = hasCreds ? "Connected" : "Settings";
+        if ($("setupConnectStrip")) {
+          $("setupConnectStrip").classList.toggle("hidden", hasCreds);
+        }
         updateRepoActionLinks();
+      }
+
+      function getLaunchButtonLabel(mode = state.mode) {
+        if (mode === "create") return "Generate Original Track";
+        if (mode === "remix") return "Launch Remix";
+        if (mode === "flow") return "Process Flow Track";
+        if (mode === "master") return "Master Track";
+        return "Launch Cloud Job";
       }
 
       function updateRepoActionLinks() {
@@ -2529,8 +2621,9 @@
 
       function setMode(mode, opts = {}) {
         state.mode = mode;
-        const cfg = MODE_CONFIG[mode] || MODE_CONFIG.remix;
-        $("activeModeBadge").textContent = `Mode: ${cfg.label}`;
+        const cfg = MODE_CONFIG[mode] || MODE_CONFIG.create;
+        $("activeModeBadge").textContent = cfg.label;
+        $("activeModeBadge").className = `micro-badge ${mode === "create" ? "ok" : "cyan"}`;
 
         document.querySelectorAll(".mode-tab").forEach((btn) => {
           const isSelected = btn.dataset.mode === mode;
@@ -2543,6 +2636,9 @@
 
         $("filenameFieldWrap").classList.toggle("hidden", !cfg.showFilename);
         $("filenameReqBadge").textContent = cfg.requireFilename ? "Required" : "Optional";
+        if ($("createZeroInputHint")) {
+          $("createZeroInputHint").classList.toggle("hidden", mode !== "create");
+        }
         $("flowBuilderBox").classList.toggle("hidden", mode !== "flow");
         $("flowUrlFieldWrap").classList.toggle("hidden", !cfg.showFlow);
         $("tutorialUrlFieldWrap").classList.toggle("hidden", !cfg.showTutorial);
@@ -2550,6 +2646,9 @@
           "hidden",
           !["create", "remix", "flow", "autopilot"].includes(mode)
         );
+        if ($("launchBtn") && !$("launchBtn").disabled) {
+          $("launchBtn").textContent = getLaunchButtonLabel(mode);
+        }
 
         document.querySelectorAll(".engine-card").forEach((card) => {
           const eng = card.dataset.engine;
@@ -3321,18 +3420,15 @@
 
       function buildValidatedJobFromForm(batchId = "") {
         if (!$("rightsToggle").checked) {
-          showToast("Rights attestation must be confirmed before launching a cloud job.", "err");
+          showToast("Check 'Rights confirmed' before generating a track.", "err");
           return null;
         }
 
-        const cfg = MODE_CONFIG[state.mode] || MODE_CONFIG.remix;
-        let filename = ($("filenameInput").value || "").trim();
+        const cfg = MODE_CONFIG[state.mode] || MODE_CONFIG.create;
+        let filename = cfg.showFilename ? ($("filenameInput").value || "").trim() : "";
         if (cfg.requireFilename && !filename) {
-          showToast("Enter the filename inside Google Drive /Input before launching.", "err");
+          showToast("Upload a track or pick one from Google Drive first.", "err");
           return null;
-        }
-        if (!filename) {
-          filename = `original_${state.genre}.wav`;
         }
 
         const normalizedRefs = getNormalizedClusterRefs();
@@ -3347,7 +3443,7 @@
         }
         const job = {
           original_filename: filename,
-          main_drive_file_id: state.mainDriveFileId || "",
+          main_drive_file_id: cfg.showFilename ? state.mainDriveFileId || "" : "",
           target_genre: state.genre,
           engine: state.engine,
           mrt3_role: state.engine === "magenta_rt3_layer" ? state.mrt3Role : "",
@@ -3422,7 +3518,7 @@
           const info = document.createElement("div");
           info.style.minWidth = "0";
           const title = document.createElement("strong");
-          title.textContent = `${idx + 1}. ${queuedJob.original_filename}`;
+          title.textContent = `${idx + 1}. ${queuedJob.original_filename || "New Original Track"}`;
           const meta = document.createElement("div");
           meta.className = "drive-file-meta";
           const loraSuffix = queuedJob.lora_adapter_name ? ` · LoRA:${queuedJob.lora_adapter_name}` : "";
@@ -3455,8 +3551,9 @@
         if (!job) return;
         state.batchQueue.push(job);
         renderBatchQueue();
+        const trackLabel = job.original_filename || "New Original Track";
         showToast(
-          `Added ${job.original_filename} (${job.engine}) to Batch Queue (${state.batchQueue.length}/${MAX_BATCH_QUEUE}).`,
+          `Added ${trackLabel} (${job.engine}) to Batch Queue (${state.batchQueue.length}/${MAX_BATCH_QUEUE}).`,
           "ok"
         );
       }
@@ -3538,12 +3635,13 @@
 
         const btn = $("launchBtn");
         btn.disabled = true;
-        btn.textContent = "Dispatching to GitHub Actions...";
+        btn.textContent = "Launching Cloud GPU...";
 
         try {
           await dispatchJobPayload(repo, job);
+          const trackLabel = job.original_filename || "New Original Track";
           showToast(
-            `Dispatched ${job.original_filename} (${state.genre} · ${state.engine}). Auto-polling pipeline every 10s.`,
+            `Launched ${trackLabel} (${state.genre} · ${state.engine}). Auto-polling pipeline every 10s.`,
             "ok"
           );
           setTimeout(startPolling, 2500);
@@ -3551,7 +3649,7 @@
           showToast(`Dispatch failed: ${err.message}`, "err");
         } finally {
           btn.disabled = false;
-          btn.textContent = "Launch Cloud Job";
+          btn.textContent = getLaunchButtonLabel(state.mode);
         }
       }
 
@@ -4309,14 +4407,25 @@
         renderClusterRefChips();
         renderRadarLeaderboard();
         renderRadarDiffs();
-        setMode("remix");
+        setMode("create");
         setGenre("uk_garage");
         setupResponsiveNavbar();
 
-        // Multi-page hash routing (Overview, Studio, Autopilot, Radar, Activity, Settings)
+        document.querySelectorAll(".starter-pill[data-prompt-starter]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const text = btn.dataset.promptStarter || "";
+            $("creativePromptInput").value = text;
+            if ($("autopilotPromptInput")) {
+              $("autopilotPromptInput").value = text;
+            }
+            $("creativePromptInput").focus();
+          });
+        });
+
+        // Multi-page hash routing (Studio default, Autopilot, Radar, Activity, Overview, Settings)
         const syncRouteFromHash = (focusHeading = false) => {
           const raw = (window.location.hash || "").replace(/^#\/?/, "").trim().toLowerCase();
-          const target = VALID_PAGES.includes(raw) ? raw : "home";
+          const target = VALID_PAGES.includes(raw) ? raw : "studio";
           navigateToPage(target, { pushHash: false, focusHeading });
         };
         document.querySelectorAll("[data-route]").forEach((el) => {

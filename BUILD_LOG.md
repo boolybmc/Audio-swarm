@@ -652,4 +652,24 @@
   - `git diff main -- packages/contracts/`: empty (`CONTRACTS_EMPTY_OK`); Modal Docker base layers: untouched (`MODAL_BASE_LAYERS_UNTOUCHED_OK`).
 - **Next Task:** Merge PR #35 into `main` (auto-deploys Modal via `.github/workflows/deploy_modal.yml`), optionally run manual `warmup_modal_weights.yml` for `humaneness_jukebox_12` / `universr_48k` / `dettato_midi` / `laion_497_aesthetics`, and enjoy the upgraded live Studio at `https://boolyaudio.com/`.
 
-
+### True Zero-Input Create Original & Purpose-Built Desktop + Mobile Studio UX (`2026-12-29T02:34:00Z`)
+- **Agent / Model:** Antigravity (devbox Linux)
+- **Branch:** `feat/producer-ux-zero-input-create` (branched from `main` `7e92808`)
+- **Files Created / Modified:**
+  - `packages/workers/modal_worker.py` (ZERO Modal Docker base-layer changes) — updated `execute_modal_synthesis` so empty `b2_source_key` skips B2 download cleanly and leaves `decoded_wav` absent so neural engines enter pure `task_type="text2music"` (`has_source_audio=False`), with synthetic seed reserved strictly for non-strict DSP fallback.
+  - `packages/orchestrator/runner.py` & `.github/workflows/swarm_dispatch.yml` — added `--studio-mode` (`SWARM_STUDIO_MODE`, env-quoted, `15 <= 25` workflow_dispatch inputs, zero `schedule:`), `_is_zero_input_create_request`, and `_build_zero_input_dsp_report` so **Create Original** (`studio_mode="create"`, empty filename, or absent legacy `original_<genre>.wav` placeholder) skips Google Drive `/Input` lookup & B2 source download completely, guards `enforce_rights_attestation` + offline `TrackManifest` against empty filename, masters, and uploads AIFF/MP3/MIDI straight to Drive `/Output` (while genuine missing remix tracks still raise `FileNotFoundError`).
+  - `docs/index.html` & `docs/studio.css` — overhauled `boolyaudio.com` into a sleek, producer-first **Desktop Studio** (`>= 1024px`) and native-feeling **Mobile App** (`< 960px`):
+    - Defaults directly to `#studio` in **Create Original** mode (sending `original_filename: ""`, zero fallback track needed) with a clean 4-step above-the-fold flow (Mode Rail → Genre + Prompt + 1-tap starter pills → Render Quality + compact Taste/Rights → dynamic primary CTA button).
+    - Collapses all 8 AI Engine cards + Remix/Stem/Inpaint/MRT3/Retake controls into `#engineRackDrawer` below the Launch row with smooth `::details-content` motion, adds a calm auto-hiding `#setupConnectStrip` when GitHub PAT isn't saved yet, tucks manual Drive filename inside a subtle inline disclosure, and fixes Settings PAT guidance (`Contents: Read & Write + Actions: Read & Write` + direct GitHub token creation link).
+    - Adds a dedicated fixed frosted-glass **Mobile Bottom Tab Bar** (`nav#mobileTabbar`, `env(safe-area-inset-bottom)`, 5 icon+label tabs: Studio, Autopilot, Radar, Activity, Settings; hides desktop nav/menu on `< 960px`), slim 52px mobile header (`BOOLY AUDIO` + `Live ↗` + `Drive`), horizontal snap-scrolling pill rails, `max(1rem, 1em)` anti-iOS-zoom inputs, and `52px` coarse-pointer CTAs. Strictly zero `AudioContext`, `<audio`, `<canvas`, `webgl`, or hardcoded secrets; every dispatch keeps 1-key `client_payload: { job }`.
+  - `tests/unit/test_zero_input_create_and_ux.py` — added 5 unit test suites covering zero-input `runner.py` end-to-end live execution, legacy placeholder fallback vs missing remix `FileNotFoundError`, Modal `b2_source_key=""` skipping B2 download, and Desktop/Mobile Studio UX + workflow guardrails.
+- **Verification Outputs (devbox Linux):**
+  - `node` inline JS check (`docs/index.html`): `JS OK` (exit 0)
+  - `uv run --no-sync ruff check .`: `All checks passed!` (exit 0)
+  - `uv run --no-sync ruff format --check .`: `92 files already formatted` (exit 0)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 58 source files` (exit 0)
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `212 passed, 25 warnings in 70.75s` (exit 0)
+  - `workers/radar_edge` (`tsc --noEmit` + Vitest): `11 passed` (exit 0)
+  - `apps/live-studio` (`tsc --noEmit` + Vitest): `14 passed` (exit 0)
+  - `git diff main -- packages/contracts/`: empty (`0` changes); Modal Docker base layers untouched.
+- **Next Task:** Merge PR for `feat/producer-ux-zero-input-create` into `main` (auto-deploys Modal via `.github/workflows/deploy_modal.yml`), then launch a zero-input **Create Original** track right from `https://boolyaudio.com/` on Mac or phone.
