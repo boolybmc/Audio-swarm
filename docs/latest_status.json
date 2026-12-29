@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
-  "started_utc": "2026-12-29T21:39:01Z",
-  "updated_utc": "2026-12-29T21:40:51Z",
-  "job_id": "0c760ead-5817-4e87-944f-948943212704",
-  "track_id": "b3b43cd5-417a-41ae-8979-9946800abafd",
+  "started_utc": "2026-12-29T21:55:14Z",
+  "updated_utc": "2026-12-29T21:57:00Z",
+  "job_id": "9db031bb-f9fd-4c6e-b8de-9547245252ae",
+  "track_id": "a4cfedfe-44c1-4d77-9f46-c4686a62892b",
   "status": "failed",
   "execution_mode": "live",
   "compute_tier": "modal_l4",
@@ -34,13 +34,13 @@
     "gpu_type": null,
     "elapsed_sec": null,
     "retake_at_sec": null,
-    "note": "fallback (Modal unreachable: ClientError: An error occurred (403) when calling the HeadObject operation: Forbidden; continued with live DSP mastering and Serato DJ tagging)"
+    "note": "fallback (Modal unreachable: ClientError: An error occurred (AccessDenied) when calling the GetObject operation: Cannot download file, download bandwidth or transaction (Class B) cap exceeded. See the Caps & Alerts page to increase your cap.; continued with live DSP mastering and Serato DJ tagging)"
   },
   "neural_execution": {
     "mode": "fallback",
     "is_fallback": true,
     "checkpoint": "",
-    "fallback_reason": "ClientError: An error occurred (403) when calling the HeadObject operation: Forbidden",
+    "fallback_reason": "ClientError: An error occurred (AccessDenied) when calling the GetObject operation: Cannot download file, download bandwidth or transaction (Class B) cap exceeded. See the Caps & Alerts page to increase your cap.",
     "remix_strength": 0.68,
     "lora_adapter_name": null
   },
@@ -52,13 +52,17 @@
   "stems_artifacts": null,
   "inpaint_window": null,
   "saved_palette": null,
-  "quality_mode": "fast",
+  "quality_mode": "studio",
   "candidate_ranking": null,
   "taste_brain": null,
   "stemfx_telemetry": null,
   "universr_telemetry": null,
   "dettato_midi_telemetry": null,
-  "stage_timings_sec": null,
+  "stage_timings_sec": {
+    "setup_and_ingest": 6.42,
+    "dsp_and_prompt": 22.7,
+    "total_sec": 106.19
+  },
   "artifacts": {
     "status": null,
     "mp3_link": null,
@@ -117,13 +121,13 @@
     "version_hash": null,
     "all": {}
   },
-  "error": "ClientError: An error occurred (403) when calling the HeadObject operation: Forbidden",
+  "error": "ClientError: An error occurred (AccessDenied) when calling the GetObject operation: Cannot download file, download bandwidth or transaction (Class B) cap exceeded. See the Caps & Alerts page to increase your cap.",
   "free_tier_telemetry": {
     "month_utc": "2026-12",
     "modal_est_spend_usd": 0.6581,
     "modal_soft_cap_usd": 28.0,
     "github_actions_runs_mtd": 16,
-    "b2_staged_mb_mtd": 1093.805,
+    "b2_staged_mb_mtd": 1098.716,
     "b2_egress_mb_mtd": 929.679,
     "b2_egress_warning": false,
     "staging_provider": "backblaze_b2"
