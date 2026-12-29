@@ -1017,3 +1017,22 @@
   - `npm --prefix apps/live-studio run typecheck && test`: `14 passed (14)`
   - `git diff main -- packages/contracts/`: empty (`0` changes); Modal cached Docker base layers untouched.
 - **Next Queued Action:** Merge Wave 4d PR #55 into `main`, verify fast `Deploy Modal GPU Worker`, run LIVE Wave 4d Remix on `Diffrent - A Little Closer (Extended).mp3`, verify live GPU `clap2_l_open_clip` + `clap2_tunejury_score` + Vocal Acapella MP3 + 4-Stem FLAC Pack, listen directly via `view_file`, and run Desktop/Mobile browser audit.
+
+## 2026-12-29T22:55:00Z — Wave 5: Live GPU CLAP2-L Calibration, Temporal Remix Overlap, Director/Autopilot Hardening & Studio UX (`feat/wave5-clap2-calibration-director-ux`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave5-clap2-calibration-director-ux` (from `main` `401f72c`)
+- **Upgrades Shipped:**
+  1. **Live GPU `CLAP2-L` Natural-Language Prompting & OpenCLIP Gate 2 Calibration (`config/compute_policy.yaml`, `packages/agents/critic.py`, `packages/orchestrator/runner.py`):** Added `min_text_prompt_cosine_open_clip: 0.16` so real `laion/clap2-large-audioxl-s1B` OpenCLIP audio-text cosine scores (`0.18–0.42`) pass Gate 2 accurately while preserving the strict `0.42` legacy spectral threshold and unmodified raw `verdict.clap2_text_sim` telemetry; added `build_clap2_music_prompt()` stripping mastering jargon (`LUFS`/`dBTP`/`sub_mono`) and SCAPs tags so CLAP2-L scores genuine musical alignment.
+  2. **Temporal Frame-Based Remix Overlap Detector (`packages/workers/modal_worker.py`):** Upgraded `_compute_simple_spectral_cosine()` to fuse coarse spectral cosine (`0.35`) with RMS-normalized 24-frame x 8-band temporal-spectral deviation cosine (`0.65`) so identical/gain-scaled copies still trigger `timid_anchor_overlap` while distinct same-genre remixes are no longer falsely penalized.
+  3. **Producer Director & Autopilot Hardening (`packages/orchestrator/autopilot_producer.py`, `packages/orchestrator/producer_director.py`):** Extended `AttemptRunOutcome` and Shortlist winners with Club Dub / Acapella / 4-Stem Pack links and GPU CLAP2-L + TuneJury telemetry, uploaded winning Club Dub MP3s to `Audio-swarm/Shortlist`, auto-resolved live `GoogleDriveBYOSClient` in `run_director_session()` when running live, and passed clean `describe_your_track_prompt` to avoid double-SCAPs bloat.
+  4. **Studio Telemetry Freshness & Full-History 4-Way DJ Booth UX (`docs/index.html`, `docs/listen/index.html`):** Added cache-busted `raw.githubusercontent.com` telemetry read before Cloudflare Pages static fallback (eliminating `[skip ci]` lag), added full 4-way DJ Booth `Listen ↗`, `Acapella ↗`, `4-Stem Pack ↗`, and compact `GPU` pills on every Run History row, fixed `.listen-brand-mark` `flex-shrink: 0` on 390px mobile, and added short URL query aliases (`main`/`dub`/`acapella`/`source`/`title`) + bare Drive ID normalization.
+- **Files Modified:** `config/compute_policy.yaml`, `packages/agents/critic.py`, `packages/orchestrator/runner.py`, `packages/workers/modal_worker.py`, `packages/orchestrator/autopilot_producer.py`, `packages/orchestrator/producer_director.py`, `docs/index.html`, `docs/listen/index.html`, `tests/unit/test_wave5_clap2_calibration_director_ux.py`, `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `111 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 66 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `288 passed` (0 skipped)
+  - `npm --prefix workers/radar_edge run typecheck && test`: `22 passed (22)`
+  - `npm --prefix apps/live-studio run typecheck && test`: `14 passed (14)`
+  - `git diff main -- packages/contracts/`: empty (`0` changes); Modal cached Docker base layers untouched.
+- **Next Queued Action:** Merge Wave 5 PR into `main`, verify fast `Deploy Modal GPU Worker` & Cloudflare Pages deploy, dispatch FIRST-EVER live Autonomous Producer Director Speed Garage Original run (`audio-swarm-director`), verify `critic_gates.accepted == true` with live GPU CLAP2-L + TuneJury, listen directly via `view_file`, and run Desktop/Mobile live browser audit.

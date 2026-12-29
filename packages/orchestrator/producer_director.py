@@ -1116,16 +1116,31 @@ def run_director_session(
     budget_cap = max(0.25, min(5.0, float(config.session_budget_cap_usd)))
     session_id = f"director-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}"
 
+    source_env: Mapping[str, str] = env if env is not None else os.environ
+
+    # Auto-resolve live GoogleDriveBYOSClient only when running live (not unit-test mocks)
+    resolved_drive_client = drive_client
+    if (
+        resolved_drive_client is None
+        and attempt_executor is None
+        and all(
+            (source_env.get(k) or "").strip()
+            for k in ("GDRIVE_CLIENT_ID", "GDRIVE_CLIENT_SECRET", "GDRIVE_REFRESH_TOKEN")
+        )
+    ):
+        with contextlib.suppress(Exception):
+            resolved_drive_client = GoogleDriveBYOSClient.from_env(source_env)
+
     # Discover optional Drive `/Input` & `/References` tracks when live client is provided
     drive_inputs: list[str] = []
     drive_refs: list[str] = []
-    if drive_client is not None:
+    if resolved_drive_client is not None:
         with contextlib.suppress(Exception):
-            drive_inputs = [f.name for f in drive_client.list_input_tracks()]
+            drive_inputs = [f.name for f in resolved_drive_client.list_input_tracks()]
         with contextlib.suppress(Exception):
-            ref_id = drive_client.resolve_references_folder_id(create_if_missing=False)
+            ref_id = resolved_drive_client.resolve_references_folder_id(create_if_missing=False)
             if ref_id:
-                drive_refs = [f.name for f in drive_client.list_folder_tracks(ref_id)]
+                drive_refs = [f.name for f in resolved_drive_client.list_folder_tracks(ref_id)]
 
     snapshot, learned = load_system_intelligence(
         model_cache_path=config.model_cache_path,
@@ -1232,7 +1247,7 @@ def run_director_session(
             strict_neural=bool(config.strict_neural),
             rights_attestation_confirmed=bool(config.rights_attestation_confirmed),
             is_private_unreleased=bool(config.is_private_unreleased),
-            creative_prompt=brief.scaps_prompt,
+            creative_prompt=brief.describe_your_track_prompt,
             initial_remix_strength=brief.remix_strength,
             reference_cluster_json=json.dumps(list(brief.reference_cluster)),
             auto_serato_hotcues=True,
@@ -1253,7 +1268,7 @@ def run_director_session(
             ap_cfg,
             attempt_executor=attempt_executor,
             critic_evaluator=critic_evaluator,
-            drive_client=drive_client,
+            drive_client=resolved_drive_client,
             env=env,
             gemini_client=gemini_client,
             modal_monthly_spend_usd=(

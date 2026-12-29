@@ -101,6 +101,13 @@ class AttemptRunOutcome:
     clap2_anchor_sim: float | None = None
     engine_used: str = ""
     model_mode: str = ""
+    dub_mp3_path: Path | None = None
+    drive_dub_mp3_link: str | None = None
+    drive_acapella_mp3_link: str | None = None
+    drive_stems_pack_link: str | None = None
+    clap2_text_sim: float | None = None
+    clap2_scorer_mode: str | None = None
+    clap2_tunejury_score: float | None = None
 
 
 AttemptExecutor = Callable[[dict[str, Any]], AttemptRunOutcome]
@@ -186,12 +193,13 @@ def _upload_winner_to_shortlist(
     *,
     aiff_path: Path | None,
     mp3_path: Path | None,
+    dub_mp3_path: Path | None = None,
     track_stem: str,
     genre: str,
     attempt_num: int,
     rights_confirmed: bool,
 ) -> dict[str, str]:
-    """Upload winning AIFF + MP3 masters into `Audio-swarm/Shortlist` when Drive is active."""
+    """Upload winning AIFF + MP3 (+ optional Club Dub MP3) masters into `Audio-swarm/Shortlist`."""
     if drive_client is None or not rights_confirmed:
         return {}
     links: dict[str, str] = {}
@@ -217,6 +225,16 @@ def _upload_winner_to_shortlist(
         links["shortlist_mp3_file_id"] = mp3_entry.file_id
         links["shortlist_mp3_link"] = (
             mp3_entry.web_view_link or f"https://drive.google.com/file/d/{mp3_entry.file_id}/view"
+        )
+    if dub_mp3_path is not None and dub_mp3_path.is_file():
+        dub_entry = drive_client.upload_shortlist(
+            dub_mp3_path,
+            shortlist_folder_id=shortlist_folder_id,
+            remote_name=f"{track_stem}_{genre}_shortlist_a{attempt_num}_dub.mp3",
+        )
+        links["shortlist_dub_mp3_file_id"] = dub_entry.file_id
+        links["shortlist_dub_mp3_link"] = (
+            dub_entry.web_view_link or f"https://drive.google.com/file/d/{dub_entry.file_id}/view"
         )
     return links
 
@@ -472,9 +490,11 @@ def run_autopilot_session(
 
         local_mp3: Path | None = None
         local_aiff: Path | None = None
+        local_dub_mp3: Path | None = None
         mp3_file_id = str(artifacts.get("drive_output_mp3_file_id") or "").strip()
         aiff_file_id = str(artifacts.get("drive_output_file_id") or "").strip()
-        if resolved_drive_client is not None and (mp3_file_id or aiff_file_id):
+        dub_mp3_file_id = str(artifacts.get("drive_output_dub_mp3_file_id") or "").strip()
+        if resolved_drive_client is not None and (mp3_file_id or aiff_file_id or dub_mp3_file_id):
             attempt_dir = Path(tempfile.mkdtemp(prefix="autopilot_critic_"))
             attempt_scratch_dirs.append(attempt_dir)
             rights_ok = bool(params["rights_attestation_confirmed"])
@@ -503,14 +523,37 @@ def run_autopilot_session(
                     )
                     if dl_aiff.is_file() and dl_aiff.stat().st_size > 0:
                         local_aiff = dl_aiff
+            if dub_mp3_file_id:
+                dub_name = str(
+                    artifacts.get("drive_output_dub_mp3_filename")
+                    or f"{res.ticket.job_id}_candidate_dub.mp3"
+                )
+                with contextlib.suppress(Exception):
+                    dl_dub, _ = resolved_drive_client.download_track(
+                        dub_mp3_file_id,
+                        attempt_dir / dub_name,
+                        rights_attestation_confirmed=rights_ok,
+                    )
+                    if dl_dub.is_file() and dl_dub.stat().st_size > 0:
+                        local_dub_mp3 = dl_dub
+
+        raw_tj_str = str(artifacts.get("clap2_tunejury_score") or "").strip()
+        parsed_tj: float | None = None
+        if raw_tj_str:
+            with contextlib.suppress(ValueError):
+                parsed_tj = round(float(raw_tj_str), 2)
 
         return AttemptRunOutcome(
             job_id=str(res.ticket.job_id),
             audio_path=local_mp3 or local_aiff,
             aiff_path=local_aiff,
             mp3_path=local_mp3,
+            dub_mp3_path=local_dub_mp3,
             drive_aiff_link=artifacts.get("drive_output_link"),
             drive_mp3_link=artifacts.get("drive_output_mp3_link"),
+            drive_dub_mp3_link=artifacts.get("drive_output_dub_mp3_link"),
+            drive_acapella_mp3_link=artifacts.get("drive_output_acapella_mp3_link"),
+            drive_stems_pack_link=artifacts.get("drive_output_stems_pack_link"),
             is_fallback=is_fb,
             fallback_reason=model_mode if is_fb else None,
             estimated_cost_usd=(
@@ -521,6 +564,9 @@ def run_autopilot_session(
             clap2_anchor_sim=(
                 float(res.verdict.clap2_anchor_sim) if res.verdict is not None else None
             ),
+            clap2_text_sim=(float(res.verdict.clap2_text_sim) if res.verdict is not None else None),
+            clap2_scorer_mode=str(artifacts.get("clap2_scorer_mode") or "").strip() or None,
+            clap2_tunejury_score=parsed_tj,
             engine_used=str(artifacts.get("engine_used") or params["engine"]),
             model_mode=model_mode,
         )
@@ -748,6 +794,12 @@ def run_autopilot_session(
                     "mutations_next": critique.mutations.to_dict(),
                     "scorer_source": critique.scorer_source,
                     "taste_affinity_score": critique.taste_affinity_score,
+                    "clap2_scorer_mode": outcome.clap2_scorer_mode,
+                    "clap2_tunejury_score": outcome.clap2_tunejury_score,
+                    "clap2_text_sim": outcome.clap2_text_sim,
+                    "drive_dub_mp3_link": outcome.drive_dub_mp3_link,
+                    "drive_acapella_mp3_link": outcome.drive_acapella_mp3_link,
+                    "drive_stems_pack_link": outcome.drive_stems_pack_link,
                 }
                 if active_abc_res is not None:
                     attempt_record["abc_remix"] = {
@@ -766,6 +818,7 @@ def run_autopilot_session(
                         resolved_drive_client,
                         aiff_path=outcome.aiff_path,
                         mp3_path=outcome.mp3_path,
+                        dub_mp3_path=outcome.dub_mp3_path,
                         track_stem=Path(display_filename).stem,
                         genre=config.target_genre,
                         attempt_num=attempt_num,
@@ -782,8 +835,13 @@ def run_autopilot_session(
                             "axes": attempt_record["axes"],
                             "harsh_verdict": critique.harsh_verdict,
                             "remix_strength": remix_strength,
+                            "clap2_scorer_mode": outcome.clap2_scorer_mode,
+                            "clap2_tunejury_score": outcome.clap2_tunejury_score,
                             "drive_aiff_link": outcome.drive_aiff_link,
                             "drive_mp3_link": outcome.drive_mp3_link,
+                            "drive_dub_mp3_link": outcome.drive_dub_mp3_link,
+                            "drive_acapella_mp3_link": outcome.drive_acapella_mp3_link,
+                            "drive_stems_pack_link": outcome.drive_stems_pack_link,
                             **shortlist_links,
                         }
                     )

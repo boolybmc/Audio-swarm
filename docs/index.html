@@ -4109,11 +4109,19 @@
 
           const engId = run.engine_used || run.engine_requested || "—";
           const engLabel = (ENGINE_META[engId] && ENGINE_META[engId].name) || engId;
+          const isGpuClap =
+            run.critic_gates && run.critic_gates.clap2_scorer_mode === "clap2_l_open_clip";
+          const tjTitle =
+            run.critic_gates && run.critic_gates.clap2_tunejury_score != null
+              ? `GPU CLAP2-L · TJ ${Number(run.critic_gates.clap2_tunejury_score).toFixed(1)}`
+              : "GPU CLAP2-L";
           const badges = document.createElement("div");
           badges.style.display = "flex";
           badges.style.gap = "5px";
+          badges.style.flexWrap = "wrap";
           badges.innerHTML = `
             <span class="micro-badge cyan">${engLabel}</span>
+            ${isGpuClap ? `<span class="micro-badge ok" title="${tjTitle}">GPU</span>` : ""}
             <span class="micro-badge ${statusCls}">${run.status || "—"}</span>
           `;
           top.appendChild(left);
@@ -4129,6 +4137,12 @@
 
           const histFileId = extractDriveFileIdFromUrl(links.mp3) || extractDriveFileIdFromUrl(links.aiff);
           const histDubFileId = extractDriveFileIdFromUrl(links.dubMp3);
+          const histAcapellaFileId = extractDriveFileIdFromUrl(links.acapellaMp3);
+          const histSourceFileId = String(run.source_drive_file_id || "").trim();
+          const histScore =
+            run.critic_gates && run.critic_gates.composite_score != null
+              ? Number(run.critic_gates.composite_score).toFixed(2)
+              : "";
           if (histFileId) {
             const p = new URLSearchParams({
               fileId: histFileId,
@@ -4138,6 +4152,10 @@
               jobId: run.job_id || ""
             });
             if (histDubFileId) p.set("dubFileId", histDubFileId);
+            if (histAcapellaFileId) p.set("acapellaFileId", histAcapellaFileId);
+            if (histSourceFileId) p.set("sourceFileId", histSourceFileId);
+            if (links.stemsPack) p.set("stemsPack", links.stemsPack);
+            if (histScore) p.set("score", histScore);
             if (links.aiff) p.set("aiff", links.aiff);
             const a = document.createElement("a");
             a.href = `./listen/?${p.toString()}`;
@@ -4161,6 +4179,22 @@
             a.target = "_blank";
             a.rel = "noopener noreferrer";
             a.textContent = "Dub ↗";
+            meta.appendChild(a);
+          }
+          if (links.acapellaMp3) {
+            const a = document.createElement("a");
+            a.href = links.acapellaMp3;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.textContent = "Acapella ↗";
+            meta.appendChild(a);
+          }
+          if (links.stemsPack) {
+            const a = document.createElement("a");
+            a.href = links.stemsPack;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.textContent = "4-Stem Pack ↗";
             meta.appendChild(a);
           }
           if (links.aiff) {
@@ -4241,7 +4275,7 @@
             );
             if (res.ok) return await res.text();
           } catch (_err) {
-            // Fall through to static file or PAT fallback
+            // Fall through to GitHub raw or static file fallback
           }
         }
         const repo = getRepo();
@@ -4253,6 +4287,18 @@
           );
           if (!res.ok) throw new Error(`${repoPath} HTTP ${res.status}`);
           return await res.text();
+        }
+        // Fresh GitHub raw fetch bypasses Cloudflare Pages static lag on [skip ci] telemetry commits
+        if (repo && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+          try {
+            const rawRes = await fetch(
+              `https://raw.githubusercontent.com/${repo}/main/${repoPath}?t=${Date.now()}`,
+              { cache: "no-store" }
+            );
+            if (rawRes.ok) return await rawRes.text();
+          } catch (_err) {
+            // Fall through to relative Cloudflare Pages static read
+          }
         }
         // Fallback for public Cloudflare Pages / GitHub Pages relative read
         const relPath = repoPath.replace(/^docs\//, "./");

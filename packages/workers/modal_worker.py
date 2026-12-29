@@ -1699,7 +1699,14 @@ def _filter_supported_kwargs(target_cls: Any, raw_kwargs: Mapping[str, Any]) -> 
 
 
 def _compute_simple_spectral_cosine(path_a: Path, path_b: Path) -> float | None:
-    """Fast deterministic spectral band cosine similarity between two WAV files."""
+    """Fast deterministic spectral + temporal-frame cosine similarity between two WAV files.
+
+    Fuses coarse spectral-band profile cosine (weight 0.35) with RMS-normalized 24-slice
+    x 8-band temporal-spectral deviation cosine (weight 0.65) over the shared active window
+    (up to 60s). Identical/gain-scaled copies still score ~1.0 (triggering
+    `timid_anchor_overlap`), whereas genuinely re-arranged remixes in the same genre no
+    longer suffer false `timid_anchor_overlap` penalties from shared club EQ envelopes.
+    """
     try:
         from packages.orchestrator.cluster_analyzer import compute_spectral_band_profile
 
@@ -1708,7 +1715,75 @@ def _compute_simple_spectral_cosine(path_a: Path, path_b: Path) -> float | None:
         denom = float(np.linalg.norm(vec_a) * np.linalg.norm(vec_b))
         if denom <= 1e-12:
             return None
-        return float(max(0.0, min(1.0, float(np.dot(vec_a, vec_b) / denom))))
+        spec_cos = float(max(0.0, min(1.0, float(np.dot(vec_a, vec_b) / denom))))
+
+        try:
+            raw_a, sr_a = sf.read(str(path_a), dtype="float64", always_2d=True)
+            raw_b, sr_b = sf.read(str(path_b), dtype="float64", always_2d=True)
+            mono_a = np.nan_to_num(np.mean(raw_a, axis=1), nan=0.0, posinf=0.0, neginf=0.0)
+            mono_b = np.nan_to_num(np.mean(raw_b, axis=1), nan=0.0, posinf=0.0, neginf=0.0)
+            if sr_a <= 0 or sr_b <= 0 or mono_a.size == 0 or mono_b.size == 0:
+                return spec_cos
+
+            shared_sec = min(mono_a.size / float(sr_a), mono_b.size / float(sr_b), 60.0)
+            if shared_sec < 0.5:
+                return spec_cos
+
+            len_a = max(1, round(shared_sec * float(sr_a)))
+            len_b = max(1, round(shared_sec * float(sr_b)))
+            seg_a = mono_a[:len_a]
+            seg_b = mono_b[:len_b]
+
+            rms_a = float(np.sqrt(np.mean(np.square(seg_a))))
+            rms_b = float(np.sqrt(np.mean(np.square(seg_b))))
+            if rms_a <= 1e-9 or rms_b <= 1e-9:
+                return spec_cos
+            seg_a = seg_a / rms_a
+            seg_b = seg_b / rms_b
+
+            n_frames = 24
+            n_bands = 8
+            band_edges = np.geomspace(40.0, 12000.0, num=n_bands + 1)
+
+            def _temporal_matrix(sig: np.ndarray, sr: int) -> np.ndarray:
+                mat = np.zeros((n_frames, n_bands), dtype=np.float64)
+                step = max(1, sig.size // n_frames)
+                win_len = min(step, 4096)
+                if win_len < 64:
+                    return mat
+                window = np.hanning(win_len)
+                freqs = np.fft.rfftfreq(win_len, d=1.0 / float(sr))
+                masks = [
+                    (freqs >= band_edges[b_idx]) & (freqs < band_edges[b_idx + 1])
+                    for b_idx in range(n_bands)
+                ]
+                for f_idx in range(n_frames):
+                    start = min(f_idx * step, max(0, sig.size - win_len))
+                    chunk = sig[start : start + win_len]
+                    if chunk.size < win_len:
+                        chunk = np.pad(chunk, (0, win_len - chunk.size))
+                    mag = np.abs(np.fft.rfft(chunk * window))
+                    for b_idx, mask in enumerate(masks):
+                        if np.any(mask):
+                            mat[f_idx, b_idx] = float(np.log1p(np.mean(mag[mask])))
+                return mat
+
+            mat_a = _temporal_matrix(seg_a, int(sr_a))
+            mat_b = _temporal_matrix(seg_b, int(sr_b))
+            dev_a = (mat_a - np.mean(mat_a, axis=0, keepdims=True)).ravel()
+            dev_b = (mat_b - np.mean(mat_b, axis=0, keepdims=True)).ravel()
+            norm_a = float(np.linalg.norm(dev_a))
+            norm_b = float(np.linalg.norm(dev_b))
+            if norm_a <= 1e-9 and norm_b <= 1e-9:
+                return spec_cos
+            if norm_a <= 1e-9 or norm_b <= 1e-9:
+                temporal_sim = 0.0
+            else:
+                raw_t_cos = float(np.dot(dev_a, dev_b) / (norm_a * norm_b))
+                temporal_sim = float(max(0.0, min(1.0, raw_t_cos)))
+            return float(max(0.0, min(1.0, 0.35 * spec_cos + 0.65 * temporal_sim)))
+        except Exception:
+            return spec_cos
     except Exception:
         return None
 

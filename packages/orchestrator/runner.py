@@ -516,6 +516,76 @@ def _merge_cluster_into_prompt(
     return " | ".join(parts)
 
 
+_GENRE_CLAP2_DESCRIPTORS: dict[str, str] = {
+    "uk_garage": (
+        "UK garage electronic club track with swung 2-step drums, crisp hi-hats, "
+        "deep rolling sub bass, warm Rhodes chords, and rhythmic vocal chops"
+    ),
+    "speed_garage": (
+        "Speed garage electronic dance track with punchy 4x4 kick, swung shuffly hats, "
+        "warped dark Reese bassline, vocal chops, and UK club energy"
+    ),
+    "bassline": (
+        "UK bassline club track with driving 4x4 drums, heavy distorted wobble bass, "
+        "crisp percussion, and high-energy dancefloor drops"
+    ),
+    "tech_house": (
+        "Underground tech house club track with tight four-on-the-floor kick, crisp claps, "
+        "groovy rolling sub bassline, minimal synth stabs, and rhythmic vocal refrain"
+    ),
+}
+
+_CLAP2_TECH_TOKEN_RE = re.compile(
+    r"(?:\b-?\d+(?:\.\d+)?\s*(?:lufs|dbtp|db|hz|khz)\b"
+    r"|\b(?:sub_mono|crest_factor|true_peak|sound cluster target|taste context)\b[^.,;|]*)",
+    flags=re.IGNORECASE,
+)
+
+
+def build_clap2_music_prompt(
+    genre: str,
+    *,
+    songwriter_caption: str = "",
+    creative_prompt: str = "",
+    bpm: float | None = None,
+) -> str:
+    """Build a concise natural-language musical prompt for GPU CLAP2-L audio-text scoring.
+
+    Strips mastering telemetry (`LUFS`, `dBTP`, `crest`, `sub_mono`) and SCAPs block
+    headers (`[GLOBAL_METADATA]`, `[VOCAL_DETAILS]`, `[SECTION_ARRANGEMENT_EVOLUTION]`)
+    so CLAP2-L scores genuine musical alignment rather than mastering jargon.
+    """
+    genre_key = (genre or "uk_garage").strip().lower().replace("-", "_").replace(" ", "_")
+    genre_label = genre_key.replace("_", " ")
+
+    def _clean(raw: str) -> str:
+        text = re.sub(r"\[[^\]]*\]", " ", str(raw or ""))
+        text = _CLAP2_TECH_TOKEN_RE.sub(" ", text)
+        text = re.sub(r"[|•]+", ", ", text)
+        text = re.sub(r"\s+", " ", text)
+        text = re.sub(r"(?:,\s*){2,}", ", ", text)
+        return text.strip(" ,;:-.")
+
+    clean_caption = _clean(songwriter_caption)
+    clean_creative = _clean(creative_prompt)
+
+    if len(clean_caption) >= 20:
+        out = f"{genre_label} electronic dance track: {clean_caption[:220]}"
+    elif len(clean_creative) >= 15:
+        out = f"{genre_label} electronic dance track: {clean_creative[:220]}"
+    else:
+        default_desc = _GENRE_CLAP2_DESCRIPTORS.get(
+            genre_key,
+            f"{genre_label} electronic club dance track with punchy drums, "
+            "deep sub bass, and club groove",
+        )
+        out = default_desc
+        if bpm is not None and 80.0 <= float(bpm) <= 180.0:
+            out = f"{default_desc} at {float(bpm):.0f} BPM"
+
+    return out[:260].strip()
+
+
 def resolve_contract_synthesis_engine(engine: SynthEngineChoice) -> SynthesisEngine:
     """Map CLI/UI engine selection to a frozen `packages/contracts` `SynthesisEngine`."""
     if engine == "ace_music_v1_flash":
@@ -3523,6 +3593,8 @@ def run_cli_orchestration(
                 and decision.compute_tier in ("modal_l4", "modal_a10g", "modal_a100")
             )
 
+            active_songwriter_caption = ""
+
             if engine == "stem_lab_roformer":
                 if modal_roformer_invoker is None and not readiness.modal_ready:
                     neural_synth_status = "deferred"
@@ -3831,6 +3903,7 @@ def run_cli_orchestration(
                     env=source_env,
                     gemini_client=cluster_gemini_client,
                 )
+                active_songwriter_caption = songwriter_plan.producer_caption
                 synth_artifacts["songwriter_source"] = songwriter_plan.source
                 synth_artifacts["songwriter_caption_chars"] = str(
                     len(songwriter_plan.producer_caption)
@@ -4004,6 +4077,7 @@ def run_cli_orchestration(
                         env=source_env,
                         gemini_client=cluster_gemini_client,
                     )
+                    active_songwriter_caption = songwriter_plan.producer_caption
                     synth_artifacts["songwriter_source"] = songwriter_plan.source
                     synth_artifacts["songwriter_caption_chars"] = str(
                         len(songwriter_plan.producer_caption)
@@ -4614,8 +4688,12 @@ def run_cli_orchestration(
                 clap2_scorer=active_clap2_scorer,
                 gemini_critic=active_gemini_critic,
             )
-            genre_label = genre.replace("_", " ")
-            critic_prompt = f"{genre_label} club master target {selected_recipe.target_lufs} LUFS"
+            critic_prompt = build_clap2_music_prompt(
+                genre,
+                songwriter_caption=active_songwriter_caption,
+                creative_prompt=effective_creative_prompt,
+                bpm=source_dsp_report.bpm,
+            )
             critic_anchor_path = wav_path if wav_path.is_file() else None
             try:
                 verdict = critic.evaluate(

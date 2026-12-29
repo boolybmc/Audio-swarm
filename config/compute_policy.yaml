@@ -48,6 +48,7 @@ critic_gates:
     model_id: "clap2-l"
     min_favorite_anchor_cosine: 0.78
     min_text_prompt_cosine: 0.42
+    min_text_prompt_cosine_open_clip: 0.16
   gemini_audio_critic:
     allow_on_private_unreleased_audio: false
     allowed_scope: ["arrangement_flow", "vocal_bleed", "harmonic_clash"]
