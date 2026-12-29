@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-29T01:11:17Z",
+  "updated_utc": "2026-12-29T01:13:39Z",
   "cache_mount": "/models_cache",
-  "last_warmup_target": "humaneness_jukebox_12",
-  "total_size_gb": 79.4975,
+  "last_warmup_target": "laion_497_aesthetics",
+  "total_size_gb": 79.9297,
   "models": {
     "roformer": {
       "label": "BS-RoFormer + HTDemucs FT",
@@ -81,9 +81,9 @@
     "laion_497_aesthetics": {
       "label": "LAION CLAP2-M 497 Subgenre Aesthetics",
       "cache_dir": "/models_cache/laion-497-aesthetics",
-      "cached": false,
-      "file_count": 0,
-      "size_gb": 0.0,
+      "cached": true,
+      "file_count": 108,
+      "size_gb": 0.4323,
       "repo_id": "laion/clap2m-497-subgenre-aesthetics"
     },
     "universr_48k": {
@@ -105,7 +105,7 @@
   },
   "loras": [],
   "warmup_results": {
-    "humaneness_jukebox_12": "cached"
+    "laion_497_aesthetics": "cached"
   },
   "volume_committed": true
 }
