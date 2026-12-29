@@ -1,8 +1,8 @@
 # SUMMARY.md — Audio-swarm Latest Job Status
 
-- **Updated (UTC):** `2026-12-29T21:57:00Z`
-- **Job ID:** `9db031bb-f9fd-4c6e-b8de-9547245252ae`
-- **Track ID:** `a4cfedfe-44c1-4d77-9f46-c4686a62892b`
+- **Updated (UTC):** `2026-12-29T22:11:46Z`
+- **Job ID:** `2430c231-ee6e-4eaf-b991-648a67297282`
+- **Track ID:** `4e73dd00-6031-463d-b71c-ca95ab8a8218`
 - **Status:** `failed`
 - **Compute Tier:** `modal_l4`
 - **Retries:** `0`
@@ -11,12 +11,12 @@
 - **Execution Mode:** `live`
 - **Live Readiness:** `drive=set, b2=set, neon=set, gemini=set, modal=set`
 - **Routing Reason:** Selected Modal Starter L4 (spend $0.00/$28.00, active 0/2).
-- **Neural Synthesis:** fallback (Modal unreachable: ClientError: An error occurred (AccessDenied) when calling the GetObject operation: Cannot download file, download bandwidth or transaction (Class B) cap exceeded. See the Caps & Alerts page to increase your cap.; continued with live DSP mastering and Serato DJ tagging)
+- **Neural Synthesis:** fallback (Modal unreachable: RuntimeError: StrictNeuralExecutionError: Strict Neural Mode blocked DSP fallback for engine='ace_step_15_xl_sft' (reason=acestep_v15_generate_failed:Insufficient free VRAM: need ~11.1 GB, only 11.0 GB available. Reduce batch size (currently 2) or audio duration (currently 319s).). Expected cached weights in '/models_cache/acestep-v15-xl-sft'. Run GitHub Actions workflow 'Warmup Modal Model Weights' (.github/workflows/warmup_modal_weights.yml) or disable Strict Neural Mode.; continued with live DSP mastering and Serato DJ tagging)
 - **Neural Execution Mode:** `fallback` (is_fallback=`True`, remix_strength=`0.68`)
-- **Neural Fallback Reason:** `ClientError: An error occurred (AccessDenied) when calling the GetObject operation: Cannot download file, download bandwidth or transaction (Class B) cap exceeded. See the Caps & Alerts page to increase your cap.`
+- **Neural Fallback Reason:** `RuntimeError: StrictNeuralExecutionError: Strict Neural Mode blocked DSP fallback for engine='ace_step_15_xl_sft' (reason=acestep_v15_generate_failed:Insufficient free VRAM: need ~11.1 GB, only 11.0 GB available. Reduce batch size (currently 2) or audio duration (currently 319s).). Expected cached weights in '/models_cache/acestep-v15-xl-sft'. Run GitHub Actions workflow 'Warmup Modal Model Weights' (.github/workflows/warmup_modal_weights.yml) or disable Strict Neural Mode.`
 
 ## Failure Diagnostics
-- **Error:** `ClientError: An error occurred (AccessDenied) when calling the GetObject operation: Cannot download file, download bandwidth or transaction (Class B) cap exceeded. See the Caps & Alerts page to increase your cap.`
+- **Error:** `StrictNeuralExecutionError: RuntimeError: StrictNeuralExecutionError: Strict Neural Mode blocked DSP fallback for engine='ace_step_15_xl_sft' (reason=acestep_v15_generate_failed:Insufficient free VRAM: need ~11.1 GB, only 11.0 GB available. Reduce batch size (currently 2) or audio duration (currently 319s).). Expected cached weights in '/models_cache/acestep-v15-xl-sft'. Run GitHub Actions workflow 'Warmup Modal Model Weights' (.github/workflows/warmup_modal_weights.yml) or disable Strict Neural Mode.`
 
 ## Track Manifest
 - **Filename:** `Diffrent - A Little Closer (Extended).mp3`
@@ -36,7 +36,7 @@
 - **Quality Mode:** `studio`
 
 ## Stage Timings
-- `setup_and_ingest=6.4s` · `dsp_and_prompt=22.7s` · `total_sec=106.2s`
+- `setup_and_ingest=10.7s` · `dsp_and_prompt=23.5s` · `total_sec=180.0s`
 
 ## Output Artifacts
 - _None yet_

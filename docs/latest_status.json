@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
-  "started_utc": "2026-12-29T21:55:14Z",
-  "updated_utc": "2026-12-29T21:57:00Z",
-  "job_id": "9db031bb-f9fd-4c6e-b8de-9547245252ae",
-  "track_id": "a4cfedfe-44c1-4d77-9f46-c4686a62892b",
+  "started_utc": "2026-12-29T22:08:46Z",
+  "updated_utc": "2026-12-29T22:11:46Z",
+  "job_id": "2430c231-ee6e-4eaf-b991-648a67297282",
+  "track_id": "4e73dd00-6031-463d-b71c-ca95ab8a8218",
   "status": "failed",
   "execution_mode": "live",
   "compute_tier": "modal_l4",
@@ -34,18 +34,18 @@
     "gpu_type": null,
     "elapsed_sec": null,
     "retake_at_sec": null,
-    "note": "fallback (Modal unreachable: ClientError: An error occurred (AccessDenied) when calling the GetObject operation: Cannot download file, download bandwidth or transaction (Class B) cap exceeded. See the Caps & Alerts page to increase your cap.; continued with live DSP mastering and Serato DJ tagging)"
+    "note": "fallback (Modal unreachable: RuntimeError: StrictNeuralExecutionError: Strict Neural Mode blocked DSP fallback for engine='ace_step_15_xl_sft' (reason=acestep_v15_generate_failed:Insufficient free VRAM: need ~11.1 GB, only 11.0 GB available. Reduce batch size (currently 2) or audio duration (currently 319s).). Expected cached weights in '/models_cache/acestep-v15-xl-sft'. Run GitHub Actions workflow 'Warmup Modal Model Weights' (.github/workflows/warmup_modal_weights.yml) or disable Strict Neural Mode.; continued with live DSP mastering and Serato DJ tagging)"
   },
   "neural_execution": {
     "mode": "fallback",
     "is_fallback": true,
     "checkpoint": "",
-    "fallback_reason": "ClientError: An error occurred (AccessDenied) when calling the GetObject operation: Cannot download file, download bandwidth or transaction (Class B) cap exceeded. See the Caps & Alerts page to increase your cap.",
+    "fallback_reason": "RuntimeError: StrictNeuralExecutionError: Strict Neural Mode blocked DSP fallback for engine='ace_step_15_xl_sft' (reason=acestep_v15_generate_failed:Insufficient free VRAM: need ~11.1 GB, only 11.0 GB available. Reduce batch size (currently 2) or audio duration (currently 319s).). Expected cached weights in '/models_cache/acestep-v15-xl-sft'. Run GitHub Actions workflow 'Warmup Modal Model Weights' (.github/workflows/warmup_modal_weights.yml) or disable Strict Neural Mode.",
     "remix_strength": 0.68,
     "lora_adapter_name": null
   },
   "batch_id": null,
-  "staging_provider": "backblaze_b2",
+  "staging_provider": "modal_volume",
   "retake_at_sec": null,
   "sound_cluster": null,
   "hotcues": [],
@@ -59,9 +59,9 @@
   "universr_telemetry": null,
   "dettato_midi_telemetry": null,
   "stage_timings_sec": {
-    "setup_and_ingest": 6.42,
-    "dsp_and_prompt": 22.7,
-    "total_sec": 106.19
+    "setup_and_ingest": 10.72,
+    "dsp_and_prompt": 23.46,
+    "total_sec": 179.98
   },
   "artifacts": {
     "status": null,
@@ -81,8 +81,8 @@
     "staged_mb_this_run": 4.911,
     "egress_mb_this_run": 0.0,
     "egress_to_storage_ratio": 0.0,
-    "free_tier_rule": "3x_stored_data_daily_egress",
-    "staging_provider": "backblaze_b2",
+    "free_tier_rule": "modal_volume_v2_zero_egress",
+    "staging_provider": "modal_volume",
     "status": "ok"
   },
   "dsp_physics": {
@@ -121,15 +121,15 @@
     "version_hash": null,
     "all": {}
   },
-  "error": "ClientError: An error occurred (AccessDenied) when calling the GetObject operation: Cannot download file, download bandwidth or transaction (Class B) cap exceeded. See the Caps & Alerts page to increase your cap.",
+  "error": "StrictNeuralExecutionError: RuntimeError: StrictNeuralExecutionError: Strict Neural Mode blocked DSP fallback for engine='ace_step_15_xl_sft' (reason=acestep_v15_generate_failed:Insufficient free VRAM: need ~11.1 GB, only 11.0 GB available. Reduce batch size (currently 2) or audio duration (currently 319s).). Expected cached weights in '/models_cache/acestep-v15-xl-sft'. Run GitHub Actions workflow 'Warmup Modal Model Weights' (.github/workflows/warmup_modal_weights.yml) or disable Strict Neural Mode.",
   "free_tier_telemetry": {
     "month_utc": "2026-12",
-    "modal_est_spend_usd": 0.6581,
+    "modal_est_spend_usd": 0.6372,
     "modal_soft_cap_usd": 28.0,
     "github_actions_runs_mtd": 16,
-    "b2_staged_mb_mtd": 1098.716,
-    "b2_egress_mb_mtd": 929.679,
+    "b2_staged_mb_mtd": 1058.312,
+    "b2_egress_mb_mtd": 887.931,
     "b2_egress_warning": false,
-    "staging_provider": "backblaze_b2"
+    "staging_provider": "modal_volume"
   }
 }
