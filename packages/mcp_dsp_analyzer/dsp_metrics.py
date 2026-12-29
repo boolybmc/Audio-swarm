@@ -251,33 +251,81 @@ def estimate_rhythm_and_grid(
     onset_prominence = min(1.0, (env_max / (env_mean + 1e-9)) / 6.0) if env_max > 1e-9 else 0.0
     bpm_confidence = max(0.0, min(1.0, round(0.7 * regularity + 0.3 * onset_prominence, 4)))
 
-    # Swing ratio estimation from strongest offbeat onset peak in [0.45, 0.75] of each beat interval
-    frame_times = np.asarray(
-        librosa.frames_to_time(
-            np.arange(onset_env.shape[0]), sr=sample_rate, hop_length=hop_length
-        ),
-        dtype=np.float64,
-    )
-    swing_ratios: list[float] = []
-    if len(beat_times) >= 2 and onset_env.size > 0:
-        threshold = float(np.percentile(onset_env, 60))
-        for start_t, end_t in itertools.pairwise(beat_times):
-            span = end_t - start_t
-            if span <= 0.15:
-                continue
-            window_start = start_t + 0.45 * span
-            window_end = start_t + 0.75 * span
-            mask = (frame_times >= window_start) & (frame_times <= window_end)
-            if not np.any(mask):
-                continue
-            window_vals = onset_env[mask]
-            peak_idx = int(np.argmax(window_vals))
-            if float(window_vals[peak_idx]) > threshold:
-                peak_time = float(frame_times[mask][peak_idx])
-                swing_ratios.append(((peak_time - start_t) / span) * 100.0)
+    # 1. Primary: 16th-note UKG hi-hat swing detector on >2200 Hz HPF onset envelope
+    hihat_swing_ratios: list[float] = []
+    nyquist = 0.5 * float(sample_rate)
+    if len(beat_times) >= 2 and mono.shape[0] > 256 and nyquist > 2600.0:
+        hp_hop = 128
+        sos_hp = np.asarray(
+            signal.butter(2, min(0.92, 2200.0 / nyquist), btype="highpass", output="sos"),
+            dtype=np.float64,
+        )
+        hp_mono = np.asarray(signal.sosfiltfilt(sos_hp, mono), dtype=np.float64)
+        if float(np.max(np.abs(hp_mono))) > 1e-7:
+            hihat_env = np.asarray(
+                librosa.onset.onset_strength(y=hp_mono, sr=sample_rate, hop_length=hp_hop),
+                dtype=np.float64,
+            )
+            if hihat_env.size > 0 and float(np.max(hihat_env)) > 1e-7:
+                hihat_times = np.asarray(
+                    librosa.frames_to_time(
+                        np.arange(hihat_env.shape[0]), sr=sample_rate, hop_length=hp_hop
+                    ),
+                    dtype=np.float64,
+                )
+                hihat_thresh = max(1e-6, float(np.percentile(hihat_env, 65)))
+                for start_t, end_t in itertools.pairwise(beat_times):
+                    span = end_t - start_t
+                    if span <= 0.25:
+                        continue
+                    for win_lo, win_hi, base_frac in (
+                        (0.18, 0.40, 0.0),
+                        (0.68, 0.90, 0.5),
+                    ):
+                        mask = (hihat_times >= start_t + win_lo * span) & (
+                            hihat_times <= start_t + win_hi * span
+                        )
+                        if not np.any(mask):
+                            continue
+                        vals = hihat_env[mask]
+                        p_idx = int(np.argmax(vals))
+                        if float(vals[p_idx]) > hihat_thresh:
+                            p_time = float(hihat_times[mask][p_idx])
+                            frac = (p_time - start_t) / span
+                            ratio_pct = ((frac - base_frac) / 0.5) * 100.0
+                            hihat_swing_ratios.append(ratio_pct)
 
-    raw_swing = float(np.median(swing_ratios)) if swing_ratios else 50.0
-    swing_ratio_pct = round(max(45.0, min(75.0, raw_swing)), 2)
+    if len(hihat_swing_ratios) >= 8:
+        raw_swing = float(np.median(hihat_swing_ratios))
+        swing_ratio_pct = round(max(48.0, min(72.0, raw_swing)), 2)
+    else:
+        # 2. Fallback: full-band 8th-note offbeat midpoint estimator in [0.45, 0.75]
+        frame_times = np.asarray(
+            librosa.frames_to_time(
+                np.arange(onset_env.shape[0]), sr=sample_rate, hop_length=hop_length
+            ),
+            dtype=np.float64,
+        )
+        swing_ratios: list[float] = []
+        if len(beat_times) >= 2 and onset_env.size > 0:
+            threshold = float(np.percentile(onset_env, 60))
+            for start_t, end_t in itertools.pairwise(beat_times):
+                span = end_t - start_t
+                if span <= 0.15:
+                    continue
+                window_start = start_t + 0.45 * span
+                window_end = start_t + 0.75 * span
+                mask = (frame_times >= window_start) & (frame_times <= window_end)
+                if not np.any(mask):
+                    continue
+                window_vals = onset_env[mask]
+                peak_idx = int(np.argmax(window_vals))
+                if float(window_vals[peak_idx]) > threshold:
+                    peak_time = float(frame_times[mask][peak_idx])
+                    swing_ratios.append(((peak_time - start_t) / span) * 100.0)
+
+        raw_swing = float(np.median(swing_ratios)) if swing_ratios else 50.0
+        swing_ratio_pct = round(max(45.0, min(75.0, raw_swing)), 2)
 
     return RhythmMetrics(
         bpm=round(bpm, 2),

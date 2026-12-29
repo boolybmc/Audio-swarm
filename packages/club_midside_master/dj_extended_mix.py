@@ -152,27 +152,188 @@ def _tile_with_crossfade(
     return out
 
 
-def _crossfade_concat(
-    parts: list[NDArray[np.float64]],
+def _overlap_concat(
+    intro_mix: NDArray[np.float64],
+    main: NDArray[np.float64],
+    outro_mix: NDArray[np.float64],
     sample_rate: int,
-) -> NDArray[np.float64]:
-    """Concatenate audio sections with 15 ms equal-power boundary crossfades."""
-    non_empty = [_ensure_stereo(p) for p in parts if p.shape[0] > 0]
-    if not non_empty:
-        return np.zeros((0, 2), dtype=np.float64)
-    result = non_empty[0].copy()
-    fade_target = max(2, round(0.015 * float(sample_rate)))
-    for nxt in non_empty[1:]:
-        fade = min(fade_target, result.shape[0] // 4, nxt.shape[0] // 4)
-        if fade > 1:
-            t = np.linspace(0.0, 1.0, fade, dtype=np.float64)
-            fade_in = np.sin(0.5 * np.pi * t)[:, np.newaxis]
-            fade_out = np.cos(0.5 * np.pi * t)[:, np.newaxis]
-            blended = result[-fade:] * fade_out + nxt[:fade] * fade_in
-            result = np.vstack([result[:-fade], blended, nxt[fade:]])
-        else:
-            result = np.vstack([result, nxt])
-    return result
+    overlap_samples: int,
+) -> tuple[NDArray[np.float64], int, int]:
+    """Blend intro -> main -> outro using bar-aligned equal-power overlaps (zero hard cuts)."""
+    intro = _ensure_stereo(intro_mix)
+    body = _ensure_stereo(main)
+    outro = _ensure_stereo(outro_mix)
+
+    min_fade = max(2, round(0.015 * float(sample_rate)))
+    max_body_half = max(min_fade, body.shape[0] // 3)
+    intro_ov = min(
+        max(min_fade, int(overlap_samples)),
+        intro.shape[0] // 2,
+        max_body_half,
+    )
+    outro_ov = min(
+        max(min_fade, int(overlap_samples)),
+        outro.shape[0] // 2,
+        max_body_half,
+    )
+    if intro_ov + outro_ov > body.shape[0]:
+        half = body.shape[0] // 2
+        intro_ov = min(intro_ov, half)
+        outro_ov = min(outro_ov, half)
+
+    # 1. Blend intro -> main
+    if intro_ov > 1 and intro.shape[0] >= intro_ov and body.shape[0] >= intro_ov:
+        t1 = np.linspace(0.0, 1.0, intro_ov, dtype=np.float64)
+        in1 = np.sin(0.5 * np.pi * t1)[:, np.newaxis]
+        out1 = np.cos(0.5 * np.pi * t1)[:, np.newaxis]
+        blend1 = intro[-intro_ov:] * out1 + body[:intro_ov] * in1
+        head_body = np.vstack([intro[:-intro_ov], blend1, body[intro_ov:]])
+    else:
+        intro_ov = 0
+        head_body = np.vstack([intro, body])
+
+    # 2. Blend (intro+main) -> outro
+    if outro_ov > 1 and head_body.shape[0] >= outro_ov and outro.shape[0] >= outro_ov:
+        t2 = np.linspace(0.0, 1.0, outro_ov, dtype=np.float64)
+        in2 = np.sin(0.5 * np.pi * t2)[:, np.newaxis]
+        out2 = np.cos(0.5 * np.pi * t2)[:, np.newaxis]
+        blend2 = head_body[-outro_ov:] * out2 + outro[:outro_ov] * in2
+        extended = np.vstack([head_body[:-outro_ov], blend2, outro[outro_ov:]])
+    else:
+        outro_ov = 0
+        extended = np.vstack([head_body, outro])
+
+    return extended, intro_ov, outro_ov
+
+
+def _compute_intro_energy_ratio(
+    main: NDArray[np.float64],
+    *,
+    bar_samples: int,
+) -> float:
+    """Compare opening 4-bar RMS of `main` against peak 4-bar RMS across the track."""
+    n = main.shape[0]
+    win = min(n, max(bar_samples, 4 * bar_samples))
+    if win <= 0:
+        return 1.0
+    opening_rms = float(np.sqrt(np.mean(np.square(main[:win])) + 1e-18))
+    peak_rms = opening_rms
+    step = max(1, bar_samples)
+    for pos in range(0, max(1, n - win + 1), step):
+        seg = main[pos : pos + win]
+        rms = float(np.sqrt(np.mean(np.square(seg)) + 1e-18))
+        if rms > peak_rms:
+            peak_rms = rms
+    return float(opening_rms / max(peak_rms, 1e-12))
+
+
+def _snap_to_phrase(bar_idx: int, *, min_bar: int, max_bar: int, phrase: int = 4) -> int:
+    snapped = round(bar_idx / float(phrase)) * phrase
+    return max(min_bar, min(max_bar, snapped))
+
+
+def _detect_energy_hotcues(
+    main: NDArray[np.float64],
+    *,
+    sample_rate: int,
+    bar_samples: int,
+    bar_sec: float,
+    main_start_sec: float,
+    main_start_bar: int,
+    outro_start_sec: float,
+    outro_start_bar: int,
+) -> tuple[DJHotCue, ...]:
+    """Scan bar-by-bar full-band + <160 Hz sub energy to place exact Serato hotcues."""
+    n_bars = max(1, main.shape[0] // max(1, bar_samples))
+    sub_main = _safe_butter_apply(main, sample_rate, cutoff_hz=160.0, btype="lowpass")
+
+    full_rms = np.zeros(n_bars, dtype=np.float64)
+    sub_rms = np.zeros(n_bars, dtype=np.float64)
+    for idx in range(n_bars):
+        s0 = idx * bar_samples
+        s1 = min(main.shape[0], s0 + bar_samples)
+        if s1 <= s0:
+            continue
+        full_rms[idx] = float(np.sqrt(np.mean(np.square(main[s0:s1])) + 1e-18))
+        sub_rms[idx] = float(np.sqrt(np.mean(np.square(sub_main[s0:s1])) + 1e-18))
+
+    max_full = max(float(np.max(full_rms)) if full_rms.size else 1.0, 1e-12)
+    max_sub = max(float(np.max(sub_rms)) if sub_rms.size else 1.0, 1e-12)
+    energy = 0.55 * (full_rms / max_full) + 0.45 * (sub_rms / max_sub)
+    peak_e = float(np.max(energy)) if energy.size else 1.0
+
+    # Drop 1: first bar in opening 65% reaching >= 75% peak energy
+    d1_limit = max(1, round(0.65 * n_bars))
+    d1_candidates = [i for i in range(d1_limit) if energy[i] >= 0.75 * peak_e]
+    drop1_bar = d1_candidates[0] if d1_candidates else int(np.argmax(energy[:d1_limit]))
+    if n_bars >= 16:
+        drop1_bar = _snap_to_phrase(drop1_bar, min_bar=0, max_bar=max(0, d1_limit - 1))
+
+    # Breakdown: lowest-energy bar strictly after Drop 1 and before 85%
+    bd_min = min(max(drop1_bar + 1, drop1_bar + max(1, n_bars // 6)), max(1, n_bars - 2))
+    bd_max = max(bd_min + 1, min(n_bars - 1, round(0.85 * n_bars)))
+    if bd_min < bd_max:
+        breakdown_bar = bd_min + int(np.argmin(energy[bd_min:bd_max]))
+    else:
+        breakdown_bar = min(max(drop1_bar + 1, n_bars // 2), max(1, n_bars - 1))
+    if n_bars >= 16:
+        breakdown_bar = _snap_to_phrase(
+            breakdown_bar,
+            min_bar=drop1_bar + 1,
+            max_bar=max(drop1_bar + 1, n_bars - 2),
+        )
+
+    # Drop 2: highest-energy bar strictly after Breakdown
+    d2_min = min(breakdown_bar + 1, max(1, n_bars - 1))
+    if d2_min < n_bars:
+        drop2_bar = d2_min + int(np.argmax(energy[d2_min:n_bars]))
+    else:
+        drop2_bar = breakdown_bar + 1
+    if n_bars >= 16 and drop2_bar < n_bars:
+        drop2_bar = _snap_to_phrase(
+            drop2_bar,
+            min_bar=breakdown_bar + 1,
+            max_bar=max(breakdown_bar + 1, n_bars - 1),
+        )
+
+    outro_ms = max(400, round(outro_start_sec * 1000.0))
+    drop1_ms = max(100, min(outro_ms - 300, round((main_start_sec + drop1_bar * bar_sec) * 1000.0)))
+    breakdown_ms = max(
+        drop1_ms + 100,
+        min(outro_ms - 200, round((main_start_sec + breakdown_bar * bar_sec) * 1000.0)),
+    )
+    drop2_ms = max(
+        breakdown_ms + 100,
+        min(outro_ms - 100, round((main_start_sec + drop2_bar * bar_sec) * 1000.0)),
+    )
+
+    return (
+        DJHotCue(name="Intro", position_ms=0, bar_index=0, color_hex=HOTCUE_COLORS["Intro"]),
+        DJHotCue(
+            name="Drop 1",
+            position_ms=drop1_ms,
+            bar_index=max(1, main_start_bar + drop1_bar),
+            color_hex=HOTCUE_COLORS["Drop 1"],
+        ),
+        DJHotCue(
+            name="Breakdown",
+            position_ms=breakdown_ms,
+            bar_index=max(main_start_bar + drop1_bar + 1, main_start_bar + breakdown_bar),
+            color_hex=HOTCUE_COLORS["Breakdown"],
+        ),
+        DJHotCue(
+            name="Drop 2",
+            position_ms=drop2_ms,
+            bar_index=max(main_start_bar + breakdown_bar + 1, main_start_bar + drop2_bar),
+            color_hex=HOTCUE_COLORS["Drop 2"],
+        ),
+        DJHotCue(
+            name="Outro",
+            position_ms=outro_ms,
+            bar_index=max(main_start_bar + drop2_bar + 1, outro_start_bar),
+            color_hex=HOTCUE_COLORS["Outro"],
+        ),
+    )
 
 
 def build_dj_extended_club_mix(
@@ -209,6 +370,7 @@ def build_dj_extended_club_mix(
     outro_samples = eff_outro_bars * bar_samples
     downbeat_samples = max(0, round(max(0.0, float(downbeat_sec)) * float(sr)))
     loop_bars = min(4, max(1, total_main_bars))
+    intro_energy_ratio = _compute_intro_energy_ratio(main, bar_samples=bar_samples)
 
     # Load optional separated drums & bass stems for authentic DJ intro/outro construction
     drums_stem: NDArray[np.float64] | None = None
@@ -240,35 +402,64 @@ def build_dj_extended_club_mix(
 
         intro_mix = intro_drums.copy()
         outro_mix = outro_drums.copy()
-        if bass_stem is not None and bass_stem.shape[0] > w_start:
-            b_end = min(w_end, bass_stem.shape[0])
-            bass_loop = bass_stem[w_start:b_end]
-            intro_bass = _tile_with_crossfade(bass_loop, intro_samples, sr)
-            outro_bass = _tile_with_crossfade(bass_loop, outro_samples, sr)
-            # First half of intro = pure drums; second half = drums + smooth filtered bass entry
-            half_intro = intro_samples // 2
-            bass_env = np.zeros(intro_samples, dtype=np.float64)
-            if intro_samples > half_intro:
-                bass_env[half_intro:] = np.linspace(0.0, 0.92, intro_samples - half_intro)
-            intro_bass_warm = _safe_butter_apply(intro_bass, sr, cutoff_hz=320.0, btype="lowpass")
-            intro_mix = intro_drums + intro_bass_warm * bass_env[:, np.newaxis]
+        half_intro = intro_samples // 2
 
-            # First half of outro = drums + bass; second half = stripped drums
-            half_outro = outro_samples // 2
-            outro_bass_env = np.zeros(outro_samples, dtype=np.float64)
-            if half_outro > 0:
-                outro_bass_env[:half_outro] = np.linspace(0.92, 0.0, half_outro)
-            outro_mix = outro_drums + outro_bass * outro_bass_env[:, np.newaxis]
+        if intro_energy_ratio < 0.55:
+            # Quiet/melodic track opening: pure stripped 2-step drums (140 Hz HPF first half ->
+            # full drums second half) so zero bass clashes with opening Rhodes/vocal intro.
+            if half_intro > 64:
+                hp_drums = _safe_butter_apply(intro_drums, sr, cutoff_hz=140.0, btype="highpass")
+                hp_env = np.zeros(intro_samples, dtype=np.float64)
+                hp_env[:half_intro] = 1.0
+                ramp_len = min(bar_samples, intro_samples - half_intro)
+                if ramp_len > 1:
+                    hp_env[half_intro : half_intro + ramp_len] = np.linspace(
+                        1.0, 0.0, ramp_len, dtype=np.float64
+                    )
+                intro_mix = hp_drums * hp_env[:, np.newaxis] + intro_drums * (
+                    1.0 - hp_env[:, np.newaxis]
+                )
+            if bass_stem is not None and bass_stem.shape[0] > w_start:
+                b_end = min(w_end, bass_stem.shape[0])
+                bass_loop = bass_stem[w_start:b_end]
+                outro_bass = _tile_with_crossfade(bass_loop, outro_samples, sr)
+                half_outro = outro_samples // 2
+                outro_bass_env = np.zeros(outro_samples, dtype=np.float64)
+                if half_outro > 0:
+                    outro_bass_env[:half_outro] = np.linspace(0.92, 0.0, half_outro)
+                outro_mix = outro_drums + outro_bass * outro_bass_env[:, np.newaxis]
+        else:
+            if bass_stem is not None and bass_stem.shape[0] > w_start:
+                b_end = min(w_end, bass_stem.shape[0])
+                bass_loop = bass_stem[w_start:b_end]
+                intro_bass = _tile_with_crossfade(bass_loop, intro_samples, sr)
+                outro_bass = _tile_with_crossfade(bass_loop, outro_samples, sr)
+                # First half = pure drums; second half = drums + smooth filtered bass entry
+                bass_env = np.zeros(intro_samples, dtype=np.float64)
+                if intro_samples > half_intro:
+                    bass_env[half_intro:] = np.linspace(0.0, 0.92, intro_samples - half_intro)
+                intro_bass_warm = _safe_butter_apply(
+                    intro_bass, sr, cutoff_hz=320.0, btype="lowpass"
+                )
+                intro_mix = intro_drums + intro_bass_warm * bass_env[:, np.newaxis]
 
-        # Subtle final 1-bar HPF DJ lift entering Drop 1
-        lift_len = min(bar_samples, intro_samples // 2)
-        if lift_len > 64:
-            tail = intro_mix[-lift_len:]
-            tail_hp = _safe_butter_apply(tail, sr, cutoff_hz=180.0, btype="highpass")
-            blend = np.linspace(0.0, 0.65, lift_len, dtype=np.float64)[:, np.newaxis]
-            intro_mix[-lift_len:] = tail * (1.0 - blend) + tail_hp * blend
+                # First half of outro = drums + bass; second half = stripped drums
+                half_outro = outro_samples // 2
+                outro_bass_env = np.zeros(outro_samples, dtype=np.float64)
+                if half_outro > 0:
+                    outro_bass_env[:half_outro] = np.linspace(0.92, 0.0, half_outro)
+                outro_mix = outro_drums + outro_bass * outro_bass_env[:, np.newaxis]
+
+            # Subtle final 1-bar HPF DJ lift entering Drop 1
+            lift_len = min(bar_samples, intro_samples // 2)
+            if lift_len > 64:
+                tail = intro_mix[-lift_len:]
+                tail_hp = _safe_butter_apply(tail, sr, cutoff_hz=180.0, btype="highpass")
+                blend = np.linspace(0.0, 0.65, lift_len, dtype=np.float64)[:, np.newaxis]
+                intro_mix[-lift_len:] = tail * (1.0 - blend) + tail_hp * blend
     else:
-        # 2-bus fallback: scoop center vocal band (350-3200 Hz) & sweep LPF smoothly for DJ mix-in
+        # 2-bus fallback: aggressively scoop center vocal band (300-3600 Hz, -14 dB)
+        # and sweep 750 Hz LPF smoothly for DJ mix-in/mix-out
         w_start, w_end = _select_best_groove_window(
             main,
             bar_samples=bar_samples,
@@ -276,23 +467,23 @@ def build_dj_extended_club_mix(
             loop_bars=loop_bars,
         )
         pocket = main[w_start:w_end]
-        # Reduce center vocal band in DJ intro/outro loops so vocals never clash on bar 1
         mid_p = 0.5 * (pocket[:, 0] + pocket[:, 1])
         side_p = 0.5 * (pocket[:, 0] - pocket[:, 1])
         vocal_mid = _safe_butter_apply(
-            np.column_stack([mid_p, mid_p]), sr, cutoff_hz=(350.0, 3200.0), btype="bandpass"
+            np.column_stack([mid_p, mid_p]), sr, cutoff_hz=(300.0, 3600.0), btype="bandpass"
         )[:, 0]
-        scooped_mid = mid_p - 0.60 * vocal_mid
+        # -14 dB center vocal band attenuation -> gain ~0.20 (remove 80% of center vocal band)
+        scooped_mid = mid_p - 0.80 * vocal_mid
         pocket_clean = np.column_stack([scooped_mid + side_p, scooped_mid - side_p])
 
         intro_raw = _tile_with_crossfade(pocket_clean, intro_samples, sr)
-        intro_lp = _safe_butter_apply(intro_raw, sr, cutoff_hz=900.0, btype="lowpass")
-        open_ramp = np.linspace(0.15, 0.95, intro_samples, dtype=np.float64)[:, np.newaxis]
+        intro_lp = _safe_butter_apply(intro_raw, sr, cutoff_hz=750.0, btype="lowpass")
+        open_ramp = np.linspace(0.10, 0.95, intro_samples, dtype=np.float64)[:, np.newaxis]
         intro_mix = intro_lp * (1.0 - open_ramp) + intro_raw * open_ramp
 
         outro_raw = _tile_with_crossfade(pocket_clean, outro_samples, sr)
-        outro_lp = _safe_butter_apply(outro_raw, sr, cutoff_hz=850.0, btype="lowpass")
-        close_ramp = np.linspace(0.95, 0.15, outro_samples, dtype=np.float64)[:, np.newaxis]
+        outro_lp = _safe_butter_apply(outro_raw, sr, cutoff_hz=750.0, btype="lowpass")
+        close_ramp = np.linspace(0.95, 0.10, outro_samples, dtype=np.float64)[:, np.newaxis]
         outro_mix = outro_lp * (1.0 - close_ramp) + outro_raw * close_ramp
 
     # Smooth 2-bar tail fade on DJ outro
@@ -301,7 +492,13 @@ def build_dj_extended_club_mix(
         fade_curve = np.linspace(1.0, 0.0, fade_out_len, dtype=np.float64)[:, np.newaxis]
         outro_mix[-fade_out_len:] = outro_mix[-fade_out_len:] * fade_curve
 
-    extended = _crossfade_concat([intro_mix, main, outro_mix], sr)
+    # Bar-overlapping transitions: 2 bars on >=12-bar intro/outro, 1 bar on 4..11-bar intro/outro
+    min_bookend_bars = min(eff_intro_bars, eff_outro_bars)
+    overlap_bars = 2 if min_bookend_bars >= 12 else (1 if min_bookend_bars >= 4 else 0)
+    overlap_samples = overlap_bars * bar_samples
+    extended, actual_intro_ov, actual_outro_ov = _overlap_concat(
+        intro_mix, main, outro_mix, sr, overlap_samples
+    )
 
     # Safe -1.5 dBFS headroom normalization for downstream master_for_club()
     peak = float(np.max(np.abs(extended))) if extended.size else 0.0
@@ -312,44 +509,29 @@ def build_dj_extended_club_mix(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     sf.write(str(output_path), extended, sr, subtype="PCM_24", format="WAV")
 
+    main_start_samples = max(0, intro_samples - actual_intro_ov)
+    outro_start_samples = max(
+        main_start_samples + bar_samples,
+        main_start_samples + main.shape[0] - actual_outro_ov,
+    )
+    main_start_sec = main_start_samples / float(sr)
+    outro_start_sec = outro_start_samples / float(sr)
+    main_start_bar = max(1, round(main_start_samples / float(bar_samples)))
+    outro_start_bar = max(main_start_bar + 1, round(outro_start_samples / float(bar_samples)))
+
     intro_sec = round(intro_samples / float(sr), 3)
-    main_sec = main.shape[0] / float(sr)
     outro_sec = round(outro_samples / float(sr), 3)
     total_sec = round(extended.shape[0] / float(sr), 3)
 
-    # Exact bar-locked Serato DJ hotcues
-    mid_main_bars = max(1, total_main_bars // 2)
-    drop2_main_bars = max(mid_main_bars + 1, round(total_main_bars * 0.75))
-    breakdown_sec = min(intro_sec + main_sec - bar_sec, intro_sec + mid_main_bars * bar_sec)
-    drop2_sec = min(intro_sec + main_sec - 0.5 * bar_sec, intro_sec + drop2_main_bars * bar_sec)
-    outro_start_sec = round(intro_sec + main_sec, 3)
-
-    hotcues = (
-        DJHotCue(name="Intro", position_ms=0, bar_index=0, color_hex=HOTCUE_COLORS["Intro"]),
-        DJHotCue(
-            name="Drop 1",
-            position_ms=round(intro_sec * 1000.0),
-            bar_index=eff_intro_bars,
-            color_hex=HOTCUE_COLORS["Drop 1"],
-        ),
-        DJHotCue(
-            name="Breakdown",
-            position_ms=max(round(intro_sec * 1000.0) + 100, round(breakdown_sec * 1000.0)),
-            bar_index=eff_intro_bars + mid_main_bars,
-            color_hex=HOTCUE_COLORS["Breakdown"],
-        ),
-        DJHotCue(
-            name="Drop 2",
-            position_ms=max(round(breakdown_sec * 1000.0) + 100, round(drop2_sec * 1000.0)),
-            bar_index=eff_intro_bars + drop2_main_bars,
-            color_hex=HOTCUE_COLORS["Drop 2"],
-        ),
-        DJHotCue(
-            name="Outro",
-            position_ms=round(outro_start_sec * 1000.0),
-            bar_index=eff_intro_bars + total_main_bars,
-            color_hex=HOTCUE_COLORS["Outro"],
-        ),
+    hotcues = _detect_energy_hotcues(
+        main,
+        sample_rate=sr,
+        bar_samples=bar_samples,
+        bar_sec=bar_sec,
+        main_start_sec=main_start_sec,
+        main_start_bar=main_start_bar,
+        outro_start_sec=outro_start_sec,
+        outro_start_bar=outro_start_bar,
     )
 
     return DJExtendedMixResult(

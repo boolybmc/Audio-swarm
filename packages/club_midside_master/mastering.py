@@ -157,7 +157,26 @@ def apply_true_peak_brickwall_limiter(
 
     driven = data * (10.0 ** (applied_gain_db / 20.0))
 
-    # Lookahead 4x-oversampled peak envelope with smooth stereo-linked gain reduction
+    # Stage A: Transparent 4x-oversampled analog soft-clipper (> 0.88 * ceiling soft knee)
+    # Rounds microscopic transient spikes smoothly before the brickwall limiter engages.
+    knee_lin = internal_ceiling_lin * 0.88
+    span_lin = max(internal_ceiling_lin - knee_lin, 1e-6)
+    if driven.shape[0] > 16 and float(np.max(np.abs(driven))) > knee_lin:
+        up = np.asarray(signal.resample_poly(driven, up=4, down=1, axis=0), dtype=np.float64)
+        abs_up = np.abs(up)
+        over = abs_up > knee_lin
+        if np.any(over):
+            excess = abs_up[over] - knee_lin
+            shaped_mag = knee_lin + span_lin * np.tanh(excess / span_lin)
+            up[over] = np.sign(up[over]) * shaped_mag
+            down = np.asarray(signal.resample_poly(up, up=1, down=4, axis=0), dtype=np.float64)
+            if down.shape[0] >= driven.shape[0]:
+                driven = down[: driven.shape[0]]
+            else:
+                pad = np.zeros((driven.shape[0] - down.shape[0], driven.shape[1]), dtype=np.float64)
+                driven = np.vstack([down, pad])
+
+    # Stage B: Lookahead 4x-oversampled peak envelope with smooth stereo-linked gain reduction
     peak_env = _oversampled_peak_envelope(driven)
     hold_samples = max(3, round(0.004 * sample_rate))
     smooth_samples = max(5, round(0.015 * sample_rate))

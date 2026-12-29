@@ -3870,27 +3870,43 @@ def run_cli_orchestration(
                         content_type="audio/wav",
                     )
                     b2_staged_bytes += int(master_input_wav.stat().st_size)
-                    fin_res = _run_roformer_pass(
-                        source_key=finisher_src_key,
-                        output_prefix=f"stems/{track_id}/finisher_stems",
-                        mode="stem_fission_large",
-                    )
-                    fin_keys = fin_res.get("stems_b2_keys") or fin_res.get("stem_b2_keys")
-                    if isinstance(fin_keys, Mapping):
-                        for role in four_stem_roles:
-                            b2_k = str(fin_keys.get(role) or "")
-                            if b2_k:
-                                local_s = ws.path("stems", f"{stem_name}_finisher_{role}.wav")
-                                resolved_b2.download_file(b2_k, local_s)
-                                if local_s.is_file():
-                                    sz = int(local_s.stat().st_size)
-                                    b2_staged_bytes += sz
-                                    b2_egress_bytes += sz
-                                    finisher_stems[role] = local_s
-                    if finisher_stems:
-                        synth_artifacts["club_humanize_stems_source"] = str(
-                            fin_res.get("model_mode", "stem_fission_large")
-                        )
+                    fin_last_exc: Exception | None = None
+                    for fin_mode in ("stem_fission_fast", "subroformer_4stem_48k"):
+                        try:
+                            fin_res = _run_roformer_pass(
+                                source_key=finisher_src_key,
+                                output_prefix=f"stems/{track_id}/finisher_stems",
+                                mode=fin_mode,
+                            )
+                            fin_keys = fin_res.get("stems_b2_keys") or fin_res.get("stem_b2_keys")
+                            candidate_stems: dict[str, Path] = {}
+                            if isinstance(fin_keys, Mapping):
+                                for role in four_stem_roles:
+                                    b2_k = str(fin_keys.get(role) or "")
+                                    if b2_k:
+                                        local_s = ws.path(
+                                            "stems", f"{stem_name}_finisher_{role}.wav"
+                                        )
+                                        resolved_b2.download_file(b2_k, local_s)
+                                        if local_s.is_file():
+                                            sz = int(local_s.stat().st_size)
+                                            b2_staged_bytes += sz
+                                            b2_egress_bytes += sz
+                                            candidate_stems[role] = local_s
+                            if candidate_stems:
+                                finisher_stems = candidate_stems
+                                synth_artifacts["club_humanize_stems_source"] = str(
+                                    fin_res.get("model_mode", fin_mode)
+                                )
+                                if fin_last_exc is not None:
+                                    synth_artifacts["club_humanize_stems_fallback_reason"] = (
+                                        sanitize_error_message(fin_last_exc, source_env)[:180]
+                                    )
+                                break
+                        except Exception as mode_exc:
+                            fin_last_exc = mode_exc
+                    if not finisher_stems and fin_last_exc is not None:
+                        raise fin_last_exc
                 except Exception as exc:
                     synth_artifacts["club_humanize_stems_error"] = sanitize_error_message(
                         exc, source_env
@@ -4196,6 +4212,72 @@ def run_cli_orchestration(
                 )
                 output_artifacts["drive_output_mp3_file_id"] = mp3_file_id
                 output_artifacts["drive_output_mp3_link"] = mp3_link
+
+            # 10b. Auto-export Club Instrumental Dub (drums + bass + other, zero vocals)
+            if all(
+                k in finisher_stems and finisher_stems[k].is_file()
+                for k in ("drums", "bass", "other")
+            ):
+                try:
+                    dub_stems = {k: finisher_stems[k] for k in ("drums", "bass", "other")}
+                    dub_hum_wav = ws.path("output", f"{stem_name}_{genre}_dub_humanized.wav")
+                    dub_hum_res = humanize_club_stems_mixdown(
+                        dub_stems,
+                        dub_hum_wav,
+                        target_genre=genre,
+                    )
+                    dub_master_input = dub_hum_res.output_path
+                    dub_hotcues_summary: list[dict[str, Any]] | None = None
+                    if dj_extended_mix and dub_master_input.is_file():
+                        dub_ext_bpm = float(
+                            compiled_scaps.resolved_bpm or source_dsp_report.bpm or 132.0
+                        )
+                        dub_ext_res = build_dj_extended_club_mix(
+                            dub_master_input,
+                            ws.path("output", f"{stem_name}_{genre}_dub_extended.wav"),
+                            bpm=dub_ext_bpm,
+                            stem_paths=dub_stems,
+                        )
+                        if dub_ext_res.output_path.is_file():
+                            dub_master_input = dub_ext_res.output_path
+                            dub_hotcues_summary = [c.to_dict() for c in dub_ext_res.hotcues]
+                    dub_master_aiff = ws.path("output", f"{stem_name}_{genre}_dub_master.aiff")
+                    dub_master_res = master_for_club(
+                        dub_master_input,
+                        dub_master_aiff,
+                        target_lufs=master_target_lufs,
+                        ceiling_dbtp=_DSP_MASTER_ONLY_CEILING_DBTP,
+                    )
+                    dub_mp3_remote_name = f"{stem_name}_{genre}_dub.mp3"
+                    dub_mp3_path = _encode_tagged_mp3(
+                        dub_master_res.output_path,
+                        ws.path("output", dub_mp3_remote_name),
+                        metadata_plan,
+                        dub_master_res.dsp_report,
+                        hotcues_summary=dub_hotcues_summary,
+                    )
+                    if dub_mp3_path is not None and dub_mp3_path.is_file():
+                        published_dub_mp3 = gdrive_server.publish_output_to_drive(
+                            manifest,
+                            dub_mp3_path,
+                            remote_name=dub_mp3_remote_name,
+                        )
+                        dub_mp3_file_id = str(published_dub_mp3["file_id"])
+                        dub_mp3_link = str(
+                            published_dub_mp3.get("web_view_link")
+                            or f"https://drive.google.com/file/d/{dub_mp3_file_id}/view"
+                        )
+                        dub_mp3_name = str(published_dub_mp3.get("name", dub_mp3_remote_name))
+                        synth_artifacts["drive_output_dub_mp3_filename"] = dub_mp3_name
+                        synth_artifacts["drive_output_dub_mp3_file_id"] = dub_mp3_file_id
+                        synth_artifacts["drive_output_dub_mp3_link"] = dub_mp3_link
+                        output_artifacts["drive_output_dub_mp3_filename"] = dub_mp3_name
+                        output_artifacts["drive_output_dub_mp3_file_id"] = dub_mp3_file_id
+                        output_artifacts["drive_output_dub_mp3_link"] = dub_mp3_link
+                except Exception as dub_exc:
+                    dub_err = sanitize_error_message(dub_exc, source_env)[:240]
+                    synth_artifacts["club_dub_export_error"] = dub_err
+                    output_artifacts["club_dub_export_error"] = dub_err
 
             if export_dettato_midi and symbolic_midi_path is None:
                 dettato_midi_out = ws.path("output", f"{stem_name}_{genre}_dettato.mid")

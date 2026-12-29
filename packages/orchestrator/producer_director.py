@@ -823,13 +823,19 @@ def plan_director_brief(
             )
         ]
         if resolved_catalog.human_groove_directives
-        else "Unquantized micro-timing swing, tight mono sub <120 Hz, warm analog bus saturation"
+        else "Unquantized micro-timing swing, tight centered low end, warm analog bus saturation"
     )
 
+    bpm_int = round(bpm)
+    swing_feel = (
+        "deep shuffled 2-step pocket"
+        if swing_pct >= 56.0
+        else ("subtle swung club pocket" if swing_pct >= 52.0 else "tight locked club pocket")
+    )
     prompt_segments: list[str] = [
         (
-            f"Authentic club {genre.replace('_', ' ')} white-label record at "
-            f"{bpm:.1f} BPM in {key_musical} ({key_camelot}), {swing_pct:.1f}% human swing."
+            f"Authentic club {genre.replace('_', ' ')} white-label record around "
+            f"{bpm_int} BPM in {key_musical} with a {swing_feel}."
         ),
         f"Drums: {drum_layer}.",
         f"Bass: {bass_layer}.",
