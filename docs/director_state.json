@@ -1,0 +1,100 @@
+{
+  "schema_version": "1.0",
+  "updated_utc": "2026-12-29T23:25:37.359097Z",
+  "last_session": {
+    "director_session_id": "director-20261229T225656Z",
+    "status": "partial",
+    "halt_reason": null,
+    "mode": "originals_only",
+    "genres": [
+      "speed_garage"
+    ],
+    "target_tracks": 1,
+    "total_session_spend_usd": 0.16,
+    "session_budget_cap_usd": 0.75,
+    "planned_briefs": [
+      {
+        "brief_id": "dir-e85750a7bf57",
+        "created_utc": "2026-12-29T22:56:58.577826Z",
+        "mode": "create_original",
+        "target_genre": "speed_garage",
+        "source_filename": "",
+        "title_concept": "Speed Garage \u00b7 Silva Bumpa x Main Phase DNA (5A \u00b7 136 BPM)",
+        "artist_inspirations": [
+          "Silva Bumpa",
+          "Main Phase"
+        ],
+        "artist_ids": [
+          "silva_bumpa",
+          "main_phase"
+        ],
+        "artist_combo_key": "main_phase+silva_bumpa",
+        "custom_influences": [],
+        "originality_twist_id": "minimal_sub_pocket",
+        "originality_twist_label": "Hypnotic Space-First Minimal Pocket",
+        "originality_twist_directive": "Keep arrangement surgically sparse \u2014 only 3\u20134 focal elements active at once so kick, sub, and swung hats carry massive club authority",
+        "bpm": 136.0,
+        "key_camelot": "5A",
+        "key_musical": "C minor",
+        "swing_pct": 57.5,
+        "vocal_style": "chopped_ukg",
+        "engine": "ace_music_v1_flash",
+        "engine_rationale": "Explicitly requested `ace_music_v1_flash` (verified ready).",
+        "remix_strength": 0.68,
+        "quality_mode": "studio",
+        "club_humanizer": true,
+        "club_humanize_stems": true,
+        "dj_extended_mix": true,
+        "pre_clean_vocals": false,
+        "stemfx_transfer": true,
+        "reference_cluster": [
+          {
+            "filename": "Sammy Virji - Hackney Pigeon MASTER.mp3",
+            "weight": 0.5
+          },
+          {
+            "filename": "Versatile (Gorgon City Remix).mp3",
+            "weight": 0.5
+          }
+        ],
+        "describe_your_track_prompt": "136 BPM speed garage white-label in C minor with a 57.5% swung 2-step pocket. Surgical 4-element arrangement: pounding analog kick, crunchy 909 clap, and razor-sharp swung hi-hats locked with a warped, resonant time-stretched Reese bassline and chest-rattling mono sub. Staccato minor chord stabs execute a sparse call-and-response against dusty breakbeat accents and dub sirens. Drop 1 hits with relentless shuffled momentum; the mid-track breakdown strips to pure negative space and tape delay before Drop 2 switches i",
+        "scaps_prompt": "[GLOBAL_METADATA] 136 BPM speed garage white-label in C minor with a 57.5% swung 2-step pocket. Surgical 4-element arrangement: pounding analog kick, crunchy 909 clap, and razor-sharp swung hi-hats locked with a warped, resonant time-stretched Reese bassline and chest-rattling mono sub. Staccato minor chord stabs execute a sparse call-and-response against dusty breakbeat accents and dub sirens. Drop 1 hits with relentless shuffled mom. speed garage (driving speed garage 4x4 kick with warped dark Reese bassline and snappy offbeat claps); 136.0 BPM, C minor (5A), 57.5% swing, strict mono sub <120 Hz, club transient punch. Cluster Blueprint: Arrangement: 16-bar 4x4 DJ intro -> vocal & warped-bass tease -> 1-bar snare roll -> heavy Speed Garage Drop 1 -> diva vocal & dub-chord breakdown -> twisted Reese Drop 2 -> 16-bar club outro. Keep arrangement surgically sparse \u2014 only 3\u20134 focal elements active at once so kick, sub, and swung hats carry massive club aut.\n[VOCAL_DETAILS] Instrumental or tight rhythmic vocal chops carved cleanly above 220 Hz; dry foreground studio presence locked tightly to the groove.\n[SECTION_ARRANGEMENT_EVOLUTION] 16-bar DJ mix-in intro -> 8-bar rising tension build -> high-impact Drop 1 with locked mono sub & crisp drum pocket -> 16-bar stripped breakdown -> elevated Drop 2 switch-up -> clean 16-bar DJ mix-out outro.",
+        "negative_prompt": "metallic hi-hat sheen, sterile quantized robot drums, plastic diffusion fizz, vocoder smear, generic EDM pop supersaw riser, flat brickwalled dynamics, muddy 300Hz low-mid buildup, phasey stereo sub-bass, vocal bleed, cheesy lyric cliches, vocal bleed, metallic artifacts, muddy sub, harsh 6khz crackle, dull low-pass wash, brass horns, saxophone, trumpet, horn section, 80s disco, cheesy funk guitar, slap bass, country",
+        "human_authenticity_notes": [
+          "Engine: ace_music_v1_flash - Explicitly requested `ace_music_v1_flash` (verified ready).",
+          "4-Stem Meta Stem Fission Club Humanizer ON: real kick-triggered sidechain ducking, 6-14 kHz shimmer tame, 210-420 Hz mud carve, analog warmth >130 Hz.",
+          "16-Bar Beat-Locked DJ Extended Club Mix ON: clean intro/outro phrasing + 5 Serato hotcues (Intro, Drop 1, Breakdown, Drop 2, Outro).",
+          "Originality Guard: Hypnotic Space-First Minimal Pocket - zero artist names injected into synthesis prompt."
+        ],
+        "llm_elevated": true
+      }
+    ],
+    "shortlist_winners": []
+  },
+  "total_sessions_run": 1,
+  "total_winners_shortlisted": 0,
+  "history": [
+    {
+      "brief_id": "dir-e85750a7bf57",
+      "created_utc": "2026-12-29T22:56:58.577826Z",
+      "mode": "create_original",
+      "target_genre": "speed_garage",
+      "title_concept": "Speed Garage \u00b7 Silva Bumpa x Main Phase DNA (5A \u00b7 136 BPM)",
+      "artist_inspirations": [
+        "Silva Bumpa",
+        "Main Phase"
+      ],
+      "artist_combo_key": "main_phase+silva_bumpa",
+      "originality_twist_id": "minimal_sub_pocket",
+      "originality_twist_label": "Hypnotic Space-First Minimal Pocket",
+      "bpm": 136.0,
+      "key_camelot": "5A",
+      "engine_used": "ace_music_v1_flash",
+      "status": "completed",
+      "best_score": 8.55,
+      "shortlisted": false,
+      "spend_usd": 0.16,
+      "describe_your_track_prompt": "136 BPM speed garage white-label in C minor with a 57.5% swung 2-step pocket. Surgical 4-element arrangement: pounding analog kick, crunchy 909 clap, and razor-sharp swung hi-hats locked with a warped, resonant time-stretched Reese bassline and chest-rattling mono sub. Staccato minor chord stabs execute a sparse call-and-response against dusty breakbeat accents and dub sirens. Drop 1 hits with relentless shuffled momentum; the mid-track breakdown strips to pure negative space and tape delay before Drop 2 switches i"
+    }
+  ]
+}
