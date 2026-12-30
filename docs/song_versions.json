@@ -1,7 +1,33 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-30T18:58:58Z",
+  "updated_utc": "2026-12-30T19:16:33Z",
   "versions": [
+    {
+      "job_id": "be2ea47a-f3e2-4115-a8df-e13d9a68de31",
+      "song_root_id": "wave25a-ukg-v1",
+      "parent_job_id": "wave25a-ukg-v1",
+      "version_number": 2,
+      "version_label": "v2",
+      "filename": "original_uk_garage_uk_garage_master_uk_garage_master.mp3",
+      "target_genre": "uk_garage",
+      "engine": "ace_step_15_xl_sft",
+      "sculpt_action": "stem_rebalance_only",
+      "sculpt_note": "Keep the crisp 2-step drums and Don't tell me vocal hook intact, boost bassline +3.4 dB with warm analog bass punch, tuck pads -2.5 dB, add subtle dub echo space",
+      "stem_gains_db": {
+        "drums": 0.8,
+        "bass": 3.4,
+        "vocals": 0.6,
+        "other": -2.5
+      },
+      "drive_file_id": "19qwwxXeJuakWlMFgdbcZ5i4Izpn3Etej",
+      "drive_mp3_file_id": "1CbSmH8pJzXMZQY1SP0NkWuCRN-OjVptF",
+      "drive_mp3_link": "https://drive.google.com/file/d/1CbSmH8pJzXMZQY1SP0NkWuCRN-OjVptF/view?usp=drivesdk",
+      "bpm": 134.03,
+      "key_camelot": "8A",
+      "drop2_sec": 114.69,
+      "duration_sec": 129.4,
+      "created_utc": "2026-12-30T19:16:33Z"
+    },
     {
       "job_id": "d54a3e1a-6fd4-47a7-a5d6-c5697b6cf218",
       "song_root_id": "d54a3e1a-6fd4-47a7-a5d6-c5697b6cf218",
