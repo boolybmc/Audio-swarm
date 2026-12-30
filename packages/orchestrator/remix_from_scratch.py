@@ -80,6 +80,7 @@ class FromScratchRemixResult:
     vocal_drop_stops_applied: int
     vocal_entry_sec: float
     active_vocal_coverage_pct: float
+    downbeat_pocket_locked: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -93,6 +94,7 @@ class FromScratchRemixResult:
             "vocal_drop_stops_applied": int(self.vocal_drop_stops_applied),
             "vocal_entry_sec": round(self.vocal_entry_sec, 3),
             "active_vocal_coverage_pct": round(self.active_vocal_coverage_pct, 2),
+            "downbeat_pocket_locked": bool(self.downbeat_pocket_locked),
         }
 
 
@@ -459,6 +461,92 @@ def _find_first_active_vocal_sample(stereo: NDArray[np.float64], sr: int) -> int
     return max(0, int(hits[0]) - round(0.02 * float(sr)))
 
 
+def detect_source_downbeat_offset_sec(
+    audio_path: Path,
+    *,
+    source_bpm: float,
+) -> float:
+    """Detect the Beat-1 / kick-transient phase offset (in seconds, `[0, beat_sec)`) of a full mix.
+
+    Used by From-Scratch Club Remixes so the isolated acapella is trimmed at an exact preceding
+    bar boundary rather than the first vocal consonant — preserving upbeat rap/vocal pickups
+    so the vocal locks tightly into the new club beat's pocket!
+    """
+    bpm = max(50.0, min(220.0, float(source_bpm) if source_bpm > 0.0 else 128.0))
+    beat_sec = 60.0 / bpm
+    stereo_raw, sr = load_stereo_audio(audio_path)
+    stereo = _ensure_stereo(stereo_raw)
+    if sr <= 0 or stereo.shape[0] < max(1024, round(beat_sec * float(sr) * 2.0)):
+        return 0.0
+
+    # Inspect up to the first 32s (where drums enter cleanly) for low-end kick onset phase
+    max_n = min(stereo.shape[0], int(sr * 32))
+    mono = 0.5 * (stereo[:max_n, 0] + stereo[:max_n, 1])
+    nyquist = 0.5 * float(sr)
+    if nyquist <= 200.0:
+        return 0.0
+
+    lo = max(0.001, min(0.80, 38.0 / nyquist))
+    hi = max(lo + 0.005, min(0.90, 160.0 / nyquist))
+    sos_kick = np.asarray(
+        signal.butter(2, [lo, hi], btype="bandpass", output="sos"),
+        dtype=np.float64,
+    )
+    kick = np.asarray(signal.sosfiltfilt(sos_kick, mono), dtype=np.float64)
+    # 2 ms frame hop -> positive onset flux folded modulo beat_sec
+    hop = max(16, round(0.002 * float(sr)))
+    n_frames = kick.size // hop
+    if n_frames < 64:
+        return 0.0
+    frames = np.sqrt(
+        np.mean(np.square(kick[: n_frames * hop].reshape(n_frames, hop)), axis=1) + 1e-12
+    )
+    flux = np.maximum(0.0, np.diff(frames, prepend=frames[0]))
+    if float(np.max(flux)) <= 1e-7:
+        return 0.0
+
+    bins_per_beat = max(16, round(beat_sec / (float(hop) / float(sr))))
+    phase_hist = np.zeros(bins_per_beat, dtype=np.float64)
+    frame_times = np.arange(n_frames, dtype=np.float64) * (float(hop) / float(sr))
+    phase_bins = np.floor(((frame_times % beat_sec) / beat_sec) * float(bins_per_beat)).astype(int)
+    phase_bins = np.clip(phase_bins, 0, bins_per_beat - 1)
+    np.add.at(phase_hist, phase_bins, flux)
+
+    # Smooth circularly by ~10 ms so jittered live kicks still form a sharp peak
+    smooth_hist = ndimage.uniform_filter1d(
+        phase_hist, size=max(3, bins_per_beat // 32), mode="wrap"
+    )
+    best_bin = int(np.argmax(smooth_hist))
+    offset_sec = (float(best_bin) / float(bins_per_beat)) * beat_sec
+    return round(float(offset_sec % beat_sec), 4)
+
+
+def _apply_vocal_chop_air_sparkle(
+    stereo: NDArray[np.float64],
+    sr: int,
+) -> NDArray[np.float64]:
+    """Add subtle +12 ms side-only >2.4 kHz air width on chopped hooks (mono center untouched)."""
+    data = _ensure_stereo(stereo)
+    nyquist = 0.5 * float(sr)
+    delay_s = round(0.012 * float(sr))
+    if sr <= 0 or data.shape[0] <= max(256, delay_s * 2) or nyquist <= 3000.0:
+        return data.copy()
+    sos_air = np.asarray(
+        signal.butter(2, min(0.88, 2400.0 / nyquist), btype="highpass", output="sos"),
+        dtype=np.float64,
+    )
+    air = _safe_sos(sos_air, data)
+    mono_air = 0.5 * (air[:, 0] + air[:, 1])
+    delayed = np.zeros_like(mono_air)
+    delayed[delay_s:] = mono_air[:-delay_s]
+    # Pure opposite-polarity side addition (-17 dB) -> sums to exact zero in mono!
+    wet = 0.14
+    out = data.copy()
+    out[:, 0] += delayed * wet
+    out[:, 1] -= delayed * wet
+    return np.ascontiguousarray(out)
+
+
 def marry_acapella_to_scratch_instrumental(
     *,
     acapella_path: Path,
@@ -470,14 +558,16 @@ def marry_acapella_to_scratch_instrumental(
     vocal_gain_db: float = 0.0,
     vocal_drop_stop: bool = True,
     pocket_carve_max_db: float = 4.2,
+    source_downbeat_offset_sec: float | None = None,
 ) -> FromScratchRemixResult:
     """Glue a formant-locked real acapella onto a brand-new from-scratch club instrumental.
 
     Applies:
     - Smart half/double-time/4:3 tempo fold + Rubber Band R3 `--fine --formant` vocal lock
+    - Bar-boundary downbeat pocket lock (preserving upbeat rap pickups!) when source downbeat given
     - Automatic bar-aligned vocal entry after a tight 4-bar instrumental hook tease
     - Dynamic 280-3800 Hz vocal-pocket carving on the instrumental whenever the vocalist speaks
-    - Optional `hook_and_chops` rhythmic vocal gating on heavy instrumental switch-up bars
+    - Optional `hook_and_chops` rhythmic vocal gating + stereo air sparkle on switch-up bars
     - Signature 1.5-beat vocal-only pre-drop instrumental cutout (`vocal_drop_stop=True`)
     """
     resolved_vmode = normalize_remix_vocal_mode(vocal_mode)
@@ -517,8 +607,28 @@ def marry_acapella_to_scratch_instrumental(
     bar_samples = max(256, round(bar_sec * float(sr)))
     n_inst = inst.shape[0]
 
-    # Trim dead intro silence from acapella and enter cleanly on Bar 5 (or Bar 1 on short clips)
+    # Trim dead intro silence from acapella and snap cleanly to preceding bar downbeat when known
     ac_lead_idx = _find_first_active_vocal_sample(ac_clean, sr)
+    downbeat_locked = False
+    if (
+        source_downbeat_offset_sec is not None
+        and math.isfinite(float(source_downbeat_offset_sec))
+        and float(source_downbeat_offset_sec) >= 0.0
+    ):
+        # Scale source downbeat phase into stretched acapella timeline and snap to preceding bar
+        scaled_offset_sec = float(source_downbeat_offset_sec) / max(
+            0.5, float(fold_plan.stretch_ratio)
+        )
+        lead_sec = float(ac_lead_idx) / float(sr)
+        if lead_sec >= scaled_offset_sec:
+            bars_before = math.floor((lead_sec - scaled_offset_sec) / bar_sec)
+            snapped_sec = scaled_offset_sec + float(bars_before) * bar_sec
+        else:
+            snapped_sec = max(0.0, scaled_offset_sec)
+        snapped_idx = max(0, min(ac_clean.shape[0] - 512, round(snapped_sec * float(sr))))
+        ac_lead_idx = snapped_idx
+        downbeat_locked = True
+
     ac_trimmed = ac_clean[ac_lead_idx:] if ac_lead_idx < ac_clean.shape[0] - 512 else ac_clean
     entry_bars = 4 if n_inst >= bar_samples * 16 else (2 if n_inst >= bar_samples * 8 else 0)
     entry_sample = min(n_inst - 256, entry_bars * bar_samples) if entry_bars > 0 else 0
@@ -557,6 +667,7 @@ def marry_acapella_to_scratch_instrumental(
                 gate[chop_end:b_end] = 0.08
         gate_smooth = ndimage.uniform_filter1d(gate, size=max(5, round(0.018 * float(sr))))
         vocal_track *= gate_smooth[:, np.newaxis]
+        vocal_track = _apply_vocal_chop_air_sparkle(vocal_track, sr)
 
     # Match vocal RMS smoothly relative to instrumental mid-band energy + user vocal_gain_db
     v_mono = 0.5 * (vocal_track[:, 0] + vocal_track[:, 1])
@@ -654,4 +765,5 @@ def marry_acapella_to_scratch_instrumental(
         vocal_drop_stops_applied=drop_stops_applied,
         vocal_entry_sec=round(float(entry_sample) / float(sr), 3),
         active_vocal_coverage_pct=round(active_cov_pct, 2),
+        downbeat_pocket_locked=downbeat_locked,
     )

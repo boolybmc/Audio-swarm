@@ -123,6 +123,7 @@ from packages.orchestrator.palette_store import (
 )
 from packages.orchestrator.prompt_compiler import compile_taste_scaps_prompt
 from packages.orchestrator.remix_from_scratch import (
+    detect_source_downbeat_offset_sec,
     extract_source_song_dna,
     marry_acapella_to_scratch_instrumental,
 )
@@ -3778,10 +3779,11 @@ def run_cli_orchestration(
                     timeout_sec=resolved_modal_timeout_sec,
                 )
 
-            # Wave 24/25: From-Scratch Club Remix Engine (Rap -> Speed Garage / Any-Genre Rebuild)
+            # Wave 24/25/26: From-Scratch Club Remix Engine (Rap -> Speed Garage / Any-Genre)
             scratch_remix_active = False
             scratch_isolated_acapella_wav: Path | None = None
             scratch_song_dna_hint = ""
+            scratch_downbeat_offset_sec: float | None = None
             scratch_target_bpm = float(
                 target_bpm
                 if (
@@ -3838,9 +3840,10 @@ def run_cli_orchestration(
                             )
                             with contextlib.suppress(Exception):
                                 if wav_path.is_file():
+                                    src_bpm_val = float(source_dsp_report.bpm or 0.0)
                                     song_dna = extract_source_song_dna(
                                         wav_path,
-                                        source_bpm=float(source_dsp_report.bpm or 0.0),
+                                        source_bpm=src_bpm_val,
                                         key_musical=str(
                                             getattr(source_dsp_report, "key_musical", "") or ""
                                         ),
@@ -3855,6 +3858,15 @@ def run_cli_orchestration(
                                     synth_artifacts["scratch_song_dna_arc"] = (
                                         song_dna.energy_arc_profile
                                     )
+                                    if src_bpm_val > 0.0:
+                                        scratch_downbeat_offset_sec = (
+                                            detect_source_downbeat_offset_sec(
+                                                wav_path, source_bpm=src_bpm_val
+                                            )
+                                        )
+                                        synth_artifacts["scratch_downbeat_offset_sec"] = (
+                                            f"{scratch_downbeat_offset_sec:.4f}"
+                                        )
                 except Exception as scratch_exc:
                     synth_artifacts["scratch_acapella_fallback"] = sanitize_error_message(
                         scratch_exc, source_env
@@ -4762,6 +4774,7 @@ def run_cli_orchestration(
                                 vocal_mode=remix_vocal_mode,
                                 vocal_gain_db=float(remix_vocal_gain_db),
                                 vocal_drop_stop=bool(remix_vocal_drop_stop),
+                                source_downbeat_offset_sec=scratch_downbeat_offset_sec,
                             )
                             if marry_res.output_path.is_file():
                                 master_input_wav = marry_res.output_path
@@ -4780,6 +4793,9 @@ def run_cli_orchestration(
                                 )
                                 synth_artifacts["remix_from_scratch_drop_stops"] = str(
                                     marry_res.vocal_drop_stops_applied
+                                )
+                                synth_artifacts["remix_from_scratch_downbeat_locked"] = (
+                                    "true" if marry_res.downbeat_pocket_locked else "false"
                                 )
                         if parsed_retake_sec is not None:
                             synth_artifacts["retake_at_sec"] = f"{parsed_retake_sec:g}"
