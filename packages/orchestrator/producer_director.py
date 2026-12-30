@@ -658,7 +658,9 @@ def select_best_human_engine(
         if _is_ready(chosen_explicit):
             return chosen_explicit, f"Explicitly requested `{chosen_explicit}` (verified ready)."
 
-    # Check if learned producer profile strongly favors an organic engine for this genre
+    # Check if learned producer profile strongly favors an organic engine for this genre.
+    # Wave 43: Never let legacy AI-era Taste priors downgrade Create Original away from
+    # ACE-Music V1 Flash (83.28 WildSongBench vs 66.89 XL-SFT) when Flash is cached & ready.
     if learned_profile is not None:
         gprior = learned_profile.for_genre(genre)
         if (
@@ -667,7 +669,12 @@ def select_best_human_engine(
             and gprior.preferred_engine in explicit_valid
         ):
             learned_eng: SynthEngineChoice = gprior.preferred_engine
-            if _is_ready(learned_eng):
+            allow_learned = (
+                is_remix
+                or learned_eng == "ace_music_v1_flash"
+                or not _is_ready("ace_music_v1_flash")
+            )
+            if allow_learned and _is_ready(learned_eng):
                 return (
                     learned_eng,
                     f"Learned Taste Brain prefers `{learned_eng}` for `{genre}` "
@@ -676,14 +683,20 @@ def select_best_human_engine(
 
     # Default Frontier Club-Fidelity hierarchy:
     # - Create Original: ACE-Music V1 Flash (#1 open-weight full-song & vocal model on
-    #   WildSongBench, 48 kHz + Gemini Songwriter + --lyrics-file + --plan + Best-of-N)
+    #   WildSongBench 83.28, 48 kHz + --style real reference + Best-of-4 in ~100s)
+    # - 100% MIT Commercial / Fallback: ACE-Step 1.5 XL Turbo (8-step + ScragVAE + Best-of-4)
     # - Audio-to-Audio Remix: ACE-Step 1.5 XL-SFT (48-step CFG + APG + ScragVAE)
-    # - Fallbacks: LAION Humaneness-Jukebox 1.2 -> ACE-Step 1.5 XL Turbo
     if not is_remix and _is_ready("ace_music_v1_flash"):
         return (
             "ace_music_v1_flash",
-            "ACE-Music V1 Flash (#1 open-weight full-song & vocal model, 48 kHz) selected "
-            "for modern club structure, authentic vocal hooks, and zero retro-stock bleed.",
+            "ACE-Music V1 Flash (#1 open-weight full-song & vocal model, 83.28 WSB, 48 kHz) "
+            "selected for modern club structure, real-ref --style timbre, and Best-of-4 speed.",
+        )
+    if not is_remix and _is_ready("ace_step_15_xl"):
+        return (
+            "ace_step_15_xl",
+            "ACE-Step 1.5 XL Turbo (8-step + ScragVAE + Best-of-4) selected for crisp transients "
+            "and multi-candidate selection without 50-step SFT error accumulation.",
         )
     if _is_ready("ace_step_15_xl_sft"):
         return (
@@ -718,25 +731,37 @@ def select_latest_cached_taste_lora(
     engine: SynthEngineChoice,
     genre: TargetGenre = "uk_garage",
     learned_profile: LearnedProducerProfile | None = None,
+    allow_ai_shortlist_lora: bool = False,
 ) -> tuple[str, float]:
-    """Auto-select newest cached copyright-clean Taste LoRA for compatible ACE-Step XL engines."""
+    """Select a cached Taste LoRA while blocking AI-on-AI self-distillation collapse by default.
+
+    Wave 43 Root-Cause Fix: `booly_club_v*` adapters were trained exclusively on earlier AI
+    outputs (`AI_GENERATED_SHORTLIST_ONLY`), recursively pulling fresh generations back toward
+    older AI timbre/2-step artifacts. They now require explicit `allow_ai_shortlist_lora=True`
+    opt-in; only human-studio-provenance adapters (`studio_*` / `human_*`) auto-load by default.
+    """
     if engine not in ("ace_step_15_xl_sft", "ace_step_15_xl"):
-        return "", 0.70
+        return "", 0.0
     cleaned = [str(x).strip() for x in available_loras if str(x).strip()]
     if not cleaned:
-        return "", 0.70
+        return "", 0.0
 
-    # Prefer highest-versioned booly_club_vN adapter (e.g., booly_club_v2 over v1)
-    best = max(cleaned, key=_lora_version_sort_key)
+    candidates = (
+        cleaned
+        if allow_ai_shortlist_lora
+        else [c for c in cleaned if not re.match(r"^booly_club_v\d+$", c, flags=re.IGNORECASE)]
+    )
+    if not candidates:
+        return "", 0.0
+
+    best = max(candidates, key=_lora_version_sort_key)
     is_booly_ver = bool(re.match(r"^booly_club_v\d+$", best, flags=re.IGNORECASE))
     if not is_booly_ver and learned_profile is not None:
         gprior = learned_profile.for_genre(genre)
-        if gprior is not None and gprior.preferred_lora and gprior.preferred_lora in cleaned:
+        if gprior is not None and gprior.preferred_lora and gprior.preferred_lora in candidates:
             best = gprior.preferred_lora
 
-    # Wave 39: Calibrated 0.60/0.55 LoRA scale gives cohesive Booly club polish without
-    # overpowering 2026 4x4 Nu-UKG prompts or pulling beats back toward legacy 2-step habits.
-    scale = 0.60 if genre in ("uk_garage", "speed_garage") else 0.55
+    scale = 0.45 if genre in ("uk_garage", "speed_garage") else 0.40
     return best, scale
 
 
@@ -1314,7 +1339,7 @@ def plan_director_brief(
             else "studio"
         ),
         club_humanizer=True,
-        club_humanize_stems=True,
+        club_humanize_stems=is_remix,
         dj_extended_mix=True,
         pre_clean_vocals=pre_clean_vocals,
         stemfx_transfer=stemfx_transfer,
@@ -1352,7 +1377,7 @@ class DirectorRunConfig:
     strict_neural: bool = True
     rights_attestation_confirmed: bool = False
     is_private_unreleased: bool = False
-    club_humanize_stems: bool = True
+    club_humanize_stems: bool = False
     dj_extended_mix: bool = True
     use_gemini_briefs: bool = True
     director_state_path: Path = DEFAULT_DIRECTOR_STATE_PATH

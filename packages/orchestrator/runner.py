@@ -4778,6 +4778,188 @@ def run_cli_orchestration(
                                     )
                                     b2_staged_bytes += int(upload_ref_wav.stat().st_size)
                                     conditioning_dict["b2_reference_audio_key"] = b2_ref_key
+                    if (
+                        not conditioning_dict.get("b2_reference_audio_key")
+                        and resolved_drive is not None
+                        and hasattr(resolved_drive, "list_reference_tracks")
+                        and hasattr(resolved_drive, "download_track")
+                        and (drive_client is None or readiness.drive_ready)
+                    ):
+                        # Wave 43 Root-Cause Breakthrough: Never feed torch.zeros (silence) into
+                        # ACE-Step 1.5 reference_audio or skip Flash --style when Blayne already
+                        # has real studio reference masters sitting in Google Drive /References!
+                        with contextlib.suppress(Exception):
+                            raw_ref_entries = resolved_drive.list_reference_tracks(
+                                create_if_missing=False
+                            )
+                            genre_keywords: dict[str, tuple[str, ...]] = {
+                                "tech_house": (
+                                    "gorgon",
+                                    "stussy",
+                                    "pawsa",
+                                    "beltran",
+                                    "baker",
+                                    "versatile",
+                                    "tech",
+                                    "minimal",
+                                    "house",
+                                ),
+                                "uk_garage": (
+                                    "virji",
+                                    "conducta",
+                                    "ipc",
+                                    "oppidan",
+                                    "mph",
+                                    "salute",
+                                    "diffrent",
+                                    "pigeon",
+                                    "whippet",
+                                    "need it",
+                                    "damager",
+                                    "garage",
+                                ),
+                                "speed_garage": (
+                                    "virji",
+                                    "conducta",
+                                    "ipc",
+                                    "mph",
+                                    "damager",
+                                    "pigeon",
+                                    "whippet",
+                                    "speed",
+                                    "garage",
+                                ),
+                                "bassline": (
+                                    "virji",
+                                    "mph",
+                                    "oppidan",
+                                    "pigeon",
+                                    "damager",
+                                    "bassline",
+                                    "garage",
+                                ),
+                            }
+                            kws = genre_keywords.get(genre, genre_keywords["uk_garage"])
+                            ref_pool: list[tuple[int, int, str, str]] = []
+                            for entry in raw_ref_entries:
+                                if isinstance(entry, Mapping):
+                                    fid = str(entry.get("id") or "").strip()
+                                    rname = str(entry.get("name") or "").strip()
+                                    rsz = int(entry.get("size") or 0)
+                                else:
+                                    fid = str(
+                                        getattr(entry, "file_id", "") or getattr(entry, "id", "")
+                                    ).strip()
+                                    rname = str(getattr(entry, "name", "")).strip()
+                                    rsz = int(getattr(entry, "size", 0) or 0)
+                                if not fid or not rname or rsz > 80 * 1024 * 1024:
+                                    continue
+                                rlow = rname.lower()
+                                if Path(rname).suffix.lower() not in (
+                                    ".wav",
+                                    ".flac",
+                                    ".aiff",
+                                    ".aif",
+                                    ".mp3",
+                                    ".m4a",
+                                ):
+                                    continue
+                                is_rip = (
+                                    1
+                                    if any(
+                                        tok in rlow
+                                        for tok in ("[rip]", "rip ", "_rip", "soundcloud rip")
+                                    )
+                                    else 0
+                                )
+                                genre_miss = 0 if any(kw in rlow for kw in kws) else 1
+                                ref_pool.append((genre_miss, is_rip, rname, fid))
+                            if ref_pool:
+                                ref_pool.sort(key=lambda x: (x[0], x[1], x[2].lower()))
+                                best_tier = [
+                                    r
+                                    for r in ref_pool
+                                    if r[0] == ref_pool[0][0] and r[1] == ref_pool[0][1]
+                                ]
+                                pick_idx = abs(hash(f"{track_id}:{genre}")) % len(best_tier)
+                                _, _, chosen_name, chosen_fid = best_tier[pick_idx]
+                                raw_ref_dl = ws.path(
+                                    "stems", f"vault_ref_raw{Path(chosen_name).suffix or '.mp3'}"
+                                )
+                                dl_res = resolved_drive.download_track(
+                                    chosen_fid,
+                                    raw_ref_dl,
+                                    rights_attestation_confirmed=rights_confirmed,
+                                )
+                                dl_path = (
+                                    Path(dl_res[0]) if isinstance(dl_res, tuple) else Path(dl_res)
+                                )
+                                if dl_path.is_file() and dl_path.stat().st_size > 0:
+                                    dec_ref, _, _ = _decode_to_48k_stereo_wav(
+                                        dl_path, ws.path("stems", "vault_ref_dec_48k.wav")
+                                    )
+                                    # Slice peak-energy 30s drop window for reference timbre
+                                    ref_arr, ref_sr = sf.read(
+                                        str(dec_ref), dtype="float32", always_2d=True
+                                    )
+                                    win_n = min(ref_arr.shape[0], int(ref_sr * 30.0))
+                                    if ref_arr.shape[0] > win_n + ref_sr:
+                                        step_n = max(ref_sr, int(ref_sr * 4.0))
+                                        best_s, best_e = 0, -1.0
+                                        for s in range(0, ref_arr.shape[0] - win_n, step_n):
+                                            e = float(np.mean(np.square(ref_arr[s : s + win_n])))
+                                            if e > best_e:
+                                                best_e = e
+                                                best_s = s
+                                        ref_arr = ref_arr[best_s : best_s + win_n]
+                                    peak_ref_wav = ws.path("stems", "vault_ref_peak30_48k.wav")
+                                    sf.write(
+                                        str(peak_ref_wav),
+                                        ref_arr,
+                                        int(ref_sr),
+                                        subtype="PCM_16",
+                                        format="WAV",
+                                    )
+                                    upload_vault_ref = peak_ref_wav
+                                    align_tgt_bpm = float(
+                                        compiled_scaps.resolved_bpm
+                                        or conditioning_dict.get("bpm")
+                                        or (128.0 if genre == "tech_house" else 134.0)
+                                    )
+                                    with contextlib.suppress(Exception):
+                                        ref_bpm_val = float(analyze_track(peak_ref_wav).bpm or 0.0)
+                                        if (
+                                            ref_bpm_val > 0.0
+                                            and align_tgt_bpm > 0.0
+                                            and abs(ref_bpm_val - align_tgt_bpm) > 0.5
+                                            and 0.65 <= (align_tgt_bpm / ref_bpm_val) <= 1.50
+                                        ):
+                                            aligned_vault = ws.path(
+                                                "stems", "vault_ref_aligned_48k.wav"
+                                            )
+                                            grid_lock_stem(
+                                                peak_ref_wav,
+                                                aligned_vault,
+                                                source_bpm=ref_bpm_val,
+                                                target_bpm=align_tgt_bpm,
+                                                preserve_formants=True,
+                                            )
+                                            if aligned_vault.is_file():
+                                                upload_vault_ref = aligned_vault
+                                                synth_artifacts["reference_beat_aligned"] = (
+                                                    f"{ref_bpm_val:.1f}->{align_tgt_bpm:.1f}bpm"
+                                                )
+                                    b2_vault_key = f"refs/{track_id}/auto_vault_ref_48k.wav"
+                                    resolved_b2.upload_file(
+                                        upload_vault_ref,
+                                        b2_vault_key,
+                                        content_type="audio/wav",
+                                    )
+                                    b2_staged_bytes += int(upload_vault_ref.stat().st_size)
+                                    conditioning_dict["b2_reference_audio_key"] = b2_vault_key
+                                    synth_artifacts["auto_reference_timbre_source"] = Path(
+                                        chosen_name
+                                    ).name[:80]
                     if parsed_retake_sec is not None:
                         conditioning_dict["retake_at_sec"] = parsed_retake_sec
                     if parsed_retake_end_sec is not None:
@@ -5051,6 +5233,11 @@ def run_cli_orchestration(
             )
             crate_eq_blend_val = 0.35 if will_run_matchering else 0.55
             crate_eq_applied_flag = False
+            use_4stem_for_main_master = bool(
+                club_humanize_stems
+                or scratch_remix_active
+                or (active_sculpt_plan is not None and active_sculpt_plan.has_nonzero_stem_gains())
+            )
             finisher_stems: dict[str, Path] = {}
             four_stem_roles = ("drums", "bass", "vocals", "other")
             if all(
@@ -5059,7 +5246,7 @@ def run_cli_orchestration(
             ):
                 finisher_stems = {k: stem_drive_upload_files[k] for k in four_stem_roles}
             elif (
-                (club_humanize_stems or dj_extended_mix)
+                (use_4stem_for_main_master or dj_extended_mix)
                 and master_input_wav.is_file()
                 and (modal_roformer_invoker is not None or readiness.modal_ready)
                 and modal_monthly_spend_usd < modal_policy.soft_cap_usd
@@ -5088,9 +5275,14 @@ def run_cli_orchestration(
                     )
                     b2_staged_bytes += int(finisher_upload_wav.stat().st_size)
                     fin_last_exc: Exception | None = None
+                    # Wave 43: Only run `stem_fission_large` when re-summing the main master;
+                    # DJ intro/outro + Dub export uses fast mode (~25s).
                     fin_modes = (
                         ("stem_fission_large", "stem_fission_fast", "subroformer_4stem_48k")
-                        if resolved_quality_mode in ("studio", "master")
+                        if (
+                            use_4stem_for_main_master
+                            and resolved_quality_mode in ("studio", "master")
+                        )
                         else ("stem_fission_fast", "subroformer_4stem_48k")
                     )
                     for fin_mode in fin_modes:
@@ -5224,7 +5416,11 @@ def run_cli_orchestration(
                         if scratch_remix_active
                         else (compiled_scaps.resolved_bpm or source_dsp_report.bpm or 132.0)
                     )
-                    if len(finisher_stems) >= 2 and "drums" in finisher_stems:
+                    if (
+                        use_4stem_for_main_master
+                        and len(finisher_stems) >= 2
+                        and "drums" in finisher_stems
+                    ):
                         hum_res = humanize_club_stems_mixdown(
                             finisher_stems,
                             humanized_wav,

@@ -63,20 +63,15 @@ DEFAULT_HIT_DNA_PATH = _resolve_config_path("hit_structure_dna.yaml")
 AI_LYRIC_CLICHE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
         r"\b(?:"
-        r"city\s+lights?|neon\s+(?:glow|lights?|nights?|flashing|dreams?)|"
-        r"shadows?\s+(?:creep|dancing|collide|linger|fall)|"
-        r"stories\s+left\s+untold|velvet\s+dark|silver\s+haze|"
-        r"skyline\s+(?:burns|turns\s+to\s+gold)|fading\s+light|"
+        r"city\s+lights?|neon|midnight|electric|starlight|velvet|skyline|heartbeat|"
+        r"shadows?|stories\s+left\s+untold|silver\s+haze|fading\s+light|"
         r"echo\s+in\s+the\s+dark|cross\s+that\s+line|lose\s+control|"
-        r"hold\s+me\s+close\s+till\s+the\s+room\s+goes\s+dark|"
-        r"room\s+goes\s+dark|never\s+stop\s+the\s+motion|"
-        r"feel\s+the\s+heat\s+right\s+now|hands\s+up\s+high|"
+        r"hold\s+me\s+close|room\s+goes\s+dark|never\s+stop\s+the\s+motion|"
+        r"feel\s+the\s+(?:heat|vibe|rush|magic)|hands\s+up\s+high|"
+        r"dance\s+all\s+night|bassline\s+drops?|"
         r"locked\s+in\s+together|own\s+the\s+floor|shake\s+the\s+floor|"
-        r"electric\s+(?:pulse|rush|vibe|night|sky)|"
-        r"midnight\s+(?:sky|pulse|magic|dreams?)|"
-        r"chasing\s+(?:shadows|the\s+night|the\s+light)|"
+        r"chasing\s+(?:the\s+night|the\s+light)|"
         r"rhythm\s+(?:takes|in\s+my\s+veins|never\s+dies)|"
-        r"heartbeat\s+(?:races|syncs|pounding)|"
         r"lost\s+in\s+the\s+(?:music|sound|groove|night)"
         r")\b",
         re.IGNORECASE,
@@ -570,27 +565,27 @@ def build_hit_lyrics_template(
     )
 
     if melodic_density == "percussive_raw":
-        breakdown_tag = "[Breakdown - Stripped Percussion, Filtered Sub Pulse, Tension Space]"
-        intro_tag = "[Intro - 8-Bar Stripped Swung Club Drums and Filtered Sub Tease]"
-        drop1_tag = "[Drop 1 - Raw Drum and Mono Sub-Bass Groove, Minimal Percussive Hits]"
-        drop2_tag = "[Drop 2 - Heavy Bassline Switch-Up, Tight Swung Percussion]"
+        intro_tag = "[Intro]"
+        breakdown_tag = "[Breakdown]"
+        drop1_tag = "[Drop 1 - Groove]"
+        drop2_tag = "[Drop 2 - Switch]"
     elif melodic_density == "melodic_soul":
-        breakdown_tag = "[Breakdown - Warm Minor-9th Rhodes Chords, Atmospheric Space]"
-        intro_tag = "[Intro - 8-Bar Swung Drums, Filtered Warm Chord Hook Tease]"
-        drop1_tag = "[Drop 1 - Swung Club Groove, Deep Sub-Bass, Warm Rhodes Chords]"
-        drop2_tag = "[Drop 2 - Elevated Sub Switch-Up, Layered Warm Chords]"
+        intro_tag = "[Intro]"
+        breakdown_tag = "[Breakdown]"
+        drop1_tag = "[Drop 1 - Chords]"
+        drop2_tag = "[Drop 2 - Lift]"
     else:
-        breakdown_tag = "[Breakdown - Filtered Dry Stabs, Minimal Percussion, Sub Hum]"
-        intro_tag = "[Intro - 8-Bar Punchy Drums, Magnetic Filtered Bass Hook Tease]"
-        drop1_tag = "[Drop 1 - Bouncy Bassline Hook, Tight Drums, Dry Staccato Stabs]"
-        drop2_tag = "[Drop 2 - Modulated Bass Switch-Up, Crisp Percussion Fills]"
+        intro_tag = "[Intro]"
+        breakdown_tag = "[Breakdown]"
+        drop1_tag = "[Drop 1 - Bounce]"
+        drop2_tag = "[Drop 2 - Switch]"
 
-    outro_tag = "[Outro - Clean Musical 8-Bar Stripped Groove Taper]"
+    outro_tag = "[Outro]"
 
     if vocal_mode == "instrumental_dub":
         return (
             f"{intro_tag}\n\n"
-            "[Build - Tight Snare Roll, 1-Bar Fakeout Cutout]\n\n"
+            "[Build]\n\n"
             f"{drop1_tag}\n\n"
             f"{breakdown_tag}\n\n"
             f"{drop2_tag}\n\n"
@@ -602,7 +597,7 @@ def build_hit_lyrics_template(
         # Drop 1 is 100% pure groove; Build 2 / Breakdown repeats the hook once before Drop 2.
         return (
             f"{intro_tag}\n\n"
-            "[Build - Rising Snare Tension, Dry Pre-Drop Vocal Hook, 1-Bar Cutout]\n"
+            "[Build]\n"
             f"{primary}\n\n"
             f"{drop1_tag}\n\n"
             f"{breakdown_tag}\n"
@@ -615,7 +610,7 @@ def build_hit_lyrics_template(
     if vocal_mode == "micro_chops":
         return (
             f"{intro_tag}\n\n"
-            "[Build - Snare Roll, Pitched Vocal Chop Tease, 1-Bar Fakeout]\n"
+            "[Build]\n"
             f"{chop}\n\n"
             f"{drop1_tag}\n\n"
             f"{breakdown_tag}\n"
@@ -628,7 +623,7 @@ def build_hit_lyrics_template(
     if vocal_mode == "deadpan_mantra":
         return (
             f"{intro_tag}\n\n"
-            "[Build - Filtered Groove, Bone-Dry Spoken Hook, 1-Bar Stop]\n"
+            "[Build]\n"
             f"{primary}\n\n"
             f"{drop1_tag}\n\n"
             f"{breakdown_tag}\n"
@@ -641,7 +636,7 @@ def build_hit_lyrics_template(
     # `short_vocal_hook` — selective soulful hook on builds/breakdown, still spacious drops
     return (
         f"{intro_tag}\n\n"
-        "[Build - Tight Snare Build, Dry Vocal Hook Tease, 1-Bar Fakeout]\n"
+        "[Build]\n"
         f"{primary}\n\n"
         f"{drop1_tag}\n"
         f"{chop}\n\n"
@@ -718,15 +713,24 @@ def enforce_vocal_mode_sparsity(
         if section_sung >= max_in_section:
             continue
 
-        # Replace any AI cliche or stage-direction leak with clean conversational micro-hook
+        # Replace any AI cliche, stage-direction leak, or over-syllabic line with crisp club hook
         candidate = stripped
+        syllable_cap = (
+            5
+            if vocal_mode == "micro_chops"
+            else (8 if vocal_mode in ("build_hook_only", "deadpan_mantra") else 14)
+        )
+        est_syllables = len(re.findall(r"[aeiouy]+", candidate.lower()))
         if contains_ai_lyric_cliche_or_stage_leak(candidate):
             candidate = chop if (candidate.startswith("(") and candidate.endswith(")")) else primary
         else:
-            # Trim overly wordy AI lines to crisp club-hook word count
             words = candidate.split()
-            if spec.max_words_per_line > 0 and len(words) > spec.max_words_per_line + 2:
-                candidate = primary
+            if (
+                spec.max_words_per_line > 0 and len(words) > spec.max_words_per_line + 2
+            ) or est_syllables > syllable_cap:
+                candidate = (
+                    chop if (candidate.startswith("(") and candidate.endswith(")")) else primary
+                )
 
         if candidate:
             out_lines.append(candidate)
@@ -741,7 +745,9 @@ def simplify_bracket_tags_for_acestep(lyrics_with_tags: str) -> str:
 
     ACE-Music V1 Flash treats dash-separated bracket descriptions as silent arrangement
     directives, whereas ACE-Step 1.5 / Jukebox 1.2 occasionally vocalize long prose inside
-    square brackets. Stripping the descriptive tail for ACE-Step prevents sung stage directions.
+    square brackets. Stripping the descriptive tail for ACE-Step prevents sung stage directions,
+    and injecting `[Instrumental]` under empty `[Drop 1]`/`[Drop 2]` sections prevents ACE-Step
+    from hallucinating unwanted pop vocals over instrumental club drops.
     """
     if not lyrics_with_tags or not lyrics_with_tags.strip():
         return lyrics_with_tags
@@ -790,7 +796,23 @@ def simplify_bracket_tags_for_acestep(lyrics_with_tags: str) -> str:
             # Final defense: drop any stray non-bracket stage direction line
             if not STAGE_DIRECTION_LEAK_RE.search(stripped):
                 out.append(stripped)
-    return "\n".join(out).strip()
+
+    # Wave 42: Ensure empty [Drop], [Drop 1], [Drop 2] sections explicitly carry [Instrumental]
+    anchored: list[str] = []
+    for idx, line in enumerate(out):
+        anchored.append(line)
+        if line in ("[Drop]", "[Drop 1]", "[Drop 2]"):
+            # Look ahead to next non-empty line
+            next_non_empty = ""
+            for j in range(idx + 1, len(out)):
+                if out[j].strip():
+                    next_non_empty = out[j].strip()
+                    break
+            if (
+                not next_non_empty or next_non_empty.startswith("[")
+            ) and next_non_empty != "[Instrumental]":
+                anchored.append("[Instrumental]")
+    return "\n".join(anchored).strip()
 
 
 def filter_cross_genre_taste_traits(

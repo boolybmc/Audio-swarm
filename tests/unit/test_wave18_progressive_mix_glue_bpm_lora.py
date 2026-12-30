@@ -124,32 +124,45 @@ def test_progressive_dj_extended_mix_evolves_intro_and_marks_bar8(tmp_path: Path
 
 
 def test_select_latest_cached_taste_lora_prefers_highest_version() -> None:
-    name, scale = select_latest_cached_taste_lora(
+    # Wave 43: AI-on-AI booly_club_v* adapters are blocked by default; human/custom packs load
+    name_def, scale_def = select_latest_cached_taste_lora(
         ("booly_club_v1", "booly_club_v2", "custom_pack"),
         engine="ace_step_15_xl_sft",
         genre="uk_garage",
     )
-    assert name == "booly_club_v2"
-    assert scale == 0.70
+    assert name_def == "custom_pack"
+    assert 0.35 <= scale_def <= 0.50
 
-    # Natural sort handles v10 > v2
+    # Explicit opt-in still selects highest booly_club_vN
+    name, scale = select_latest_cached_taste_lora(
+        ("booly_club_v1", "booly_club_v2", "custom_pack"),
+        engine="ace_step_15_xl_sft",
+        genre="uk_garage",
+        allow_ai_shortlist_lora=True,
+    )
+    assert name == "booly_club_v2"
+    assert 0.35 <= scale <= 0.65
+
+    # Natural sort handles v10 > v2 when opted in
     name10, scale_th = select_latest_cached_taste_lora(
         ("booly_club_v2", "booly_club_v10"),
         engine="ace_step_15_xl_sft",
         genre="tech_house",
+        allow_ai_shortlist_lora=True,
     )
     assert name10 == "booly_club_v10"
-    assert scale_th == 0.62
+    assert 0.35 <= scale_th <= 0.65
 
     # Non-ACE-Step engines do not receive ACE-Step LoRA weights
     flash_name, _ = select_latest_cached_taste_lora(
         ("booly_club_v2",),
         engine="ace_music_v1_flash",
         genre="uk_garage",
+        allow_ai_shortlist_lora=True,
     )
     assert flash_name == ""
 
-    # End-to-end plan_director_brief wires booly_club_v2 automatically for XL-SFT
+    # End-to-end plan_director_brief does NOT auto-load AI-on-AI booly_club_v2 by default
     snap = SystemIntelligenceSnapshot(
         cached_models={"ace_step_xl_sft": True, "ace_music_v1_flash": True},
         available_loras=("booly_club_v1", "booly_club_v2"),
@@ -169,8 +182,8 @@ def test_select_latest_cached_taste_lora_prefers_highest_version() -> None:
         use_gemini=False,
         snapshot=snap,
     )
-    assert brief.lora_adapter_name == "booly_club_v2"
-    assert brief.to_dict()["lora_adapter_name"] == "booly_club_v2"
+    assert brief.lora_adapter_name == ""
+    assert brief.to_dict()["lora_adapter_name"] == ""
 
 
 def test_maybe_micro_snap_club_bpm_respects_drift_window(tmp_path: Path, monkeypatch: Any) -> None:

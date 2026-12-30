@@ -821,6 +821,7 @@ def run_autopilot_session(
         attempts_log: list[dict[str, Any]] = []
         best_score = 0.0
         track_status = "killed"
+        active_engine: str = config.engine
 
         for attempt_num in range(1, max_attempts + 1):
             # HARD CIRCUIT BREAKER 1: Session budget cap BEFORE every attempt
@@ -862,7 +863,7 @@ def run_autopilot_session(
                 "filename": filename,
                 "display_filename": display_filename,
                 "target_genre": config.target_genre,
-                "engine": config.engine,
+                "engine": active_engine,
                 "strict_neural": config.strict_neural,
                 "rights_attestation_confirmed": config.rights_attestation_confirmed,
                 "is_private_unreleased": config.is_private_unreleased,
@@ -1204,6 +1205,16 @@ def run_autopilot_session(
                     if fix_prompt and fix_prompt not in " | ".join(prompt_parts):
                         prompt_parts.append(fix_prompt)
                         applied_fix["prompt_fix_appended"] = True
+                    fix_neg = str(raw_fix.get("negative_addendum") or "").strip()
+                    if fix_neg:
+                        neg_marker = f"AVOID: {fix_neg}"
+                        if neg_marker not in " | ".join(prompt_parts):
+                            prompt_parts.append(neg_marker)
+                            applied_fix["negative_addendum"] = fix_neg
+                    esc_eng = str(raw_fix.get("escalate_engine") or "").strip().lower()
+                    if esc_eng and esc_eng != active_engine:
+                        active_engine = esc_eng
+                        applied_fix["escalate_engine"] = esc_eng
                     if applied_fix:
                         attempt_record["groove_auto_fix_applied"] = applied_fix
 

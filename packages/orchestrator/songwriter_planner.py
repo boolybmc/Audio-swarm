@@ -816,9 +816,11 @@ def _build_deterministic_blueprint(
         scrubbed_user = strip_melodic_chords_from_caption(scrubbed_user)
         base_caption = strip_melodic_chords_from_caption(base_caption)
 
+    # Wave 43 Root-Cause Fix: Eliminate mid-word truncation (`punchy four-,`) and 4x duplicated
+    # boilerplate so bassline melody, organ/synth texture, and crisp club mix tags stay intact!
     parts: list[str] = []
     if scrubbed_user:
-        parts.append(scrubbed_user[:210])
+        parts.append(_trim_caption_cleanly(scrubbed_user, max_chars=155))
     if is_remix and not has_explicit_lyrics and not is_instrumental and not pre_clean_vocals:
         parts.append("re-groove drums and rolling sub-bass tightly around the original vocal hook")
         parts.append(base_caption)
@@ -833,7 +835,7 @@ def _build_deterministic_blueprint(
         if density_spec.strip_melodic_terms:
             clean_cluster = strip_melodic_chords_from_caption(clean_cluster)
         if clean_cluster:
-            parts.append(clean_cluster[:110])
+            parts.append(_trim_caption_cleanly(clean_cluster, max_chars=95))
 
     if taste_profile is not None and taste_profile.positive_traits:
         from packages.orchestrator.hit_dna import filter_cross_genre_taste_traits
@@ -843,14 +845,33 @@ def _build_deterministic_blueprint(
             target_genre=genre_key,
             melodic_density=resolved_density,
         )
-        clean_traits = [_strip_dsp_jargon(t) for t in safe_traits[:3] if _strip_dsp_jargon(t)]
+        clean_traits = [_strip_dsp_jargon(t) for t in safe_traits[:2] if _strip_dsp_jargon(t)]
         if clean_traits:
             parts.append(", ".join(clean_traits))
 
-    caption = _trim_caption_cleanly(", ".join(p.strip(" ,.") for p in parts if p.strip(" ,.")))
-    caption = _trim_caption_cleanly(_strip_dsp_jargon(scrub_artist_names_to_sonic_physics(caption)))
+    # Deduplicate near-identical comma clauses (preserves order, kills redundant 4x4 kick repeats)
+    dedup_clauses: list[str] = []
+    seen_clause_norms: set[str] = set()
+    for block in parts:
+        for raw_clause in re.split(r"\s*[,;]\s*", block):
+            clause = re.sub(r"\s+", " ", raw_clause).strip(" ,.-")
+            if not clause or len(clause) < 3:
+                continue
+            norm = re.sub(r"[^a-z0-9]+", " ", clause.lower()).strip()
+            if not norm or norm in seen_clause_norms:
+                continue
+            # Skip redundant subset clauses (e.g. "4x4 kick" when "tight punchy 4x4 kick" exists)
+            if any(norm in prev and len(norm) < len(prev) for prev in seen_clause_norms):
+                continue
+            seen_clause_norms.add(norm)
+            dedup_clauses.append(clause)
+
+    caption = _trim_caption_cleanly(", ".join(dedup_clauses), max_chars=360)
+    caption = _trim_caption_cleanly(
+        _strip_dsp_jargon(scrub_artist_names_to_sonic_physics(caption)), max_chars=360
+    )
     if density_spec.strip_melodic_terms:
-        caption = _trim_caption_cleanly(strip_melodic_chords_from_caption(caption))
+        caption = _trim_caption_cleanly(strip_melodic_chords_from_caption(caption), max_chars=360)
 
     if has_explicit_lyrics and not is_instrumental:
         lyrics = _wrap_explicit_lyrics(explicit_lyrics, genre_key)
@@ -1046,7 +1067,7 @@ def plan_song_blueprint(
         )
     elif resolved_vocal == "deadpan_mantra":
         lyrics_rule = (
-            "DEADPAN SPOKEN CLUB MANTRA (PAWSA / CHRIS LAKE / MAU P STYLE):\n"
+            "DEADPAN SPOKEN CLUB MANTRA (MINIMAL TECH HOUSE / UNDERGROUND UK CLUB STYLE):\n"
             "- Keep [Intro - ...], [Drop 1 - ...], and [Outro - ...] 100% INSTRUMENTAL.\n"
             "- Invent ONE charismatic, conversational, bone-dry spoken 2-to-5 word one-liner "
             "(NEVER sung pop melody, NEVER poetic metaphors). Place it ONCE on [Build - ...] "

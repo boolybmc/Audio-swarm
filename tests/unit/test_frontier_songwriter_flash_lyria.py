@@ -94,7 +94,7 @@ def test_songwriter_planner_offline_scrubs_artists_strips_dsp_jargon_and_builds_
         "16-bar club drop preview",
     ):
         assert banned not in low_cap
-    assert "[Intro -" in plan.lyrics_with_tags
+    assert "[Intro]" in plan.lyrics_with_tags
     assert "[Drop 1 -" in plan.lyrics_with_tags
     assert "brass horns" in plan.negative_prompt.lower()
     assert "saxophone" in plan.negative_prompt.lower()
@@ -122,7 +122,7 @@ def test_songwriter_planner_instrumental_mode_and_gemini_json_integration() -> N
     )
     assert inst_plan.is_instrumental is True
     assert inst_plan.language == "instrumental"
-    assert "[Intro -" in inst_plan.lyrics_with_tags
+    assert "[Intro]" in inst_plan.lyrics_with_tags
     # Instrumental plan omits `language:` line for Flash `--plan`
     assert "language:" not in inst_plan.to_flash_plan_yaml()
 
@@ -585,7 +585,7 @@ def test_scragvae_warmup_inventory_and_handler_symlink_activation(
     assert outcome is not None
     assert outcome[0] is True
     assert observed["vae_target"] == (core_dir / "scragvae").resolve()
-    assert observed["inference_steps"] == 48
+    assert observed["inference_steps"] == 50
 
 
 def test_lyria_4_and_35_backend_wav_multiturn_ref_and_paid_tier_error(tmp_path: Path) -> None:
@@ -647,7 +647,7 @@ def test_lyria_4_and_35_backend_wav_multiturn_ref_and_paid_tier_error(tmp_path: 
     assert "lyria_4" in SYNTH_ENGINE_CHOICES
     assert "lyria_35" in SYNTH_ENGINE_CHOICES
     assert resolve_contract_synthesis_engine("lyria_4") == "ace_step_15_xl_sft"
-    assert _resolve_engine_inference_steps("ace_step_15_xl_sft", "studio") == 48
+    assert _resolve_engine_inference_steps("ace_step_15_xl_sft", "studio") == 50
     assert _resolve_engine_inference_steps("humaneness_jukebox_12", "studio") == 52
     assert _resolve_engine_inference_steps("ace_step_15_xl", "studio") == 10
 
@@ -819,7 +819,7 @@ def test_runner_clean_caption_xl_sft_48_steps_and_dj_extended_mix_auto_stem_fiss
     assert "camelot" not in cond["text_prompt"].lower()
     assert "sammy virji" not in cond["text_prompt"].lower()
     # XL-SFT studio gets 48 steps (NOT throttled to Turbo 10!)
-    assert cond["inference_steps"] == 48
+    assert cond["inference_steps"] == 50
     # dj_extended_mix=True auto-triggers stem_fission_fast even when club_humanize_stems=False
     assert any(c.get("separation_mode") == "stem_fission_fast" for c in seen_roformer_calls)
 
