@@ -264,7 +264,12 @@ def _trim_main_edge_silence(
 
     framed = data[: n_frames * frame_len].reshape(n_frames, frame_len, 2)
     frame_rms = np.sqrt(np.mean(np.square(framed), axis=(1, 2)) + 1e-18)
-    threshold_rms = 10.0 ** (float(threshold_dbfs) / 20.0)
+    abs_threshold_rms = 10.0 ** (float(threshold_dbfs) / 20.0)
+    # Wave 34: Body-relative (-20 dB below P80 body RMS) threshold catches low-level neural tape
+    # hiss (-30..-40 dBFS) after a loud club master stops playing, trimming dead tail air cleanly.
+    body_p80_rms = float(np.percentile(frame_rms, 80)) if frame_rms.size else 0.0
+    rel_threshold_rms = body_p80_rms * (10.0 ** (-20.0 / 20.0))
+    threshold_rms = max(abs_threshold_rms, rel_threshold_rms)
     active = np.flatnonzero(frame_rms >= threshold_rms)
     if active.size == 0:
         return data, 0.0
@@ -286,7 +291,7 @@ def _trim_main_edge_silence(
 
     trail_silence = n - last_sample
     if trail_silence > min_silence_samples:
-        tail_pad = round(0.08 * float(sample_rate))
+        tail_pad = round(0.12 * float(sample_rate))
         raw_len = max(beat_samples, (last_sample + tail_pad) - trim_start)
         snapped_beats = int(np.ceil(raw_len / float(beat_samples)))
         trim_end = min(n, trim_start + snapped_beats * beat_samples)
@@ -299,6 +304,99 @@ def _trim_main_edge_silence(
 
     trimmed_sec = round((n - (trim_end - trim_start)) / float(sample_rate), 3)
     return np.ascontiguousarray(data[trim_start:trim_end]), trimmed_sec
+
+
+def apply_musical_ending_polish(
+    stereo: NDArray[np.float64],
+    sample_rate: int,
+    *,
+    bpm: float = 132.0,
+) -> tuple[NDArray[np.float64], bool]:
+    """Smooth abrupt neural cliff-endings with a cosine fade-out + dotted-8th stereo dub tail.
+
+    Leaves tracks that already faded out naturally completely untouched (`applied=False`).
+    """
+    data = _ensure_stereo(stereo)
+    n = data.shape[0]
+    nyquist = 0.5 * float(sample_rate)
+    if sample_rate <= 0 or n < int(sample_rate * 2.5) or nyquist <= 4000.0:
+        return data, False
+
+    # Measure track P80 RMS over 50 ms frames
+    f_len = max(64, round(0.05 * float(sample_rate)))
+    n_f = n // f_len
+    if n_f < 10:
+        return data, False
+    f_rms = np.sqrt(
+        np.mean(np.square(data[: n_f * f_len].reshape(n_f, f_len, 2)), axis=(1, 2)) + 1e-18
+    )
+    body_p80 = float(np.percentile(f_rms, 80))
+    if body_p80 <= 1e-5:
+        return data, False
+    # Detect EITHER a loud EOF (>=20% body RMS in final 150 ms) OR a sharp vertical cliff-stop
+    # (>=40% single-frame drop inside final 0.60s, e.g. mid-word cut before beat-snapped pad).
+    # Smooth natural fade-outs have gentle frame-to-frame decay and stay 100% untouched.
+    end_frames = max(1, min(f_rms.size, 3))
+    loud_eof = float(np.mean(f_rms[-end_frames:])) >= body_p80 * 0.20
+    scan_frames = max(2, min(f_rms.size, round(0.60 / 0.05)))
+    tail_slice = f_rms[-scan_frames:]
+    max_cliff_drop = (
+        float(np.max(tail_slice[:-1] - tail_slice[1:])) if tail_slice.size >= 2 else 0.0
+    )
+    if not loud_eof and max_cliff_drop < body_p80 * 0.40:
+        return data, False
+
+    beat_sec = 60.0 / max(85.0, min(185.0, float(bpm)))
+    dotted_8th = max(256, round(0.75 * beat_sec * float(sample_rate)))
+    fade_len = min(
+        n // 4,
+        max(round(0.75 * float(sample_rate)), round(2.0 * beat_sec * float(sample_rate))),
+    )
+    capture_len = min(fade_len, max(512, round(1.25 * beat_sec * float(sample_rate))))
+
+    # Capture final phrase before fade-out for warm dub-echo ring-out (380-3400 Hz)
+    raw_cap = data[n - capture_len : n].copy()
+    cap_edge = min(round(0.03 * float(sample_rate)), capture_len // 4)
+    if cap_edge > 4:
+        raw_cap[:cap_edge] *= np.linspace(0.0, 1.0, cap_edge)[:, np.newaxis]
+        raw_cap[-cap_edge:] *= np.linspace(1.0, 0.0, cap_edge)[:, np.newaxis]
+    b_lo = max(0.01, min(0.80, 380.0 / nyquist))
+    b_hi = max(b_lo + 0.02, min(0.92, 3400.0 / nyquist))
+    sos_dub = np.asarray(
+        signal.butter(2, [b_lo, b_hi], btype="bandpass", output="sos"),
+        dtype=np.float64,
+    )
+    dub_l = np.asarray(signal.sosfiltfilt(sos_dub, raw_cap[:, 0]), dtype=np.float64)
+    dub_r = np.asarray(signal.sosfiltfilt(sos_dub, raw_cap[:, 1]), dtype=np.float64)
+    dub_mono = 0.5 * (dub_l + dub_r)
+
+    # Apply smooth half-cosine fade-out on the original ending
+    ring_pad = min(int(sample_rate * 2.2), dotted_8th * 3)
+    out = np.zeros((n + ring_pad, 2), dtype=np.float64)
+    out[:n] = data
+    t_fade = np.linspace(0.0, float(np.pi) * 0.5, fade_len, dtype=np.float64)
+    fade_curve = np.square(np.cos(t_fade))
+    out[n - fade_len : n] *= fade_curve[:, np.newaxis]
+
+    # Add 2 subtle stereo dub-echo taps decaying smoothly into silence
+    for tap_idx, gain, pan_l, pan_r in ((1, 0.28, 0.78, 0.35), (2, 0.13, 0.35, 0.78)):
+        dst = (n - capture_len) + tap_idx * dotted_8th
+        dst = max(n - fade_len // 2, dst)
+        avail = min(capture_len, out.shape[0] - dst)
+        if avail > 64:
+            seg = dub_mono[:avail] * gain
+            out[dst : dst + avail, 0] += seg * pan_l
+            out[dst : dst + avail, 1] += seg * pan_r
+
+    # Final 180 ms smooth cosine fade to guarantee pure zero-crossing at EOF
+    eof_f = min(round(0.18 * float(sample_rate)), out.shape[0] // 6)
+    if eof_f > 4:
+        eof_curve = np.square(np.cos(np.linspace(0.0, float(np.pi) * 0.5, eof_f)))
+        out[-eof_f:] *= eof_curve[:, np.newaxis]
+    peak = float(np.max(np.abs(out)))
+    if peak > 0.96:
+        out *= 0.96 / peak
+    return np.ascontiguousarray(out), True
 
 
 def _overlap_concat(
@@ -591,6 +689,8 @@ def build_dj_extended_club_mix(
                         peak_nat = float(np.max(np.abs(nat_audio)))
                         if peak_nat > 0.96:
                             nat_audio *= 0.96 / peak_nat
+        # Wave 34: Smooth any abrupt mid-phrase cliff-ending with a musical dub-echo fade-out
+        nat_audio, _ = apply_musical_ending_polish(nat_audio, sr, bpm=clamped_bpm)
         output_path.parent.mkdir(parents=True, exist_ok=True)
         sf.write(str(output_path), nat_audio, sr, subtype="PCM_24", format="WAV")
         return DJExtendedMixResult(
