@@ -1,43 +1,43 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-30T00:00:37.692573Z",
+  "updated_utc": "2026-12-30T00:31:00.303026Z",
   "last_session": {
-    "director_session_id": "director-20261229T234841Z",
+    "director_session_id": "director-20261230T001958Z",
     "status": "completed",
     "halt_reason": null,
     "mode": "originals_only",
     "genres": [
-      "tech_house"
+      "uk_garage"
     ],
     "target_tracks": 1,
     "total_session_spend_usd": 0.08,
     "session_budget_cap_usd": 0.75,
     "planned_briefs": [
       {
-        "brief_id": "dir-2c01c9630441",
-        "created_utc": "2026-12-29T23:48:43.327472Z",
+        "brief_id": "dir-ae50089ceeff",
+        "created_utc": "2026-12-30T00:19:59.453267Z",
         "mode": "create_original",
-        "target_genre": "tech_house",
+        "target_genre": "uk_garage",
         "source_filename": "",
-        "title_concept": "Tech House \u00b7 Chris Stussy x PAWSA DNA (8A \u00b7 130 BPM)",
+        "title_concept": "Uk Garage \u00b7 Sammy Virji x Interplanetary Criminal DNA (9A \u00b7 134 BPM)",
         "artist_inspirations": [
-          "Chris Stussy",
-          "PAWSA"
+          "Sammy Virji",
+          "Interplanetary Criminal"
         ],
         "artist_ids": [
-          "chris_stussy",
-          "pawsa"
+          "sammy_virji",
+          "interplanetary_criminal"
         ],
-        "artist_combo_key": "chris_stussy+pawsa",
+        "artist_combo_key": "interplanetary_criminal+sammy_virji",
         "custom_influences": [],
-        "originality_twist_id": "dub_chord_echo",
-        "originality_twist_label": "Tape-Delayed Dub Chord Pocket",
-        "originality_twist_directive": "Weave sparse tape-echoed minor-9th dub stabs with spring-reverb tails tucked behind the percussion pocket",
-        "bpm": 129.5,
-        "key_camelot": "8A",
-        "key_musical": "A minor",
-        "swing_pct": 55.8,
-        "vocal_style": "minimal_spoken",
+        "originality_twist_id": "drop2_bass_switch",
+        "originality_twist_label": "Drop 2 Bass Topology Switch",
+        "originality_twist_directive": "Drop 1 locks a tight percussive bassline while Drop 2 switches into a darker pitch-bent Reese/sub glide with half-time snare turnaround",
+        "bpm": 133.5,
+        "key_camelot": "9A",
+        "key_musical": "E minor",
+        "swing_pct": 59.2,
+        "vocal_style": "chopped_ukg",
         "engine": "ace_music_v1_flash",
         "engine_rationale": "Explicitly requested `ace_music_v1_flash` (verified ready).",
         "remix_strength": 0.68,
@@ -49,66 +49,92 @@
         "stemfx_transfer": true,
         "reference_cluster": [
           {
-            "filename": "Versatile (Gorgon City Remix).mp3",
-            "weight": 1.0
+            "filename": "Sammy Virji - Hackney Pigeon MASTER.mp3",
+            "weight": 0.5
+          },
+          {
+            "filename": "Sammy Virji - Hackney Pigeon [RIP] copy.mp3",
+            "weight": 0.5
           }
         ],
-        "describe_your_track_prompt": "Raw 129.5 BPM A-minor tech-house white-label. Swung 909 kit, tight dry rimshots, crisp off-beat hats, rolling shaker beds. Warm analog bassline, liquid filter, deep round sub. Sparse tape-echoed minor-9th dub stabs, spring-reverb tails tucked behind the percussion pocket. Call-and-response vocal hook, heavy negative space. Drop 1 hits dry and punchy; 16-bar filtered breakdown strips back to raw kick and echo; Drop 2 shifts to a rolling micro-percussion heavy rhythm.",
-        "scaps_prompt": "[GLOBAL_METADATA] Raw 129.5 BPM A-minor tech-house white-label. Swung 909 kit, tight dry rimshots, crisp off-beat hats, rolling shaker beds. Warm analog bassline, liquid filter, deep round sub. Sparse tape-echoed minor-9th dub stabs, spring-reverb tails tucked behind the percussion pocket. Call-and-response vocal hook, heavy negative space. Drop 1 hits dry and punchy; 16-bar filtered breakdown strips back to raw kick and echo; Drop 2. tech house (rolling hypnotic tech house groove, tight sub-kick lock, minimal crisp tops, club tension); 129.5 BPM, A minor (8A), 55.8% swing, strict mono sub <120 Hz, club transient punch. Cluster Blueprint: Arrangement: 16-bar velvety DJ intro -> warm Juno pad entry -> hypnotic rolling Drop 1 -> dreamy dub-chord breakdown -> elevated atmospheric Drop 2 -> 16-bar mix-out. Weave sparse tape-echoed minor-9th dub stabs with spring-reverb tails tucked behind the percussion pocket.\n[VOCAL_DETAILS] Crisp, dry lead vocal performance locked tightly to the groove pocket above 220 Hz; clear articulation, smooth de-essed highs, studio-clean vocal imaging.\n[SECTION_ARRANGEMENT_EVOLUTION] 16-bar DJ mix-in intro -> 8-bar rising tension build -> high-impact Drop 1 with locked mono sub & crisp drum pocket -> 16-bar stripped breakdown -> elevated Drop 2 switch-up -> clean 16-bar DJ mix-out outro.",
-        "negative_prompt": "metallic hi-hat sheen, sterile quantized robot drums, plastic diffusion fizz, vocoder smear, generic EDM pop supersaw riser, flat brickwalled dynamics, muddy 300Hz low-mid buildup, phasey stereo sub-bass, vocal bleed, cheesy lyric cliches, vocal bleed, metallic artifacts, muddy sub, harsh 6khz crackle, dull low-pass wash, brass horns, saxophone, cheesy edm big room supersaw, 80s disco funk, country acoustic, orchestr",
+        "describe_your_track_prompt": "133.5 BPM E-minor UK garage white-label. Gritty 90s sampler-crunch 2-step drums with heavy swing, woody rim-snare, and skippy closed hats. Warm analog sub-bass plucks alongside raw organ chord stabs trading call-and-response with a pitched vocal chop hook, leaving deep negative space. Drop 1 locks a tight percussive bassline; Drop 2 switches into a dark pitch-bent Reese sub glide with a half-time snare turnaround.",
+        "scaps_prompt": "[GLOBAL_METADATA] 133.5 BPM E-minor UK garage white-label. Gritty 90s sampler-crunch 2-step drums with heavy swing, woody rim-snare, and skippy closed hats. Warm analog sub-bass plucks alongside raw organ chord stabs trading call-and-response with a pitched vocal chop hook, leaving deep negative space. Drop 1 locks a tight percussive bassline; Drop 2 switches into a dark pitch-bent Reese sub glide with a half-time snare turnaround. uk garage (shuffled 2-step UK garage club groove, crisp rimshots, skippy hats, warm mono Reese sub); 133.5 BPM, E minor (9A), 59.2% swing, strict mono sub <120 Hz, club transient punch. Cluster Blueprint: Arrangement: 16-bar DJ percussive intro -> playful vocal tease -> 1-bar drum fill fakeout -> bouncy 2-step Drop 1 -> stripped chord/vocal breakdown -> heavier bass-modulated Drop 2 -> 16-bar DJ outro. Drop 1 locks a tight percussive bassline while Drop 2 switches into a darker pitch-bent Reese/sub glide with half-time. Prioritize: analog bassline, dub chord stabs, minimal club groove, rolling groove, sparse vocal chops.\n[VOCAL_DETAILS] Crisp, dry lead vocal performance locked tightly to the groove pocket above 220 Hz; clear articulation, smooth de-essed highs, studio-clean vocal imaging.\n[SECTION_ARRANGEMENT_EVOLUTION] 16-bar DJ mix-in intro -> 8-bar rising tension build -> high-impact Drop 1 with locked mono sub & crisp drum pocket -> 16-bar stripped breakdown -> elevated Drop 2 switch-up -> clean 16-bar DJ mix-out outro.",
+        "negative_prompt": "metallic hi-hat sheen, sterile quantized robot drums, plastic diffusion fizz, vocoder smear, generic EDM pop supersaw riser, flat brickwalled dynamics, muddy 300Hz low-mid buildup, phasey stereo sub-bass, vocal bleed, cheesy lyric cliches, vocal bleed, metallic artifacts, muddy sub, harsh 6khz crackle, dull low-pass wash, brass horns, saxophone, trumpet, horn section, 80s disco, cheesy funk guitar, slap bass, country",
         "human_authenticity_notes": [
           "Engine: ace_music_v1_flash - Explicitly requested `ace_music_v1_flash` (verified ready).",
           "4-Stem Meta Stem Fission Club Humanizer ON: real kick-triggered sidechain ducking, 6-14 kHz shimmer tame, 210-420 Hz mud carve, analog warmth >130 Hz.",
           "16-Bar Beat-Locked DJ Extended Club Mix ON: clean intro/outro phrasing + 5 Serato hotcues (Intro, Drop 1, Breakdown, Drop 2, Outro).",
-          "Originality Guard: Tape-Delayed Dub Chord Pocket - zero artist names injected into synthesis prompt."
+          "Originality Guard: Drop 2 Bass Topology Switch - zero artist names injected into synthesis prompt."
         ],
         "llm_elevated": true
       }
     ],
     "shortlist_winners": [
       {
-        "job_id": "22e092e4-ce55-4cff-9d98-68f8b11f56a9",
-        "filename": "original_tech_house_1.wav",
-        "target_genre": "tech_house",
+        "job_id": "b9cc7d56-7d39-425f-a1c0-8a788614a950",
+        "filename": "original_uk_garage_1.wav",
+        "target_genre": "uk_garage",
         "engine": "ace_music_v1_flash",
         "attempt": 1,
-        "overall_score": 8.6,
+        "overall_score": 9.12,
         "axes": {
-          "groove_pocket": 8.6,
-          "transformation_originality": 8.2,
-          "mix_artifact_audit": 8.9,
-          "arrangement_energy_arc": 8.5,
-          "dj_playability": 9.0
+          "groove_pocket": 8.8,
+          "transformation_originality": 8.5,
+          "mix_artifact_audit": 9.0,
+          "arrangement_energy_arc": 8.2,
+          "dj_playability": 9.2
         },
-        "harsh_verdict": "Passes club standards cleanly with strong groove and solid low-end discipline.",
+        "harsh_verdict": "Absolute weapon for the 2step and UKG rotation. Clean transients, heavy low end, and zero unnecessary fluff. Approved for immediate club testing.",
         "remix_strength": 0.68,
         "clap2_scorer_mode": "clap2_l_open_clip",
-        "clap2_tunejury_score": 6.56,
-        "drive_aiff_link": "https://drive.google.com/file/d/1Gss3AT3dCnn5ZPwsOtpR0Ka8MjnE28HQ/view?usp=drivesdk",
-        "drive_mp3_link": "https://drive.google.com/file/d/18fa-4-Tj-jnyNGBSOQn5SpaeImpari9J/view?usp=drivesdk",
-        "drive_dub_mp3_link": "https://drive.google.com/file/d/19J4IGaqN7r4ayY2q7Eacb7uNt1WRlm-n/view?usp=drivesdk",
-        "drive_acapella_mp3_link": "https://drive.google.com/file/d/1qg8Grqt0cTdCHMmeZHZseue0DmCU42tN/view?usp=drivesdk",
-        "drive_stems_pack_link": "https://drive.google.com/file/d/1gTxqVBeZbD-LQ4X6QzJPTTTjRY1GMsQC/view?usp=drivesdk",
+        "clap2_tunejury_score": 6.29,
+        "drive_aiff_link": "https://drive.google.com/file/d/1uL3zd0zHSxnLAHPpi6pmBBAuQFk0zBB_/view?usp=drivesdk",
+        "drive_mp3_link": "https://drive.google.com/file/d/1wCJjkPqJynw7C28x7P5M_wz60Xpajy31/view?usp=drivesdk",
+        "drive_dub_mp3_link": "https://drive.google.com/file/d/16agKl5UPtliYHE1FsWGk7fBlXKdXeDLJ/view?usp=drivesdk",
+        "drive_acapella_mp3_link": "https://drive.google.com/file/d/1oMxPR4O8dWmXVdTymVHMcM-0PLrX5QMs/view?usp=drivesdk",
+        "drive_stems_pack_link": "https://drive.google.com/file/d/1WGsRTw51WZzT7YwBIijVNzE7ah3Vtt4M/view?usp=drivesdk",
         "shortlist_folder_id": "12JnGcFgo0sF9CvAEe5V8b_uNEzSsJeW6",
-        "shortlist_aiff_file_id": "1YXefmeRh24FD3ZLOsdM7aUgAuSYUqc-B",
-        "shortlist_aiff_link": "https://drive.google.com/file/d/1YXefmeRh24FD3ZLOsdM7aUgAuSYUqc-B/view?usp=drivesdk",
-        "shortlist_mp3_file_id": "1_HtrhbUj-7yU88qMGpK42CJV1eAeeKZ9",
-        "shortlist_mp3_link": "https://drive.google.com/file/d/1_HtrhbUj-7yU88qMGpK42CJV1eAeeKZ9/view?usp=drivesdk",
-        "shortlist_dub_mp3_file_id": "1BC1ESr3FipgUN_-jXize3bYeoWc8ojT0",
-        "shortlist_dub_mp3_link": "https://drive.google.com/file/d/1BC1ESr3FipgUN_-jXize3bYeoWc8ojT0/view?usp=drivesdk",
-        "director_brief_id": "dir-2c01c9630441",
-        "title_concept": "Tech House \u00b7 Chris Stussy x PAWSA DNA (8A \u00b7 130 BPM)",
+        "shortlist_aiff_file_id": "1nCV7K-IrnnbqvclDOi1acTwdKnWxAUCC",
+        "shortlist_aiff_link": "https://drive.google.com/file/d/1nCV7K-IrnnbqvclDOi1acTwdKnWxAUCC/view?usp=drivesdk",
+        "shortlist_mp3_file_id": "1CitmaorjgAQo78bfPPHR7cAs2DIAhqO5",
+        "shortlist_mp3_link": "https://drive.google.com/file/d/1CitmaorjgAQo78bfPPHR7cAs2DIAhqO5/view?usp=drivesdk",
+        "shortlist_dub_mp3_file_id": "14CQiqYaiKQ8YbYICIeMhVNsgKsd3m9_q",
+        "shortlist_dub_mp3_link": "https://drive.google.com/file/d/14CQiqYaiKQ8YbYICIeMhVNsgKsd3m9_q/view?usp=drivesdk",
+        "director_brief_id": "dir-ae50089ceeff",
+        "title_concept": "Uk Garage \u00b7 Sammy Virji x Interplanetary Criminal DNA (9A \u00b7 134 BPM)",
         "artist_inspirations": [
-          "Chris Stussy",
-          "PAWSA"
+          "Sammy Virji",
+          "Interplanetary Criminal"
         ],
-        "originality_twist": "Tape-Delayed Dub Chord Pocket"
+        "originality_twist": "Drop 2 Bass Topology Switch"
       }
     ]
   },
-  "total_sessions_run": 2,
-  "total_winners_shortlisted": 1,
+  "total_sessions_run": 3,
+  "total_winners_shortlisted": 2,
   "history": [
+    {
+      "brief_id": "dir-ae50089ceeff",
+      "created_utc": "2026-12-30T00:19:59.453267Z",
+      "mode": "create_original",
+      "target_genre": "uk_garage",
+      "title_concept": "Uk Garage \u00b7 Sammy Virji x Interplanetary Criminal DNA (9A \u00b7 134 BPM)",
+      "artist_inspirations": [
+        "Sammy Virji",
+        "Interplanetary Criminal"
+      ],
+      "artist_combo_key": "interplanetary_criminal+sammy_virji",
+      "originality_twist_id": "drop2_bass_switch",
+      "originality_twist_label": "Drop 2 Bass Topology Switch",
+      "bpm": 133.5,
+      "key_camelot": "9A",
+      "engine_used": "ace_music_v1_flash",
+      "status": "completed",
+      "best_score": 9.12,
+      "shortlisted": true,
+      "spend_usd": 0.08,
+      "describe_your_track_prompt": "133.5 BPM E-minor UK garage white-label. Gritty 90s sampler-crunch 2-step drums with heavy swing, woody rim-snare, and skippy closed hats. Warm analog sub-bass plucks alongside raw organ chord stabs trading call-and-response with a pitched vocal chop hook, leaving deep negative space. Drop 1 locks a tight percussive bassline; Drop 2 switches into a dark pitch-bent Reese sub glide with a half-time snare turnaround."
+    },
     {
       "brief_id": "dir-2c01c9630441",
       "created_utc": "2026-12-29T23:48:43.327472Z",

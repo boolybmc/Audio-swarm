@@ -1,13 +1,13 @@
 # Booly Audio — Autonomous Producer Director Report
 
-- **Director Session ID:** `director-20261229T234841Z`
+- **Director Session ID:** `director-20261230T001958Z`
 - **Status:** `completed`
 - **Tracks Planned:** `1` · **Shortlist Winners:** `1`
 - **Session Spend:** `$0.08 / $0.75`
 
 ## Engineered Track Briefs
-1. **Tech House · Chris Stussy x PAWSA DNA (8A · 130 BPM)** - `create_original` · Engine `ace_music_v1_flash` · Twist: *Tape-Delayed Dub Chord Pocket* (`club_humanizer=ON`, `4-stem_sidechain=True`, `16bar_dj_mix=True`)
-   > Raw 129.5 BPM A-minor tech-house white-label. Swung 909 kit, tight dry rimshots, crisp off-beat hats, rolling shaker beds. Warm analog bassline, liquid filter, deep round sub. Sparse tape-echoed minor-9th dub stabs, spring-reverb tails tucked behind the percussion pocket. Call-and-response vocal hook, heavy negative space. Drop 1 hits dry and punchy; 16-bar filtered breakdown strips back to raw kick and echo; Drop 2 shifts to a rolling micro-percussion heavy rhythm.
+1. **Uk Garage · Sammy Virji x Interplanetary Criminal DNA (9A · 134 BPM)** - `create_original` · Engine `ace_music_v1_flash` · Twist: *Drop 2 Bass Topology Switch* (`club_humanizer=ON`, `4-stem_sidechain=True`, `16bar_dj_mix=True`)
+   > 133.5 BPM E-minor UK garage white-label. Gritty 90s sampler-crunch 2-step drums with heavy swing, woody rim-snare, and skippy closed hats. Warm analog sub-bass plucks alongside raw organ chord stabs trading call-and-response with a pitched vocal chop hook, leaving deep negative space. Drop 1 locks a tight percussive bassline; Drop 2 switches into a dark pitch-bent Reese sub glide with a half-time snare turnaround.
 
 ## Shortlist Winners (`Audio-swarm/Shortlist`)
-- **original_tech_house_1.wav** - Score `8.60/10` (Attempt #1)
+- **original_uk_garage_1.wav** - Score `9.12/10` (Attempt #1)

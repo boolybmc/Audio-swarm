@@ -1,8 +1,42 @@
 {
   "schema_version": "1.0",
   "max_entries": 50,
-  "updated_utc": "2026-12-30T00:00:36Z",
+  "updated_utc": "2026-12-30T00:30:59Z",
   "entries": [
+    {
+      "feedback_id": "fb-4d034fe1a93b9e5f",
+      "job_id": "b9cc7d56-7d39-425f-a1c0-8a788614a950",
+      "track_filename": "original_uk_garage_1.wav",
+      "target_genre": "uk_garage",
+      "verdict": "keep",
+      "critic_score": 9.12,
+      "notes": "Autopilot shortlist winner (9.12/10)",
+      "engine": "ace_music_v1_flash",
+      "remix_strength": 0.68,
+      "creative_prompt": "133.5 BPM E-minor UK garage white-label. Gritty 90s sampler-crunch 2-step drums with heavy swing, woody rim-snare, and skippy closed hats. Warm analog sub-bass plucks alongside raw organ chord stabs trading call-and-response with a pitched vocal chop hook, leaving deep negative space. Drop 1 locks",
+      "tags": [
+        "autopilot_shortlist",
+        "uk_garage"
+      ],
+      "recorded_utc": "2026-12-30T00:30:59Z",
+      "signal_source": "autopilot_shortlist",
+      "dsp_signature": {
+        "bpm": 133.93,
+        "swing_ratio_pct": 62.5,
+        "crest_factor_db": 9.715,
+        "integrated_lufs": -8.783,
+        "sub_mono_corr": 1.0,
+        "spec_low": 0.99377,
+        "spec_mid": 0.10632,
+        "spec_high": 0.03335,
+        "audiobox_pq": 9.33,
+        "audiobox_ce": 8.89,
+        "clap2_anchor_sim": 0.85
+      },
+      "pre_clean_vocals": false,
+      "stemfx_transfer": true,
+      "quality_mode": "studio"
+    },
     {
       "feedback_id": "fb-e0f20e2627b936f9",
       "job_id": "22e092e4-ce55-4cff-9d98-68f8b11f56a9",
