@@ -525,3 +525,4 @@ def test_wave8_stemfx_4stem_outputs_director_quality_mode_and_workflow(tmp_path:
     assert "DIR_QUALITY_MODE" in wf_text
     assert "--quality-mode" in wf_text
     assert "docs/crate_dna.json" in wf_text
+    assert "MODAL_REMOTE_TIMEOUT_SEC" in wf_text
