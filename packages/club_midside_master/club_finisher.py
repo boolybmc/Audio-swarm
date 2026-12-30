@@ -1299,6 +1299,20 @@ def apply_crate_spectral_match(
     ):
         return data.copy(), False
 
+    # Wave 43 Guard: Never apply a corrupted/over-dark Crate DNA profile that muffles club air
+    # (e.g. an unstratified dark rip with air_6k_14k < -16.5 dB caused -26.5 dB dead highs!).
+    raw_air = target_band_db.get("air_6k_14k")
+    raw_pres = target_band_db.get("presence_2k_6k")
+    if (
+        raw_air is not None
+        and math.isfinite(float(raw_air))
+        and float(raw_air) < -16.5
+        and raw_pres is not None
+        and math.isfinite(float(raw_pres))
+        and float(raw_pres) < -15.0
+    ):
+        return data.copy(), False
+
     mono = 0.5 * (data[:, 0] + data[:, 1])
     max_fft = min(mono.size, int(sample_rate) * 24)
     start = max(0, (mono.size - max_fft) // 2)
@@ -1328,7 +1342,12 @@ def apply_crate_spectral_match(
         band_power = float(np.sum(psd[mask]))
         current_db = 10.0 * math.log10(max(band_power / total_e, 1e-12))
         raw_delta = (target_val - current_db) * clamped_blend
-        delta_db = max(-clamped_max, min(clamped_max, raw_delta))
+        min_delta = (
+            -min(1.2, clamped_max)
+            if band_name in ("presence_2k_6k", "air_6k_14k")
+            else -clamped_max
+        )
+        delta_db = max(min_delta, min(clamped_max, raw_delta))
         if abs(delta_db) < 0.08:
             continue
 
@@ -1979,26 +1998,26 @@ def humanize_club_mix_2bus(
     shimmer_before, mud_before = measure_hf_shimmer_and_mud(data, sr)
     crest_before = _compute_crest_db(data)
 
-    stage = attenuate_diffusion_shimmer(data, sr, strength=cfg.shimmer_strength)
-    stage = carve_low_mid_mud(stage, sr, cut_db=cfg.mud_cut_db)
-    # Gentle 2-bus transient polish (half drum-stem intensity so vocals/pads stay smooth)
-    stage = shape_drum_transients(
-        stage,
-        sr,
-        attack_boost=cfg.drum_transient_attack * 0.45,
-        sustain_tighten=cfg.drum_sustain_tighten * 0.40,
-    )
+    # Wave 43 Transparent 2-Bus Finishing: preserve native 48 kHz phase coherence, hi-hat sparkle,
+    # and transient snap! Only attenuate shimmer or carve mud when measurements actually warrant it.
+    stage = data
+    if shimmer_before > 0.048:
+        stage = attenuate_diffusion_shimmer(
+            stage, sr, strength=min(0.45, cfg.shimmer_strength * 0.75)
+        )
+    if mud_before > 0.40:
+        stage = carve_low_mid_mud(stage, sr, cut_db=min(1.6, cfg.mud_cut_db))
     stage = apply_analog_console_warmth(
         stage,
         sr,
-        drive=cfg.analog_drive,
-        stereo_width_above_250hz=cfg.stereo_width_above_250hz,
+        drive=min(0.18, cfg.analog_drive * 0.60),
+        stereo_width_above_250hz=min(1.06, cfg.stereo_width_above_250hz),
     )
     stage, ear_tamed_db, ear_report = apply_psychoacoustic_ear_pleasure_contour(stage, sr)
-    stage, bus_glue_gr_db = apply_console_bus_glue(stage, sr, ratio=2.0, max_gr_db=2.2)
+    stage, bus_glue_gr_db = apply_console_bus_glue(stage, sr, ratio=1.8, max_gr_db=1.6)
     stage, drift_report = compensate_long_horizon_drift(stage, sr)
     crate_eq_applied = False
-    if target_band_db:
+    if target_band_db and crate_eq_blend > 0.0:
         stage, crate_eq_applied = apply_crate_spectral_match(
             stage, sr, target_band_db, blend=crate_eq_blend
         )
@@ -2177,10 +2196,11 @@ def rebalance_club_stems_like_pro_engineer(
             if (s_rms / m_rms) > 0.72:
                 s_hi = s_hi * ((0.72 * m_rms) / s_rms)
             other = np.column_stack([o_lo[:, 0] + m_hi + s_hi, o_lo[:, 1] + m_hi - s_hi])
-        other, did_dub_o = _apply_tempo_synced_dub_micro_echo(
-            other, sample_rate, bpm=bpm, send_db=other_send_db
-        )
-        dub_space_applied = dub_space_applied or did_dub_o
+        if extra_dub_space:
+            other, did_dub_o = _apply_tempo_synced_dub_micro_echo(
+                other, sample_rate, bpm=bpm, send_db=other_send_db
+            )
+            dub_space_applied = dub_space_applied or did_dub_o
         out["other"] = other
 
     # 2. Layer NY parallel drum bus (only if not already glued!) + lift recessed drums forward
@@ -2227,8 +2247,8 @@ def rebalance_club_stems_like_pro_engineer(
             bass_out = bass_out * (10.0 ** (0.95 / 20.0))
         out["bass"] = bass_out
 
-    # 4. Subtle tempo-synced dub throw on vocals only (zero drum/bass smear)
-    if vocals is not None and _rms(vocals) > 1e-5:
+    # 4. Tempo-synced dub throw on vocals ONLY when extra_dub_space=True (keep default hooks dry!)
+    if extra_dub_space and vocals is not None and _rms(vocals) > 1e-5:
         v_dub, did_dub_v = _apply_tempo_synced_dub_micro_echo(
             vocals, sample_rate, bpm=bpm, send_db=vocal_send_db
         )
@@ -2409,12 +2429,6 @@ def humanize_club_stems_mixdown(
                 lookahead_ms=3.0,
             )
             max_sidechain_db = max(max_sidechain_db, duck_o)
-        o = apply_analog_console_warmth(
-            o,
-            sample_rate,
-            drive=cfg.analog_drive,
-            stereo_width_above_250hz=min(1.14, cfg.stereo_width_above_250hz),
-        )
         # Gentle +0.9 dB >9 kHz vibrant UKG club air sheen when shimmer is clean
         if g_low == "uk_garage" and nyquist > 10000.0:
             o_shim, _ = measure_hf_shimmer_and_mud(o, sample_rate)

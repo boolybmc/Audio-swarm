@@ -179,11 +179,19 @@ _PSYCHOACOUSTIC_TONE_DIRECTIVES: dict[str, str] = {
         "and crisp analog top-end sheen"
     ),
     "bassline": (
-        "deep club sub impact with warm saturated upper-bass growl (110-350 Hz) that translates "
-        "on both Funktion-One rigs and phone speakers, zero muddy 300 Hz boxiness, and smooth "
-        "non-fatiguing highs with zero metallic fizz"
+        "deep pure mono sub impact (<110 Hz) paired with crisp bouncy FM/organ upper-bass knock "
+        "(120-380 Hz) that translates on club rigs and phone speakers, zero muddy 300 Hz "
+        "boxiness, zero brostep screech, and smooth non-fatiguing highs"
     ),
 }
+
+# Wave 42: 4-Pillar "Booly Signature" Uniqueness Thumbprint (distinctive human-producer marks)
+BOOLY_SIGNATURE_TURNAROUNDS: tuple[str, ...] = (
+    "surgical 1-beat pre-drop silence cutout exposing the dry hook before Beat 1 slams",
+    "bubbly syncopated FM/organ bass answer filling natural 1-bar breath pockets",
+    "short mono-safe stereo-side dub stab tail echoing out of bar-8 turnarounds",
+    "lifted Drop 2 octave-switch and wider swung 16th hi-hat air payoff",
+)
 
 
 def _stable_idx(salt: str, n: int) -> int:

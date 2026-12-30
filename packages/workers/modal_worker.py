@@ -1490,7 +1490,7 @@ def _run_acemusic_flash_cli(
             return cmd
 
         try:
-            num_candidates = max(1, min(4, int(cond.get("num_candidates") or 1)))
+            num_candidates = max(1, min(6, int(cond.get("num_candidates") or 1)))
         except (TypeError, ValueError):
             num_candidates = 1
 
@@ -1965,7 +1965,7 @@ def _stage_compact_clap2_excerpt(
     max_sec: float = 45.0,
     target_sr: int = 32000,
 ) -> bool:
-    """Write a compact 32 kHz mono <=45s core excerpt (~2.8 MB) for fast Modal Volume transfer."""
+    """Write a compact 32 kHz mono <=45s Drop 1 + Breakdown + Drop 2 highlight for Modal Volume."""
     try:
         arr, sr = sf.read(str(src_wav), dtype="float32", always_2d=True)
         if arr.size == 0 or sr <= 0:
@@ -1973,9 +1973,46 @@ def _stage_compact_clap2_excerpt(
         mono = np.mean(arr, axis=1, dtype=np.float32)
         max_samples = max(sr, round(max_sec * float(sr)))
         if mono.size > max_samples:
-            # Sample the center/peak core of the track (avoids quiet DJ intro/outro tails)
-            start = max(0, (mono.size - max_samples) // 2)
-            mono = mono[start : start + max_samples]
+            # Wave 43: Stitch peak-energy Drop 1 (18s) + mid Breakdown (9s) + peak Drop 2 (18s)
+            # instead of blindly slicing dead-center 45s (which often landed on the breakdown!).
+            n = mono.size
+            if n >= round(max_samples * 1.45):
+                seg1_len = round(max_samples * 0.40)
+                seg2_len = round(max_samples * 0.20)
+                seg3_len = max_samples - seg1_len - seg2_len
+
+                def _peak_window(lo_idx: int, hi_idx: int, win_len: int) -> Any:
+                    lo = max(0, min(lo_idx, n - win_len))
+                    hi = max(lo, min(hi_idx - win_len, n - win_len))
+                    step = max(sr, win_len // 6)
+                    best_s = lo
+                    best_e = -1.0
+                    for s in range(lo, hi + 1, step):
+                        e = float(np.mean(np.square(mono[s : s + win_len])))
+                        if e > best_e:
+                            best_e = e
+                            best_s = s
+                    return mono[best_s : best_s + win_len].copy()
+
+                s1 = _peak_window(round(n * 0.16), round(n * 0.56), seg1_len)
+                mid_start = max(0, min(n - seg2_len, round(n * 0.52) - seg2_len // 2))
+                s2 = mono[mid_start : mid_start + seg2_len].copy()
+                s3 = _peak_window(round(n * 0.56), round(n * 0.94), seg3_len)
+                xf = min(round(0.04 * sr), seg1_len // 4, seg2_len // 4, seg3_len // 4)
+                if xf > 8:
+                    fade_out = np.linspace(1.0, 0.0, xf, dtype=np.float32)
+                    fade_in = np.linspace(0.0, 1.0, xf, dtype=np.float32)
+                    s12 = np.concatenate(
+                        [s1[:-xf], s1[-xf:] * fade_out + s2[:xf] * fade_in, s2[xf:]]
+                    )
+                    mono = np.concatenate(
+                        [s12[:-xf], s12[-xf:] * fade_out + s3[:xf] * fade_in, s3[xf:]]
+                    )
+                else:
+                    mono = np.concatenate([s1, s2, s3])
+            else:
+                start = max(0, (mono.size - max_samples) // 2)
+                mono = mono[start : start + max_samples]
         if int(sr) != target_sr:
             from scipy import signal as scipy_signal
 
@@ -3270,10 +3307,11 @@ def _run_acestep_v15_handler(
             if task_type == "cover-nofsq"
             else 0.0
         )
-        # Wave 39+40: CVPR-2026 Double-Channel Wavelet (DCW, db4) latent sharpness + CFG interval
-        # 0.15-0.95 (or 0.92 under 2nd-order Heun ODE) + velocity norm clamp.
-        dcw_high = 0.02 if lm_audio_codes else 0.05
-        dcw_low = 0.06 if lm_audio_codes else 0.02
+        # Wave 43 Root-Cause Fix: Upstream ACE-Step 1.5 uses `dcw_scaler` / `dcw_high_scaler`
+        # with `dcw_wavelet="haar"`, and disables DCW on SFT/Base (active on Turbo only).
+        dcw_scaler_val = 0.02 if lm_audio_codes else 0.05
+        dcw_high_scaler_val = 0.06 if lm_audio_codes else 0.02
+        enable_dcw = not is_sft_cfg_model
         raw_gen_params: dict[str, Any] = {
             "task_type": task_type,
             "caption": dit_caption,
@@ -3294,11 +3332,11 @@ def _run_acestep_v15_handler(
                 if use_heun_ode
                 else (0.95 if (is_sft_cfg_model or is_jukebox_overlay) else 1.0)
             ),
-            "dcw_enabled": True,
+            "dcw_enabled": enable_dcw,
             "dcw_mode": "double",
-            "dcw_wavelet": "db4",
-            "dcw_high_scale": dcw_high,
-            "dcw_low_scale": dcw_low,
+            "dcw_wavelet": "haar",
+            "dcw_scaler": dcw_scaler_val,
+            "dcw_high_scaler": dcw_high_scaler_val,
             "velocity_norm_threshold": 2.0,
             "enable_normalization": False,
             "cover_noise_strength": resolved_cover_noise,
@@ -3455,8 +3493,11 @@ def _run_acestep_v15_handler(
                         break
                 cand_params = dict(attempt_params)
                 raw_codes = cand_params.get("audio_codes")
-                if isinstance(raw_codes, list) and cand_idx < len(raw_codes):
-                    cand_params["audio_codes"] = raw_codes[cand_idx]
+                if isinstance(raw_codes, list):
+                    if cand_idx < len(raw_codes):
+                        cand_params["audio_codes"] = raw_codes[cand_idx]
+                    else:
+                        cand_params.pop("audio_codes", None)
                 audios, err_msg = _run_single_batch(cand_params, 1, out_dir / f"seq_{cand_idx}")
                 _clear_cuda_cache_best_effort()
                 if err_msg is not None:

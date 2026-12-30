@@ -106,7 +106,7 @@ def test_plan_director_brief_zero_artist_name_leak_and_human_finishing_defaults(
     assert brief.llm_elevated is True
     assert brief.engine == "ace_step_15_xl_sft"
     assert brief.club_humanizer is True
-    assert brief.club_humanize_stems is True
+    assert brief.club_humanize_stems is False
     assert brief.dj_extended_mix is True
     assert brief.stemfx_transfer is True
     assert len(brief.reference_cluster) == 1

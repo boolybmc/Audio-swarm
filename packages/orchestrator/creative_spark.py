@@ -53,14 +53,14 @@ class SparkDirection:
 _GENRE_SPARK_BPMS: dict[str, tuple[int, int, int]] = {
     "uk_garage": (134, 135, 132),
     "speed_garage": (136, 135, 134),
-    "bassline": (136, 138, 134),
-    "tech_house": (128, 129, 127),
+    "bassline": (134, 135, 133),
+    "tech_house": (129, 128, 127),
 }
 
 _DEFAULT_LYRIC_HOOKS: dict[str, str] = {
     "uk_garage": "Don't tell me twice",
     "speed_garage": "Hold tight, run it back",
-    "bassline": "Lock the room",
+    "bassline": "Check the bass bin",
     "tech_house": "Read the room",
 }
 
@@ -88,7 +88,7 @@ def generate_three_spark_directions(
     seed_input: str = "",
     *,
     target_genre: str = "uk_garage",
-    preferred_lora: str = "booly_club_v3",
+    preferred_lora: str = "",
     positive_traits: tuple[str, ...] | list[str] = (),
 ) -> tuple[SparkDirection, SparkDirection, SparkDirection]:
     """Generate 3 contrasting veteran-producer directions (A, B, C) from any rough seed or blank.
@@ -103,7 +103,7 @@ def generate_three_spark_directions(
     bpm_a, bpm_b, bpm_c = _GENRE_SPARK_BPMS[genre]
     seed_clean = re.sub(r"\s+", " ", str(seed_input or "")).strip()
     hook_phrase = _extract_short_hook(seed_clean, genre)
-    lora = str(preferred_lora or "booly_club_v3").strip()
+    lora = str(preferred_lora or "").strip()
 
     trait_hint = ""
     clean_traits = [str(t).strip() for t in positive_traits if str(t).strip()][:3]

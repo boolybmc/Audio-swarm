@@ -498,12 +498,13 @@
             </div>
             <textarea
               id="creativePromptInput"
-              placeholder="e.g. Dark 2-step UK Garage roller with crisp shuffled hats, warm organ stabs, chopped soulful vocal hooks, and heavy mono Reese sub..."
+              placeholder="e.g. 2026 modern 4x4 Nu-UKG club weapon at 134 BPM, bubbly FM organ bassline, crisp swung 16th hi-hats, sparse chopped R&B build hook, clean mono sub..."
             ></textarea>
             <div class="prompt-starter-row" aria-label="Quick Prompt Ideas">
-              <button type="button" class="starter-pill" data-prompt-starter="Dark 2-step UK Garage roller at 132 BPM, crisp swung hats, warm FM organ chords, chopped vocal hooks, and heavy mono Reese sub bass.">2-Step UKG Roller</button>
-              <button type="button" class="starter-pill" data-prompt-starter="Punchy 128 BPM Tech House groove, tight 909 kick, hypnotic rolling sub-bass pocket, dry spoken vocal hook, and crisp minimal percussion.">128 Tech House Groove</button>
-              <button type="button" class="starter-pill" data-prompt-starter="High-energy 138 BPM UK Bassline club drop, tight 4x4 kick, aggressive FM wobble bass with pitch bends, and energetic rave vocal chops.">138 Bassline Drop</button>
+              <button type="button" class="starter-pill" data-prompt-starter="2026 modern 4x4 Nu-UKG club weapon at 134 BPM, punchy four-on-the-floor kick, crisp claps on 2 &amp; 4, swung 16th hats, bubbly FM organ &amp; warm elastic mono sub-bass, sparse chopped R&amp;B build hook, zero dubstep wobble.">4x4 Nu-UKG · 134</button>
+              <button type="button" class="starter-pill" data-prompt-starter="2026 bouncy 4x4 London Speed Garage club weapon at 136 BPM, driving four-on-the-floor kick, swung off-beat 909 hats, elastic resonant organ-bassline melody, 1-beat pre-drop silence stop, lifted Drop 2.">Speed Garage · 136</button>
+              <button type="button" class="starter-pill" data-prompt-starter="2026 silky minimal deep tech house roller at 129 BPM, tight 909 kick, warm rolling rubbery sub-bass pocket, swung off-beat hats, dusty stereo dub stab whispers, bone-dry spoken build hook.">Minimal Deep Tech · 129</button>
+              <button type="button" class="starter-pill" data-prompt-starter="2026 bouncy 4x4 UK bassline club roller at 134 BPM, punchy four-on-the-floor kick, snappy 2 &amp; 4 clap, syncopated FM donk/organ bass hook with clean negative space, zero brostep screech.">4x4 Bassline · 134</button>
             </div>
             <!-- Wave 36: Seed-to-Direction Spark Engine (3 Contrasting A/B/C Blueprints) -->
             <div id="sparkDirectionsWrap" class="sub-box hidden" style="margin-top:10px;">
@@ -589,9 +590,17 @@
                 <button type="button" class="engine-card" data-engine="ace_step_15_xl_sft">
                   <div class="engine-name">
                     <span>ACE-Step 1.5 XL-SFT</span>
-                    <span class="engine-tag">Best for Remixes · 48-Step CFG</span>
+                    <span class="engine-tag">Flagship · 4B LM + DCW</span>
                   </div>
-                  <div class="engine-best"><strong>Best for:</strong> Audio-to-audio remixes, custom LoRAs &amp; ScragVAE crisp highs (48-step CFG + APG eliminates 8-step turbo fizz).</div>
+                  <div class="engine-best"><strong>Best for:</strong> Flagship originals, remixes, custom DoRA/LoRAs &amp; crisp highs (50-step CFG + 4B 5Hz Composer LM + CVPR-2026 DCW).</div>
+                </button>
+
+                <button type="button" class="engine-card" data-engine="ace_step_15_xl_base">
+                  <div class="engine-name">
+                    <span>ACE-Step 1.5 XL-Base</span>
+                    <span class="engine-tag">Vocal-Reactive Complete</span>
+                  </div>
+                  <div class="engine-best"><strong>Best for:</strong> Boiler Room Rap -&gt; Speed Garage flips &amp; generating drums/bass/synths directly around a dry vocal (task_type=complete + Heun ODE).</div>
                 </button>
 
                 <button type="button" class="engine-card" data-engine="humaneness_jukebox_12">
@@ -682,8 +691,8 @@
                   </div>
                   <div class="chip-row" id="scratchRemixPresetChips" style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;" role="group" aria-label="1-Click From-Scratch Remix Presets">
                     <button type="button" class="chip" data-scratch-preset="rap_speed_garage">Rap -&gt; Speed Garage (136)</button>
-                    <button type="button" class="chip" data-scratch-preset="any_ukg_2step">Any Genre -&gt; UKG 2-Step (132)</button>
-                    <button type="button" class="chip" data-scratch-preset="any_tech_house">Any Genre -&gt; Tech House (128)</button>
+                    <button type="button" class="chip" data-scratch-preset="any_ukg_2step">Any Genre -&gt; 4x4 Nu-UKG (134)</button>
+                    <button type="button" class="chip" data-scratch-preset="any_tech_house">Any Genre -&gt; Minimal Tech (129)</button>
                   </div>
                 </div>
               </div>
@@ -2319,8 +2328,13 @@
         },
         ace_step_15_xl_sft: {
           name: "ACE-Step 1.5 XL-SFT",
-          short: "Best for Remixes · 48-Step CFG",
-          bestFor: "Audio-to-audio remixes, custom LoRAs & ScragVAE crisp highs"
+          short: "Flagship · 4B LM + DCW",
+          bestFor: "Flagship originals, remixes, custom DoRA/LoRAs & ScragVAE crisp highs"
+        },
+        ace_step_15_xl_base: {
+          name: "ACE-Step 1.5 XL-Base",
+          short: "Vocal-Reactive Complete",
+          bestFor: "Boiler Room Rap -> Speed Garage flips & generating full beats around a dry vocal"
         },
         humaneness_jukebox_12: {
           name: "LAION Jukebox 1.2",
@@ -2366,6 +2380,7 @@
           defaultEngine: "ace_step_15_xl_sft",
           preferredEngines: [
             "ace_step_15_xl_sft",
+            "ace_step_15_xl_base",
             "ace_music_v1_flash",
             "humaneness_jukebox_12",
             "ace_step_15_xl",
@@ -4454,6 +4469,21 @@
             gpuSpan.textContent = "GPU";
             badges.appendChild(gpuSpan);
           }
+          const subMono =
+            run.dsp_physics && run.dsp_physics.sub_mono_correlation_120hz != null
+              ? Number(run.dsp_physics.sub_mono_correlation_120hz)
+              : null;
+          const tpVal =
+            run.dsp_physics && run.dsp_physics.true_peak_dbtp != null
+              ? Number(run.dsp_physics.true_peak_dbtp)
+              : null;
+          if (run.status === "completed" && subMono != null && subMono >= 0.92 && tpVal != null && tpVal <= -0.8) {
+            const cdjSpan = document.createElement("span");
+            cdjSpan.className = "micro-badge ok";
+            cdjSpan.title = `Mono sub ${subMono.toFixed(3)} · TP ${tpVal.toFixed(2)} dBTP`;
+            cdjSpan.textContent = "CDJ ✓";
+            badges.appendChild(cdjSpan);
+          }
           const stSpan = document.createElement("span");
           stSpan.className = `micro-badge ${statusCls}`;
           stSpan.textContent = run.status || "—";
@@ -4505,13 +4535,17 @@
             sculptBtn.style.fontSize = "11px";
             sculptBtn.textContent = "Tune / Sculpt";
             sculptBtn.addEventListener("click", () => {
+              const histBpm =
+                (run.dsp_physics && run.dsp_physics.bpm) ||
+                (run.dsp_metrics && run.dsp_metrics.bpm) ||
+                null;
               loadTrackIntoSongSculptor({
                 jobId: run.job_id || "",
                 filename: run.original_filename || "master.mp3",
                 driveFileId: histFileId,
                 genre: run.target_genre || state.genre,
                 engine: engId,
-                bpm: run.dsp_metrics && run.dsp_metrics.bpm ? Number(run.dsp_metrics.bpm) : null
+                bpm: histBpm ? Number(histBpm) : null
               });
             });
             meta.appendChild(sculptBtn);
@@ -5014,7 +5048,15 @@
           club_humanize_stems: Boolean($("clubHumanizeStemsCheck") && $("clubHumanizeStemsCheck").checked),
           dj_extended_mix: Boolean($("djExtendedMixCheck") && $("djExtendedMixCheck").checked),
           allow_noncommercial_private_prep: Boolean($("noncommercialPrepCheck").checked),
-          retake_at_sec: state.engine === "ace_music_v1_flash" ? retakeVal : "",
+          retake_at_sec: [
+            "ace_music_v1_flash",
+            "ace_step_15_xl_sft",
+            "ace_step_15_xl_base",
+            "ace_step_15_xl",
+            "humaneness_jukebox_12"
+          ].includes(state.engine)
+            ? retakeVal
+            : "",
           pre_clean_vocals: Boolean($("preCleanVocalsCheck").checked),
           separation_mode: state.separationMode || "four_stem",
           inpaint_start_sec: state.engine === "stable_audio_3_inpaint" ? inpaintStartVal : "",
@@ -6508,12 +6550,12 @@
           },
           any_ukg_2step: {
             genre: "uk_garage",
-            bpm: "132",
+            bpm: "134",
             engine: "ace_music_v1_flash",
             density: "bass_hook_stabs",
             vocalMode: "full_acapella",
             prompt:
-              "Peak-time London underground 132 BPM UK Garage 2-step club instrumental built from scratch, bouncy pitch-bent Rhodes and rubber mono sub-bass hook, crisp live-room rimshots and swung 909 hi-hats, clean open midrange pocket for lead vocal, 1-beat silence cutout before Drop 2",
+              "Peak-time London 2026 4x4 Nu-UKG club instrumental built from scratch, tight four-on-the-floor kick, crisp clap on beats 2 and 4, bouncy pitch-bent M1 organ and rubber mono sub-bass hook, swung 909 hi-hats, clean open midrange pocket for lead vocal, 1-beat silence cutout before Drop 2",
           },
           any_tech_house: {
             genre: "tech_house",
@@ -6556,6 +6598,8 @@
           evolve_identity: "Evolve Vibe (Keep Hook)",
           redo_drop2_surgical: "Surgical Drop 2 Rebuild",
           keep_vocal_new_beat: "Keep Vocal · New Beat",
+          keep_vocal_complete_xl: "Boiler Room Vocal-Reactive Beat (XL-Base)",
+          micro_variation_seed: "Micro-Variation Fresh Drop (Seed-Locked)",
           overdub_layer_mrt3: "Overdub Layer (MRT3)",
         };
         function updateSculptFaderLabels() {
@@ -7255,7 +7299,7 @@
             $("directorVibeNoteInput").value = cfg.custom_vibe_note || "";
           }
           if ($("directorHumanizeStemsCheck")) {
-            $("directorHumanizeStemsCheck").checked = cfg.club_humanize_stems !== false;
+            $("directorHumanizeStemsCheck").checked = Boolean(cfg.club_humanize_stems);
           }
           if ($("directorVocalModeSelect") && cfg.vocal_mode) {
             $("directorVocalModeSelect").value = cfg.vocal_mode;
@@ -7540,7 +7584,7 @@
           const cleanSeed = String(seedText || "").replace(/\s+/g, " ").trim();
           const hook = extractSparkHookPhrase(cleanSeed, g);
           const gLabel = g.replace(/_/g, " ");
-          const lora = ($("loraAdapterInput") && $("loraAdapterInput").value.trim()) || "booly_club_v3";
+          const lora = ($("loraAdapterInput") && $("loraAdapterInput").value.trim()) || "";
           const moodClause =
             cleanSeed && cleanSeed.toLowerCase() !== hook.toLowerCase()
               ? ` Inspired by rough seed: ${cleanSeed.slice(0, 120)}.`
@@ -7554,7 +7598,7 @@
               bpm: String(bpmA),
               vocalMode: "minimal_chops",
               melodicDensity: "bass_hook_stabs",
-              engine: "ace_step_15_xl_sft",
+              engine: "ace_music_v1_flash",
               lora,
               prompt: `Upbeat 2026 peak-time 4x4 ${gLabel} club roller at ${bpmA} BPM with a tight punchy four-on-the-floor kick on every beat, crisp clap on beats 2 and 4, cheeky bubbly FM organ and elastic sub-bass riff as the centerpiece hook, bright swung 909 hats, sparse pitched vocal chops teasing '${hook}', 1-beat dead-stop fakeout before Drop 1 and Drop 2, warm vibrant club mix (zero dubstep wobble, zero broken 2-step).${moodClause}`,
             },
@@ -7566,7 +7610,7 @@
               bpm: String(bpmB),
               vocalMode: "hook_on_build",
               melodicDensity: "melodic_chords",
-              engine: "ace_step_15_xl_sft",
+              engine: "ace_music_v1_flash",
               lora,
               prompt: `Vibrant 2026 4x4 ${gLabel} festival weapon at ${bpmB} BPM with a driving four-on-the-floor kick, snappy claps on 2 and 4, bright percussive Korg M1 organ stabs and bouncy warm sub-bass melody, bone-dry spoken build hook '${hook}' sitting right in a 1-beat silence drop-stop, clean percussive spinback breakdown, octave-lifted Drop 2 bassline switch-up, crisp modern London club punch (zero dubstep or broken 2-step).${moodClause}`,
             },
@@ -7578,7 +7622,7 @@
               bpm: String(bpmC),
               vocalMode: "instrumental_dub",
               melodicDensity: "percussive_raw",
-              engine: "ace_step_15_xl_sft",
+              engine: "ace_music_v1_flash",
               lora,
               prompt: `Modern 2026 4x4 ${gLabel} pure instrumental club dubplate at ${bpmC} BPM, locked punchy four-on-the-floor kick on every beat, crisp claps on beats 2 and 4, hypnotic swung 16th 909 hi-hats, bouncy mono-locked analog rubber sub-bass groove, subtle stereo dub chord throws, clean percussive breakdown, and an octave-lifted Drop 2 bass switch-up — zero vocals, zero dubstep wobble, pure 1 AM DJ weapon.${moodClause}`,
             },
