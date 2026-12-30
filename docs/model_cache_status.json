@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-30T15:49:55Z",
+  "updated_utc": "2026-12-30T19:30:18Z",
   "cache_mount": "/models_cache",
-  "last_warmup_target": "lora:booly_club_v2",
-  "total_size_gb": 108.4678,
+  "last_warmup_target": "lora:booly_club_v3",
+  "total_size_gb": 108.546,
   "models": {
     "roformer": {
       "label": "BS-RoFormer + HTDemucs FT",
@@ -164,6 +164,22 @@
       "provenance": "AI_GENERATED_SHORTLIST_ONLY",
       "source_shortlist_count": 10,
       "updated_utc": "2026-12-30T15:49:53Z"
+    },
+    {
+      "name": "booly_club_v3",
+      "filename": "booly_club_v3",
+      "adapter_type": "peft_lora",
+      "size_mb": 80.072,
+      "base_model": "ACE-Music/acestep-v15-xl-sft",
+      "base_variant": "xl_sft",
+      "lora_rank": 16,
+      "completed_steps": 160,
+      "initial_loss": 1.02076,
+      "final_loss": 0.71939,
+      "copyright_clean": true,
+      "provenance": "AI_GENERATED_SHORTLIST_ONLY",
+      "source_shortlist_count": 12,
+      "updated_utc": "2026-12-30T19:30:16Z"
     }
   ],
   "volume_committed": true
