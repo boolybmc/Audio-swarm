@@ -1,30 +1,30 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-30T15:22:10Z",
-  "total_ratings": 8,
-  "total_keeps": 8,
+  "updated_utc": "2026-12-30T15:27:14Z",
+  "total_ratings": 9,
+  "total_keeps": 9,
   "total_kills": 0,
   "confidence_stage": "personalized",
   "positive_traits": [
     "minimal club groove",
-    "rolling groove",
-    "punchy drums",
-    "swung 909 drums",
-    "tight 2-step pocket",
     "uk garage",
+    "rolling groove",
+    "tech house",
+    "punchy drums",
+    "tight 2-step pocket",
     "dub chord stabs",
-    "sparse vocal chops"
+    "clean mono sub"
   ],
   "negative_avoidances": [],
   "global_kept_centroid": [
-    0.177962,
-    0.164009,
-    0.198674,
-    0.041937,
-    0.671656,
-    0.663372,
-    0.093357,
-    0.017341
+    0.148453,
+    0.288282,
+    0.138809,
+    0.037537,
+    0.66159,
+    0.656423,
+    0.073016,
+    0.015925
   ],
   "global_killed_centroid": [],
   "genres": {
@@ -32,7 +32,7 @@
       "genre": "bassline",
       "kept_count": 1,
       "killed_count": 0,
-      "optimal_remix_strength": 0.661,
+      "optimal_remix_strength": 0.66,
       "preferred_engine": "humaneness_jukebox_12",
       "preferred_lora": null,
       "recommended_pre_clean_vocals": false,
@@ -59,7 +59,7 @@
       "kept_count": 2,
       "killed_count": 0,
       "optimal_remix_strength": 0.661,
-      "preferred_engine": "ace_step_15_xl_sft",
+      "preferred_engine": "ace_music_v1_flash",
       "preferred_lora": null,
       "recommended_pre_clean_vocals": false,
       "recommended_stemfx_transfer": true,
@@ -82,7 +82,7 @@
     },
     "tech_house": {
       "genre": "tech_house",
-      "kept_count": 2,
+      "kept_count": 3,
       "killed_count": 0,
       "optimal_remix_strength": 0.659,
       "preferred_engine": "ace_music_v1_flash",
@@ -90,25 +90,25 @@
       "recommended_pre_clean_vocals": false,
       "recommended_stemfx_transfer": true,
       "target_bpm": 127.84,
-      "target_swing_pct": 57.65,
-      "target_crest_db": 8.79,
+      "target_swing_pct": 58.74,
+      "target_crest_db": 8.65,
       "kept_centroid": [
-        0.065156,
-        0.190777,
-        0.109486,
-        0.013761,
-        0.688199,
-        0.685838,
-        0.054635,
-        0.014361
+        0.064258,
+        0.257225,
+        0.088419,
+        0.024077,
+        0.678713,
+        0.676488,
+        0.052965,
+        0.014723
       ],
       "killed_centroid": [],
       "lora_ready": false,
-      "lora_progress_pct": 25
+      "lora_progress_pct": 38
     },
     "uk_garage": {
       "genre": "uk_garage",
-      "kept_count": 3,
+      "kept_count": 4,
       "killed_count": 0,
       "optimal_remix_strength": 0.66,
       "preferred_engine": "ace_music_v1_flash",
@@ -116,21 +116,21 @@
       "recommended_pre_clean_vocals": false,
       "recommended_stemfx_transfer": true,
       "target_bpm": 133.93,
-      "target_swing_pct": 57.7,
-      "target_crest_db": 9.54,
+      "target_swing_pct": 60.08,
+      "target_crest_db": 9.44,
       "kept_centroid": [
-        0.198168,
-        0.184367,
-        0.204664,
-        0.026372,
-        0.665594,
-        0.654413,
-        0.110953,
-        0.023932
+        0.192378,
+        0.30656,
+        0.187207,
+        0.025768,
+        0.646187,
+        0.637701,
+        0.093244,
+        0.019685
       ],
       "killed_centroid": [],
       "lora_ready": false,
-      "lora_progress_pct": 38
+      "lora_progress_pct": 50
     }
   }
 }
