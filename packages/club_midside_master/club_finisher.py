@@ -77,6 +77,8 @@ class EarPleasureReport:
     loop_monotony_index: float = 0.0
     drop_breath_contrast_db: float = 0.0
     ear_pleasure_score: float = 7.0
+    mono_sub_correlation: float = 1.0
+    small_speaker_bass_translation: float = 0.85
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -85,6 +87,8 @@ class EarPleasureReport:
             "loop_monotony_index": round(self.loop_monotony_index, 4),
             "drop_breath_contrast_db": round(self.drop_breath_contrast_db, 2),
             "ear_pleasure_score": round(self.ear_pleasure_score, 2),
+            "mono_sub_correlation": round(self.mono_sub_correlation, 4),
+            "small_speaker_bass_translation": round(self.small_speaker_bass_translation, 4),
         }
 
 
@@ -1460,7 +1464,7 @@ def measure_psychoacoustic_ear_pleasure(
     if sample_rate <= 0 or data.shape[0] < 512 or nyquist <= 5500.0:
         return EarPleasureReport()
     mono = 0.5 * (data[:, 0] + data[:, 1])
-    if float(np.max(np.abs(mono))) <= 1e-12:
+    if float(np.max(np.abs(data))) <= 1e-12:
         return EarPleasureReport()
 
     # Use active middle body (up to 45s) for spectral ear-pleasure profile
@@ -1540,12 +1544,38 @@ def measure_psychoacoustic_ear_pleasure(
                     best_step = step_db
         drop_breath_db = max(0.0, min(18.0, best_step))
 
+    # Real-world Club Rig & Small Speaker Translation Audit:
+    # 1. Mono sub correlation (<130 Hz): +1.0 = rock-solid Funktion-One sub, <0.65 = phase mud
+    sub_seg = data[start_s : start_s + max_s]
+    mono_sub_corr = 1.0
+    if nyquist > 200.0 and sub_seg.shape[0] > 128:
+        sos_sub = np.asarray(
+            signal.butter(2, min(0.85, 130.0 / nyquist), btype="lowpass", output="sos"),
+            dtype=np.float64,
+        )
+        sub_st = _safe_sos_apply(sos_sub, sub_seg)
+        l_sub = sub_st[:, 0]
+        r_sub = sub_st[:, 1]
+        denom = float(math.sqrt(float(np.sum(l_sub * l_sub) * np.sum(r_sub * r_sub))))
+        if denom > 1e-12:
+            mono_sub_corr = max(-1.0, min(1.0, float(np.sum(l_sub * r_sub)) / denom))
+
+    # 2. Small-speaker bass translation (110-280 Hz upper-bass harmonic presence vs 35-95 Hz sub)
+    sub_fund = _band_rms(35.0, 95.0)
+    upper_bass = _band_rms(110.0, 280.0)
+    small_speaker_trans = min(1.5, upper_bass / (sub_fund + 1e-9)) if sub_fund > 1e-7 else 0.85
+
     # Composite Ear-Pleasure score (0.0-10.0)
     harsh_pen = max(0.0, (ear_harshness - 0.42) * 5.2)
+    sub_phase_pen = max(0.0, (0.75 - mono_sub_corr) * 2.5)
+    phone_trans_pen = max(0.0, (0.35 - small_speaker_trans) * 2.0)
     warmth_pts = min(2.4, max(0.4, chest_warmth * 7.5))
     evolution_pts = max(0.5, 2.6 - max(0.0, (loop_monotony - 0.92) * 28.0))
     breath_pts = min(2.2, 0.8 + drop_breath_db * 0.35)
-    score = max(0.0, min(10.0, 2.8 + warmth_pts + evolution_pts + breath_pts - harsh_pen))
+    raw_score = (
+        2.8 + warmth_pts + evolution_pts + breath_pts - harsh_pen - sub_phase_pen - phone_trans_pen
+    )
+    score = max(0.0, min(10.0, raw_score))
 
     return EarPleasureReport(
         ear_harshness_2p5_5khz=round(ear_harshness, 4),
@@ -1553,6 +1583,8 @@ def measure_psychoacoustic_ear_pleasure(
         loop_monotony_index=round(loop_monotony, 4),
         drop_breath_contrast_db=round(drop_breath_db, 2),
         ear_pleasure_score=round(score, 2),
+        mono_sub_correlation=round(mono_sub_corr, 4),
+        small_speaker_bass_translation=round(small_speaker_trans, 4),
     )
 
 

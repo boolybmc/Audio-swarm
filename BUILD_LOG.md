@@ -1398,3 +1398,18 @@
   - `pytest` Wave 1 + Waves 22.5–25 regression gate: **`24 passed, 0 failed`** (plus `371 passed` full suite prior to the 1 fixed Wave 1 assertion); `workers/radar_edge`: **`22 passed`**; `apps/live-studio`: **`15 passed`**
   - `docs/index.html` inline JS syntax: `HTML JS OK: 2`; `packages/contracts/`: `0` changes.
 - **Next Queued Action:** Merge Wave 25 PR #80 (auto-deploying `modal_worker.py`), deploy `docs/` to `boolyaudio.com`, collect & ear-test Wave 24A (`52809349693`), and launch live Wave 25A (`XL-SFT` 136s UKG + `booly_club_v2` + Pro-Stem Rebalancer + Ruthless A&R Critic) & Wave 25B (`Flash` 156s Tech House) proofs!
+
+## 2026-12-30T18:25:30Z — Wave 26: Bar-Boundary Downbeat Pocket Lock, Vocal-Chop Stereo Air Sparkle & Club/Small-Speaker Translation Audit (`feat/wave26-split-band-sidechain-and-downbeat-pocket-lock`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave26-split-band-sidechain-and-downbeat-pocket-lock` (from `main` `0cd0609`)
+- **Giant-Leap Upgrades Shipped:**
+  1. **Bar-Boundary Downbeat Pocket Lock (`packages/orchestrator/remix_from_scratch.py`, `runner.py`):** Added `detect_source_downbeat_offset_sec()` (2 ms percussive kick-phase estimator on the original full mix) and wired `source_downbeat_offset_sec` into `marry_acapella_to_scratch_instrumental()` so isolated acapellas snap cleanly to the **exact preceding bar boundary** instead of the first consonant — preserving upbeat rap/vocal pickups so the flow locks razor-tight to the new club beat's pocket!
+  2. **Vocal-Chop Stereo Air Sparkle (`packages/orchestrator/remix_from_scratch.py`):** Added pure opposite-polarity `+12 ms` `>2.4 kHz` side-only shimmer (`-17 dB` wet, sums to exact zero in mono!) on `hook_and_chops` mode for sparkling UKG/Speed Garage vocal chops.
+  3. **Real-World Club Rig & Small-Speaker Translation Audit (`packages/club_midside_master/club_finisher.py`):** Extended `EarPleasureReport` and `measure_psychoacoustic_ear_pleasure()` with `mono_sub_correlation` (`<130 Hz` L/R phase correlation — catches phase-canceling sub mud on Funktion-One rigs) and `small_speaker_bass_translation` (`110–280 Hz` harmonic presence vs `35–95 Hz` sub — ensures bass translates cleanly on iPhone/laptop speakers), and fixed the silence guard to check stereo energy so total phase cancellation is detected instead of skipped.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `135 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 72 source files`
+  - `pytest` (Waves 23–26): **`14 passed, 0 failed`** (`+3` Wave 26 tests)
+  - `packages/contracts/`: `0` changes.
+- **Next Queued Action:** Merge Wave 26 PR #81, collect & brutally ear-test Wave 24A (`52809349693`) & Wave 25A (`52812003130`) live Modal L4 outputs via `view_file`, record honest `KEEP`/`KILL` taste ratings, fix every audible flaw discovered, and train `booly_club_v3`!
