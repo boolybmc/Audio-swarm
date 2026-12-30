@@ -2908,6 +2908,7 @@ def run_cli_orchestration(
     studio_mode: str = "",
     club_humanizer: bool | None = None,
     club_humanize_stems: bool = False,
+    studio_drum_anchor: bool = False,
     dj_extended_mix: bool = False,
     export_stems_pack: bool = True,
     vocal_mode: str | None = None,
@@ -5552,6 +5553,43 @@ def run_cli_orchestration(
                     )[:240]
                 phase_timer.mark("dj_extended_mix")
 
+            # 8d-2. Optional Wave 44 Beat-Locked Studio 909/UKG Drum Core Anchor (Clean 2-Bus)
+            if studio_drum_anchor and master_input_wav.is_file():
+                with contextlib.suppress(Exception):
+                    from packages.club_midside_master.studio_drum_anchor import (
+                        StudioDrumAnchorConfig,
+                        anchor_club_drums_2bus,
+                    )
+
+                    anchored_wav = ws.path("output", f"{stem_name}_{genre}_drum_anchored.wav")
+                    anc_bpm = float(
+                        scratch_target_bpm
+                        if scratch_remix_active
+                        else (compiled_scaps.resolved_bpm or source_dsp_report.bpm or 132.0)
+                    )
+                    anc_cfg = StudioDrumAnchorConfig(
+                        kick_blend=0.28,
+                        clap_blend=0.14,
+                        hat_blend=0.10,
+                        swing_pct=55.5 if genre == "tech_house" else 57.5,
+                    )
+                    anc_res = anchor_club_drums_2bus(
+                        master_input_wav,
+                        anchored_wav,
+                        bpm=anc_bpm,
+                        target_genre=genre,
+                        config=anc_cfg,
+                    )
+                    if anc_res.applied and anc_res.output_path.is_file():
+                        master_input_wav = anc_res.output_path
+                        synth_artifacts["studio_drum_anchor_beats"] = (
+                            f"{anc_res.beats_anchored}/{anc_res.beats_total}"
+                        )
+                        synth_artifacts["studio_drum_anchor_phase_ms"] = (
+                            f"{anc_res.phase_offset_ms:.2f}"
+                        )
+                        phase_timer.mark("studio_drum_anchor")
+
             # 8e. Gentle Matchering 2.0 Tonal Glue (38% wet blend + skips quiet rips < -13 LUFS)
             matchering_applied = False
             matchering_note: str | None = None
@@ -6886,6 +6924,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             export_dettato_midi=dettato_midi_ok,
             club_humanizer=club_humanizer_opt,
             club_humanize_stems=club_humanize_stems_ok,
+            studio_drum_anchor=_parse_bool(extra_opts.get("studio_drum_anchor", False)),
             dj_extended_mix=dj_extended_mix_ok,
             export_stems_pack=export_stems_pack_ok,
             vocal_mode=resolved_vocal_mode,

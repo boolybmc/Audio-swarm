@@ -364,7 +364,7 @@ artists:
     chord_synth_dna: "Minimal dark stabs and laser-focused synth ear-candy keeping full spotlight on bass and drums"
     vocal_dna: "Attitude-heavy rhythmic spoken/rap vocal hooks sitting bone-dry on top of the groove"
     mix_texture: "Ultra-tight modern engineering, massive chest punch, zero wasted frequencies"
-    arrangement_arc: "16-bar tight club intro -> dry vocal hook build -> massive sculpted bass Drop 1 -> tension percussion breakdown -> filthier modulated Drop 2 -> 16-bar DJ mix-out"
+    arrangement_arc: "8-bar tight club intro -> dry vocal hook build -> massive sculpted bass Drop 1 -> tension percussion breakdown -> filthier modulated Drop 2 -> 16-bar DJ mix-out"
 
   - id: "flava_d"
     name: "Flava D"
@@ -384,7 +384,7 @@ artists:
     chord_synth_dna: "Catchy minor-key organ & glassy grime synth plucks driving the melody"
     vocal_dna: "Crisp UK vocal chops and urgent club vocal hooks"
     mix_texture: "High-voltage UK club clarity, tight fast low end, razor-clean transient separation"
-    arrangement_arc: "16-bar fast 4x4 intro -> organ-riff tease -> high-octane Bassline Drop 1 -> melodic grime-chord breakdown -> double-switch wobble Drop 2 -> 16-bar DJ outro"
+    arrangement_arc: "8-bar fast 4x4 intro -> organ-riff tease -> high-octane Bassline Drop 1 -> melodic grime-chord breakdown -> double-switch wobble Drop 2 -> 16-bar DJ outro"
 
   - id: "zero_uk"
     name: "Zero (UK)"
@@ -404,7 +404,7 @@ artists:
     chord_synth_dna: "Eerie atmospheric warehouse pads and sharp rave stabs"
     vocal_dna: "Dark chopped vocal hooks and moody MC-style vocal cuts"
     mix_texture: "Heavyweight rave sound-system punch, zero harsh distortion, sub locked mono"
-    arrangement_arc: "16-bar rave drum intro -> dark atmosphere build -> seismic Bassline Drop 1 -> atmospheric tension breakdown -> switch-up bass Drop 2 -> 16-bar DJ outro"
+    arrangement_arc: "8-bar rave drum intro -> dark atmosphere build -> seismic Bassline Drop 1 -> atmospheric tension breakdown -> switch-up bass Drop 2 -> 16-bar DJ outro"
 
   # ============================================================================
   # TECH HOUSE & MINIMAL DEEP TECH
@@ -429,7 +429,7 @@ artists:
     chord_synth_dna: "Minimal quirky analog bleeps, tension-building pitch risers, and sharp staccato synth hits"
     vocal_dna: "Charismatic dry deadpan 2-to-5 word build hook before a 1-bar silence fakeout"
     mix_texture: "Reference-grade club master clarity, ultra-dry punchy vocals, cavernous sub headroom, zero clutter"
-    arrangement_arc: "16-bar stripped kick-hat DJ intro -> quirky 1-line vocal hook tease -> surgical 1-bar silence fakeout -> massive rolling Tech House Drop 1 -> tense vocal-and-perc breakdown -> peak-energy Drop 2 -> 16-bar DJ mix-out"
+    arrangement_arc: "8-bar stripped kick-hat DJ intro -> quirky 1-line vocal hook tease -> surgical 1-bar silence fakeout -> massive rolling Tech House Drop 1 -> tense vocal-and-perc breakdown -> peak-energy Drop 2 -> 16-bar DJ mix-out"
 
   - id: "pawsa"
     name: "PAWSA"
@@ -451,7 +451,7 @@ artists:
     chord_synth_dna: "Ultra-minimal dry stab accents letting drums and walking bassline rule"
     vocal_dna: "Iconic confident hip-hop/soul-inflected 1-line spoken refrain landing on builds with dry room snap"
     mix_texture: "Raw vinyl-club punch, warm analog bus glue, razor-clean minimal headroom"
-    arrangement_arc: "16-bar hypnotic drum-tool intro -> dry 1-line vocal refrain entry -> stripped funky Drop 1 -> groove-locked tension breakdown -> relentless rolling Drop 2 -> 16-bar clean DJ outro"
+    arrangement_arc: "8-bar hypnotic drum-tool intro -> dry 1-line vocal refrain entry -> stripped funky Drop 1 -> groove-locked tension breakdown -> relentless rolling Drop 2 -> 16-bar clean DJ outro"
 
   - id: "michael_bibi"
     name: "Michael Bibi"
@@ -473,7 +473,7 @@ artists:
     chord_synth_dna: "Dark minimal percussive accents and hypnotic 1-note warehouse motifs"
     vocal_dna: "Gritty looped vocal chants and eerie pitched vocal snippets with dub echo throws"
     mix_texture: "Sweaty underground Ibiza/London terrace weight, thick warm low-end, organic human drum feel"
-    arrangement_arc: "16-bar rolling percussion intro -> hypnotic chant fade-in -> deep driving Drop 1 -> tribal percussive breakdown -> relentless terrace Drop 2 -> 16-bar DJ outro"
+    arrangement_arc: "8-bar rolling percussion intro -> hypnotic chant fade-in -> deep driving Drop 1 -> tribal percussive breakdown -> relentless terrace Drop 2 -> 16-bar DJ outro"
 
   - id: "cloonee"
     name: "Cloonee"
@@ -495,7 +495,7 @@ artists:
     chord_synth_dna: "Sparse percussive hits and quirky minimal synth bleeps"
     vocal_dna: "Bold rhythmic 1-line club vocal hook on build with crisp slap-delay accents"
     mix_texture: "Loud, clean, bouncy club mix with massive low-end snap and zero mud"
-    arrangement_arc: "16-bar bouncy DJ intro -> cheeky vocal hook tease -> punchy Drop 1 -> percussion & vocal breakdown -> heavy groove-switch Drop 2 -> 16-bar DJ outro"
+    arrangement_arc: "8-bar bouncy DJ intro -> cheeky vocal hook tease -> punchy Drop 1 -> percussion & vocal breakdown -> heavy groove-switch Drop 2 -> 16-bar DJ outro"
 
   - id: "mau_p"
     name: "Mau P"
@@ -517,7 +517,7 @@ artists:
     chord_synth_dna: "Gritty dark acid 303 accents and tense warehouse sirens"
     vocal_dna: "Deadpan hypnotic 1-line club vocal hook with dark swagger"
     mix_texture: "Widescreen warehouse authority, aggressive analog warmth, razor-sharp kick-bass transient alignment"
-    arrangement_arc: "16-bar driving warehouse intro -> dark bass tease -> thunderous Drop 1 -> dramatic tension-riser breakdown -> acid-layered peak Drop 2 -> 16-bar DJ mix-out"
+    arrangement_arc: "8-bar driving warehouse intro -> dark bass tease -> thunderous Drop 1 -> dramatic tension-riser breakdown -> acid-layered peak Drop 2 -> 16-bar DJ mix-out"
 
   - id: "chris_stussy"
     name: "Chris Stussy"
@@ -539,7 +539,7 @@ artists:
     chord_synth_dna: "Hypnotic 1-to-2 chord dusty dub stabs and subtle analog tape warmth"
     vocal_dna: "Minimal 2-to-4 word vocal mantra tucked gracefully inside warm tape-echo delays"
     mix_texture: "Velvety analog vinyl warmth, spacious stereo depth, effortless late-night club hypnosis"
-    arrangement_arc: "16-bar velvety DJ intro -> subtle dub stab entry -> hypnotic rolling Drop 1 -> stripped dub-chord breakdown -> elevated atmospheric Drop 2 -> 16-bar mix-out"
+    arrangement_arc: "8-bar velvety DJ intro -> subtle dub stab entry -> hypnotic rolling Drop 1 -> stripped dub-chord breakdown -> elevated atmospheric Drop 2 -> 16-bar mix-out"
 
   - id: "mochakk"
     name: "Mochakk"
@@ -559,7 +559,7 @@ artists:
     chord_synth_dna: "Playful jazzy Rhodes stabs, funky clavinet/synth hits, and raw acid squelches"
     vocal_dna: "Soulful cheeky vocal chops and energetic disco/funk sample hooks"
     mix_texture: "Raw analog console grit, exuberant human swing, massive dancefloor bounce"
-    arrangement_arc: "16-bar funky percussive intro -> playful stab tease -> infectious groovy Drop 1 -> live-percussion & funk breakdown -> high-energy switch Drop 2 -> 16-bar DJ outro"
+    arrangement_arc: "8-bar funky percussive intro -> playful stab tease -> infectious groovy Drop 1 -> live-percussion & funk breakdown -> high-energy switch Drop 2 -> 16-bar DJ outro"
 
   - id: "josh_baker"
     name: "Josh Baker"
@@ -581,7 +581,7 @@ artists:
     chord_synth_dna: "Ultra-sparse dusty minor dub chord whispers and warm tape-delayed synth stabs tucked cleanly in the stereo sides"
     vocal_dna: "Hypnotic 1-to-3 word chopped vocal whispers and dry rhythmic hooks with crisp stereo dub echoes"
     mix_texture: "Velvety late-night Manchester/London club sheen, warm round mono sub, zero harsh 3-5 kHz glare"
-    arrangement_arc: "16-bar stripped swung 909 DJ intro -> subtle dub stab tease -> silky rolling Drop 1 -> percussive tension breakdown -> lifted swung-hat Drop 2 -> 16-bar DJ mix-out"
+    arrangement_arc: "8-bar stripped swung 909 DJ intro -> subtle dub stab tease -> silky rolling Drop 1 -> percussive tension breakdown -> lifted swung-hat Drop 2 -> 16-bar DJ mix-out"
 
   - id: "beltran"
     name: "Beltran"
@@ -603,7 +603,7 @@ artists:
     chord_synth_dna: "Ultra-minimal dry analog bleeps and quirky 1-note rhythmic synth accents with zero ballad pads"
     vocal_dna: "Iconic bone-dry close-mic deadpan 2-to-4 word spoken attitude refrain landing right before a 1-bar silence cutout"
     mix_texture: "Raw loud club-weapon clarity, punchy chest-thumping low end, zero low-mid mud"
-    arrangement_arc: "16-bar minimal kick-hat DJ intro -> deadpan spoken hook tease -> 1-bar silence cutout -> swaggering Drop 1 -> stripped percussive breakdown -> heavier Drop 2 -> 16-bar DJ outro"
+    arrangement_arc: "8-bar minimal kick-hat DJ intro -> deadpan spoken hook tease -> 1-bar silence cutout -> swaggering Drop 1 -> stripped percussive breakdown -> heavier Drop 2 -> 16-bar DJ outro"
 
   - id: "prospa"
     name: "Prospa"
@@ -625,7 +625,7 @@ artists:
     chord_synth_dna: "Hands-in-the-air euphoric 90s piano & rave-pad chords with lush analog shimmer"
     vocal_dna: "Anthemic soulful house vocal hooks with warm stereo harmonies"
     mix_texture: "Glossy modern UK club warmth, euphoric stereo breadth, razor-tight mono sub"
-    arrangement_arc: "16-bar driving DJ intro -> euphoric piano/pad build -> anthemic Drop 1 -> emotional vocal breakdown -> peak-time rave Drop 2 -> 16-bar DJ outro"
+    arrangement_arc: "8-bar driving DJ intro -> euphoric piano/pad build -> anthemic Drop 1 -> emotional vocal breakdown -> peak-time rave Drop 2 -> 16-bar DJ outro"
 
   - id: "max_dean"
     name: "Max Dean"
@@ -647,7 +647,7 @@ artists:
     chord_synth_dna: "Ultra-sparse single-note percussive stab accents — zero lush chord progressions"
     vocal_dna: "Single addictive 2-to-4 word dry spoken/chopped hook landing strictly on the build before a 1-bar drum cutout"
     mix_texture: "Raw London club headroom, bone-dry punchy percussion, sub pinned dead center"
-    arrangement_arc: "16-bar stripped drum-tool intro -> dry 2-word build hook + 1-bar cutout -> hypnotic drum-and-bass Drop 1 -> minimal percussive tension break -> relentless rolling Drop 2 -> 16-bar DJ mix-out"
+    arrangement_arc: "8-bar stripped drum-tool intro -> dry 2-word build hook + 1-bar cutout -> hypnotic drum-and-bass Drop 1 -> minimal percussive tension break -> relentless rolling Drop 2 -> 16-bar DJ mix-out"
 
   - id: "kettama"
     name: "KETTAMA"
@@ -669,4 +669,4 @@ artists:
     chord_synth_dna: "Raw 1-chord rave stabs and gritty acid squelches — zero cheesy pop melodies"
     vocal_dna: "Sparse pitched-up 90s rave vocal micro-chops treated like rhythmic warehouse sirens"
     mix_texture: "Sweaty Dublin/London warehouse console saturation, razor transient slap, chest-shaking mono sub"
-    arrangement_arc: "16-bar pounding 909 & break intro -> pitched vocal chop build -> 1-bar snare fakeout -> raw warehouse Drop 1 -> stripped breakbeat tension break -> heavier Drop 2 -> 16-bar DJ outro"
+    arrangement_arc: "8-bar pounding 909 & break intro -> pitched vocal chop build -> 1-bar snare fakeout -> raw warehouse Drop 1 -> stripped breakbeat tension break -> heavier Drop 2 -> 16-bar DJ outro"

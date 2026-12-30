@@ -643,11 +643,73 @@ def _apply_drop2_payoff_lift(
         air_boost = (10.0 ** (0.8 / 20.0) - 1.0) * w_env[:, np.newaxis]
         lifted = lifted + air_6k * air_boost
 
+    # Wave 44 Fix: Local soft-ceiling saturation strictly on the lifted Drop 2 segment
+    # so Intro and Drop 1 NEVER suffer a global loudness dip from 1 Drop-2 transient peak!
+    local_peak = float(np.max(np.abs(lifted)))
+    if local_peak > 0.92:
+        thr = 0.92
+        span_c = 0.045
+        abs_l = np.abs(lifted)
+        over = abs_l > thr
+        if np.any(over):
+            lifted = lifted.copy()
+            lifted[over] = np.sign(lifted[over]) * (
+                thr + span_c * np.tanh((abs_l[over] - thr) / span_c)
+            )
     out[d2_i : d2_i + lift_len] = lifted
-    peak_out = float(np.max(np.abs(out)))
-    if peak_out > 0.96:
-        out *= 0.96 / peak_out
     return out
+
+
+def _trim_overlong_bare_intro(
+    main: NDArray[np.float64],
+    *,
+    sample_rate: int,
+    bar_samples: int,
+    bar_sec: float,
+    hotcues: tuple[Any, ...] | list[Any],
+) -> tuple[NDArray[np.float64], int]:
+    """Trim redundant leading bars when a neural track opens with >=12 bars of bare drums.
+
+    Preserves a clean 8-bar DJ-mixable intro snapped to 4-bar Beat-1 phrase boundaries with
+    a 12 ms cosine fade-in so hooks/bass arrive promptly (~0:14-0:20 like real 2026 club records).
+    """
+    drop1_cue = next((c for c in hotcues if c.name == "Drop 1"), None)
+    if drop1_cue is None or bar_samples <= 0 or sample_rate <= 0:
+        return main, 0
+    drop1_bar = int(drop1_cue.bar_index)
+    if drop1_bar < 12 or main.shape[0] < (drop1_bar + 12) * bar_samples:
+        return main, 0
+
+    trim_bars = ((drop1_bar - 8) // 4) * 4
+    if trim_bars < 4:
+        return main, 0
+
+    trim_samples = trim_bars * bar_samples
+    d1_start = drop1_bar * bar_samples
+    d1_end = min(main.shape[0], (drop1_bar + 4) * bar_samples)
+    if trim_samples >= d1_start or d1_end - d1_start < bar_samples:
+        return main, 0
+
+    # Only trim if the leading bars truly lack bass+mid musical/vocal hook energy
+    nyq = 0.5 * float(sample_rate)
+    if nyq <= 2200.0:
+        return main, 0
+    sos_hook = signal.butter(
+        2, [min(0.85, 140.0 / nyq), min(0.92, 1800.0 / nyq)], btype="bandpass", output="sos"
+    )
+    intro_mono = 0.5 * (main[:trim_samples, 0] + main[:trim_samples, 1])
+    drop_mono = 0.5 * (main[d1_start:d1_end, 0] + main[d1_start:d1_end, 1])
+    intro_hook_rms = float(np.sqrt(np.mean(np.square(signal.sosfilt(sos_hook, intro_mono)))))
+    drop_hook_rms = float(np.sqrt(np.mean(np.square(signal.sosfilt(sos_hook, drop_mono)))) + 1e-9)
+    if (intro_hook_rms / drop_hook_rms) >= 0.62:
+        return main, 0
+
+    trimmed = main[trim_samples:].copy()
+    fade_n = min(round(0.012 * float(sample_rate)), trimmed.shape[0] // 8)
+    if fade_n > 2:
+        ramp = 0.5 * (1.0 - np.cos(np.linspace(0.0, np.pi, fade_n)))
+        trimmed[:fade_n] *= ramp[:, np.newaxis]
+    return trimmed, trim_bars
 
 
 def build_dj_extended_club_mix(
@@ -680,9 +742,9 @@ def build_dj_extended_club_mix(
     )
     total_main_bars = max(1, round(main.shape[0] / float(bar_samples)))
 
-    # Wave 23: `natural_record` preserves the neural composer's authentic musical intro/outro
-    # (zero copy-pasted robotic 16-bar loop bookends!), adds exact beat-locked Serato/Rekordbox
-    # hotcues, and applies only a subtle 1.5-beat pre-drop sub-breath if a drop lacked natural air.
+    # Wave 23+44: `natural_record` preserves authentic musical structure, trims redundant >12-bar
+    # bare drum intros down to an 8-bar DJ intro, adds exact beat-locked Serato/Rekordbox hotcues,
+    # and applies a 1.5-beat pre-drop sub-breath + Drop 2 local lift.
     if str(arrangement_mode or "").strip().lower() == "natural_record":
         total_sec = float(main.shape[0]) / float(sr)
         outro_bars_est = min(8, max(2, total_main_bars // 6))
@@ -698,6 +760,29 @@ def build_dj_extended_club_mix(
             outro_start_sec=outro_start_sec,
             outro_start_bar=outro_start_bar,
         )
+        main, trimmed_intro_bars = _trim_overlong_bare_intro(
+            main,
+            sample_rate=sr,
+            bar_samples=bar_samples,
+            bar_sec=bar_sec,
+            hotcues=hotcues,
+        )
+        if trimmed_intro_bars > 0:
+            total_main_bars = max(1, round(main.shape[0] / float(bar_samples)))
+            total_sec = float(main.shape[0]) / float(sr)
+            outro_bars_est = min(8, max(2, total_main_bars // 6))
+            outro_start_bar = max(2, total_main_bars - outro_bars_est)
+            outro_start_sec = max(bar_sec, total_sec - float(outro_bars_est) * bar_sec)
+            hotcues = _detect_energy_hotcues(
+                main,
+                sample_rate=sr,
+                bar_samples=bar_samples,
+                bar_sec=bar_sec,
+                main_start_sec=0.0,
+                main_start_bar=0,
+                outro_start_sec=outro_start_sec,
+                outro_start_bar=outro_start_bar,
+            )
         nat_audio = main.copy()
         fakeout_applied = False
         if pre_drop_sub_fakeout:

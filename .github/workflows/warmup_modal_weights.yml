@@ -20,6 +20,7 @@ on:
           - scragvae
           - humaneness_jukebox_12
           - ace_music_v1_flash
+          - ace_music_v1_flash_audio_encoder
           - mrt3
           - sheetsage2
           - clap2_l

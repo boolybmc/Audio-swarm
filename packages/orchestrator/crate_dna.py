@@ -209,9 +209,22 @@ class CrateDNAProfile:
     def for_genre(self, genre: str) -> GenreCrateDNA | None:
         key = (genre or "uk_garage").strip().lower()
         found = self.genres.get(key)
-        if found is not None and found.track_count > 0:
-            return found
-        return None
+        if found is None or found.track_count <= 0:
+            return None
+        # Wave 44 Clone Guard: Legacy crate_dna.json copied the exact same 4-track dark profile
+        # across all 4 genres. Reject cross-genre identical clones so stale profiles never fire EQ!
+        if len(self.genres) >= 2 and found.target_band_db:
+            dup_count = sum(
+                1
+                for other_k, other_v in self.genres.items()
+                if other_k != key
+                and other_v.track_count == found.track_count
+                and abs(other_v.target_bpm - found.target_bpm) < 0.05
+                and other_v.target_band_db == found.target_band_db
+            )
+            if dup_count >= 2:
+                return None
+        return found
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -261,6 +274,14 @@ def _build_sonic_summary(
     )
 
 
+_GENRE_CRATE_BPM_WINDOWS: dict[str, tuple[float, float]] = {
+    "tech_house": (122.0, 132.5),
+    "uk_garage": (127.0, 138.0),
+    "speed_garage": (131.0, 142.0),
+    "bassline": (128.0, 140.0),
+}
+
+
 def calibrate_genre_crate_dna(
     audio_paths: Sequence[Path],
     *,
@@ -273,6 +294,7 @@ def calibrate_genre_crate_dna(
     if not valid_paths:
         raise FileNotFoundError(f"No readable audio files supplied for crate calibration ({genre})")
 
+    bpm_lo, bpm_hi = _GENRE_CRATE_BPM_WINDOWS.get(genre_key, (118.0, 145.0))
     bpms: list[float] = []
     swings: list[float] = []
     crests: list[float] = []
@@ -280,7 +302,9 @@ def calibrate_genre_crate_dna(
     sub_monos: list[float] = []
     band_buckets: dict[str, list[float]] = {name: [] for name, _, _ in PERCEPTUAL_EQ_BANDS}
     vecs: list[np.ndarray] = []
+    accepted_paths: list[Path] = []
 
+    raw_records: list[tuple[Path, Any, dict[str, float], list[float], float]] = []
     for path in valid_paths:
         report = analyze_track(path)
         spec_3 = compute_spectral_band_profile(path)
@@ -294,6 +318,23 @@ def calibrate_genre_crate_dna(
             bpm_val *= 2.0
         elif bpm_val > 175.0:
             bpm_val *= 0.5
+        raw_records.append((path, report, eq_6, vec, bpm_val))
+
+    # Wave 44 Quality Gate: reject out-of-genre BPMs, quiet rips (<-13.5 LUFS), and muffled rips
+    # when multiple candidate files are available (keeps small synthetic test fixtures working).
+    filtered = [
+        rec
+        for rec in raw_records
+        if (bpm_lo <= rec[4] <= bpm_hi)
+        and float(rec[1].integrated_lufs) >= -13.5
+        and not (
+            float(rec[2].get("air_6k_14k", -14.0)) < -18.5
+            and float(rec[2].get("sub_30_90", -6.0)) > -4.0
+        )
+    ]
+    chosen_records = filtered if filtered else raw_records
+    for path, report, eq_6, vec, bpm_val in chosen_records:
+        accepted_paths.append(path)
         bpms.append(bpm_val)
         swings.append(float(report.swing_ratio_pct))
         crests.append(float(report.crest_factor_db))
@@ -534,8 +575,105 @@ def calibrate_crate_dna_from_drive(
     seen_names: set[str] = set()
     seen_stems: set[str] = set()
 
+    genre_key = (genre or "uk_garage").strip().lower()
+    genre_include: dict[str, tuple[str, ...]] = {
+        "tech_house": (
+            "tech",
+            "house",
+            "stussy",
+            "pawsa",
+            "baker",
+            "beltran",
+            "bibi",
+            "cloonee",
+            "mau p",
+            "lake",
+            "gorgon",
+            "versatile",
+            "fisher",
+            "minimal",
+            "deep",
+            "ibiza",
+            "max dean",
+        ),
+        "uk_garage": (
+            "ukg",
+            "uk_garage",
+            "garage",
+            "virji",
+            "pigeon",
+            "need it",
+            "whippet",
+            "damager",
+            "ipc",
+            "interplanetary",
+            "oppidan",
+            "conducta",
+            "diffrent",
+            "salute",
+            "higgo",
+            "mph",
+            "overmono",
+            "disclosure",
+        ),
+        "speed_garage": (
+            "speed",
+            "speed_garage",
+            "silva",
+            "bumpa",
+            "bushbaby",
+            "main phase",
+            "kettama",
+            "whippet",
+            "damager",
+            "pigeon",
+            "virji",
+            "4x4",
+            "ukg",
+            "garage",
+        ),
+        "bassline": (
+            "bassline",
+            "bass_house",
+            "bass house",
+            "lorenzo",
+            "flava",
+            "zero",
+            "sheffield",
+            "donk",
+            "uk_bass",
+            "mph",
+            "oppidan",
+        ),
+    }
+    genre_exclude: dict[str, tuple[str, ...]] = {
+        "tech_house": (
+            "virji",
+            "garage",
+            "ukg",
+            "2step",
+            "2-step",
+            "speed",
+            "bassline",
+            "ipc",
+            "oppidan",
+            "conducta",
+            "diffrent",
+            "mph",
+            "salute",
+            "pigeon",
+            "whippet",
+        ),
+        "uk_garage": ("tech_house", "tech house", "stussy", "pawsa", "baker", "beltran", "minimal"),
+        "speed_garage": ("tech_house", "tech house", "stussy", "pawsa", "minimal"),
+        "bassline": ("tech_house", "tech house", "minimal", "deep_house"),
+    }
+    inc_tokens = genre_include.get(genre_key, ())
+    exc_tokens = genre_exclude.get(genre_key, ())
+
     def _collect(raw_entries: Sequence[Any], *, skip_test_track: bool = False) -> None:
-        clean_candidates: list[tuple[int, str, str, int]] = []
+        clean_matched: list[tuple[int, str, str, int]] = []
+        clean_generic: list[tuple[int, str, str, int]] = []
         rip_fallback: list[tuple[int, str, str, int]] = []
         for entry in raw_entries:
             fid, name, sz = _extract_drive_entry_fields(entry)
@@ -550,14 +688,21 @@ def calibrate_crate_dna_from_drive(
                 continue
             if low in seen_names:
                 continue
+            if exc_tokens and any(tok in low for tok in exc_tokens):
+                continue
             rank = _reference_quality_rank(low)
             if _is_low_quality_ref_name(low):
                 rip_fallback.append((rank, low, fid, sz))
+            elif inc_tokens and any(tok in low for tok in inc_tokens):
+                clean_matched.append((rank, low, fid, sz))
             else:
-                clean_candidates.append((rank, low, fid, sz))
-        clean_candidates.sort(key=lambda item: (item[0], item[1]))
+                clean_generic.append((rank, low, fid, sz))
+        clean_matched.sort(key=lambda item: (item[0], item[1]))
+        clean_generic.sort(key=lambda item: (item[0], item[1]))
         rip_fallback.sort(key=lambda item: (item[0], item[1]))
-        ordered = clean_candidates if clean_candidates else rip_fallback
+        ordered = (
+            clean_matched if clean_matched else (clean_generic if clean_generic else rip_fallback)
+        )
         for _, low_name, fid, sz in ordered:
             if len(selected) >= cap:
                 break
@@ -572,14 +717,9 @@ def calibrate_crate_dna_from_drive(
         ref_entries = drive_client.list_reference_tracks(create_if_missing=False)
         _collect(ref_entries, skip_test_track=False)
 
-    if len(selected) < min(3, cap) and hasattr(drive_client, "list_input_tracks"):
-        with contextlib.suppress(Exception):
-            in_entries = drive_client.list_input_tracks()
-            _collect(in_entries, skip_test_track=True)
-
     if not selected:
         raise FileNotFoundError(
-            "No readable reference tracks found in Google Drive Audio-swarm/References or Input"
+            f"No readable {genre_key} reference tracks found in Google Drive Audio-swarm/References"
         )
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-crate-cal-"))

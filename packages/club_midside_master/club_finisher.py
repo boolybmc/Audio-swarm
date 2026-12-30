@@ -2013,7 +2013,12 @@ def humanize_club_mix_2bus(
         drive=min(0.18, cfg.analog_drive * 0.60),
         stereo_width_above_250hz=min(1.06, cfg.stereo_width_above_250hz),
     )
-    stage, ear_tamed_db, ear_report = apply_psychoacoustic_ear_pleasure_contour(stage, sr)
+    stage, ear_tamed_db, ear_report = apply_psychoacoustic_ear_pleasure_contour(
+        stage,
+        sr,
+        mud_carve_db=0.0 if mud_before < 0.34 else 0.75,
+        pultec_sub_db=0.0,
+    )
     stage, bus_glue_gr_db = apply_console_bus_glue(stage, sr, ratio=1.8, max_gr_db=1.6)
     stage, drift_report = compensate_long_horizon_drift(stage, sr)
     crate_eq_applied = False

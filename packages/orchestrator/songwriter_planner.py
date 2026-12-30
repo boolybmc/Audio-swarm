@@ -486,7 +486,7 @@ _GENRE_PRODUCER_TEMPLATES: dict[str, dict[str, str]] = {
         "vocal_addition": ", sparse pitched UK vocal hook chops and sharp club refrain",
         "instrumental_addition": ", purely instrumental club bassline weapon with no vocals",
         "lyrics_vocal": (
-            "[Intro - Instrumental 16-Bar Punchy 4x4 Kick, Crisp Hats, Filtered Bass Tease]\n"
+            "[Intro - Instrumental 8-Bar Punchy 4x4 Kick, Crisp Hats, Filtered Bass Tease]\n"
             "\n"
             "[Build - Rapid Snare Roll, Rising Synth Pitch, Vocal Chop Tease]\n"
             "(Right now, keep it moving)\n"
@@ -527,7 +527,7 @@ _GENRE_PRODUCER_TEMPLATES: dict[str, dict[str, str]] = {
         "vocal_addition": ", ultra-sparse dry deadpan spoken club vocal refrain and micro-chops",
         "instrumental_addition": ", purely instrumental hypnotic club groove with no vocals",
         "lyrics_vocal": (
-            "[Intro - Instrumental 16-Bar Tight 4x4 Kick, Minimal Shuffled Hats, Subtle Sub]\n"
+            "[Intro - Instrumental 8-Bar 4x4 Kick, Shuffled Hats, Filtered Sub Tease]\n"
             "\n"
             "[Groove A - Rolling Analog Bassline, Crisp Claps, Dry Spoken Micro-Refrain]\n"
             "Stay right here, keep it moving\n"
