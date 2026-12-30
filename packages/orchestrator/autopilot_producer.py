@@ -743,12 +743,17 @@ def run_autopilot_session(
                 cand_affinity = score_candidate_taste_affinity(
                     cand_sig, learned_profile, str(params["target_genre"])
                 )
+        is_self_sculpt = str(
+            params.get("sculpt_action") or ""
+        ).strip().lower() == "stem_rebalance_only" and bool(
+            str(params.get("parent_job_id") or "").strip()
+        )
         return evaluate_adversarial_critic(
             outcome.audio_path,
             dsp_report=master_dsp,
             target_genre=str(params["target_genre"]),
             is_private_unreleased=bool(params["is_private_unreleased"]),
-            clap2_anchor_sim=outcome.clap2_anchor_sim,
+            clap2_anchor_sim=(None if is_self_sculpt else outcome.clap2_anchor_sim),
             current_remix_strength=float(params["remix_strength"]),
             taste_context=taste_context,
             taste_affinity_score=cand_affinity,
@@ -757,6 +762,7 @@ def run_autopilot_session(
             vocal_mode=str(params.get("vocal_mode", config.vocal_mode) or "auto"),
             melodic_density=str(params.get("melodic_density", config.melodic_density) or "auto"),
             reference_groove_profile=outcome.reference_groove_profile,
+            is_self_sculpt_polish=is_self_sculpt,
             env=source_env,
             gemini_client=gemini_client,
         )

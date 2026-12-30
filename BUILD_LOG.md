@@ -1567,3 +1567,22 @@
 
 
 
+
+## 2026-12-30T20:18:00Z — Wave 37: Self-Sculpt Critic Immunity, Triplet-Swing BPM Alias, Quiet-Intro Trim, Scratch Remix Dub+Acapella & Studio Spark/LoRA Polish (`feat/wave37-selfsculpt-critic-bpm-scratch-dub-ui-polish`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave37-selfsculpt-critic-bpm-scratch-dub-ui-polish` (from `main` `42dbb90`)
+- **Live Ear-Tests Driving Wave 37 (`view_file` direct listens):**
+  1. **Live `booly_club_v3` + Wave 33 Smart Fast-Sculpt `v2` (`52825480572`, `13TDMPqnCNpJtoCuxvwIqdYbhEWk4Hez8`):** **UNCONDITIONAL `KEEP`** — promoted lossless AIFF (`1MU5tkIiMrKAE2cn1ISwyWCg4JawmQU-V`) into `Audio-swarm/Shortlist` (`1TDkCo2iZEpV-F8QRYmcW_braM0PaHnZS`) and recorded `fb-429a24a923bcfd8a` in `docs/taste_memory.json` (promoting UKG `preferred_lora` to **`booly_club_v3`**). Caught live bug: Autopilot killed sculpted `v2` with `timid_remix` (`0.9721`) because it compared `v2` against its own `v1` parent!
+  2. **Live Wave 30–35 Key-Locked `B.O.T.A.` Speed Garage Remix (`52828112427`, `1AVSicrI44Ez09m_GWGj9pYDM2Pa0c8M2`):** **PASS** (`harmonic_alignment=0.9031`, `0.9998` mono sub, `-8.27 LUFS`, `9.39 dB` crest — 100% in-key `E minor` harmony, filtered vocal intro tease, 1-beat drop-stop into Reese bassline). Caught 3 fixes: `90.58 BPM` (`2/3x` of 136 BPM) tripped `bpm_drift`, `02:08` short vocal stub before outro, and pre-vocal Club Dub + BPM-locked Acapella weren't uploaded when `finisher_stems` was skipped.
+- **Fixes & Upgrades Shipped:**
+  - `packages/orchestrator/autopilot_producer.py`, `packages/orchestrator/adversarial_critic.py`, `packages/orchestrator/groove_analyzer.py`: Added `is_self_sculpt_polish` immunity so `stem_rebalance_only` `v1 -> v2` polishes never trigger `timid_remix` or `too_clone_like_low_uniqueness`, plus minimal-vocal club hook fairness against spurious `generic_loop_no_hook` kills.
+  - `packages/agents/critic.py`: Added harmonic beat-tracker alias ratios (`1.0x`, `2.0x`, `0.5x`, `1.5x`, `2/3x`) in `bpm_drift` gate so 136 BPM Speed Garage detected at `90.58 BPM` passes while true off-tempo drift still fails.
+  - `packages/club_midside_master/dj_extended_mix.py`: Separated leading silence trim (`-42 dBFS` absolute floor so soft melodic intros are preserved) from trailing neural hiss trim (`-20 dB` body-relative P80 floor) — fixes `test_dj_extended_mix_bar_overlap_energy_intro_and_energy_hotcues` regression caught by full 402-test sweep!
+  - `packages/orchestrator/remix_from_scratch.py` & `packages/orchestrator/runner.py`: Preferred `>= 240 ms` sustained phrase-end gaps in `_find_breath_gap_cut_sample()`, and added zero-GPU pure Club Dub MP3 + BPM-locked Studio Acapella MP3 Drive export for `remix_from_scratch` runs.
+  - `docs/index.html`: Fixed Spark 3 Directions card header badge clipping (`Slot A/B/C` + wrapped title), pre-populated `#loraAdapterList` with `booly_club_v3`/`v2`/`v1`, and synced LoRA chip highlight on `Use Direction`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `148 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 74 source files`
+  - `pytest` (Waves 1, 30, 33, 34, 36, 37): **`23 passed, 0 failed`** (`+5` Wave 37 tests in `tests/unit/test_wave37_selfsculpt_critic_and_bpm_alias.py`); `HTML JS OK: 2`; `packages/contracts/`: `0` changes.
+- **Next Queued Action:** Merge Wave 37 PR, deploy `boolyaudio.com`, ingest live reports from our 2 concurrent research agents, and ship **Wave 38: 2026 Modern 4x4 Nu-UKG & Anti-Dubstep Complete Sound Overhaul**!
