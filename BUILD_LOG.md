@@ -1476,4 +1476,18 @@
   - `pytest` (Waves 20–30): **`44 passed, 0 failed`** (`+5` Wave 30 tests in `tests/unit/test_wave30_remix_harmonic_keylock.py`); `HTML JS OK`; `packages/contracts/`: `0` changes.
 - **Next Queued Action:** Merge Wave 30 PR #86, diagnose & fix live Wave 29 Sculptor failure (`52819009430`), collect & brutally ear-test Wave 25A final (`52812003130`) + live Wave 29 `v1 -> v2` + Wave 30 `B.O.T.A.` key-locked remix, and train `booly_club_v3`!
 
+## 2026-12-30T19:18:00Z — Wave 31: Zero-Mean Loop Monotony Calibration & Auto Small-Speaker Bass Translation Punch (`feat/wave31-monotony-calibration-and-bass-translation`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave31-monotony-calibration-and-bass-translation` (from `main` `fd3ed04`)
+- **Live Telemetry Bug Fixed & Sound-System Upgrade Shipped:**
+  1. **Fixed `loop_monotony_index` Positive-Offset Saturation Bug (`packages/club_midside_master/club_finisher.py`):** Live Wave 25A (`52812003130`) revealed `log1p(x * 1e6)` on unnormalized FFT sums produced `~40 ± 1` across every frequency band, saturating cosine similarity at `1.000` and falsely hard-killing Wave 25A Attempt 1 (`9.32/10` overall, `9.4/10` groove!) with `generic_loop_no_hook`. Replaced with window-normalized PSD relative dB spectral tilt + zero-mean 8-sub-bar rhythmic envelope correlation × phrase energy match (`>=0.98` on true copy-pasted loops, `<0.88` on evolving club arrangements).
+  2. **Auto Small-Speaker Bass Translation Punch (`packages/club_midside_master/club_finisher.py`):** Inside `rebalance_club_stems_like_pro_engineer()`, automatically detects polite pure-sub AI basslines (`110–280 Hz` upper-bass / `35–95 Hz` sub `< 0.45`) and applies warm 2nd/3rd-order analog harmonic drive (`drive=1.42`) + `+0.95 dB` lift (`drive=1.65` + `+1.45 dB` when `extra_bass_punch=True`) while keeping `<130 Hz` mono sub correlation `>= 0.99`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `141 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 73 source files`
+  - `pytest` (Waves 23, 25, 26, 28, 29, 31): **`20 passed, 0 failed`** (`+2` Wave 31 tests in `tests/unit/test_wave31_monotony_and_bass_translation.py`); `packages/contracts/`: `0` changes.
+- **Next Queued Action:** Merge Wave 31 PR #87, ear-test Live Wave 29 `v1 -> v2` Sculpted Master (`52820873898`) & Wave 25A Attempt 3, launch Live Wave 30+31 Key-Locked From-Scratch `B.O.T.A.` Remix, record honest `KEEP`/`KILL` ratings, and train `booly_club_v3`!
+
+
 
