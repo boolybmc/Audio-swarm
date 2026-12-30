@@ -294,6 +294,8 @@ jobs:
           DIR_ARTISTS: ${{ github.event.client_payload.job.requested_artists || '' }}
           DIR_FILENAME: ${{ github.event.client_payload.job.original_filename || '' }}
           DIR_VIBE: ${{ github.event.client_payload.job.custom_vibe_note || '' }}
+          DIR_VOCAL_MODE: ${{ github.event.client_payload.job.vocal_mode || 'auto' }}
+          DIR_MELODIC_DENSITY: ${{ github.event.client_payload.job.melodic_density || 'auto' }}
           DIR_ENGINE: ${{ github.event.client_payload.job.preferred_engine || 'auto' }}
           DIR_QUALITY_MODE: ${{ github.event.client_payload.job.quality_mode || 'studio' }}
           DIR_TARGET_TRACKS: ${{ format('{0}', github.event.client_payload.job.target_tracks) || '2' }}
@@ -329,6 +331,8 @@ jobs:
             --artists "$DIR_ARTISTS" \
             --filename "$DIR_FILENAME" \
             --vibe "$DIR_VIBE" \
+            --vocal-mode "$DIR_VOCAL_MODE" \
+            --melodic-density "$DIR_MELODIC_DENSITY" \
             --engine "$DIR_ENGINE" \
             --quality-mode "$DIR_QUALITY_MODE" \
             --target-tracks "$DIR_TARGET_TRACKS" \

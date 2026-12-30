@@ -1276,6 +1276,8 @@ def evaluate_adversarial_critic(
     clap2_scorer: Callable[[Path, Path | None, str], tuple[float | None, float | None]]
     | None = None,
     vocal_hint: bool | None = None,
+    vocal_mode: str | None = None,
+    melodic_density: str | None = None,
 ) -> AdversarialCritique:
     """Evaluate candidate audio across 5 harsh A&R axes with MuseCritic + Audiobox + CLAP2-L.
 
@@ -1409,6 +1411,45 @@ def evaluate_adversarial_critic(
         if late_rep_win
         else ""
     )
+    v_mode_norm = str(vocal_mode or "").strip().lower()
+    m_dens_norm = str(melodic_density or "").strip().lower()
+    hit_dna_audit_line = (
+        "HIT-RECORD HUMAN AUTHENTICITY & LYRIC AUDIT (CRITICAL):\n"
+        "- Listen carefully to ANY sung/spoken words: if the vocalist sings arrangement stage "
+        "directions ('minimal rolling groove', 'tightening snare', 'build up', 'drop one'), "
+        "emit 'sung_stage_directions' in hard_red_flags and score "
+        "transformation_originality <= 4.0.\n"
+        "- Ruthlessly penalize cheesy AI-written pop verses/cliches ('neon lights', 'shadows', "
+        "'room goes dark', 'hands up high', 'never stop the motion', continuous pop ballad "
+        "singing over club drops). Real underground hits use minimal 2-5 word build hooks, "
+        "micro-chops, or pure instrumental drops.\n"
+        + (
+            f"- Requested Vocal Mode: `{v_mode_norm}`. "
+            + (
+                "Drops should stay predominantly instrumental after the build hook.\n"
+                if v_mode_norm == "build_hook_only"
+                else (
+                    "Track MUST have zero vocals; penalize any stray singing.\n"
+                    if v_mode_norm == "instrumental_dub"
+                    else "\n"
+                )
+            )
+            if v_mode_norm and v_mode_norm != "auto"
+            else ""
+        )
+        + (
+            f"- Requested Melodic Density: `{m_dens_norm}`. "
+            + (
+                "STRICTLY NON-MELODIC / RAW PERCUSSIVE GROOVE requested: penalize lush Rhodes "
+                "ballad progressions or busy melodic pop leads; reward hypnotic drum + mono sub "
+                "dominance and negative space!\n"
+                if m_dens_norm == "percussive_raw"
+                else "\n"
+            )
+            if m_dens_norm and m_dens_norm != "auto"
+            else ""
+        )
+    )
     prompt = (
         f"You are a ruthless London club A&R and mastering engineer auditing the FULL TRACK "
         f"(up to {CRITIC_PREVIEW_MAX_SEC} seconds: Intro, Drop 1, Breakdown, Drop 2, Outro) of a "
@@ -1422,10 +1463,12 @@ def evaluate_adversarial_critic(
         "FULL-TRACK SECOND-HALF AUDIT (01:30-03:30): Listen all the way through Drop 2 and the "
         "outro! Specifically inspect the second half for repetitive or stuck vocal chop loops, "
         "phrase fatigue, or late-track energy collapse.\n"
+        + hit_dna_audit_line
         + rubric_note
         + "MUSECRITIC PROTOCOL: Populate `muse_critique_reasoning` FIRST (diagnosing groove, "
-        "originality, mix artifacts including 6-14 kHz AI shimmer & low-mid mud, full-track "
-        "arrangement arc including second-half evolution, and DJ playability qualitatively) "
+        "originality including lyric/vocal authenticity & melodic restraint, mix artifacts "
+        "including 6-14 kHz AI shimmer & low-mid mud, full-track arrangement arc including "
+        "second-half evolution, and DJ playability qualitatively) "
         "BEFORE assigning the five numeric scores.\n"
         f"DSP Telemetry: duration_sec={dur_sec:.1f}s, bpm={resolved_dsp.bpm:.2f}, "
         f"key={resolved_dsp.key_camelot}, swing={resolved_dsp.swing_ratio_pct:.1f}%, "

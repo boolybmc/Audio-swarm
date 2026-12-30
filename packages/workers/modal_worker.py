@@ -2910,7 +2910,12 @@ def _run_acestep_v15_handler(
     guidance_method = str(cond.get("guidance_method") or "apg").strip().lower()
     raw_lyrics = str(cond.get("lyrics") or "").strip()
     is_inst = bool(cond.get("instrumental", not bool(raw_lyrics)))
-    resolved_lyrics = raw_lyrics if (raw_lyrics and not is_inst) else "[Instrumental]"
+    if raw_lyrics and not is_inst:
+        from packages.orchestrator.hit_dna import simplify_bracket_tags_for_acestep
+
+        resolved_lyrics = simplify_bracket_tags_for_acestep(raw_lyrics) or "[Instrumental]"
+    else:
+        resolved_lyrics = "[Instrumental]"
 
     raw_bpm = cond.get("bpm")
     bpm_int: int | None = None

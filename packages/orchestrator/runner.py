@@ -2841,6 +2841,8 @@ def run_cli_orchestration(
     club_humanize_stems: bool = False,
     dj_extended_mix: bool = False,
     export_stems_pack: bool = True,
+    vocal_mode: str | None = None,
+    melodic_density: str | None = None,
     create_duration_sec: float | None = None,
     allow_noncommercial_private_prep: bool = False,
     lyrics: str = "",
@@ -3614,6 +3616,8 @@ def run_cli_orchestration(
                 explicit_stemfx_transfer=True if stemfx_transfer else None,
                 explicit_lora_adapter=cleaned_lora_adapter,
                 lyrics=lyrics,
+                vocal_mode=vocal_mode,
+                melodic_density=melodic_density,
             )
             taste_overrides = compiled_scaps.taste_overrides_applied
             if "remix_strength" in taste_overrides:
@@ -4053,11 +4057,15 @@ def run_cli_orchestration(
                     is_private_unreleased=private_unreleased,
                     is_remix=not zero_input_create,
                     pre_clean_vocals=effective_pre_clean_vocals,
+                    vocal_mode=vocal_mode or compiled_scaps.vocal_mode,
+                    melodic_density=melodic_density or compiled_scaps.melodic_density,
                     env=source_env,
                     gemini_client=cluster_gemini_client,
                 )
                 active_songwriter_caption = songwriter_plan.producer_caption
                 synth_artifacts["songwriter_source"] = songwriter_plan.source
+                synth_artifacts["vocal_mode"] = songwriter_plan.vocal_mode
+                synth_artifacts["melodic_density"] = songwriter_plan.melodic_density
                 synth_artifacts["songwriter_caption_chars"] = str(
                     len(songwriter_plan.producer_caption)
                 )
@@ -4227,11 +4235,15 @@ def run_cli_orchestration(
                         is_private_unreleased=private_unreleased,
                         is_remix=not zero_input_create,
                         pre_clean_vocals=effective_pre_clean_vocals,
+                        vocal_mode=vocal_mode or compiled_scaps.vocal_mode,
+                        melodic_density=melodic_density or compiled_scaps.melodic_density,
                         env=source_env,
                         gemini_client=cluster_gemini_client,
                     )
                     active_songwriter_caption = songwriter_plan.producer_caption
                     synth_artifacts["songwriter_source"] = songwriter_plan.source
+                    synth_artifacts["vocal_mode"] = songwriter_plan.vocal_mode
+                    synth_artifacts["melodic_density"] = songwriter_plan.melodic_density
                     synth_artifacts["songwriter_caption_chars"] = str(
                         len(songwriter_plan.producer_caption)
                     )
@@ -5910,6 +5922,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             resolved_create_duration_sec = None
 
     resolved_lyria_prev_id = str(extra_opts.get("lyria_previous_interaction_id", "")).strip()
+    resolved_vocal_mode = str(extra_opts.get("vocal_mode", "") or "").strip().lower() or None
+    resolved_melodic_density = (
+        str(extra_opts.get("melodic_density", "") or "").strip().lower() or None
+    )
 
     genre: TargetGenre = args.genre
     engine: SynthEngineChoice = args.engine
@@ -5967,6 +5983,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             club_humanize_stems=club_humanize_stems_ok,
             dj_extended_mix=dj_extended_mix_ok,
             export_stems_pack=export_stems_pack_ok,
+            vocal_mode=resolved_vocal_mode,
+            melodic_density=resolved_melodic_density,
             create_duration_sec=resolved_create_duration_sec,
             studio_mode=resolved_studio_mode,
             allow_noncommercial_private_prep=noncommercial_ok,

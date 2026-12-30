@@ -54,6 +54,15 @@ from packages.orchestrator.autopilot_producer import (
     CriticEvaluator,
     run_autopilot_session,
 )
+from packages.orchestrator.hit_dna import (
+    MelodicDensity,
+    VocalMode,
+    get_melodic_density_spec,
+    get_vocal_mode_spec,
+    resolve_melodic_density,
+    resolve_vocal_mode,
+    strip_melodic_chords_from_caption,
+)
 from packages.orchestrator.prompt_compiler import (
     camelot_to_musical_key,
     compile_taste_scaps_prompt,
@@ -79,7 +88,16 @@ from packages.orchestrator.taste_memory import (
 from packages.workers import load_modal_policy
 
 DirectorMode = Literal["originals_only", "remixes_only", "mixed_auto"]
-VocalStyle = Literal["chopped_ukg", "soulful_hook", "minimal_spoken", "instrumental_dub"]
+VocalStyle = Literal[
+    "build_hook_only",
+    "micro_chops",
+    "deadpan_mantra",
+    "instrumental_dub",
+    "short_vocal_hook",
+    "chopped_ukg",
+    "soulful_hook",
+    "minimal_spoken",
+]
 
 DEFAULT_ARTIST_DNA_PATH = _resolve_config_path("producer_artist_dna.yaml")
 DEFAULT_MODEL_CACHE_STATUS_PATH = Path("docs/model_cache_status.json")
@@ -98,13 +116,29 @@ _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 _VOCAL_STYLE_DIRECTIVES: dict[str, str] = {
+    "build_hook_only": (
+        "Single iconic 2-to-5 word dry conversational vocal hook landing strictly on the "
+        "pre-drop build before a 1-bar cutout, leaving Drop 1 and Drop 2 90% pure drums and bass"
+    ),
+    "micro_chops": (
+        "Chopped rhythmic UK vocal syllables and pitched R&B micro-slices treated like "
+        "percussion hits — zero verses or full sentences"
+    ),
     "chopped_ukg": (
         "Chopped rhythmic UK vocal syllables and pitched R&B micro-slices sidechained tightly "
         "to the kick, leaving spacious instrumental grooves between hooks"
     ),
+    "short_vocal_hook": (
+        "Sparse soulful vintage-sampled vocal refrain on builds and breakdown with spacious "
+        "instrumental club drops and zero pop verses"
+    ),
     "soulful_hook": (
         "Warm soulful vocal hook with crisp studio presence, tasteful dub-delay throws on "
         "phrase endings, and dry intimate vocal pocket"
+    ),
+    "deadpan_mantra": (
+        "Charismatic bone-dry spoken deadpan 1-line club vocal mantra tucked on builds and "
+        "bar turnarounds with zero pop singing"
     ),
     "minimal_spoken": (
         "Charismatic bone-dry spoken/deadpan club vocal refrain tucked cleanly above the "
@@ -112,7 +146,7 @@ _VOCAL_STYLE_DIRECTIVES: dict[str, str] = {
     ),
     "instrumental_dub": (
         "Strictly instrumental club dubplate — zero lead vocals, letting drums, sub-bass, "
-        "chord stabs, and percussive ear-candy carry full dancefloor tension"
+        "and percussive ear-candy carry full dancefloor tension"
     ),
 }
 
@@ -339,6 +373,8 @@ class ArtistDNAProfile:
     vocal_dna: str
     mix_texture: str
     arrangement_arc: str
+    default_melodic_density: str = ""
+    default_vocal_mode: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -357,6 +393,8 @@ class ArtistDNAProfile:
             "vocal_dna": self.vocal_dna,
             "mix_texture": self.mix_texture,
             "arrangement_arc": self.arrangement_arc,
+            "default_melodic_density": self.default_melodic_density,
+            "default_vocal_mode": self.default_vocal_mode,
         }
 
 
@@ -443,6 +481,8 @@ def load_artist_dna_catalog(path: Path | None = None) -> ArtistDNACatalog:
                 vocal_dna=str(item.get("vocal_dna") or "").strip(),
                 mix_texture=str(item.get("mix_texture") or "").strip(),
                 arrangement_arc=str(item.get("arrangement_arc") or "").strip(),
+                default_melodic_density=str(item.get("default_melodic_density") or "").strip(),
+                default_vocal_mode=str(item.get("default_vocal_mode") or "").strip(),
             )
         )
 
@@ -475,6 +515,7 @@ class SystemIntelligenceSnapshot:
     recent_twists: tuple[str, ...]
     drive_input_files: tuple[str, ...] = ()
     drive_reference_files: tuple[str, ...] = ()
+    recent_densities: tuple[str, ...] = ()
 
     @property
     def modal_remaining_usd(self) -> float:
@@ -531,6 +572,7 @@ def load_system_intelligence(
     recent_combos: list[str] = []
     recent_keys: list[str] = []
     recent_twists: list[str] = []
+    recent_densities: list[str] = []
     if director_state_path.is_file():
         with contextlib.suppress(OSError, ValueError):
             raw_state = json.loads(director_state_path.read_text(encoding="utf-8"))
@@ -542,12 +584,15 @@ def load_system_intelligence(
                     combo = str(entry.get("artist_combo_key") or "").strip()
                     key = str(entry.get("key_camelot") or "").strip().upper()
                     twist = str(entry.get("twist_id") or "").strip()
+                    density = str(entry.get("melodic_density") or "").strip()
                     if combo:
                         recent_combos.append(combo)
                     if key:
                         recent_keys.append(key)
                     if twist:
                         recent_twists.append(twist)
+                    if density:
+                        recent_densities.append(density)
 
     snapshot = SystemIntelligenceSnapshot(
         cached_models=cached_models,
@@ -565,6 +610,7 @@ def load_system_intelligence(
         drive_reference_files=tuple(
             str(f).strip() for f in drive_reference_files if str(f).strip()
         ),
+        recent_densities=tuple(recent_densities[:6]),
     )
     return snapshot, learned
 
@@ -683,6 +729,8 @@ class TrackProductionBrief:
     negative_prompt: str
     human_authenticity_notes: tuple[str, ...]
     llm_elevated: bool = False
+    vocal_mode: VocalMode = "build_hook_only"
+    melodic_density: MelodicDensity = "bass_hook_stabs"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -704,6 +752,8 @@ class TrackProductionBrief:
             "key_musical": self.key_musical,
             "swing_pct": round(self.swing_pct, 1),
             "vocal_style": self.vocal_style,
+            "vocal_mode": self.vocal_mode,
+            "melodic_density": self.melodic_density,
             "engine": self.engine,
             "engine_rationale": self.engine_rationale,
             "remix_strength": round(self.remix_strength, 2),
@@ -804,6 +854,8 @@ def _maybe_elevate_prompt_with_gemini(
     swing_pct: float,
     twist_directive: str,
     artist_names_to_ban: Sequence[str],
+    melodic_density: MelodicDensity = "bass_hook_stabs",
+    vocal_mode: VocalMode = "build_hook_only",
     env: Mapping[str, str] | None = None,
     gemini_client: Any | None = None,
 ) -> tuple[str, bool]:
@@ -813,19 +865,38 @@ def _maybe_elevate_prompt_with_gemini(
     if not api_key and gemini_client is None:
         return base_prompt, False
 
+    density_spec = get_melodic_density_spec(melodic_density)
+    vocal_spec = get_vocal_mode_spec(vocal_mode)
+    melodic_instruction = (
+        "STRICTLY RAW PERCUSSIVE GROOVE: Do NOT mention Rhodes chords, piano chords, pads, "
+        "chord progressions, or synth leads! Focus 100% on drums, mono sub-bass, mid-bass bite, "
+        "percussive hits, negative space, and 1-bar pre-drop cutout tension."
+        if melodic_density == "percussive_raw"
+        else (
+            "BASS-LED WITH DRY STACCATO STABS: Let the bassline carry the hook with only brief "
+            "dry rhythmic off-beat stabs (NO lush pads or melodic pop progressions)."
+            if melodic_density == "bass_hook_stabs"
+            else (
+                "Balance warm minor-9th Rhodes/Juno chords with tight swung club drums "
+                "and deep sub."
+            )
+        )
+    )
     system_prompt = (
         "You are an elite London & Ibiza club music executive producer writing a concise, "
-        "vivid 1-paragraph track blueprint (<= 460 chars) for a studio neural synthesizer. "
+        "vivid 1-paragraph track blueprint (<= 440 chars) for a studio neural synthesizer. "
         "Make it sound unmistakably HUMAN-MADE like a vinyl club white-label record: concrete drum "
-        "kit, micro-timing swing, analog bass texture, chord voicings, call-and-response hook, "
-        "negative space, and dynamic Drop 1 -> Breakdown -> Drop 2 switch-up. "
+        "kit, micro-timing swing, analog bass texture, negative space, 1-bar pre-drop fakeout, "
+        "and dynamic Drop 1 -> Breakdown -> Drop 2 switch-up. "
+        f"{melodic_instruction} Vocal policy: {vocal_spec.caption_directive}. "
         "HARD RULES: NEVER mention any real artist name, song title, or record label. "
         "NEVER use generic buzzwords like 'epic', 'cinematic', 'AI', or 'masterpiece'. "
         "Return ONLY the refined single-paragraph prompt text."
     )
     user_prompt = (
         f"Genre: {genre.replace('_', ' ')} | {bpm:.1f} BPM | "
-        f"{key_musical} | {swing_pct:.1f}% swing.\n"
+        f"{key_musical} | {swing_pct:.1f}% swing | Density: {density_spec.label} | "
+        f"Vocals: {vocal_spec.label}.\n"
         f"Originality twist: {twist_directive}\n"
         f"Draft sonic blueprint: {base_prompt}"
     )
@@ -843,8 +914,10 @@ def _maybe_elevate_prompt_with_gemini(
         raw_text = str(getattr(response, "text", "") or "").strip()
         if len(raw_text) >= 60:
             cleaned = _strip_artist_names(
-                _scrub_clean_boundary(raw_text, max_len=520), artist_names_to_ban
+                _scrub_clean_boundary(raw_text, max_len=500), artist_names_to_ban
             )
+            if density_spec.strip_melodic_terms:
+                cleaned = strip_melodic_chords_from_caption(cleaned) or cleaned
             if len(cleaned) >= 60:
                 return cleaned, True
     except Exception:
@@ -861,6 +934,8 @@ def plan_director_brief(
     favorite_artists: Sequence[str] = (),
     custom_vibe_note: str = "",
     vocal_style: VocalStyle | None = None,
+    vocal_mode: str | None = None,
+    melodic_density: str | None = None,
     preferred_engine: str = "auto",
     quality_mode: str = "studio",
     seed_salt: str = "",
@@ -899,10 +974,38 @@ def plan_director_brief(
     secondary = picked_artists[1] if len(picked_artists) > 1 else None
     combo_key = "+".join(sorted(a.id for a in picked_artists))
 
-    # Pick a fresh Originality Twist not used in recent sessions
+    # Resolve Melodic Density & Vocal Mode from Hit-Track DNA + Artist Defaults + Novelty Rotation
+    resolved_density: MelodicDensity = resolve_melodic_density(
+        explicit_density=melodic_density,
+        creative_prompt=custom_vibe_note,
+        target_genre=genre,
+        artist_default=primary.default_melodic_density or None,
+        recent_densities=resolved_snap.recent_densities,
+        seed_salt=f"{combo_key}::{salt}",
+    )
+    density_spec = get_melodic_density_spec(resolved_density)
+
+    explicit_vocal_input = vocal_mode or (vocal_style if vocal_style is not None else None)
+    resolved_vocal_mode: VocalMode = resolve_vocal_mode(
+        explicit_mode=explicit_vocal_input,
+        creative_prompt=custom_vibe_note,
+        target_genre=genre,
+        artist_default=primary.default_vocal_mode or None,
+        seed_salt=f"{combo_key}::{salt}",
+    )
+    resolved_vocal: VocalStyle = vocal_style if vocal_style is not None else resolved_vocal_mode
+
+    # Pick a fresh Originality Twist (avoiding chord twists when `percussive_raw` is active)
     recent_twists = set(resolved_snap.recent_twists)
-    fresh_twists = [t for t in resolved_catalog.originality_twists if t.id not in recent_twists]
-    twist_pool = fresh_twists or list(resolved_catalog.originality_twists)
+    twist_candidates = list(resolved_catalog.originality_twists)
+    if resolved_density == "percussive_raw":
+        non_chord_twists = [
+            t for t in twist_candidates if t.id not in ("dub_chord_echo", "poly_organ_counter")
+        ]
+        if non_chord_twists:
+            twist_candidates = non_chord_twists
+    fresh_twists = [t for t in twist_candidates if t.id not in recent_twists]
+    twist_pool = fresh_twists or twist_candidates
     twist = twist_pool[_stable_index(f"{combo_key}::{salt}::twist", len(twist_pool))]
 
     # Pick a fresh Camelot key from the artists' sweet spots
@@ -940,13 +1043,6 @@ def plan_director_brief(
     )
     swing_pct = round(max(50.0, min(64.0, sum(swing_vals) / max(1, len(swing_vals)))), 1)
 
-    # Resolve vocal style
-    resolved_vocal: VocalStyle = vocal_style or (
-        "chopped_ukg"
-        if genre in ("uk_garage", "speed_garage")
-        else ("minimal_spoken" if genre == "tech_house" else "chopped_ukg")
-    )
-
     # Choose highest-fidelity cached engine
     is_remix = mode == "remix" and bool(source_filename.strip())
     engine, engine_rationale = select_best_human_engine(
@@ -957,7 +1053,7 @@ def plan_director_brief(
         is_remix=is_remix,
     )
 
-    # Compose pure-physics sonic DNA brief (ZERO artist names!)
+    # Compose pure-physics sonic DNA brief (ZERO artist names; strict melodic restraint!)
     drum_layer = (
         f"{primary.drum_dna}; blended with {secondary.drum_dna}"
         if secondary is not None
@@ -968,13 +1064,12 @@ def plan_director_brief(
         if secondary is not None
         else primary.bass_dna
     )
-    chord_layer = primary.chord_synth_dna
-    if secondary is not None and secondary.chord_synth_dna != primary.chord_synth_dna:
-        chord_layer = f"{primary.chord_synth_dna} paired with {secondary.chord_synth_dna}"
     mix_layer = primary.mix_texture
-    vocal_layer = _VOCAL_STYLE_DIRECTIVES.get(resolved_vocal, primary.vocal_dna)
+    vocal_layer = _VOCAL_STYLE_DIRECTIVES.get(
+        resolved_vocal_mode,
+        _VOCAL_STYLE_DIRECTIVES.get(resolved_vocal, primary.vocal_dna),
+    )
 
-    # Human groove & negative space directive
     groove_directive = (
         resolved_catalog.human_groove_directives[
             _stable_index(
@@ -999,16 +1094,30 @@ def plan_director_brief(
         ),
         f"Drums: {drum_layer}.",
         f"Bass: {bass_layer}.",
-        f"Chords & Hook: {chord_layer}.",
-        f"Vocals: {vocal_layer}.",
-        f"Originality Twist: {twist.directive}.",
-        f"Mix & Feel: {mix_layer}; {groove_directive}.",
     ]
+    if resolved_density == "percussive_raw":
+        prompt_segments.append(f"Groove Discipline: {density_spec.caption_directive}.")
+    else:
+        # Never stack two separate chord layers — keep harmonic restraint tight!
+        chord_layer = primary.chord_synth_dna
+        prompt_segments.append(f"Harmonic Pocket ({density_spec.label}): {chord_layer}.")
+
+    prompt_segments.extend(
+        [
+            f"Vocals: {vocal_layer}.",
+            f"Originality Twist: {twist.directive}.",
+            f"Mix & Feel: {mix_layer}; {groove_directive}.",
+        ]
+    )
     if custom_vibe_note.strip():
         prompt_segments.insert(1, f"Producer Direction: {_scrub(custom_vibe_note, max_len=180)}.")
 
     banned_names = [*resolved_catalog.all_artist_names(), *custom_influences]
     raw_describe_prompt = _strip_artist_names(" ".join(prompt_segments), banned_names)
+    if density_spec.strip_melodic_terms:
+        raw_describe_prompt = (
+            strip_melodic_chords_from_caption(raw_describe_prompt) or raw_describe_prompt
+        )
     raw_describe_prompt = _scrub_clean_boundary(raw_describe_prompt, max_len=560)
 
     llm_elevated = False
@@ -1021,11 +1130,13 @@ def plan_director_brief(
             swing_pct=swing_pct,
             twist_directive=twist.directive,
             artist_names_to_ban=banned_names,
+            melodic_density=resolved_density,
+            vocal_mode=resolved_vocal_mode,
             env=env,
             gemini_client=gemini_client,
         )
 
-    # Compile full 3-block SCAPs blueprint enriched with Learned Taste Brain!
+    # Compile full 3-block SCAPs blueprint enriched with Learned Taste Brain + Hit DNA!
     compiled = compile_taste_scaps_prompt(
         target_genre=genre,
         creative_prompt=raw_describe_prompt,
@@ -1040,17 +1151,19 @@ def plan_director_brief(
         base_profile=resolved_base,
         auto_apply_taste=True,
         available_loras=resolved_snap.available_loras,
-        lyrics="[Instrumental]" if resolved_vocal == "instrumental_dub" else "",
+        lyrics="[Instrumental]" if resolved_vocal_mode == "instrumental_dub" else "",
+        vocal_mode=resolved_vocal_mode,
+        melodic_density=resolved_density,
     )
     scaps_clean = _strip_artist_names(compiled.scaps_prompt, banned_names)
 
-    # Combine global anti-AI negative prompt with learned kill avoidances
+    # Combine global anti-AI negative prompt with melodic/vocal exclusions & learned avoidances
     neg_parts = [
         p.strip()
         for p in (resolved_catalog.global_negative_prompt, compiled.negative_prompt)
         if p and p.strip()
     ]
-    negative_prompt = _scrub(", ".join(dict.fromkeys(neg_parts)), max_len=420)
+    negative_prompt = _scrub(", ".join(dict.fromkeys(neg_parts)), max_len=480)
 
     # Auto-pair matching reference files from Drive `/References` if available
     ref_cluster: list[dict[str, Any]] = []
@@ -1084,6 +1197,10 @@ def plan_director_brief(
 
     authenticity_notes = (
         f"Engine: {engine} - {engine_rationale}",
+        (
+            f"Hit Structure DNA: density={resolved_density} ({density_spec.label}), "
+            f"vocals={resolved_vocal_mode} ({get_vocal_mode_spec(resolved_vocal_mode).label})."
+        ),
         (
             "4-Stem Meta Stem Fission Club Humanizer ON: real kick-triggered sidechain ducking, "
             "6-14 kHz shimmer tame, 210-420 Hz mud carve, analog warmth >130 Hz."
@@ -1133,6 +1250,8 @@ def plan_director_brief(
         negative_prompt=negative_prompt,
         human_authenticity_notes=authenticity_notes,
         llm_elevated=llm_elevated,
+        vocal_mode=resolved_vocal_mode,
+        melodic_density=resolved_density,
     )
 
 
@@ -1146,6 +1265,8 @@ class DirectorRunConfig:
     requested_artists: tuple[str, ...] = ()
     source_filename: str = ""
     custom_vibe_note: str = ""
+    vocal_mode: str = "auto"
+    melodic_density: str = "auto"
     preferred_engine: str = "auto"
     quality_mode: str = "studio"
     target_tracks: int = 2
@@ -1316,11 +1437,12 @@ def run_director_session(
     ]
 
     # Plan all track briefs up front while mutating local novelty trackers so tracks in the
-    # same session never duplicate artist blends, keys, or originality twists.
+    # same session never duplicate artist blends, keys, densities, or originality twists.
     planned_briefs: list[TrackProductionBrief] = []
     rolling_combos = list(snapshot.recent_artist_combos)
     rolling_keys = list(snapshot.recent_keys)
     rolling_twists = list(snapshot.recent_twists)
+    rolling_densities = list(snapshot.recent_densities)
 
     for idx in range(target_tracks):
         genre = genres_cycle[idx % len(genres_cycle)]
@@ -1353,6 +1475,7 @@ def run_director_session(
             recent_twists=tuple(rolling_twists[:8]),
             drive_input_files=snapshot.drive_input_files,
             drive_reference_files=snapshot.drive_reference_files,
+            recent_densities=tuple(rolling_densities[:8]),
         )
 
         brief = plan_director_brief(
@@ -1362,6 +1485,8 @@ def run_director_session(
             requested_artists=config.requested_artists if idx == 0 else (),
             favorite_artists=config.favorite_artists,
             custom_vibe_note=config.custom_vibe_note,
+            vocal_mode=config.vocal_mode,
+            melodic_density=config.melodic_density,
             preferred_engine=config.preferred_engine,
             quality_mode=config.quality_mode,
             seed_salt=f"{session_id}::{idx}",
@@ -1377,6 +1502,7 @@ def run_director_session(
         rolling_combos.insert(0, brief.artist_combo_key)
         rolling_keys.insert(0, brief.key_camelot)
         rolling_twists.insert(0, brief.originality_twist_id)
+        rolling_densities.insert(0, brief.melodic_density)
 
     # Execute each planned brief through the bounded Autopilot Critic loop with shared budget
     total_spend_usd = 0.0
@@ -1417,6 +1543,8 @@ def run_director_session(
             club_humanizer=True,
             club_humanize_stems=bool(config.club_humanize_stems),
             dj_extended_mix=bool(config.dj_extended_mix),
+            vocal_mode=brief.vocal_mode,
+            melodic_density=brief.melodic_density,
             summary_path=config.summary_path,
             digest_path=config.digest_path,
             latest_status_path=config.latest_status_path,
@@ -1446,6 +1574,8 @@ def run_director_session(
             enriched["title_concept"] = brief.title_concept
             enriched["artist_inspirations"] = list(brief.artist_inspirations)
             enriched["originality_twist"] = brief.originality_twist_label
+            enriched["vocal_mode"] = brief.vocal_mode
+            enriched["melodic_density"] = brief.melodic_density
             all_winners.append(enriched)
 
         # AI-Tell Auto-Escalation: if metallic_artifacts hit on turbo, escalate next brief
@@ -1473,6 +1603,8 @@ def run_director_session(
                 "artist_combo_key": brief.artist_combo_key,
                 "originality_twist_id": brief.originality_twist_id,
                 "originality_twist_label": brief.originality_twist_label,
+                "vocal_mode": brief.vocal_mode,
+                "melodic_density": brief.melodic_density,
                 "bpm": brief.bpm,
                 "key_camelot": brief.key_camelot,
                 "engine_used": active_engine,
@@ -1563,6 +1695,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     plan_p.add_argument("--favorites", default="")
     plan_p.add_argument("--vibe", default="")
     plan_p.add_argument("--vocal-style", default="")
+    plan_p.add_argument("--vocal-mode", default="auto")
+    plan_p.add_argument("--melodic-density", default="auto")
     plan_p.add_argument("--engine", default="auto")
     plan_p.add_argument("--quality-mode", choices=("fast", "studio", "master"), default="studio")
     plan_p.add_argument("--no-gemini", action="store_true")
@@ -1578,6 +1712,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     run_p.add_argument("--artists", default="")
     run_p.add_argument("--filename", default="")
     run_p.add_argument("--vibe", default="")
+    run_p.add_argument("--vocal-mode", default="auto")
+    run_p.add_argument("--melodic-density", default="auto")
     run_p.add_argument("--engine", default="auto")
     run_p.add_argument("--quality-mode", choices=("fast", "studio", "master"), default="studio")
     run_p.add_argument("--target-tracks", type=int, default=2)
@@ -1616,11 +1752,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "plan":
+        valid_vocal_styles = (
+            "build_hook_only",
+            "micro_chops",
+            "deadpan_mantra",
+            "instrumental_dub",
+            "short_vocal_hook",
+            "chopped_ukg",
+            "soulful_hook",
+            "minimal_spoken",
+        )
         vocal_opt: VocalStyle | None = (
-            args.vocal_style
-            if args.vocal_style
-            in ("chopped_ukg", "soulful_hook", "minimal_spoken", "instrumental_dub")
-            else None
+            args.vocal_style if args.vocal_style in valid_vocal_styles else None
         )
         brief = plan_director_brief(
             target_genre=args.genre,
@@ -1630,6 +1773,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             favorite_artists=_parse_csv(args.favorites),
             custom_vibe_note=args.vibe,
             vocal_style=vocal_opt,
+            vocal_mode=args.vocal_mode,
+            melodic_density=args.melodic_density,
             preferred_engine=args.engine,
             quality_mode=args.quality_mode,
             use_gemini=not args.no_gemini,
@@ -1646,6 +1791,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         requested_artists=_parse_csv(args.artists),
         source_filename=str(args.filename or "").strip(),
         custom_vibe_note=str(args.vibe or "").strip(),
+        vocal_mode=str(args.vocal_mode or "auto").strip().lower(),
+        melodic_density=str(args.melodic_density or "auto").strip().lower(),
         preferred_engine=str(args.engine or "auto").strip(),
         quality_mode=str(args.quality_mode or "studio").strip().lower(),
         target_tracks=int(args.target_tracks),

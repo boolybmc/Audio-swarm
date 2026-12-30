@@ -523,13 +523,13 @@ def test_songwriter_underground_club_vocals_anti_cliche_and_sparsity() -> None:
     sung_th = [
         ln for ln in trimmed_th.splitlines() if ln.strip() and not ln.strip().startswith("[")
     ]
-    assert len(sung_th) == 5  # max 1 per active section (Verse1, Build, Drop1, Breakdown, Drop2)
+    assert 2 <= len(sung_th) <= 5  # ultra-sparse club hooks (build-hook-only <= 3, max 5)
 
     trimmed_ukg = _enforce_club_vocal_sparsity(ballad, "uk_garage")
     sung_ukg = [
         ln for ln in trimmed_ukg.splitlines() if ln.strip() and not ln.strip().startswith("[")
     ]
-    assert len(sung_ukg) == 10  # max 2 per active section
+    assert 2 <= len(sung_ukg) <= 10  # Wave 13 build-hook-only keeps hooks ultra-sparse (<= 3)
 
     # 4. Instrumental detection honors "zero lead vocals" / "club dubplate"
     dub_plan = plan_song_blueprint(

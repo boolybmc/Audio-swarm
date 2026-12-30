@@ -1,0 +1,289 @@
+# Hit-Track Structural DNA, Minimal Vocal Economy & Melodic-Density Policy (Wave 13)
+# Encodes the measurable differences between 20M-300M stream club hits by
+# Sammy Virji, Interplanetary Criminal, Chris Stussy, PAWSA, Chris Lake,
+# Max Dean, Michael Bibi, Mau P, Oppidan, Conducta, Silva Bumpa, Main Phase,
+# and MPH vs forgettable over-melodic AI-lyric tracks.
+
+version: "2026.12.w13"
+
+hit_structural_laws:
+  - id: "one_phrase_anchor"
+    label: "1-Phrase Vocal Economy"
+    rule: >-
+      80%+ of massive club hits use ONE unforgettable 2-5 word conversational phrase
+      landed cleanly on the Build / Pre-Drop (NOT 10+ lines of AI poetry), leaving
+      Drop 1 and Drop 2 85-95% instrumental drum-and-bass groove with only sparse
+      1-2 word echo callbacks.
+  - id: "harmonic_restraint"
+    label: "1-to-2 Chord Hypnosis"
+    rule: >-
+      Club weapons rarely play busy 4-chord pop progressions. Default to percussive_raw
+      (drums + sub-bass + 1-note rhythmic accent) or bass_hook_stabs (bassline hook +
+      dry staccato off-beat stabs), saving lush melodic_soul chords for intentional
+      ~20-25% euphoric moments.
+  - id: "fast_hook_fakeout"
+    label: "1-Bar Pre-Drop Fakeout Payoff"
+    rule: >-
+      A tight build with a crisp 1-bar drum/vocal cutout or snare-fill fakeout right
+      before Drop 1 creates instant club-floor and short-form clip replay value.
+  - id: "phone_and_club_bass"
+    label: "Mono Sub + Phone-Speaker Mid-Bass Articulation"
+    rule: >-
+      Anchor pure mono sub energy below 110 Hz while giving the 120-450 Hz bass body
+      woody FM/analog bite so the bassline hook hits on both iPhones and club rigs.
+  - id: "eight_bar_micro_edits"
+    label: "8-Bar Drum & Bass Micro-Edits"
+    rule: >-
+      Mutate percussion every 8 bars (kick drop-out on bar 8, rimshot fill, bass
+      octave flip in Drop 2) to eliminate AI 4-bar loop fatigue.
+  - id: "zero_ai_lyric_cliches"
+    label: "Conversational Overheard Vernacular"
+    rule: >-
+      Vocals must sound like a real 90s house/R&B record slice or deadpan late-night
+      club one-liner — NEVER poetic AI metaphors or sung arrangement stage directions.
+
+genre_density_rotation:
+  uk_garage:
+    - percussive_raw
+    - bass_hook_stabs
+    - percussive_raw
+    - bass_hook_stabs
+    - melodic_soul
+  speed_garage:
+    - percussive_raw
+    - bass_hook_stabs
+    - percussive_raw
+    - bass_hook_stabs
+    - melodic_soul
+  bassline:
+    - percussive_raw
+    - bass_hook_stabs
+    - percussive_raw
+    - percussive_raw
+    - bass_hook_stabs
+  tech_house:
+    - percussive_raw
+    - percussive_raw
+    - bass_hook_stabs
+    - percussive_raw
+    - melodic_soul
+
+genre_vocal_rotation:
+  uk_garage:
+    - build_hook_only
+    - micro_chops
+    - build_hook_only
+    - instrumental_dub
+    - short_vocal_hook
+  speed_garage:
+    - build_hook_only
+    - micro_chops
+    - instrumental_dub
+    - build_hook_only
+  bassline:
+    - build_hook_only
+    - deadpan_mantra
+    - micro_chops
+    - instrumental_dub
+  tech_house:
+    - build_hook_only
+    - deadpan_mantra
+    - instrumental_dub
+    - micro_chops
+
+melodic_densities:
+  percussive_raw:
+    label: "Raw Percussive (Zero Chords)"
+    caption_directive: >-
+      stripped-back raw percussive groove, drums and mono sub-bass carrying 90% of
+      the track, dry minimal rhythmic hits and negative space, zero chord progressions,
+      no lush pads, no melodic synth leads
+    negative_additions: >-
+      lush chord progressions, rhodes piano ballad, melodic synth lead, dreamy pads,
+      emotional pop chords, dense harmonies, soaring melody, singing ballad, piano solo,
+      trance supersaw
+    strip_melodic_terms: true
+  bass_hook_stabs:
+    label: "Bass-Led & Dry Stabs"
+    caption_directive: >-
+      bassline-driven club groove punctuated by short dry staccato off-beat organ or
+      dub stabs, 1-to-2 chord hypnotic loop, tight rhythmic pocket without busy pop
+      chord progressions
+    negative_additions: >-
+      melodic pop ballad, lush orchestral strings, busy piano chords, long sustained
+      trance pads, cheesy pop lead
+    strip_melodic_terms: false
+  melodic_soul:
+    label: "Melodic Soul & Warm Chords"
+    caption_directive: >-
+      warm late-night minor-9th Rhodes and analog Juno chords balanced with tight
+      swung club drums and deep mono sub-bass, tasteful hypnotic groove
+    negative_additions: >-
+      cheesy edm big room melody, saccharine pop ballad, cluttered arpeggio spam
+    strip_melodic_terms: false
+
+vocal_modes:
+  build_hook_only:
+    label: "Build Hook Only (Hit Default)"
+    max_sung_lines: 3
+    max_words_per_line: 6
+    is_instrumental: false
+    caption_directive: >-
+      mostly instrumental club groove with ONLY a single iconic 2-to-5 word dry vocal
+      hook phrase hitting on the pre-drop build before a 1-bar cutout, leaving the drops
+      pure drums and bass with at most one short echoed vocal callback
+    vocal_block_directive: >-
+      Minimal build-only vocal hook: ONE short 2-to-5 word dry conversational sample
+      phrase landing on the build before a 1-bar drop fakeout; Drop 1 and Drop 2 remain
+      90% instrumental drum-and-bass groove with zero verses or pop choruses.
+    negative_additions: >-
+      full sung verses, pop song vocals, wordy lyrics, r&b ballad singing, continuous
+      singing throughout drop, operatic vocals, choir
+  micro_chops:
+    label: "Rhythmic Micro-Chops"
+    max_sung_lines: 3
+    max_words_per_line: 4
+    is_instrumental: false
+    caption_directive: >-
+      strictly rhythmic pitched vocal syllable chops and micro-sampled 1-to-3 word ad-libs
+      treated like percussion hits, zero sung verses or full lyrical sentences
+    vocal_block_directive: >-
+      Percussive pitched vocal micro-chops (1-to-3 word sample cuts) locked tightly to
+      off-beat 16ths like a drum instrument; zero full sentences, zero verses.
+    negative_additions: >-
+      full lyrics, narrative verses, pop chorus singing, ballad vocals, continuous singing
+  deadpan_mantra:
+    label: "Deadpan Club Mantra"
+    max_sung_lines: 3
+    max_words_per_line: 5
+    is_instrumental: false
+    caption_directive: >-
+      bone-dry deadpan spoken club vocal mantra repeating one charismatic 2-to-5 word
+      hook phrase on builds and bar turnarounds, zero sung melody
+    vocal_block_directive: >-
+      Charismatic bone-dry deadpan spoken club one-liner (2-to-5 words max) tucked on
+      builds and 8-bar turnarounds; strictly rhythmic spoken delivery, zero singing.
+    negative_additions: >-
+      melodic singing, pop ballad vocals, auto-tune pop chorus, verbose rap verses
+  instrumental_dub:
+    label: "Pure Instrumental Dubplate"
+    max_sung_lines: 0
+    max_words_per_line: 0
+    is_instrumental: true
+    caption_directive: >-
+      100% purely instrumental underground club dubplate with zero vocals, letting
+      swung drums, mono sub-bass, and percussive ear-candy own the floor
+    vocal_block_directive: >-
+      Strictly instrumental club dubplate — zero vocals, zero singing, zero vocal chops.
+    negative_additions: >-
+      vocals, singing, lyrics, voice, rapper, choir, speech, spoken word
+  short_vocal_hook:
+    label: "Short Soulful Club Hook"
+    max_sung_lines: 5
+    max_words_per_line: 7
+    is_instrumental: false
+    caption_directive: >-
+      sparse soulful sampled vocal refrain using a tight 1-line hook on builds and
+      breakdown with spacious instrumental club drops and zero pop verses
+    vocal_block_directive: >-
+      Sparse vintage-sampled soulful hook refrain on builds and breakdown; clean dry
+      imaging above 220 Hz with generous instrumental space across both drops.
+    negative_additions: >-
+      full pop verses, verbose storytelling lyrics, theatrical singing, cheesy pop chorus
+
+conversational_micro_hooks:
+  uk_garage:
+    build_hook_only:
+      - "Wait a minute"
+      - "Say it again"
+      - "Don't tell me"
+      - "Too late now"
+      - "I can't wait"
+      - "Leave it there"
+      - "Tell me why"
+      - "Right back now"
+    micro_chops:
+      - "(Wait — wait)"
+      - "(Right there)"
+      - "(Oh yeah)"
+      - "(Say it)"
+      - "(Come on)"
+      - "(Don't stop)"
+    deadpan_mantra:
+      - "Check the time"
+      - "Don't say a word"
+      - "Leave it right there"
+      - "Same again"
+    short_vocal_hook:
+      - "If you need it, say it now"
+      - "Don't tell me wait another minute"
+      - "I can't wait, come back around"
+      - "Say it once, leave it there"
+  speed_garage:
+    build_hook_only:
+      - "Say it again"
+      - "Don't test me"
+      - "Wait a second"
+      - "Run it back"
+      - "Too late now"
+      - "Right here"
+    micro_chops:
+      - "(Hey — hey)"
+      - "(Right there)"
+      - "(Come on)"
+      - "(Wait a sec)"
+    deadpan_mantra:
+      - "Watch this"
+      - "Don't blink now"
+      - "Stay sharp"
+      - "One more time"
+    short_vocal_hook:
+      - "Wait a second, run it back"
+      - "Say it again, I heard you"
+      - "Don't test me, not tonight"
+  bassline:
+    build_hook_only:
+      - "Watch this"
+      - "Don't move"
+      - "Say it again"
+      - "Too late now"
+      - "Right now"
+    micro_chops:
+      - "(Watch — watch)"
+      - "(Right now)"
+      - "(Hey)"
+      - "(Come on)"
+    deadpan_mantra:
+      - "Watch this"
+      - "Don't move a muscle"
+      - "Too loud, too late"
+      - "Say less"
+    short_vocal_hook:
+      - "Don't move, watch this"
+      - "Say less, turn it"
+  tech_house:
+    build_hook_only:
+      - "Wait a minute"
+      - "Too cool now"
+      - "Can't decide"
+      - "Say less"
+      - "Pick it up"
+      - "Check that"
+      - "Not tonight"
+      - "Leave it on"
+    micro_chops:
+      - "(Uh — right there)"
+      - "(Wait)"
+      - "(Check it)"
+      - "(Yeah)"
+    deadpan_mantra:
+      - "Too cool for this"
+      - "Can't decide right now"
+      - "Pick up the phone"
+      - "Say less, do more"
+      - "Wait a minute"
+      - "Leave the light off"
+    short_vocal_hook:
+      - "Can't decide, leave it on"
+      - "Wait a minute, check the room"
+      - "Pick it up, don't wait"
