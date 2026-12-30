@@ -1,8 +1,42 @@
 {
   "schema_version": "1.0",
   "max_entries": 50,
-  "updated_utc": "2026-12-30T00:30:59Z",
+  "updated_utc": "2026-12-30T01:56:37Z",
   "entries": [
+    {
+      "feedback_id": "fb-118a52aa2d1cc3a9",
+      "job_id": "a9b9a291-0519-4a69-922c-c37093813285",
+      "track_filename": "original_uk_garage_1.wav",
+      "target_genre": "uk_garage",
+      "verdict": "keep",
+      "critic_score": 8.71,
+      "notes": "Autopilot shortlist winner (8.71/10)",
+      "engine": "ace_music_v1_flash",
+      "remix_strength": 0.66,
+      "creative_prompt": "Raw UKG white-label. 133 BPM, G minor, 58.5% swing. Shuffled 2-step kit, dry snappy snare, micro-timed shaker groove, tight wood percs. Pumping analog sub-bass with analog grit. Sparse tape-echoed Gmin9 dub stabs and spring-reverb tails tucked behind the pocket. Call-and-response vocal chop hook",
+      "tags": [
+        "autopilot_shortlist",
+        "uk_garage"
+      ],
+      "recorded_utc": "2026-12-30T01:56:37Z",
+      "signal_source": "autopilot_shortlist",
+      "dsp_signature": {
+        "bpm": 133.93,
+        "swing_ratio_pct": 65.11,
+        "crest_factor_db": 9.491,
+        "integrated_lufs": -9.0,
+        "sub_mono_corr": 1.0,
+        "spec_low": 0.99358,
+        "spec_mid": 0.11086,
+        "spec_high": 0.02255,
+        "audiobox_pq": 9.4,
+        "audiobox_ce": 8.93,
+        "clap2_anchor_sim": 0.85
+      },
+      "pre_clean_vocals": false,
+      "stemfx_transfer": true,
+      "quality_mode": "master"
+    },
     {
       "feedback_id": "fb-4d034fe1a93b9e5f",
       "job_id": "b9cc7d56-7d39-425f-a1c0-8a788614a950",
