@@ -425,7 +425,7 @@ def test_ace_step_15_xl_sft_handler_cfg_and_engine_membership(
     assert mode == "ace_step_15_xl_sft_gpu"
     assert ckpt == MODAL_ACE_STEP_XL_SFT_REPO
     assert captured_params["inference_steps"] == 44
-    assert captured_params["guidance_scale"] == pytest.approx(6.0)
+    assert captured_params["guidance_scale"] == pytest.approx(6.8)
     assert captured_params["use_adg"] is False
     assert captured_params["infer_method"] == "ode"
     assert captured_params["shift"] == pytest.approx(1.0)

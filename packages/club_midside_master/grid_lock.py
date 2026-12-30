@@ -117,7 +117,7 @@ def grid_lock_stem(
         if centre_focus:
             cmd.append("--centre-focus")
         if preserve_formants:
-            cmd.append("--formant")
+            cmd.extend(["--formant", "--pitch-hq"])
 
         used_timemap = False
         if beat_grid_sec is not None and len(beat_grid_sec) >= 2:
@@ -137,6 +137,10 @@ def grid_lock_stem(
             proc = exec_runner(cmd, check=False, capture_output=True, text=True)
         except OSError as exc:
             raise GridLockError(f"Failed to invoke '{rubberband_bin}': {exc}") from exc
+
+        if proc.returncode != 0 and "--pitch-hq" in cmd:
+            fallback_cmd = [arg for arg in cmd if arg != "--pitch-hq"]
+            proc = exec_runner(fallback_cmd, check=False, capture_output=True, text=True)
 
         if proc.returncode != 0:
             raise GridLockError(

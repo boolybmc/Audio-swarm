@@ -947,6 +947,8 @@ def build_dj_extended_club_mix(
             d_idx = round((cue.position_ms / 1000.0) * float(sr))
             if any(abs(d_idx - prev) < bar_samples for prev in carved_indices):
                 continue
+            if not phrase_filter_sweeps and abs(d_idx - main_start_samples) <= bar_samples:
+                continue
             if d_idx < bar_samples or d_idx + bar_samples > extended.shape[0]:
                 continue
             prev_sub = _safe_butter_apply(
@@ -957,14 +959,16 @@ def build_dj_extended_club_mix(
             )
             prev_rms = float(np.sqrt(np.mean(np.square(prev_sub))) + 1e-12)
             drop_rms = float(np.sqrt(np.mean(np.square(drop_sub))) + 1e-12)
-            if drop_rms >= 1.18 * prev_rms:
+            # Wave 39 fix: Carve pre-drop sub ONLY when the neural build kept sub blasting into
+            # Beat 1 (prev_rms >= 0.70 * drop_rms), creating genuine chest-slam contrast on Beat 1!
+            if prev_rms >= 0.70 * drop_rms:
                 extended, did_drop = apply_pre_drop_sub_fakeout(
                     extended,
                     sr,
                     drop_sample_idx=d_idx,
                     bpm=clamped_bpm,
                     carve_beats=2.0,
-                    depth_db=10.5,
+                    depth_db=12.0,
                 )
                 if did_drop:
                     fakeout_applied = True
