@@ -134,6 +134,12 @@ from packages.orchestrator.router import (
     ZeroDollarComputeRouter,
     apply_route_to_ticket,
 )
+from packages.orchestrator.song_sculptor import (
+    SongSculptPlan,
+    compile_sculpt_plan,
+    parse_stem_gains_db,
+    record_song_version_lineage,
+)
 from packages.orchestrator.songwriter_planner import SongwriterPlan, plan_song_blueprint
 from packages.orchestrator.taste_learner import (
     DEFAULT_LEARNED_PROFILE_PATH,
@@ -2903,6 +2909,13 @@ def run_cli_orchestration(
     remix_vocal_mode: str = "full_acapella",
     remix_vocal_gain_db: float = 0.0,
     remix_vocal_drop_stop: bool = True,
+    sculpt_action: str = "",
+    sculpt_note: str = "",
+    parent_job_id: str = "",
+    stem_gains_db: Mapping[str, float] | None = None,
+    extra_bass_punch: bool = False,
+    extra_dub_space: bool = False,
+    parent_drop2_sec: float | None = None,
     allow_noncommercial_private_prep: bool = False,
     lyrics: str = "",
     lyria_previous_interaction_id: str = "",
@@ -2928,6 +2941,62 @@ def run_cli_orchestration(
 ) -> OrchestratorRunResult:
     """Execute live cloud pipeline when live env/clients exist, else offline deterministic mode."""
     started_utc = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # Wave 29: Compile Live Song Sculptor plan whenever producer tunes an existing take/idea
+    active_sculpt_plan: SongSculptPlan | None = None
+    parsed_sculpt_gains = parse_stem_gains_db(stem_gains_db)
+    has_sculpt_request = bool(
+        str(sculpt_action or "").strip()
+        or str(sculpt_note or "").strip()
+        or any(abs(v) >= 0.05 for v in parsed_sculpt_gains.values())
+        or extra_bass_punch
+        or extra_dub_space
+    )
+    if has_sculpt_request:
+        active_sculpt_plan = compile_sculpt_plan(
+            sculpt_action=sculpt_action,
+            sculpt_note=sculpt_note,
+            parent_job_id=parent_job_id,
+            parent_filename=filename,
+            source_drive_file_id=main_drive_file_id,
+            stem_gains_db=parsed_sculpt_gains,
+            extra_bass_punch=extra_bass_punch,
+            extra_dub_space=extra_dub_space,
+            parent_drop2_sec=parent_drop2_sec,
+            parent_duration_sec=create_duration_sec,
+            explicit_retake_sec=(
+                float(retake_at_sec)
+                if (retake_at_sec is not None and str(retake_at_sec).strip() != "")
+                else None
+            ),
+        )
+        if active_sculpt_plan.resolved_engine_override == "magenta_rt3_layer":
+            engine = "magenta_rt3_layer"
+        if active_sculpt_plan.resolved_mrt3_role:
+            creative_prompt = (
+                f"{creative_prompt}. Overdub target role: {active_sculpt_plan.resolved_mrt3_role}"
+                if creative_prompt.strip()
+                else f"Overdub target role: {active_sculpt_plan.resolved_mrt3_role}"
+            )
+        if active_sculpt_plan.resolved_remix_from_scratch:
+            remix_from_scratch = True
+        if (
+            active_sculpt_plan.resolved_retake_at_sec is not None
+            and not str(retake_at_sec or "").strip()
+        ):
+            retake_at_sec = str(active_sculpt_plan.resolved_retake_at_sec)
+        if active_sculpt_plan.resolved_melodic_density and not melodic_density:
+            melodic_density = active_sculpt_plan.resolved_melodic_density
+        if not active_sculpt_plan.skip_neural_synth and active_sculpt_plan.resolved_remix_strength:
+            remix_strength = active_sculpt_plan.resolved_remix_strength
+        if active_sculpt_plan.compiled_prompt_delta:
+            creative_prompt = (
+                f"{creative_prompt}. {active_sculpt_plan.compiled_prompt_delta}"
+                if creative_prompt.strip()
+                else active_sculpt_plan.compiled_prompt_delta
+            )
+        if active_sculpt_plan.skip_neural_synth or active_sculpt_plan.has_nonzero_stem_gains():
+            club_humanizer = True
+            club_humanize_stems = True
     source_env = env if env is not None else os.environ
     readiness = inspect_live_readiness(source_env)
     readiness_line = format_live_readiness(
@@ -3936,8 +4005,18 @@ def run_cli_orchestration(
                         pre_exc, source_env
                     )
 
+            sculpt_skip_synth = bool(
+                active_sculpt_plan is not None and active_sculpt_plan.skip_neural_synth
+            )
+            if active_sculpt_plan is not None:
+                synth_artifacts["sculpt_action"] = active_sculpt_plan.sculpt_action
+                if active_sculpt_plan.parent_job_id:
+                    synth_artifacts["sculpt_parent_job_id"] = active_sculpt_plan.parent_job_id
+                if active_sculpt_plan.sculpt_note:
+                    synth_artifacts["sculpt_note"] = active_sculpt_plan.sculpt_note[:200]
             should_invoke_modal_synth = (
-                engine
+                not sculpt_skip_synth
+                and engine
                 in (
                     "ace_music_v1_flash",
                     "magenta_rt3_layer",
@@ -5070,6 +5149,19 @@ def run_cli_orchestration(
                             target_band_db=active_crate_target_band_db,
                             crate_eq_blend=crate_eq_blend_val,
                             bpm=hum_bpm,
+                            stem_gain_overrides_db=(
+                                active_sculpt_plan.stem_gains_db
+                                if active_sculpt_plan is not None
+                                else None
+                            ),
+                            extra_bass_punch=bool(
+                                active_sculpt_plan is not None
+                                and active_sculpt_plan.extra_bass_punch
+                            ),
+                            extra_dub_space=bool(
+                                active_sculpt_plan is not None
+                                and active_sculpt_plan.extra_dub_space
+                            ),
                         )
                     else:
                         hum_res = humanize_club_mix_2bus(
@@ -5477,6 +5569,55 @@ def run_cli_orchestration(
                 )
                 output_artifacts["drive_output_mp3_file_id"] = mp3_file_id
                 output_artifacts["drive_output_mp3_link"] = mp3_link
+            with contextlib.suppress(Exception):
+                drop2_sec_val: float | None = None
+                for hc in hotcues_for_summary:
+                    if isinstance(hc, Mapping) and str(hc.get("name", "")) == "Drop 2":
+                        pos_ms = float(hc.get("position_ms", 0.0) or 0.0)
+                        if pos_ms > 0.0:
+                            drop2_sec_val = round(pos_ms / 1000.0, 2)
+                            break
+                lineage_path = (
+                    latest_status_path.parent / "song_versions.json"
+                    if latest_status_path is not None
+                    else Path("docs/song_versions.json")
+                )
+                lineage_node = record_song_version_lineage(
+                    lineage_path,
+                    job_id=str(job_id),
+                    parent_job_id=(
+                        active_sculpt_plan.parent_job_id
+                        if active_sculpt_plan is not None
+                        else str(parent_job_id or "")
+                    ),
+                    filename=output_artifacts.get("drive_output_mp3_filename")
+                    or output_artifacts.get("drive_output_filename")
+                    or matched_name,
+                    genre=genre,
+                    engine=engine,
+                    sculpt_action=(
+                        active_sculpt_plan.sculpt_action
+                        if active_sculpt_plan is not None
+                        else "origin"
+                    ),
+                    sculpt_note=(
+                        active_sculpt_plan.sculpt_note if active_sculpt_plan is not None else ""
+                    ),
+                    stem_gains_db=(
+                        active_sculpt_plan.stem_gains_db if active_sculpt_plan is not None else None
+                    ),
+                    drive_file_id=aiff_file_id,
+                    drive_mp3_file_id=str(output_artifacts.get("drive_output_mp3_file_id") or ""),
+                    drive_mp3_link=str(output_artifacts.get("drive_output_mp3_link") or ""),
+                    bpm=float(master_result.dsp_report.bpm or 0.0),
+                    key_camelot=str(master_result.dsp_report.key_camelot or ""),
+                    drop2_sec=drop2_sec_val,
+                    duration_sec=float(duration_sec or 0.0),
+                )
+                output_artifacts["song_version_label"] = str(
+                    lineage_node.get("version_label", "v1")
+                )
+                output_artifacts["song_root_id"] = str(lineage_node.get("song_root_id", job_id))
             phase_timer.mark("tagging_and_upload")
 
             # 10b. Auto-export Club Instrumental Dub (drums + bass + other, zero vocals)
@@ -6303,6 +6444,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     resolved_remix_vocal_drop_stop = _resolve_bool_override(
         "", extra_opts, "remix_vocal_drop_stop", default=True
     )
+    resolved_sculpt_action = str(extra_opts.get("sculpt_action", "") or "").strip()
+    resolved_sculpt_note = str(extra_opts.get("sculpt_note", "") or "").strip()
+    resolved_parent_job_id = str(extra_opts.get("parent_job_id", "") or "").strip()
+    resolved_stem_gains_db = parse_stem_gains_db(extra_opts.get("stem_gains_db"))
+    resolved_extra_bass_punch = _resolve_bool_override(
+        "", extra_opts, "extra_bass_punch", default=False
+    )
+    resolved_extra_dub_space = _resolve_bool_override(
+        "", extra_opts, "extra_dub_space", default=False
+    )
+    resolved_parent_drop2_sec: float | None = None
+    raw_drop2 = extra_opts.get("parent_drop2_sec")
+    if raw_drop2 is not None and str(raw_drop2).strip():
+        try:
+            d2_val = float(raw_drop2)
+            if d2_val > 0.0:
+                resolved_parent_drop2_sec = d2_val
+        except (TypeError, ValueError):
+            resolved_parent_drop2_sec = None
+    if not resolved_main_drive_id:
+        resolved_main_drive_id = str(extra_opts.get("source_drive_file_id", "") or "").strip()
 
     genre: TargetGenre = args.genre
     engine: SynthEngineChoice = args.engine
@@ -6368,6 +6530,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             remix_vocal_mode=resolved_remix_vocal_mode,
             remix_vocal_gain_db=resolved_remix_vocal_gain_db,
             remix_vocal_drop_stop=resolved_remix_vocal_drop_stop,
+            sculpt_action=resolved_sculpt_action,
+            sculpt_note=resolved_sculpt_note,
+            parent_job_id=resolved_parent_job_id,
+            stem_gains_db=resolved_stem_gains_db,
+            extra_bass_punch=resolved_extra_bass_punch,
+            extra_dub_space=resolved_extra_dub_space,
+            parent_drop2_sec=resolved_parent_drop2_sec,
             studio_mode=resolved_studio_mode,
             allow_noncommercial_private_prep=noncommercial_ok,
             lyrics=resolved_lyrics,

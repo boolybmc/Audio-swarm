@@ -1445,3 +1445,19 @@
   - `uv run --no-sync mypy packages/`: `Success: no issues found in 72 source files`
   - `pytest` (Waves 23, 25, 28): **`11 passed, 0 failed`** (`+3` Wave 28 tests); `HTML JS OK: 2`; `packages/contracts/`: `0` changes.
 - **Next Queued Action:** Merge PR #83, deploy `boolyaudio.com`, collect & brutally ear-test Wave 25A (`52812003130` Veteran Hit-Producer UKG Autopilot) and Wave 27A (`52814180910` Real-Vocal From-Scratch Speed Garage Rebuild) via `view_file`, then train Kill-Filtered `booly_club_v3` LoRA!
+
+## 2026-12-30T19:00:00Z — Wave 29: Live Song Sculptor Workbench (`v1 -> v2 -> v3` Iterative Tuning & Fast Stem-Rebalance Mode) (`feat/wave29-live-song-sculptor-workbench`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave29-live-song-sculptor-workbench` (from `main`)
+- **Live Song Sculpting Upgrades Shipped:**
+  1. **Natural-Language Song Sculptor Engine (`packages/orchestrator/song_sculptor.py`):** Added `SongSculptPlan`, `compile_sculpt_plan()` translating plain-English producer tweaks (e.g., *"boost bass +3 dB, tuck pads, add dub space"*, *"keep vocals, rebuild drop 2 harder"*) into 5 sculpting modes (`stem_rebalance_only` [fast ~90s zero re-synth], `evolve_identity`, `redo_drop2_surgical`, `keep_vocal_new_beat`, `overdub_layer_mrt3`) + exact per-stem dB offsets and bass/dub toggles, plus `record_song_version_lineage()` (`docs/song_versions.json`).
+  2. **Live Mix-Console Stem Faders & Analog Punch (`packages/club_midside_master/club_finisher.py`):** Wired `stem_gain_overrides_db` (`-9..+6 dB` per stem), `extra_bass_punch`, and `extra_dub_space` directly into `rebalance_club_stems_like_pro_engineer()` and `humanize_club_stems_mixdown()`.
+  3. **End-to-End Orchestrator Sculpting & Version Lineage (`packages/orchestrator/runner.py`, `.github/workflows/swarm_dispatch.yml`, `docs/song_versions.json`):** Compiles `SongSculptPlan` from `extra_options_json` (zero new workflow inputs), skips Modal re-synthesis on `stem_rebalance_only` while running full 4-stem rebalancing + club mastering, forwards live faders on any Drive track ID, and persists secret-free `v1 -> v2 -> v3` lineage into `docs/song_versions.json`.
+  4. **Studio Live Song Sculptor Drawer (`docs/index.html` — zero Web Audio/`<canvas`/WebGL/secrets):** Added `#songSculptorDrawer` with plain-English note box, 5 mode chips, 4 live dB stem faders, `Extra Bass Punch`, `Extra Dub Space`, `Launch Sculpted Take (v2)`, clickable `v1 -> v2 -> v3` lineage strip, and 1-click **`Tune / Sculpt`** action right beside `Listen ↗` on finished run cards.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `139 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 73 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: **`383 passed, 0 failed`** (`+5` Wave 29 tests in `tests/unit/test_wave29_live_song_sculptor.py`); `HTML JS OK: 2`; `packages/contracts/`: `0` changes.
+- **Next Queued Action:** Merge Wave 29 PR, deploy `boolyaudio.com` & audit `#songSculptorDrawer` via browser subagent, ship Wave 30 (From-Scratch Harmonic Key-Lock Consensus + Phrase-Boundary Vocal Framing), ear-test Wave 25A final & live Wave 29 `v1 -> v2` Sculptor proof, and train `booly_club_v3`!
+
