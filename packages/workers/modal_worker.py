@@ -74,6 +74,7 @@ MODAL_SHEETSAGE2_FUNCTION_NAME = "transcribe_audio_to_abc"
 MODAL_CLAP2_FUNCTION_NAME = "score_clap2_similarity"
 MODAL_CLAP2_BATCH_FUNCTION_NAME = "rank_candidates_clap2"
 MODAL_CLAP2_EMBED_FUNCTION_NAME = "extract_clap2_embeddings"
+MODAL_TRAIN_LORA_FUNCTION_NAME = "train_taste_lora"
 MODAL_CLAP2_REPO = "laion/clap2-large-audioxl-s1B"
 MODAL_CLAP2_LICENSE = "Apache-2.0"
 MODAL_CLAP2_MAX_VRAM_GB = 2.8
@@ -3071,20 +3072,46 @@ def _run_acestep_v15_handler(
         if is_jukebox_overlay:
             _apply_jukebox_12_dit_overlay(handler, dit_pt_path)
 
+        lora_telemetry: dict[str, Any] = {}
         if lora_path is not None:
             add_lora = getattr(handler, "add_lora", None) or getattr(handler, "load_lora", None)
+            lora_ok = False
             if callable(add_lora):
                 try:
-                    add_lora(str(lora_path))
-                    set_scale = getattr(handler, "set_lora_scale", None)
-                    if callable(set_scale):
-                        set_scale(float(lora_scale))
+                    lora_msg = add_lora(str(lora_path))
+                    lora_ok = not (isinstance(lora_msg, str) and lora_msg.strip().startswith("❌"))
+                    if lora_ok:
+                        set_use_lora = getattr(handler, "set_use_lora", None)
+                        if callable(set_use_lora):
+                            set_use_lora(True)
+                        set_scale = getattr(handler, "set_lora_scale", None)
+                        if callable(set_scale):
+                            set_scale(float(lora_scale))
+                        _log_progress(
+                            "model_cache",
+                            f"ACE-Step 1.5 LoRA '{lora_path.name}' ACTIVE at "
+                            f"scale={float(lora_scale):.2f}: {lora_msg}",
+                        )
+                    else:
+                        _log_progress(
+                            "model_cache",
+                            f"ACE-Step 1.5 LoRA '{lora_path.name}' load returned failure "
+                            f"({lora_msg}); continuing with base XL checkpoint.",
+                        )
                 except Exception as lora_exc:
+                    lora_ok = False
                     _log_progress(
                         "model_cache",
-                        f"ACE-Step 1.5 LoRA load skipped ({type(lora_exc).__name__}); "
+                        f"ACE-Step 1.5 LoRA load skipped ({type(lora_exc).__name__}: {lora_exc}); "
                         "continuing with base XL checkpoint.",
                     )
+            lora_telemetry = {
+                "lora_loaded_ok": bool(lora_ok),
+                "lora_adapter_name": lora_path.name,
+                "lora_scale": round(float(lora_scale), 3),
+            }
+            if ranking_out is not None:
+                ranking_out.update(lora_telemetry)
 
         # Map cover strength cleanly by task_type:
         # - text2music + 5Hz LM codes -> 0.65 (let DiT refine timbre/groove over LM structure)
@@ -3349,6 +3376,8 @@ def _run_acestep_v15_handler(
                 if ranking_out is not None:
                     ranking_out.clear()
                     ranking_out.update(rank_report)
+                    if lora_telemetry:
+                        ranking_out.update(lora_telemetry)
                 _log_progress(
                     "synthesis",
                     f"Best-of-{len(candidate_wavs)} ({rank_report.get('ranking_mode')}) "
@@ -3358,6 +3387,8 @@ def _run_acestep_v15_handler(
             elif len(candidate_wavs) == 1:
                 output_wav_path.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(candidate_wavs[0], output_wav_path)
+                if ranking_out is not None and lora_telemetry:
+                    ranking_out.update(lora_telemetry)
             else:
                 return False, "acestep_v15_empty_audio_output"
             return True, None
@@ -5508,6 +5539,8 @@ def inspect_model_cache_inventory(
     loras: list[dict[str, Any]] = []
     if loras_dir.is_dir():
         for item in sorted(loras_dir.iterdir(), key=lambda p: p.name.lower()):
+            if item.name.startswith("."):
+                continue
             if item.is_file() and item.suffix.lower() == ".safetensors":
                 sz = item.stat().st_size
                 total_bytes += sz
@@ -5515,9 +5548,44 @@ def inspect_model_cache_inventory(
                     {
                         "name": item.stem,
                         "filename": item.name,
+                        "adapter_type": "safetensors",
                         "size_mb": round(sz / (1024.0**2), 3),
                     }
                 )
+            elif item.is_dir():
+                has_cfg = (item / "adapter_config.json").is_file()
+                has_weights = any(item.glob("*.safetensors"))
+                if not (has_cfg and has_weights):
+                    continue
+                dir_bytes = sum(p.stat().st_size for p in item.rglob("*") if p.is_file())
+                total_bytes += dir_bytes
+                entry: dict[str, Any] = {
+                    "name": item.name,
+                    "filename": item.name,
+                    "adapter_type": "peft_lora",
+                    "size_mb": round(dir_bytes / (1024.0**2), 3),
+                }
+                manifest_file = item / "lora_manifest.json"
+                if manifest_file.is_file():
+                    with contextlib.suppress(OSError, json.JSONDecodeError):
+                        raw_manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+                        if isinstance(raw_manifest, Mapping):
+                            for key in (
+                                "adapter_type",
+                                "base_model",
+                                "base_variant",
+                                "lora_rank",
+                                "completed_steps",
+                                "initial_loss",
+                                "final_loss",
+                                "copyright_clean",
+                                "provenance",
+                                "source_shortlist_count",
+                                "updated_utc",
+                            ):
+                                if key in raw_manifest:
+                                    entry[key] = raw_manifest[key]
+                loras.append(entry)
 
     return {
         "schema_version": "1.0",
@@ -6268,6 +6336,140 @@ def execute_modal_clap2_embeddings(
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def execute_modal_train_taste_lora(
+    *,
+    dataset_b2_key: str,
+    audio_b2_keys: Sequence[str],
+    adapter_name: str = "booly_club_v1",
+    base_variant: str = "xl_sft",
+    lora_rank: int = 16,
+    lora_alpha: int = 32,
+    learning_rate: float = 1.5e-4,
+    max_steps: int = 120,
+    grad_accum: int = 2,
+    segment_sec: float = 45.0,
+    segments_per_track: int = 3,
+    seed: int = 42,
+    require_shortlist_provenance: bool = True,
+    b2_config: Mapping[str, str] | None = None,
+    b2_client: B2StagingClient | None = None,
+    cache_dir: Path | None = None,
+    volume: Any = None,
+    trainer_fn: Callable[..., dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Download staged AI-generated Shortlist dataset, train PEFT LoRA on GPU, commit to cache."""
+    from packages.workers.lora_trainer import (
+        TasteLoRATrainSpec,
+        run_acestep_lora_training_on_gpu,
+        validate_shortlist_provenance,
+    )
+
+    spec = TasteLoRATrainSpec(
+        adapter_name=adapter_name,
+        base_variant=base_variant,
+        lora_rank=lora_rank,
+        lora_alpha=lora_alpha,
+        learning_rate=learning_rate,
+        max_steps=max_steps,
+        grad_accum=grad_accum,
+        segment_sec=segment_sec,
+        segments_per_track=segments_per_track,
+        seed=seed,
+        require_shortlist_provenance=require_shortlist_provenance,
+    )
+    resolved_cache_dir = cache_dir if cache_dir is not None else Path(MODAL_MODELS_CACHE_MOUNT)
+    resolved_cache_dir.mkdir(parents=True, exist_ok=True)
+    if volume is not None and hasattr(volume, "reload"):
+        with contextlib.suppress(Exception):
+            volume.reload()
+
+    if not dataset_b2_key or not str(dataset_b2_key).strip():
+        raise ValueError("dataset_b2_key must be provided")
+    cleaned_audio_keys = [str(k).strip() for k in audio_b2_keys if str(k).strip()]
+    if not cleaned_audio_keys:
+        raise ValueError("audio_b2_keys must contain at least one staged segment key")
+
+    staging = (
+        b2_client
+        if b2_client is not None
+        else B2StagingClient(_resolve_b2_config_for_worker(b2_config))
+    )
+    tmp_dir = Path(tempfile.mkdtemp(prefix=f"modal_train_lora_{spec.adapter_name}_"))
+    try:
+        audio_dir = tmp_dir / "audio"
+        audio_dir.mkdir(parents=True, exist_ok=True)
+        dataset_json_path = tmp_dir / "dataset.json"
+
+        _log_progress(
+            "lora_train",
+            f"Downloading staged dataset '{dataset_b2_key}' and {len(cleaned_audio_keys)} "
+            f"segments for adapter='{spec.adapter_name}' (variant={spec.base_variant}).",
+        )
+        staging.download_file(str(dataset_b2_key), dataset_json_path)
+
+        raw_ds = json.loads(dataset_json_path.read_text(encoding="utf-8"))
+        raw_samples = raw_ds if isinstance(raw_ds, list) else raw_ds.get("samples", [])
+        # Worker-side defense-in-depth copyright provenance check BEFORE downloading audio
+        validated_samples = validate_shortlist_provenance(
+            raw_samples,
+            require_shortlist_provenance=spec.require_shortlist_provenance,
+        )
+
+        downloaded_by_name: dict[str, Path] = {}
+        for key in cleaned_audio_keys:
+            fname = Path(key).name
+            dest = audio_dir / fname
+            staging.download_file(key, dest)
+            downloaded_by_name[fname] = dest
+
+        # Rewrite dataset.json audio_path fields to absolute local paths in audio_dir
+        rewritten_samples: list[dict[str, Any]] = []
+        for sample in validated_samples:
+            s_copy = dict(sample)
+            fname = Path(str(s_copy.get("filename") or s_copy.get("audio_path") or "")).name
+            if fname in downloaded_by_name:
+                s_copy["audio_path"] = str(downloaded_by_name[fname])
+                s_copy["filename"] = fname
+                rewritten_samples.append(s_copy)
+        if not rewritten_samples:
+            raise FileNotFoundError(
+                "No staged audio segments matched entries in dataset.json after download."
+            )
+
+        if isinstance(raw_ds, Mapping):
+            updated_ds = dict(raw_ds)
+            updated_ds["samples"] = rewritten_samples
+        else:
+            updated_ds = {"samples": rewritten_samples}
+        dataset_json_path.write_text(json.dumps(updated_ds, indent=2) + "\n", encoding="utf-8")
+
+        run_fn = trainer_fn if trainer_fn is not None else run_acestep_lora_training_on_gpu
+        train_result = run_fn(
+            spec,
+            audio_dir,
+            dataset_json_path,
+            resolved_cache_dir,
+            volume=volume,
+            reinit_buffers_fn=_reinitialize_acestep_v15_nonpersistent_buffers,
+            log_fn=lambda msg: _log_progress("lora_train", msg),
+        )
+
+        inventory = inspect_model_cache_inventory(
+            resolved_cache_dir,
+            last_warmup_target=f"lora:{spec.adapter_name}",
+        )
+        inventory["volume_committed"] = True
+        return {
+            "status": str(train_result.get("status", "completed")),
+            "adapter_name": spec.adapter_name,
+            "adapter_dir": str(train_result.get("adapter_dir", "")),
+            "manifest": dict(train_result.get("manifest") or {}),
+            "cache_inventory": inventory,
+        }
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 _DEPLOY_SPEC = build_modal_deploy_spec()
 _SURGERY_DEPLOY_SPEC = build_modal_surgery_deploy_spec()
 
@@ -6633,7 +6835,45 @@ def _extract_clap2_embeddings_entrypoint(
     )
 
 
+def _train_taste_lora_entrypoint(
+    dataset_b2_key: str,
+    audio_b2_keys: list[str],
+    adapter_name: str = "booly_club_v1",
+    base_variant: str = "xl_sft",
+    lora_rank: int = 16,
+    lora_alpha: int = 32,
+    learning_rate: float = 1.5e-4,
+    max_steps: int = 120,
+    grad_accum: int = 2,
+    segment_sec: float = 45.0,
+    segments_per_track: int = 3,
+    seed: int = 42,
+    require_shortlist_provenance: bool = True,
+    b2_config: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Global-scope Modal GPU entrypoint for copyright-clean ACE-Step 1.5 Taste LoRA training."""
+    return execute_modal_train_taste_lora(
+        dataset_b2_key=dataset_b2_key,
+        audio_b2_keys=audio_b2_keys,
+        adapter_name=adapter_name,
+        base_variant=base_variant,
+        lora_rank=lora_rank,
+        lora_alpha=lora_alpha,
+        learning_rate=learning_rate,
+        max_steps=max_steps,
+        grad_accum=grad_accum,
+        segment_sec=segment_sec,
+        segments_per_track=segments_per_track,
+        seed=seed,
+        require_shortlist_provenance=require_shortlist_provenance,
+        b2_config=b2_config,
+        cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
+        volume=models_volume,
+    )
+
+
 synthesize_remix: Any
+train_taste_lora_modal: Any
 separate_stems_roformer: Any
 inpaint_stable_audio: Any
 warmup_model_weights: Any
@@ -6659,8 +6899,20 @@ if app is not None and models_volume is not None and modal_image is not None:
         timeout=_DEPLOY_SPEC["timeout"],
         startup_timeout=_DEPLOY_SPEC["startup_timeout"],
     )(_synthesize_remix_entrypoint)
+
+    train_taste_lora_modal = app.function(
+        name=MODAL_TRAIN_LORA_FUNCTION_NAME,
+        image=modal_image,
+        gpu=_DEPLOY_SPEC["gpu_preference"],
+        scaledown_window=_DEPLOY_SPEC["scaledown_window"],
+        max_containers=_DEPLOY_SPEC["max_containers"],
+        volumes={_DEPLOY_SPEC["volume_mount"]: models_volume},
+        timeout=_DEPLOY_SPEC["timeout"],
+        startup_timeout=_DEPLOY_SPEC["startup_timeout"],
+    )(_train_taste_lora_entrypoint)
 else:  # pragma: no cover - CPU/hub fallback when `modal` SDK is absent
     synthesize_remix = _synthesize_remix_entrypoint
+    train_taste_lora_modal = _train_taste_lora_entrypoint
 
 if (
     app is not None

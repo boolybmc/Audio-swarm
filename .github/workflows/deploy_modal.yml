@@ -8,6 +8,7 @@ on:
       - main
     paths:
       - "packages/workers/modal_worker.py"
+      - "packages/workers/lora_trainer.py"
       - "packages/workers/music_skill_bridge.py"
       - "packages/workers/clap2_scorer.py"
       - "packages/mcp_gdrive_byos/b2_staging.py"

@@ -1161,3 +1161,23 @@
   - `git diff origin/main -- packages/contracts/`: empty (`0` changes); Modal image pip layers untouched.
 - **Next Queued Action:** Merge Wave 10 PR to `main`, verify ~2s Modal auto-deploy, execute Wave 10 Live 2-Track Flash Proof (`speed_garage,tech_house`, pushing Shortlist to `6/6` = `lora_ready: true`), ear-test all 4 MP3s via `view_file`, then launch Wave 11 (`booly_club_v1` LoRA).
 
+
+## 2026-12-30T04:48:00Z — Wave 11: Copyright-Clean Personalized Taste LoRA Trainer (`booly_club_v1`) on Modal L4 (`feat/wave11-booly-club-v1-lora`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave11-booly-club-v1-lora` (from `main`)
+- **Wave 10 Live 2-Track Proof Summary (`Run 52673560975`, `31m32s`, `$0.16`, ALL 4 MP3s directly ear-tested via `view_file`):**
+  - Both tracks shortlisted on Attempt 1 with live GPU `clap2_l_tunejury_497_gpu` Best-of-N ranking, 4/4 MP3 true peaks safely `-0.79..-0.37 dBTP`, 160 Hz multiband sidechain, ghost-free club dub, and phrase-locked DJ filter sweeps active:
+    - Track 1 Speed Garage (`655337dd`, Shortlist #5/6): **NEW ALL-TIME RECORD 210s Gemini Critic `9.43/10`** (`laion_497=6.51`, `tunejury=6.34`, `133.93 BPM`, `swing=58.4%`, `-8.82 LUFS`, `-0.64 dBTP`, `sub_mono=1.0000`).
+    - Track 2 Tech House (`e01e31bb`, Shortlist #6/6): **210s Gemini Critic `8.96/10`** (`laion_497=7.93`, `tunejury=7.07`, `127.84 BPM`, `swing=53.5%`, `-9.46 LUFS`, `-0.79 dBTP`, `sub_mono=0.9999`).
+- **Wave 11 Upgrades Shipped:**
+  1. **Copyright-Clean ACE-Step 1.5 Taste LoRA Trainer (`packages/workers/lora_trainer.py`):** CPU-import-safe module enforcing `AI_GENERATED_SHORTLIST_ONLY` provenance (rejecting `References/`, `Input/`, missing provenance, and commercial third-party filenames), 48 kHz stereo non-overlapping club segment slicer with `-45 dBFS` silence gate, ACE-Step V2 `dataset.json` builder, transformers v5 `ResidualFSQ`/`FSQ` CPU init + non-persistent buffer reinit wrappers, pure-PyTorch `bf16` AdamW + cosine-warmup loop (`max_wall_sec=460s` safety stop inside Modal `timeout=600`), and atomic PEFT (`adapter_config.json` + `adapter_model.safetensors` + `lora_manifest.json`) save + `volume.commit()`.
+  2. **Modal Worker & Cache Inventory Wiring (`packages/workers/modal_worker.py` — ZERO Docker pip rebuilds):** Added `MODAL_TRAIN_LORA_FUNCTION_NAME="train_taste_lora"`, `execute_modal_train_taste_lora` (defense-in-depth provenance check before downloading audio), and `train_taste_lora_modal` reusing existing `modal_image` with identical `$0/month` L4/A10G guardrails. Extended `inspect_model_cache_inventory` to scan PEFT adapter directories + `lora_manifest.json` alongside legacy `.safetensors`. Hardened `_run_acestep_v15_handler` LoRA activation (`set_use_lora(True)`, `set_lora_scale`, `lora_loaded_ok` preserved across `ranking_out.clear()`).
+  3. **Orchestrator CLI & Event-Driven Workflow (`packages/orchestrator/train_taste_lora.py`, `.github/workflows/train_taste_lora.yml`, `.github/workflows/deploy_modal.yml`):** Pulls lossless Main Shortlist AIFFs from `Audio-swarm/Shortlist`, enriches metadata from `docs/taste_memory.json` + `docs/run_history.json`, stages 48 kHz segments to zero-egress Modal Volume v2, invokes Modal `train_taste_lora`, cleans up staged audio in `try/finally`, and commits refreshed `docs/model_cache_status.json` (`workflow_dispatch` only, zero `schedule:`, all 8 inputs via `env:`).
+- **Files Modified / Created:** `packages/workers/lora_trainer.py`, `packages/workers/modal_worker.py`, `packages/orchestrator/train_taste_lora.py`, `.github/workflows/train_taste_lora.yml`, `.github/workflows/deploy_modal.yml`, `tests/unit/test_wave11_booly_club_lora.py`, `tests/unit/test_hub_and_dispatch.py`, `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `119 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 68 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `324 passed` (0 failed, 0 skipped)
+  - `git diff origin/main -- packages/contracts/`: empty (`0` changes); Modal image pip layers untouched.
+- **Next Queued Action:** Merge Wave 11 PR to `main`, confirm fast `Deploy Modal GPU Worker` auto-deploy (~13–25s), execute LIVE `train_taste_lora.yml` (`booly_club_v1`, 6/6 Shortlist Winners, 120 steps, `xl_sft`), run LIVE A/B ear-test proof (`ace_step_15_xl_sft` + `ScragVAE` + `booly_club_v1` at `lora_scale=0.70`), then launch Wave 12 (Studio UI Sync + Live Browser Audit + 10:00 PM PST Executive Recap).
