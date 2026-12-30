@@ -645,10 +645,10 @@
                   <span>Remix Transform Strength</span>
                   <span id="remixStrengthVal" class="micro-badge cyan">0.65 · Balanced</span>
                 </div>
-                <div class="range-row" style="margin-top:2px;">
-                  <span class="metric-sub" style="margin:0;white-space:nowrap;font-size:11px;">0.20 Subtle</span>
-                  <input id="remixStrengthSlider" type="range" min="0.20" max="0.90" step="0.05" value="0.65" />
-                  <span class="metric-sub" style="margin:0;white-space:nowrap;font-size:11px;">0.90 Radical</span>
+                <div class="range-row" style="margin-top:2px;display:flex;align-items:center;gap:8px;">
+                  <span class="metric-sub" style="margin:0;white-space:nowrap;flex-shrink:0;font-size:11px;">0.20 Subtle</span>
+                  <input id="remixStrengthSlider" type="range" min="0.20" max="0.90" step="0.05" value="0.65" style="flex:1;min-width:0;" />
+                  <span class="metric-sub" style="margin:0;white-space:nowrap;flex-shrink:0;font-size:11px;">0.90 Radical</span>
                 </div>
                 <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
                   <label class="toggle-line" style="margin:0;">
@@ -668,7 +668,7 @@
                       <span>1.5-Beat Vocal Drop-Stop</span>
                     </label>
                   </div>
-                  <div class="chip-row rail-scroll" id="scratchRemixPresetChips" style="margin-top:8px;" role="group" aria-label="1-Click From-Scratch Remix Presets">
+                  <div class="chip-row" id="scratchRemixPresetChips" style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;" role="group" aria-label="1-Click From-Scratch Remix Presets">
                     <button type="button" class="chip" data-scratch-preset="rap_speed_garage">Rap -&gt; Speed Garage (136)</button>
                     <button type="button" class="chip" data-scratch-preset="any_ukg_2step">Any Genre -&gt; UKG 2-Step (132)</button>
                     <button type="button" class="chip" data-scratch-preset="any_tech_house">Any Genre -&gt; Tech House (128)</button>
