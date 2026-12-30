@@ -152,6 +152,7 @@ def compile_taste_scaps_prompt(
     lyrics: str = "",
     vocal_mode: str | None = None,
     melodic_density: str | None = None,
+    explicit_target_bpm: float | None = None,
 ) -> CompiledPromptResult:
     """Compile a universal 3-block SCAPs prompt & safe taste-driven parameter recommendations."""
     genre_key = (target_genre or "uk_garage").strip().lower()
@@ -170,7 +171,7 @@ def compile_taste_scaps_prompt(
         elif crate_dna.get("target_bpm") or crate_dna.get("target_swing_pct"):
             crate_genre_map = crate_dna
 
-    # 1. Resolve BPM / Key / Swing: Cluster DNA -> Source DSP -> Learned Genre -> Crate DNA -> YAML
+    # 1. Resolve BPM / Key / Swing: Explicit -> Cluster -> Source DSP -> Learned -> Crate -> YAML
     resolved_bpm = float(bpm_win.sweet_spot_bpm)
     if crate_genre_map is not None and crate_genre_map.get("target_bpm"):
         resolved_bpm = float(crate_genre_map["target_bpm"])
@@ -180,6 +181,8 @@ def compile_taste_scaps_prompt(
         resolved_bpm = float(source_dsp.bpm)
     if cluster_dna is not None and cluster_dna.get("target_bpm"):
         resolved_bpm = float(cluster_dna["target_bpm"])
+    if explicit_target_bpm is not None and 60.0 <= float(explicit_target_bpm) <= 200.0:
+        resolved_bpm = float(explicit_target_bpm)
     resolved_bpm = round(max(60.0, min(200.0, resolved_bpm)), 2)
 
     resolved_camelot = "8A"

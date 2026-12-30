@@ -146,6 +146,7 @@ class AutopilotSessionConfig:
     dj_extended_mix: bool = False
     vocal_mode: str = "auto"
     melodic_density: str = "auto"
+    target_bpm: float | None = None
     abc_score: str = ""
     abc_contour_strategy: ContourStrategy = "core_preserving"
     abc_core_similarity: float = 0.30
@@ -560,6 +561,7 @@ def run_autopilot_session(
             dj_extended_mix=bool(params.get("dj_extended_mix", config.dj_extended_mix)),
             vocal_mode=str(params.get("vocal_mode", config.vocal_mode) or "auto"),
             melodic_density=str(params.get("melodic_density", config.melodic_density) or "auto"),
+            target_bpm=params.get("target_bpm", config.target_bpm),
             studio_mode="create" if not raw_fn else "remix",
             taste_memory_path=config.taste_memory_path,
             abc_score=str(params.get("abc_score") or ""),
@@ -1330,6 +1332,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     raw_ins = str(extra.get("abc_ins_track_mode", "clear_to_rests")).strip()
     abc_ins: InsTrackMode = raw_ins if raw_ins in INS_TRACK_MODES else "clear_to_rests"
 
+    raw_target_bpm = extra.get("target_bpm")
+    parsed_target_bpm: float | None = None
+    if raw_target_bpm is not None and str(raw_target_bpm).strip():
+        with contextlib.suppress(TypeError, ValueError):
+            bpm_cand = float(raw_target_bpm)
+            if 60.0 <= bpm_cand <= 200.0:
+                parsed_target_bpm = bpm_cand
+
     cfg = AutopilotSessionConfig(
         filenames=filenames,
         target_genre=args.genre,
@@ -1380,6 +1390,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         ),
         vocal_mode=str(extra.get("vocal_mode", "auto") or "auto").strip().lower(),
         melodic_density=str(extra.get("melodic_density", "auto") or "auto").strip().lower(),
+        target_bpm=parsed_target_bpm,
         abc_score=str(extra.get("abc_score", "")),
         abc_contour_strategy=abc_strategy,
         abc_core_similarity=float(extra.get("abc_core_similarity", 0.30)),

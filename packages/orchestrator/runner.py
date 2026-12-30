@@ -1145,6 +1145,12 @@ def _maybe_micro_snap_club_bpm(
         measured = float(analyze_track(wav_path).bpm)
     except Exception:
         return wav_path, None, None
+    if measured <= 0.0:
+        return wav_path, None, None
+    while measured < goal_bpm * 0.72 and measured * 2.0 <= 210.0:
+        measured *= 2.0
+    while measured > goal_bpm * 1.38 and measured * 0.5 >= 65.0:
+        measured *= 0.5
     if not (85.0 <= measured <= 185.0):
         return wav_path, None, None
     drift_bpm = abs(measured - goal_bpm)
@@ -2883,6 +2889,7 @@ def run_cli_orchestration(
     export_stems_pack: bool = True,
     vocal_mode: str | None = None,
     melodic_density: str | None = None,
+    target_bpm: float | str | None = None,
     create_duration_sec: float | None = None,
     allow_noncommercial_private_prep: bool = False,
     lyrics: str = "",
@@ -3675,6 +3682,13 @@ def run_cli_orchestration(
                 lyrics=lyrics,
                 vocal_mode=vocal_mode,
                 melodic_density=melodic_density,
+                explicit_target_bpm=(
+                    float(target_bpm)
+                    if target_bpm is not None
+                    and str(target_bpm).strip() != ""
+                    and 60.0 <= float(target_bpm) <= 200.0
+                    else None
+                ),
             )
             taste_overrides = compiled_scaps.taste_overrides_applied
             if "remix_strength" in taste_overrides:
@@ -6010,6 +6024,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     resolved_melodic_density = (
         str(extra_opts.get("melodic_density", "") or "").strip().lower() or None
     )
+    resolved_target_bpm: float | None = None
+    raw_target_bpm = extra_opts.get("target_bpm")
+    if raw_target_bpm is not None and str(raw_target_bpm).strip():
+        try:
+            cand_bpm = float(raw_target_bpm)
+            if 60.0 <= cand_bpm <= 200.0:
+                resolved_target_bpm = cand_bpm
+        except (TypeError, ValueError):
+            resolved_target_bpm = None
 
     genre: TargetGenre = args.genre
     engine: SynthEngineChoice = args.engine
@@ -6069,6 +6092,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             export_stems_pack=export_stems_pack_ok,
             vocal_mode=resolved_vocal_mode,
             melodic_density=resolved_melodic_density,
+            target_bpm=resolved_target_bpm,
             create_duration_sec=resolved_create_duration_sec,
             studio_mode=resolved_studio_mode,
             allow_noncommercial_private_prep=noncommercial_ok,
