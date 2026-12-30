@@ -122,6 +122,7 @@ from packages.orchestrator.palette_store import (
     SoundPaletteStore,
 )
 from packages.orchestrator.prompt_compiler import compile_taste_scaps_prompt
+from packages.orchestrator.remix_from_scratch import marry_acapella_to_scratch_instrumental
 from packages.orchestrator.router import (
     ComputeQuotaState,
     RouteDecision,
@@ -137,7 +138,10 @@ from packages.orchestrator.taste_learner import (
     load_learned_taste_profile,
     score_candidate_taste_affinity,
 )
-from packages.orchestrator.taste_memory import TasteMemoryStore
+from packages.orchestrator.taste_memory import (
+    TasteMemoryStore,
+    load_producer_taste_profile,
+)
 from packages.workers import (
     MODAL_APP_NAME,
     MODAL_INPAINT_FUNCTION_NAME,
@@ -2891,6 +2895,10 @@ def run_cli_orchestration(
     melodic_density: str | None = None,
     target_bpm: float | str | None = None,
     create_duration_sec: float | None = None,
+    remix_from_scratch: bool = False,
+    remix_vocal_mode: str = "full_acapella",
+    remix_vocal_gain_db: float = 0.0,
+    remix_vocal_drop_stop: bool = True,
     allow_noncommercial_private_prep: bool = False,
     lyrics: str = "",
     lyria_previous_interaction_id: str = "",
@@ -3770,10 +3778,73 @@ def run_cli_orchestration(
                     timeout_sec=resolved_modal_timeout_sec,
                 )
 
+            # Wave 24: From-Scratch Club Remix Engine (Rap -> Speed Garage / Any-Genre Rebuild)
+            scratch_remix_active = False
+            scratch_isolated_acapella_wav: Path | None = None
+            scratch_target_bpm = float(
+                target_bpm
+                if (
+                    target_bpm is not None
+                    and str(target_bpm).strip() != ""
+                    and 60.0 <= float(target_bpm) <= 200.0
+                )
+                else load_producer_taste_profile().bpm_window_for(genre).sweet_spot_bpm
+            )
+            if (
+                remix_from_scratch
+                and not zero_input_create
+                and engine
+                in (
+                    "ace_music_v1_flash",
+                    "ace_step_15_xl",
+                    "ace_step_15_xl_sft",
+                    "humaneness_jukebox_12",
+                )
+                and (modal_roformer_invoker is not None or readiness.modal_ready)
+                and modal_monthly_spend_usd < modal_policy.soft_cap_usd
+            ):
+                try:
+                    ac_prefix = f"stems/{track_id}/scratch_acapella"
+                    ac_res = _run_roformer_pass(
+                        source_key=active_b2_source_key,
+                        output_prefix=ac_prefix,
+                        mode="stem_fission_full_dereverb",
+                    )
+                    voc_b2_k = str(
+                        ac_res.get("vocals_b2_key")
+                        or (ac_res.get("stems_b2_keys") or {}).get("vocals")
+                        or ""
+                    )
+                    if voc_b2_k:
+                        local_ac = ws.path("stems", f"{stem_name}_scratch_dry_acapella.wav")
+                        resolved_b2.download_file(voc_b2_k, local_ac)
+                        if local_ac.is_file() and local_ac.stat().st_size > 256:
+                            sz = int(local_ac.stat().st_size)
+                            b2_staged_bytes += sz
+                            b2_egress_bytes += sz
+                            if lavasr_vocal_restore:
+                                with contextlib.suppress(Exception):
+                                    lava_ac = ws.path("stems", f"{stem_name}_scratch_lavasr.wav")
+                                    lava_res = restore_vocal_stem_lavasr(
+                                        local_ac, lava_ac, stem_role="vocals"
+                                    )
+                                    if lava_res.output_path.is_file():
+                                        local_ac = lava_res.output_path
+                            scratch_isolated_acapella_wav = local_ac
+                            scratch_remix_active = True
+                            synth_artifacts["scratch_acapella_source_mode"] = str(
+                                ac_res.get("model_mode", "stem_fission_full_dereverb")
+                            )
+                except Exception as scratch_exc:
+                    synth_artifacts["scratch_acapella_fallback"] = sanitize_error_message(
+                        scratch_exc, source_env
+                    )[:220]
+
             # Optional `--pre-clean-vocals` pass before remix/MRT3 engines
             if (
                 effective_pre_clean_vocals
                 and not zero_input_create
+                and not scratch_remix_active
                 and engine
                 in (
                     "ace_music_v1_flash",
@@ -4303,18 +4374,26 @@ def run_cli_orchestration(
                     songwriter_plan = plan_song_blueprint(
                         creative_prompt=creative_prompt or effective_creative_prompt,
                         target_genre=genre,
-                        bpm=compiled_scaps.resolved_bpm,
+                        bpm=(
+                            scratch_target_bpm
+                            if scratch_remix_active
+                            else compiled_scaps.resolved_bpm
+                        ),
                         key_musical=compiled_scaps.resolved_key_musical,
                         duration_sec=synth_duration_sec,
-                        explicit_lyrics=lyrics,
+                        explicit_lyrics="[Instrumental]" if scratch_remix_active else lyrics,
                         taste_profile=learned_profile,
                         cluster_blueprint=(
                             cluster_analysis.blueprint if cluster_analysis is not None else ""
                         ),
                         is_private_unreleased=private_unreleased,
-                        is_remix=not zero_input_create,
+                        is_remix=(not zero_input_create) and (not scratch_remix_active),
                         pre_clean_vocals=effective_pre_clean_vocals,
-                        vocal_mode=vocal_mode or compiled_scaps.vocal_mode,
+                        vocal_mode=(
+                            "instrumental_dub"
+                            if scratch_remix_active
+                            else (vocal_mode or compiled_scaps.vocal_mode)
+                        ),
                         melodic_density=melodic_density or compiled_scaps.melodic_density,
                         env=source_env,
                         gemini_client=cluster_gemini_client,
@@ -4346,18 +4425,27 @@ def run_cli_orchestration(
                         "flash_max_wall_sec": (
                             320.0 if resolved_quality_mode == "master" else 270.0
                         ),
-                        "bpm": songwriter_plan.bpm,
+                        "bpm": (
+                            scratch_target_bpm if scratch_remix_active else songwriter_plan.bpm
+                        ),
                         "key_camelot": compiled_scaps.resolved_key_camelot,
                         "key_musical": songwriter_plan.keyscale,
                         "timesignature": songwriter_plan.timesignature,
                         "language": songwriter_plan.language,
-                        "lyrics": songwriter_plan.lyrics_with_tags,
-                        "instrumental": songwriter_plan.is_instrumental,
+                        "lyrics": (
+                            "[Instrumental]"
+                            if scratch_remix_active
+                            else songwriter_plan.lyrics_with_tags
+                        ),
+                        "instrumental": (
+                            True if scratch_remix_active else songwriter_plan.is_instrumental
+                        ),
                         "negative_prompt": songwriter_plan.negative_prompt,
                         "flash_plan_yaml": songwriter_plan.to_flash_plan_yaml(),
                         "songwriter_source": songwriter_plan.source,
                         "guidance_method": compiled_scaps.guidance_method,
-                        "create_from_scratch": bool(zero_input_create),
+                        "create_from_scratch": bool(zero_input_create or scratch_remix_active),
+                        "remix_from_scratch": bool(scratch_remix_active),
                         "allow_noncommercial_private_prep": bool(allow_noncommercial_private_prep),
                         "taste_profile": learned_profile.to_dict(),
                     }
@@ -4511,12 +4599,13 @@ def run_cli_orchestration(
                             cleaned_surgical_source_b2_key
                         )
                     b2_synth_output_key = f"synth/{track_id}/{safe_b2_stem}_{genre}_synth.wav"
+                    synth_b2_source_key = "" if scratch_remix_active else active_b2_source_key
                     try:
                         if modal_synth_invoker is not None:
                             modal_result = _call_custom_modal_invoker(
                                 modal_synth_invoker,
                                 synthesis_request=synth_request_payload,
-                                b2_source_key=active_b2_source_key,
+                                b2_source_key=synth_b2_source_key,
                                 b2_output_key=b2_synth_output_key,
                                 b2_config=b2_worker_cfg,
                                 conditioning=conditioning_dict,
@@ -4530,7 +4619,7 @@ def run_cli_orchestration(
                         else:
                             modal_result = _invoke_modal_synthesize_remix(
                                 synthesis_request=synth_request_payload,
-                                b2_source_key=active_b2_source_key,
+                                b2_source_key=synth_b2_source_key,
                                 b2_output_key=b2_synth_output_key,
                                 b2_config=b2_worker_cfg,
                                 conditioning=conditioning_dict,
@@ -4612,16 +4701,59 @@ def run_cli_orchestration(
                                 "quality_mode": resolved_quality_mode,
                             }
                         )
-                        if zero_input_create and not modal_is_fallback:
+                        if (zero_input_create or scratch_remix_active) and not modal_is_fallback:
+                            snap_goal = (
+                                scratch_target_bpm
+                                if scratch_remix_active
+                                else compiled_scaps.resolved_bpm
+                            )
                             snapped_wav, snap_from, snap_to = _maybe_micro_snap_club_bpm(
                                 master_input_wav,
                                 output_path=ws.path("synth", f"{stem_name}_{genre}_bpm_locked.wav"),
-                                target_bpm=compiled_scaps.resolved_bpm,
+                                target_bpm=snap_goal,
                             )
                             if snap_from is not None and snap_to is not None:
                                 master_input_wav = snapped_wav
                                 synth_artifacts["bpm_grid_snapped_from"] = f"{snap_from:.2f}"
                                 synth_artifacts["bpm_grid_snapped_to"] = f"{snap_to:.2f}"
+                        if (
+                            scratch_remix_active
+                            and scratch_isolated_acapella_wav is not None
+                            and scratch_isolated_acapella_wav.is_file()
+                            and master_input_wav.is_file()
+                            and not modal_is_fallback
+                        ):
+                            marry_wav = ws.path(
+                                "synth", f"{stem_name}_{genre}_from_scratch_remix.wav"
+                            )
+                            marry_res = marry_acapella_to_scratch_instrumental(
+                                acapella_path=scratch_isolated_acapella_wav,
+                                instrumental_path=master_input_wav,
+                                output_path=marry_wav,
+                                source_bpm=float(source_dsp_report.bpm or 130.0),
+                                target_bpm=float(scratch_target_bpm),
+                                vocal_mode=remix_vocal_mode,
+                                vocal_gain_db=float(remix_vocal_gain_db),
+                                vocal_drop_stop=bool(remix_vocal_drop_stop),
+                            )
+                            if marry_res.output_path.is_file():
+                                master_input_wav = marry_res.output_path
+                                synth_artifacts["remix_from_scratch"] = "true"
+                                synth_artifacts["remix_from_scratch_fold_mode"] = (
+                                    marry_res.tempo_fold.fold_mode
+                                )
+                                synth_artifacts["remix_from_scratch_stretch_ratio"] = (
+                                    f"{marry_res.tempo_fold.stretch_ratio:.4f}"
+                                )
+                                synth_artifacts["remix_from_scratch_vocal_mode"] = (
+                                    marry_res.vocal_mode
+                                )
+                                synth_artifacts["remix_from_scratch_pocket_carve_db"] = (
+                                    f"{marry_res.vocal_pocket_carve_db:.2f}"
+                                )
+                                synth_artifacts["remix_from_scratch_drop_stops"] = str(
+                                    marry_res.vocal_drop_stops_applied
+                                )
                         if parsed_retake_sec is not None:
                             synth_artifacts["retake_at_sec"] = f"{parsed_retake_sec:g}"
                         if parsed_retake_end_sec is not None:
@@ -6045,6 +6177,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (TypeError, ValueError):
             resolved_target_bpm = None
 
+    resolved_remix_from_scratch = _resolve_bool_override(
+        "", extra_opts, "remix_from_scratch", default=False
+    )
+    resolved_remix_vocal_mode = str(
+        extra_opts.get("remix_vocal_mode", "full_acapella") or "full_acapella"
+    ).strip()
+    resolved_remix_vocal_gain_db = _parse_clamped_float(
+        extra_opts.get("remix_vocal_gain_db", 0.0), default=0.0, min_value=-6.0, max_value=6.0
+    )
+    resolved_remix_vocal_drop_stop = _resolve_bool_override(
+        "", extra_opts, "remix_vocal_drop_stop", default=True
+    )
+
     genre: TargetGenre = args.genre
     engine: SynthEngineChoice = args.engine
     workload: WorkloadType = args.workload
@@ -6105,6 +6250,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             melodic_density=resolved_melodic_density,
             target_bpm=resolved_target_bpm,
             create_duration_sec=resolved_create_duration_sec,
+            remix_from_scratch=resolved_remix_from_scratch,
+            remix_vocal_mode=resolved_remix_vocal_mode,
+            remix_vocal_gain_db=resolved_remix_vocal_gain_db,
+            remix_vocal_drop_stop=resolved_remix_vocal_drop_stop,
             studio_mode=resolved_studio_mode,
             allow_noncommercial_private_prep=noncommercial_ok,
             lyrics=resolved_lyrics,
