@@ -27,6 +27,19 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from packages.orchestrator.hit_dna import (
+    MelodicDensity,
+    VocalMode,
+    build_hit_lyrics_template,
+    contains_ai_lyric_cliche_or_stage_leak,
+    enforce_vocal_mode_sparsity,
+    get_melodic_density_spec,
+    get_vocal_mode_spec,
+    pick_conversational_micro_hook,
+    resolve_melodic_density,
+    resolve_vocal_mode,
+    strip_melodic_chords_from_caption,
+)
 from packages.orchestrator.taste_learner import LearnedProducerProfile
 
 DEFAULT_SONGWRITER_MODELS: tuple[str, ...] = (
@@ -252,65 +265,65 @@ _CLICHE_LYRIC_BANNED_RE = re.compile(
 
 _CLEAN_HUMAN_HOOK_LINES: dict[str, tuple[str, ...]] = {
     "uk_garage": (
-        "Hold me close till the room goes dark",
-        "Don't let go, bring it back to me",
-        "Stay right here, keep it moving",
-        "Right here, right now, don't walk away",
-        "Pull me closer, feel that rush",
-        "All night long, never stop the motion",
+        "Wait a minute",
+        "Say it again",
+        "Don't tell me",
+        "Too late now",
+        "I can't wait",
+        "Leave it there",
     ),
     "speed_garage": (
-        "Take me higher, don't stop now",
-        "Hands up high, feel the heat right now",
-        "Stay right here, keep it moving",
-        "Pull me closer, never look back",
-        "All night long, own the floor",
-        "Right here, right now, don't let go",
+        "Say it again",
+        "Don't test me",
+        "Wait a second",
+        "Run it back",
+        "Too late now",
+        "Right here",
     ),
     "bassline": (
-        "Hands up high, feel the heat right now",
-        "Locked in together, never slow it down",
-        "Don't let go, bring it back to me",
-        "Stay right here, keep it moving",
-        "All night long, shake the floor",
-        "Right here, right now, turn it up",
+        "Watch this",
+        "Don't move",
+        "Say it again",
+        "Too late now",
+        "Say less",
+        "Right now",
     ),
     "tech_house": (
-        "Stay right here, keep it moving",
-        "All night long, never stop the motion",
-        "Closer now, forget the time",
-        "Don't stop now, stay in the pocket",
-        "Right here, right now, feel the heat",
-        "After hours, keep it rolling",
+        "Wait a minute",
+        "Can't decide",
+        "Too cool now",
+        "Say less",
+        "Pick it up",
+        "Leave it on",
     ),
 }
 
 _CLEAN_HUMAN_ADLIBS: dict[str, tuple[str, ...]] = {
     "uk_garage": (
-        "(Hold me close, don't let go)",
-        "(All night, stay right here)",
-        "(Bring it back, right now)",
+        "(Wait — wait)",
+        "(Right there)",
+        "(Say it)",
     ),
     "speed_garage": (
-        "(Higher, higher, don't stop now)",
-        "(Stay with me, all night long)",
-        "(Closer now, don't let go)",
+        "(Hey — hey)",
+        "(Right there)",
+        "(Come on)",
     ),
     "bassline": (
-        "(Right now, keep it moving)",
-        "(All night, don't slow down)",
-        "(Closer, closer, feel the heat)",
+        "(Watch — watch)",
+        "(Right now)",
+        "(Hey)",
     ),
     "tech_house": (
-        "(Keep it moving, all night)",
-        "(Don't stop, stay right here)",
-        "(Closer now, right now)",
+        "(Uh — right there)",
+        "(Wait)",
+        "(Check it)",
     ),
 }
 
 
 def _sanitize_meta_lyrics(lyrics_with_tags: str, genre_key: str) -> str:
-    """Replace meta buzzwords and overused AI pop cliches while preserving [Bracket] tags."""
+    """Replace meta buzzwords, stage-direction leaks & AI pop cliches preserving [Bracket] tags."""
     if not lyrics_with_tags or not lyrics_with_tags.strip():
         return lyrics_with_tags
     bank = _CLEAN_HUMAN_HOOK_LINES.get(genre_key, _CLEAN_HUMAN_HOOK_LINES["uk_garage"])
@@ -323,7 +336,11 @@ def _sanitize_meta_lyrics(lyrics_with_tags: str, genre_key: str) -> str:
         if not stripped or stripped.startswith("["):
             cleaned_lines.append(raw_line)
             continue
-        if _META_LYRIC_BANNED_RE.search(stripped) or _CLICHE_LYRIC_BANNED_RE.search(stripped):
+        if (
+            _META_LYRIC_BANNED_RE.search(stripped)
+            or _CLICHE_LYRIC_BANNED_RE.search(stripped)
+            or contains_ai_lyric_cliche_or_stage_leak(stripped)
+        ):
             if stripped.startswith("(") and stripped.endswith(")"):
                 cleaned_lines.append(adlibs[adlib_idx % len(adlibs)])
                 adlib_idx += 1
@@ -335,39 +352,22 @@ def _sanitize_meta_lyrics(lyrics_with_tags: str, genre_key: str) -> str:
     return "\n".join(cleaned_lines)
 
 
-def _enforce_club_vocal_sparsity(lyrics_with_tags: str, genre_key: str) -> str:
-    """Trim verbose pop-ballad LLM lyrics into sparse underground club hooks & clean DJ breaks."""
+def _enforce_club_vocal_sparsity(
+    lyrics_with_tags: str,
+    genre_key: str,
+    *,
+    vocal_mode: VocalMode = "build_hook_only",
+    seed_salt: str = "",
+) -> str:
+    """Enforce real-world hit club vocal sparsity & clean instrumental DJ intro/outro."""
     if not lyrics_with_tags or not lyrics_with_tags.strip():
         return lyrics_with_tags
-    lines = lyrics_with_tags.splitlines()
-    sung_count = sum(1 for ln in lines if ln.strip() and not ln.strip().startswith("["))
-    if sung_count <= 14:
-        return lyrics_with_tags
-
-    max_per_section = 1 if genre_key == "tech_house" else 2
-    out_lines: list[str] = []
-    current_section_is_dj_break = False
-    section_sung = 0
-    for raw_line in lines:
-        stripped = raw_line.strip()
-        if not stripped:
-            if out_lines and out_lines[-1] != "":
-                out_lines.append("")
-            continue
-        if stripped.startswith("["):
-            low_tag = stripped.lower()
-            current_section_is_dj_break = low_tag.startswith("[intro") or low_tag.startswith(
-                "[outro"
-            )
-            section_sung = 0
-            out_lines.append(raw_line)
-            continue
-        if current_section_is_dj_break:
-            continue
-        if section_sung < max_per_section:
-            out_lines.append(raw_line)
-            section_sung += 1
-    return "\n".join(out_lines).strip()
+    return enforce_vocal_mode_sparsity(
+        lyrics_with_tags,
+        genre_key=genre_key,
+        vocal_mode=vocal_mode,
+        seed_salt=seed_salt,
+    )
 
 
 _GENRE_PRODUCER_TEMPLATES: dict[str, dict[str, str]] = {
@@ -560,6 +560,8 @@ class SongwriterPlan:
     language: str = "en"
     duration_sec: float = 120.0
     negative_prompt: str = ""
+    vocal_mode: VocalMode = "build_hook_only"
+    melodic_density: MelodicDensity = "bass_hook_stabs"
     source: Literal["gemini_songwriter", "deterministic_genre_blueprint"] = (
         "deterministic_genre_blueprint"
     )
@@ -589,6 +591,8 @@ class SongwriterPlan:
             "language": self.language,
             "duration_sec": round(float(self.duration_sec), 2),
             "negative_prompt": self.negative_prompt,
+            "vocal_mode": self.vocal_mode,
+            "melodic_density": self.melodic_density,
             "source": self.source,
         }
 
@@ -685,8 +689,8 @@ def _detect_wants_instrumental(creative_prompt: str, explicit_lyrics: str) -> bo
         return True
     if _VOCAL_CUES_RE.search(prompt_text):
         return False
-    # Modern UKG/House club bangers sound far more authentic with tasteful vocal hooks/chops
-    # unless the user explicitly requested an instrumental/dub mix.
+    # Modern UKG/House club bangers default to minimal build-only vocal hooks unless
+    # the user explicitly requested a purely instrumental dubplate.
     return False
 
 
@@ -699,9 +703,10 @@ def _wrap_explicit_lyrics(raw_lyrics: str, genre_key: str) -> str:
     genre_label = genre_key.replace("_", " ").title()
     return (
         f"[Intro - Filtered {genre_label} Groove]\n\n"
-        f"[Drop 1 - Full Club Beat, Crisp Vocal Lead]\n{cleaned}\n\n"
-        f"[Breakdown - Moody Chords, Atmospheric Space]\n\n"
-        f"[Drop 2 - Heavy Bass Switch-Up, Stacked Hook]\n{cleaned}\n\n"
+        f"[Build - Rising Snare Tension, Dry Vocal Hook, 1-Bar Cutout]\n{cleaned}\n\n"
+        f"[Drop 1 - Full Club Beat, Deep Sub-Bass Groove]\n\n"
+        f"[Breakdown - Stripped Percussion, Filtered Tension]\n{cleaned}\n\n"
+        f"[Drop 2 - Heavy Bass Switch-Up, Crisp Groove]\n\n"
         f"[Outro - Stripped Club Drums]"
     )
 
@@ -737,72 +742,125 @@ def _build_deterministic_blueprint(
     cluster_blueprint: str,
     is_remix: bool = False,
     pre_clean_vocals: bool = False,
+    vocal_mode: str | None = None,
+    melodic_density: str | None = None,
+    seed_salt: str = "",
 ) -> SongwriterPlan:
     template = _GENRE_PRODUCER_TEMPLATES.get(genre_key, _GENRE_PRODUCER_TEMPLATES["uk_garage"])
     has_explicit_lyrics = bool(explicit_lyrics.strip())
     explicit_inst_requested = _INSTRUMENTAL_CUES_RE.search(creative_prompt or "") is not None
     explicit_vocal_requested = _VOCAL_CUES_RE.search(creative_prompt or "") is not None
 
+    resolved_density: MelodicDensity = resolve_melodic_density(
+        explicit_density=melodic_density,
+        creative_prompt=creative_prompt,
+        target_genre=genre_key,
+        seed_salt=seed_salt or creative_prompt[:64],
+    )
+    density_spec = get_melodic_density_spec(resolved_density)
+
     if is_remix:
         if has_explicit_lyrics:
             is_instrumental = explicit_lyrics.strip().lower() in ("[instrumental]", "instrumental")
+            resolved_vocal: VocalMode = (
+                "instrumental_dub" if is_instrumental else "short_vocal_hook"
+            )
         elif explicit_inst_requested or (pre_clean_vocals and not explicit_vocal_requested):
             is_instrumental = True
+            resolved_vocal = "instrumental_dub"
         else:
             # Keep vocal-aware remix mode without inventing conflicting new sung lyrics
             is_instrumental = False
+            resolved_vocal = resolve_vocal_mode(
+                explicit_mode=vocal_mode,
+                creative_prompt=creative_prompt,
+                target_genre=genre_key,
+                seed_salt=seed_salt or creative_prompt[:64],
+            )
+            if resolved_vocal == "instrumental_dub":
+                is_instrumental = True
     else:
-        is_instrumental = _detect_wants_instrumental(creative_prompt, explicit_lyrics)
+        resolved_vocal = resolve_vocal_mode(
+            explicit_mode=vocal_mode,
+            creative_prompt=creative_prompt,
+            explicit_lyrics=explicit_lyrics,
+            target_genre=genre_key,
+            seed_salt=seed_salt or creative_prompt[:64],
+        )
+        is_instrumental = get_vocal_mode_spec(resolved_vocal).is_instrumental
+
+    vocal_spec = get_vocal_mode_spec(resolved_vocal)
 
     scrubbed_user = _strip_dsp_jargon(scrub_artist_names_to_sonic_physics(creative_prompt))
+    base_caption = template["caption_base"]
+    if density_spec.strip_melodic_terms:
+        scrubbed_user = strip_melodic_chords_from_caption(scrubbed_user)
+        base_caption = strip_melodic_chords_from_caption(base_caption)
+
     parts: list[str] = []
     if scrubbed_user:
-        parts.append(scrubbed_user[:240])
-    parts.append(template["caption_base"])
+        parts.append(scrubbed_user[:210])
     if is_remix and not has_explicit_lyrics and not is_instrumental and not pre_clean_vocals:
-        parts.append(
-            "re-groove drums, rolling sub-bass, and warm chords tightly around the original "
-            "vocal hook"
-        )
+        parts.append("re-groove drums and rolling sub-bass tightly around the original vocal hook")
+        parts.append(base_caption)
+        parts.append(density_spec.caption_directive)
     else:
-        parts.append(
-            template["instrumental_addition"].lstrip(", ")
-            if is_instrumental
-            else template["vocal_addition"].lstrip(", ")
-        )
+        parts.append(base_caption)
+        parts.append(density_spec.caption_directive)
+        parts.append(vocal_spec.caption_directive)
 
     if cluster_blueprint.strip():
         clean_cluster = _strip_dsp_jargon(scrub_artist_names_to_sonic_physics(cluster_blueprint))
+        if density_spec.strip_melodic_terms:
+            clean_cluster = strip_melodic_chords_from_caption(clean_cluster)
         if clean_cluster:
-            parts.append(clean_cluster[:120])
+            parts.append(clean_cluster[:110])
 
     if taste_profile is not None and taste_profile.positive_traits:
-        clean_traits = [
-            _strip_dsp_jargon(t) for t in taste_profile.positive_traits[:3] if _strip_dsp_jargon(t)
-        ]
+        from packages.orchestrator.hit_dna import filter_cross_genre_taste_traits
+
+        safe_traits = filter_cross_genre_taste_traits(
+            taste_profile.positive_traits,
+            target_genre=genre_key,
+            melodic_density=resolved_density,
+        )
+        clean_traits = [_strip_dsp_jargon(t) for t in safe_traits[:3] if _strip_dsp_jargon(t)]
         if clean_traits:
             parts.append(", ".join(clean_traits))
 
     caption = _trim_caption_cleanly(", ".join(p.strip(" ,.") for p in parts if p.strip(" ,.")))
-    # Final defense: strip any residual DSP jargon or artist names
     caption = _trim_caption_cleanly(_strip_dsp_jargon(scrub_artist_names_to_sonic_physics(caption)))
+    if density_spec.strip_melodic_terms:
+        caption = _trim_caption_cleanly(strip_melodic_chords_from_caption(caption))
 
     if has_explicit_lyrics and not is_instrumental:
         lyrics = _wrap_explicit_lyrics(explicit_lyrics, genre_key)
     elif is_instrumental or (is_remix and not has_explicit_lyrics):
-        # On remixes without explicit lyrics, emit clean structural arrangement tags ONLY so
-        # the model preserves the original track's vocal hook instead of hallucinating clashing
-        # second-vocal lyrics over it.
-        lyrics = template["lyrics_instrumental"]
+        lyrics = build_hit_lyrics_template(
+            genre_key=genre_key,
+            vocal_mode="instrumental_dub",
+            melodic_density=resolved_density,
+            seed_salt=seed_salt or creative_prompt[:64],
+        )
     else:
-        lyrics = _sanitize_meta_lyrics(template["lyrics_vocal"], genre_key)
+        lyrics = build_hit_lyrics_template(
+            genre_key=genre_key,
+            vocal_mode=resolved_vocal,
+            melodic_density=resolved_density,
+            seed_salt=seed_salt or creative_prompt[:64],
+        )
 
     learned_avoids = (
         ", ".join(taste_profile.negative_avoidances[:4])
         if (taste_profile is not None and taste_profile.negative_avoidances)
         else ""
     )
-    negative_prompt = _merge_negative_prompts(genre_key, learned_avoids)
+    negative_prompt = _merge_negative_prompts(
+        genre_key,
+        density_spec.negative_additions,
+        vocal_spec.negative_additions,
+        learned_avoids,
+    )
 
     return SongwriterPlan(
         producer_caption=caption,
@@ -814,6 +872,8 @@ def _build_deterministic_blueprint(
         language="instrumental" if is_instrumental else "en",
         duration_sec=max(15.0, min(600.0, float(duration_sec))),
         negative_prompt=negative_prompt,
+        vocal_mode=resolved_vocal,
+        melodic_density=resolved_density,
         source="deterministic_genre_blueprint",
     )
 
@@ -831,13 +891,17 @@ def plan_song_blueprint(
     is_private_unreleased: bool = True,
     is_remix: bool = False,
     pre_clean_vocals: bool = False,
+    vocal_mode: str | None = None,
+    melodic_density: str | None = None,
+    seed_salt: str = "",
     env: Mapping[str, str] | None = None,
     gemini_client: Any | None = None,
 ) -> SongwriterPlan:
     """Translate a short producer vibe into a model-native `SongwriterPlan`.
 
-    Calls Gemini (`gemini-helium`, fallback `gemini-3.5-flash-lite`) when `GEMINI_API_KEY`
-    is set and `is_private_unreleased=False` (or an explicit `gemini_client` is injected),
+    Enforces Hit-Track Structural DNA (minimal build-hook vocal economy + percussive vs
+    balanced vs melodic density) and calls Gemini (`gemini-helium`, fallback
+    `gemini-3.5-flash-lite`) when `GEMINI_API_KEY` is set and `is_private_unreleased=False`,
     falling back seamlessly to a studio-crafted deterministic genre blueprint offline.
     """
     genre_key = (target_genre or "uk_garage").strip().lower()
@@ -866,6 +930,9 @@ def plan_song_blueprint(
         cluster_blueprint=cluster_blueprint,
         is_remix=is_remix,
         pre_clean_vocals=pre_clean_vocals,
+        vocal_mode=vocal_mode,
+        melodic_density=melodic_density,
+        seed_salt=seed_salt,
     )
 
     source_env = env if env is not None else os.environ
@@ -882,14 +949,34 @@ def plan_song_blueprint(
         except Exception:
             return fallback_plan
 
+    resolved_vocal = fallback_plan.vocal_mode
+    resolved_density = fallback_plan.melodic_density
+    density_spec = get_melodic_density_spec(resolved_density)
+    vocal_spec = get_vocal_mode_spec(resolved_vocal)
+
     scrubbed_vibe = _strip_dsp_jargon(scrub_artist_names_to_sonic_physics(creative_prompt))
-    taste_hints = (
-        ", ".join(taste_profile.positive_traits[:5])
+    if density_spec.strip_melodic_terms:
+        scrubbed_vibe = strip_melodic_chords_from_caption(scrubbed_vibe)
+
+    from packages.orchestrator.hit_dna import filter_cross_genre_taste_traits
+
+    safe_taste = (
+        filter_cross_genre_taste_traits(
+            taste_profile.positive_traits,
+            target_genre=genre_key,
+            melodic_density=resolved_density,
+        )
         if (taste_profile is not None and taste_profile.positive_traits)
-        else ""
+        else ()
     )
+    taste_hints = ", ".join(safe_taste[:4])
     want_instrumental = fallback_plan.is_instrumental
     has_explicit_lyrics = bool(explicit_lyrics.strip())
+    example_hook, example_chop = pick_conversational_micro_hook(
+        genre_key=genre_key,
+        vocal_mode=resolved_vocal,
+        seed_salt=seed_salt or creative_prompt[:64],
+    )
 
     if is_remix and not has_explicit_lyrics:
         lyrics_rule = (
@@ -903,69 +990,112 @@ def plan_song_blueprint(
                 "Set is_instrumental=true."
                 if want_instrumental
                 else "Keep vocal-aware club production wording in producer_caption (re-grooving "
-                "drums, rolling sub-bass, and warm chords tightly around the original vocal hook) "
-                "and set is_instrumental=false."
+                "drums and rolling sub-bass tightly around the original vocal hook) and set "
+                "is_instrumental=false."
             )
         )
     elif want_instrumental:
         lyrics_rule = (
-            "The user requested an INSTRUMENTAL track: emit ONLY bracketed section tags with "
-            "arrangement notes and ZERO sung lines, and set is_instrumental=true."
+            "The user requested a PURE INSTRUMENTAL DUBPLATE: emit ONLY bracketed section tags "
+            "with arrangement notes and ZERO sung or spoken lines, and set is_instrumental=true."
+        )
+    elif resolved_vocal == "build_hook_only":
+        lyrics_rule = (
+            "HIT-RECORD BUILD-HOOK-ONLY VOCAL ECONOMY (CRITICAL — DO NOT WRITE FULL LYRICS!):\n"
+            "- Keep [Intro - ...], [Drop 1 - ...], and [Outro - ...] 100% INSTRUMENTAL (ZERO "
+            "lyric lines inside Intro, Drop 1, or Outro!).\n"
+            "- Invent ONE ultra-catchy, conversational, real-human 2-to-5 word club hook phrase "
+            f"(vibe reference ONLY, do not copy verbatim: '{example_hook}').\n"
+            "- Place that ONE short phrase ONLY on [Build - ...] right before a 1-bar cutout, "
+            "repeat it ONCE in [Breakdown - ...], and optionally put one 1-to-3 word chopped "
+            f"echo like '{example_chop}' on [Drop 2 - ...]. Total non-bracket lines across the "
+            "ENTIRE song MUST be <= 3! NEVER write verses, rhymes, or pop choruses.\n"
+            "- ZERO AI lyric cliches ('hold me close', 'room goes dark', 'hands up high', "
+            "'feel the heat', 'never stop the motion', 'city lights', 'neon', 'shadows', "
+            "'electric', 'heartbeat', 'lose control') and ZERO production/stage words outside "
+            "brackets ('minimal rolling groove', 'tightening snare', 'bassline', 'two-step', "
+            "'wobble', 'Reese', 'DJ', 'reload'). Set is_instrumental=false."
+        )
+    elif resolved_vocal == "micro_chops":
+        lyrics_rule = (
+            "RHYTHMIC VOCAL MICRO-CHOPS ONLY (ZERO FULL SENTENCES OR VERSES):\n"
+            "- Keep [Intro - ...], [Drop 1 - ...], and [Outro - ...] 100% INSTRUMENTAL.\n"
+            "- Place ONLY tiny 1-to-3 word parenthesized vocal chops (e.g. '(Wait — wait)', "
+            "'(Right there)') on [Build - ...], [Breakdown - ...], and [Drop 2 - ...] (max 3 "
+            "total lines across the entire song). Treated strictly like percussive ear-candy. "
+            "ZERO AI cliches or stage-direction words. Set is_instrumental=false."
+        )
+    elif resolved_vocal == "deadpan_mantra":
+        lyrics_rule = (
+            "DEADPAN SPOKEN CLUB MANTRA (PAWSA / CHRIS LAKE / MAU P STYLE):\n"
+            "- Keep [Intro - ...], [Drop 1 - ...], and [Outro - ...] 100% INSTRUMENTAL.\n"
+            "- Invent ONE charismatic, conversational, bone-dry spoken 2-to-5 word one-liner "
+            "(NEVER sung pop melody, NEVER poetic metaphors). Place it ONCE on [Build - ...] "
+            "before a 1-bar silence cutout, ONCE on [Breakdown - ...], and ONCE on [Drop 2 - ...]. "
+            "Max 3 total lines. ZERO AI cliches or stage words. Set is_instrumental=false."
         )
     else:
-        tech_house_note = (
-            "For tech house, keep vocals ultra-sparse: deadpan spoken or chanted 2-5 word "
-            "hypnotic club refrains (max 1 line per active section, NEVER a pop or R&B ballad).\n"
-            if genre_key == "tech_house"
-            else ""
-        )
         lyrics_rule = (
-            "UNDERGROUND CLUB-FIRST VOCAL DENSITY: Keep [Intro - ...] and [Outro - ...] 100% "
-            "INSTRUMENTAL (ZERO sung lines in Intro or Outro so DJs can beat-match cleanly). "
-            "Do NOT write full 4-line pop/R&B verses. Write ONLY 6 to 10 short, punchy club "
-            "vocal hook/chop lines + (ad-libs) across the ENTIRE track, leaving spacious "
-            "instrumental groove pockets between hooks, and set is_instrumental=false.\n"
-            + tech_house_note
-            + "2b. ZERO META PRODUCTION BUZZWORDS & ZERO AI CLICHES IN SUNG LYRICS: Technical "
-            "arrangement terms (2-step, wobble, Reese, sub-bass, reload) belong ONLY inside "
-            "[Bracketed Section Headers]. NEVER sing genre/gear words ('two-step', 'wobble', "
-            "'bassline', 'sub-bass', 'BPM', 'Reese', '808', 'DJ', 'reload') AND NEVER use "
-            "overused AI lyric cliches ('city lights', 'neon night', 'neon glow', 'shadows creep', "
-            "'stories left untold', 'velvet dark', 'silver haze', 'lose control'). Keep hooks "
-            "short, direct, and club-authentic."
+            "SPARSE SOULFUL CLUB HOOK (NO FULL VERSES — MAX 4-5 SHORT LINES TOTAL):\n"
+            "- Keep [Intro - ...] and [Outro - ...] 100% INSTRUMENTAL.\n"
+            "- Write ONLY ONE tight, human, overheard-style 4-to-7 word hook phrase on "
+            "[Build - ...] and [Breakdown - ...] plus tiny parenthesized echoes on drops "
+            "(max 5 total lines across the entire track). ZERO verses, ZERO AI pop cliches "
+            "('neon', 'shadows', 'city lights', 'room goes dark', 'feel the heat', "
+            "'lose control'), ZERO production/stage words outside brackets. "
+            "Set is_instrumental=false."
         )
 
+    density_rule = f"MELODIC DENSITY = {resolved_density.upper()} ({density_spec.label}):\n" + (
+        "STRICTLY NON-MELODIC / RAW PERCUSSIVE GROOVE: Do NOT mention Rhodes chords, "
+        "piano chords, warm pads, lush chords, arpeggios, or melodic synth leads in "
+        "producer_caption OR bracket tags! Drums, swung percussion, mono sub-bass, "
+        "negative space, and 1-note rhythmic hits MUST carry 90% of the track."
+        if resolved_density == "percussive_raw"
+        else (
+            "BASS-LED WITH DRY STACCATO STABS: Bassline rhythm carries the hook, punctuated "
+            "only by short dry off-beat organ/dub stabs (1-2 chord loop max — NO lush pop "
+            "chord progressions or sustained ballad pads)."
+            if resolved_density == "bass_hook_stabs"
+            else "MELODIC SOUL MODE: Balance warm minor-9th Rhodes / analog Juno chords with "
+            "tight swung club drums and deep mono sub-bass (still club-first, never pop ballad)."
+        )
+    )
+
+    vibe_text = scrubbed_vibe or f"{genre_key.replace('_', ' ')} underground club weapon"
     instruction = (
-        "You are a Grammy-level underground UK Garage, Speed Garage, Bassline, and Tech House "
-        "record producer and songwriter writing a structured prompt for ACE-Music V1 Flash, "
-        "ACE-Step 1.5 XL-SFT, and Google Lyria 4.\n"
+        "You are an underground UK Garage, Speed Garage, Bassline, and Tech House club producer "
+        "whose tracks get 20M-200M streams because of hypnotic groove restraint, minimalist "
+        "conversational vocal hooks, and huge 1-bar pre-drop tension payoffs.\n"
         "Return ONLY valid JSON with exact keys: producer_caption, lyrics_with_tags, "
         "is_instrumental, bpm, keyscale, negative_prompt.\n"
         "STRICT RULES:\n"
-        "1. producer_caption: 200 to 380 characters of vivid, concrete musical description "
-        "(subgenre groove, drum transient feel, bass synthesis like warped FM wobble or dark "
-        "Reese sub, Rhodes/organ chords, vocal timbre/chop delivery, mix warmth). "
+        "1. producer_caption: 180 to 360 characters of concrete club sound design "
+        "(drum transient feel, swing pocket, mono sub + mid-bass texture, negative space, "
+        "1-bar pre-drop cutout tension, mix warmth). "
         "NEVER include artist names (translate them into pure sound physics). "
-        "NEVER include DSP spec jargon like LUFS, dBTP, Camelot, Hz cutoffs, or '16-bar preview'.\n"
-        "2. lyrics_with_tags: Use square-bracket section tags with arrangement notes like "
-        "[Intro - ...], [Build - ...], [Drop 1 - ...], [Breakdown - ...], "
-        "[Drop 2 - ...], [Outro - ...]. "
+        "NEVER include DSP spec jargon like LUFS, dBTP, Camelot, or Hz cutoffs.\n"
+        f"2. {density_rule}\n"
+        "3. lyrics_with_tags: Use square-bracket section tags ([Intro - ...], [Build - ...], "
+        "[Drop 1 - ...], [Breakdown - ...], [Drop 2 - ...], [Outro - ...]). "
         + lyrics_rule
-        + "\n3. negative_prompt: comma-separated list excluding cheesy 80s brass/sax/disco/funk "
-        "and static/metallic artifacts.\n"
+        + "\n4. negative_prompt: comma-separated exclusions matching melodic_density & vocal_mode "
+        "plus anti-cheese (80s brass/sax/disco/pop ballad/static/metallic fizz).\n"
         f"Mode: {'REMIX of existing audio track' if is_remix else 'Create Original track'}\n"
         f"Target genre: {genre_key.replace('_', ' ')}\n"
         f"Target BPM: {resolved_bpm}\n"
         f"Target key: {resolved_key}\n"
         f"Target duration_sec: {round(resolved_duration)}\n"
-        f"Producer vibe: {scrubbed_vibe or genre_key.replace('_', ' ') + ' club banger'}\n"
+        f"Vocal Mode: {resolved_vocal} ({vocal_spec.label})\n"
+        f"Melodic Density: {resolved_density} ({density_spec.label})\n"
+        f"Producer vibe: {vibe_text}\n"
         + (
             f"Explicit user lyrics to incorporate:\n{explicit_lyrics.strip()}\n"
             if has_explicit_lyrics
             else ""
         )
         + (
-            f"Reference sound traits: {_strip_dsp_jargon(cluster_blueprint)[:220]}\n"
+            f"Reference sound traits: {_strip_dsp_jargon(cluster_blueprint)[:200]}\n"
             if cluster_blueprint.strip()
             else ""
         )
@@ -1005,6 +1135,10 @@ def plan_song_blueprint(
     sanitized_caption = _trim_caption_cleanly(
         _strip_dsp_jargon(scrub_artist_names_to_sonic_physics(raw_caption))
     )
+    if density_spec.strip_melodic_terms:
+        sanitized_caption = _trim_caption_cleanly(
+            strip_melodic_chords_from_caption(sanitized_caption)
+        )
     if len(sanitized_caption) < 40:
         sanitized_caption = fallback_plan.producer_caption
 
@@ -1014,7 +1148,6 @@ def plan_song_blueprint(
     elif want_instrumental:
         parsed_inst = True
     elif is_remix and not has_explicit_lyrics:
-        # Preserve vocal-aware remix flag consistently with fallback_plan
         parsed_inst = want_instrumental
 
     raw_lyrics = str(parsed.get("lyrics_with_tags") or "").strip()
@@ -1028,8 +1161,6 @@ def plan_song_blueprint(
             else _wrap_explicit_lyrics(explicit_lyrics, genre_key)
         )
     elif is_remix and not has_explicit_lyrics:
-        # Strictly strip any invented sung lyric lines on remixes — keep ONLY bracketed
-        # section arrangement tags so original vocals are never clashed with hallucinated text.
         tag_lines = [
             ln.strip()
             for ln in raw_lyrics.splitlines()
@@ -1039,13 +1170,34 @@ def plan_song_blueprint(
             "\n\n".join(tag_lines) if len(tag_lines) >= 2 else fallback_plan.lyrics_with_tags
         )
     elif raw_lyrics and "[" in raw_lyrics:
-        final_lyrics = (
-            raw_lyrics
-            if parsed_inst
-            else _enforce_club_vocal_sparsity(
-                _sanitize_meta_lyrics(raw_lyrics, genre_key), genre_key
+        if parsed_inst:
+            final_lyrics = enforce_vocal_mode_sparsity(
+                raw_lyrics,
+                genre_key=genre_key,
+                vocal_mode="instrumental_dub",
+                seed_salt=seed_salt or creative_prompt[:64],
             )
-        )
+        else:
+            final_lyrics = _enforce_club_vocal_sparsity(
+                _sanitize_meta_lyrics(raw_lyrics, genre_key),
+                genre_key,
+                vocal_mode=resolved_vocal,
+                seed_salt=seed_salt or creative_prompt[:64],
+            )
+        if density_spec.strip_melodic_terms:
+            # Ensure bracket arrangement tags also do not summon Rhodes chords on raw tracks
+            final_lyrics = "\n".join(
+                strip_melodic_chords_from_caption(ln)
+                if not (ln.strip().startswith("[") and ln.strip().endswith("]"))
+                else re.sub(
+                    r"\b(?:moody\s+|warm\s+|lush\s+)?(?:rhodes|piano|juno)\s+"
+                    r"(?:minor-9th\s+)?(?:chords?|pads?)\b",
+                    "Filtered Sub Pulse",
+                    ln,
+                    flags=re.IGNORECASE,
+                )
+                for ln in final_lyrics.splitlines()
+            )
     else:
         final_lyrics = fallback_plan.lyrics_with_tags
 
@@ -1059,7 +1211,6 @@ def plan_song_blueprint(
     out_key = resolved_key
     if not is_remix:
         cand_key = str(parsed.get("keyscale") or "").strip()
-        # Guard against Camelot code sneaking into keyscale
         if cand_key and not re.fullmatch(r"\d{1,2}[ABab]", cand_key):
             out_key = cand_key
 
@@ -1079,5 +1230,7 @@ def plan_song_blueprint(
         language="instrumental" if parsed_inst else "en",
         duration_sec=resolved_duration,
         negative_prompt=out_negative,
+        vocal_mode="instrumental_dub" if parsed_inst else resolved_vocal,
+        melodic_density=resolved_density,
         source="gemini_songwriter",
     )

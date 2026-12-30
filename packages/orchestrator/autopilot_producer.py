@@ -143,6 +143,8 @@ class AutopilotSessionConfig:
     club_humanizer: bool | None = None
     club_humanize_stems: bool = False
     dj_extended_mix: bool = False
+    vocal_mode: str = "auto"
+    melodic_density: str = "auto"
     abc_score: str = ""
     abc_contour_strategy: ContourStrategy = "core_preserving"
     abc_core_similarity: float = 0.30
@@ -555,6 +557,8 @@ def run_autopilot_session(
             club_humanizer=params.get("club_humanizer", config.club_humanizer),
             club_humanize_stems=bool(params.get("club_humanize_stems", config.club_humanize_stems)),
             dj_extended_mix=bool(params.get("dj_extended_mix", config.dj_extended_mix)),
+            vocal_mode=str(params.get("vocal_mode", config.vocal_mode) or "auto"),
+            melodic_density=str(params.get("melodic_density", config.melodic_density) or "auto"),
             studio_mode="create" if not raw_fn else "remix",
             taste_memory_path=config.taste_memory_path,
             abc_score=str(params.get("abc_score") or ""),
@@ -706,6 +710,8 @@ def run_autopilot_session(
             taste_affinity_score=cand_affinity,
             profile=resolved_profile,
             pass_threshold=pass_threshold,
+            vocal_mode=str(params.get("vocal_mode", config.vocal_mode) or "auto"),
+            melodic_density=str(params.get("melodic_density", config.melodic_density) or "auto"),
             env=source_env,
             gemini_client=gemini_client,
         )
@@ -819,6 +825,8 @@ def run_autopilot_session(
                 "club_humanizer": config.club_humanizer,
                 "club_humanize_stems": config.club_humanize_stems,
                 "dj_extended_mix": config.dj_extended_mix,
+                "vocal_mode": config.vocal_mode,
+                "melodic_density": config.melodic_density,
             }
             if active_abc_res is not None:
                 attempt_params["abc_score"] = active_abc_res.to_wrapped_abc()
@@ -1251,7 +1259,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             else None
         ),
         club_humanize_stems=_parse_bool(extra.get("club_humanize_stems", False)),
-        dj_extended_mix=_parse_bool(extra.get("dj_extended_mix", False)),
+        dj_extended_mix=(
+            _parse_bool(extra["dj_extended_mix"])
+            if "dj_extended_mix" in extra
+            and extra["dj_extended_mix"] is not None
+            and str(extra["dj_extended_mix"]).strip() != ""
+            else bool(str(extra.get("lora_adapter_name", args.lora_adapter_name)).strip())
+        ),
+        vocal_mode=str(extra.get("vocal_mode", "auto") or "auto").strip().lower(),
+        melodic_density=str(extra.get("melodic_density", "auto") or "auto").strip().lower(),
         abc_score=str(extra.get("abc_score", "")),
         abc_contour_strategy=abc_strategy,
         abc_core_similarity=float(extra.get("abc_core_similarity", 0.30)),

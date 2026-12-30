@@ -56,6 +56,8 @@ artists:
     name: "Sammy Virji"
     genre: "uk_garage"
     substyle: "High-Energy Nu-UKG / Bounce"
+    default_melodic_density: "bass_hook_stabs"
+    default_vocal_mode: "build_hook_only"
     bpm_range: [132.0, 136.0]
     sweet_bpm: 134.0
     swing_pct: 58.5
@@ -67,15 +69,17 @@ artists:
       - "Bogeyman"
     drum_dna: "Tight shuffled 2-step UKG kit, woody snare ghost hits, hyper-clean skippy closed hats, crisp open-hat choke on off-beats, cheeky UK MC-ready percussion fills"
     bass_dna: "Bouncy FM rubber bass and pitch-bent warm Reese swells locked strictly mono under 120 Hz with punchy sub attack"
-    chord_synth_dna: "Bright staccato minor-7th Rhodes & M1 house organ stabs with playful syncopation"
-    vocal_dna: "Chopped rhythmic UK vocal hooks and pitched R&B micro-slices tightly sidechained to the kick"
-    mix_texture: "Modern club-bright top end without harsh 8 kHz fizz, massive tight sub punch, clean vocal clarity"
-    arrangement_arc: "16-bar DJ percussive intro -> playful vocal tease -> 1-bar drum fill fakeout -> bouncy 2-step Drop 1 -> stripped chord/vocal breakdown -> heavier bass-modulated Drop 2 -> 16-bar DJ outro"
+    chord_synth_dna: "Dry staccato off-beat organ stabs and minimal rhythmic punctuation leaving maximum room for the bassline hook"
+    vocal_dna: "Single iconic 2-to-5 word build hook before a 1-bar drum fakeout, with sparse chopped R&B micro-slices tightly sidechained in the drop"
+    mix_texture: "Modern club-bright top end without harsh 8 kHz fizz, massive tight sub punch, phone-audible mid-bass bite"
+    arrangement_arc: "16-bar DJ percussive intro -> dry 1-line vocal hook on build -> 1-bar drum fill fakeout -> bouncy 2-step Drop 1 -> stripped percussion/hook breakdown -> heavier bass-modulated Drop 2 -> 16-bar DJ outro"
 
   - id: "interplanetary_criminal"
     name: "Interplanetary Criminal"
     genre: "uk_garage"
     substyle: "Raw 90s Vinyl 2-Step & Dark UKG"
+    default_melodic_density: "percussive_raw"
+    default_vocal_mode: "build_hook_only"
     bpm_range: [131.0, 135.0]
     sweet_bpm: 133.0
     swing_pct: 60.0
@@ -87,15 +91,17 @@ artists:
       - "Ruffneck"
     drum_dna: "Gritty 90s sampler-crunch 2-step drums, heavy 60% MPC swing, snappy rimshot-layered snare, dusty shuffled hi-hat loops, loose vinyl break fills"
     bass_dna: "Deep dub-weight sine sub and raw detuned square/Reese basslines with lo-fi filter saturation"
-    chord_synth_dna: "Moody minor-9th dusty Juno pads, classic 90s piano/organ house stabs with subtle tape wobble"
-    vocal_dna: "Soulful 90s diva vocal slices and pitched garage hooks with warm analog plate tail"
+    chord_synth_dna: "Sparse 1-chord dusty dub stabs with tape wobble — hypnotic restraint, zero busy pop chord progressions"
+    vocal_dna: "One hypnotically repeated 90s house/diva vocal phrase landing on the build with raw analog plate tail"
     mix_texture: "Warm 12-bit sampler grit, subtle vinyl room glue, thick analog low-end weight, zero sterile digital sheen"
-    arrangement_arc: "16-bar dusty drum-tool DJ intro -> moody chord filter rise -> raw 2-step Drop 1 -> atmospheric rave-pad breakdown -> heavyweight sub-driven Drop 2 -> 16-bar percussive mix-out"
+    arrangement_arc: "16-bar dusty drum-tool DJ intro -> 1-line vocal build tease -> raw 2-step Drop 1 -> stripped percussive breakdown -> heavyweight sub-driven Drop 2 -> 16-bar percussive mix-out"
 
   - id: "conducta"
     name: "Conducta"
     genre: "uk_garage"
     substyle: "Kiwi-Style Crisp Nu-UKG"
+    default_melodic_density: "bass_hook_stabs"
+    default_vocal_mode: "micro_chops"
     bpm_range: [130.0, 134.0]
     sweet_bpm: 132.0
     swing_pct: 59.0
@@ -107,15 +113,17 @@ artists:
       - "Riptide"
     drum_dna: "Razor-sharp shuffled 2-step pocket, snappy dry snare, intricate micro-swung shaker & tambourine groove, tight wooden perc accents"
     bass_dna: "Warm rolling sub-bass with nimble syncopated octave jumps and clean analog low-pass movement"
-    chord_synth_dna: "Lush Neo-Soul minor-9th Fender Rhodes chords and silky detuned synth plucks"
-    vocal_dna: "Slick chopped R&B vocal stutters and airy falsetto hooks woven rhythmically into the 2-step pocket"
+    chord_synth_dna: "Tight rhythmic minor-9th Fender Rhodes stabs and dry detuned synth plucks"
+    vocal_dna: "Slick chopped R&B vocal stutters woven rhythmically into the 2-step pocket"
     mix_texture: "Ultra-clean London club clarity, warm round sub, tactile dry drum transients"
-    arrangement_arc: "16-bar skippy hat & rimshot intro -> Rhodes chord bloom -> ultra-tight 2-step Drop 1 -> soulful vocal-chop breakdown -> elevated percussive Drop 2 -> 16-bar clean DJ outro"
+    arrangement_arc: "16-bar skippy hat & rimshot intro -> tight chop build -> ultra-tight 2-step Drop 1 -> stripped vocal-chop breakdown -> elevated percussive Drop 2 -> 16-bar clean DJ outro"
 
   - id: "oppidan"
     name: "Oppidan"
     genre: "uk_garage"
     substyle: "Percussive NUKG / 4x4 Hybrid"
+    default_melodic_density: "percussive_raw"
+    default_vocal_mode: "micro_chops"
     bpm_range: [132.0, 136.0]
     sweet_bpm: 134.0
     swing_pct: 58.0
@@ -127,8 +135,8 @@ artists:
       - "Flipside"
     drum_dna: "Hyper-detailed percussive UKG switching seamlessly between skippy 2-step and rolling 4x4 kicks, metallic cowbell/woodblock syncopation, tight claps"
     bass_dna: "Rubberized plucky FM bass alternating with booming sub-bass glides and punchy mid-bass growls"
-    chord_synth_dna: "Minimal dark staccato stabs and sparse glassy synth bells leaving massive room for drums"
-    vocal_dna: "Crisp chopped vocal phrases treated like rhythmic drum hits with tight gate tails"
+    chord_synth_dna: "Minimal dark staccato hits leaving massive room for drums and bass"
+    vocal_dna: "Crisp chopped vocal syllables treated like rhythmic drum hits with tight gate tails"
     mix_texture: "Surgical transient snap, punchy mono sub-bass, wide stereo percussion ear-candy"
     arrangement_arc: "16-bar percussive DJ intro -> chopped vocal build -> 2-step Bounce Drop 1 -> drum-focused tension break -> 4x4 energy-lift Drop 2 -> 16-bar drum tool outro"
 
@@ -382,6 +390,8 @@ artists:
     name: "Chris Lake"
     genre: "tech_house"
     substyle: "Surgical Peak-Time Tech House"
+    default_melodic_density: "percussive_raw"
+    default_vocal_mode: "build_hook_only"
     bpm_range: [126.0, 130.0]
     sweet_bpm: 128.0
     swing_pct: 53.0
@@ -393,15 +403,17 @@ artists:
       - "More Baby"
     drum_dna: "World-class surgical 4x4 kick, razor-tight crisp clap, hypnotic swung shaker groove, micro-edited percussive ear-candy every 4 bars"
     bass_dna: "Fat rolling analog Roland SH-101 / Moog sub-bass with playful syncopated octave bumps and airtight kick-sub phase lock"
-    chord_synth_dna: "Minimal quirky analog bleeps, tension-building pitch risers, and sharp staccato synth hooks"
-    vocal_dna: "Charismatic dry deadpan spoken/sung club vocal hooks with cheeky call-and-response phrasing"
+    chord_synth_dna: "Minimal quirky analog bleeps, tension-building pitch risers, and sharp staccato synth hits"
+    vocal_dna: "Charismatic dry deadpan 2-to-5 word build hook before a 1-bar silence fakeout"
     mix_texture: "Reference-grade club master clarity, ultra-dry punchy vocals, cavernous sub headroom, zero clutter"
-    arrangement_arc: "16-bar stripped kick-hat DJ intro -> quirky vocal hook tease -> surgical 1-bar silence fakeout -> massive rolling Tech House Drop 1 -> tense vocal-and-perc breakdown -> peak-energy Drop 2 -> 16-bar DJ mix-out"
+    arrangement_arc: "16-bar stripped kick-hat DJ intro -> quirky 1-line vocal hook tease -> surgical 1-bar silence fakeout -> massive rolling Tech House Drop 1 -> tense vocal-and-perc breakdown -> peak-energy Drop 2 -> 16-bar DJ mix-out"
 
   - id: "pawsa"
     name: "PAWSA"
     genre: "tech_house"
     substyle: "Hypnotic Minimal Tech / Solid Grooves"
+    default_melodic_density: "percussive_raw"
+    default_vocal_mode: "deadpan_mantra"
     bpm_range: [127.0, 131.0]
     sweet_bpm: 129.0
     swing_pct: 55.0
@@ -413,15 +425,17 @@ artists:
       - "COLLECT THE COMMAS"
     drum_dna: "Deeply hypnotic swung 909 drums, tight dry rimshots, relentless crisp off-beat hat shuffle, funky micro-percussion loops"
     bass_dna: "Infectious funky walking analog sub-bass groove with subtle saturation and locked 16th-note pocket"
-    chord_synth_dna: "Ultra-minimal funky stab accents and dark filtered chord swells letting drums and bass rule"
-    vocal_dna: "Iconic confident hip-hop/soul-inflected vocal loops and dry rhythmic spoken refrains"
+    chord_synth_dna: "Ultra-minimal dry stab accents letting drums and walking bassline rule"
+    vocal_dna: "Iconic confident hip-hop/soul-inflected 1-line spoken refrain landing on builds with dry room snap"
     mix_texture: "Raw vinyl-club punch, warm analog bus glue, razor-clean minimal headroom"
-    arrangement_arc: "16-bar hypnotic drum-tool intro -> dry vocal refrain entry -> stripped funky Drop 1 -> groove-locked tension breakdown -> relentless rolling Drop 2 -> 16-bar clean DJ outro"
+    arrangement_arc: "16-bar hypnotic drum-tool intro -> dry 1-line vocal refrain entry -> stripped funky Drop 1 -> groove-locked tension breakdown -> relentless rolling Drop 2 -> 16-bar clean DJ outro"
 
   - id: "michael_bibi"
     name: "Michael Bibi"
     genre: "tech_house"
     substyle: "Raw Rolling Solid Grooves Tech House"
+    default_melodic_density: "percussive_raw"
+    default_vocal_mode: "micro_chops"
     bpm_range: [128.0, 131.0]
     sweet_bpm: 129.0
     swing_pct: 54.5
@@ -433,7 +447,7 @@ artists:
       - "Garden Of Groove"
     drum_dna: "Relentless rolling club kick, snappy tight snare/clap, driving swung 16th shakers, tribal/Latin-tinged organic conga hits"
     bass_dna: "Heavy warm booming low-end bassline rolling smoothly under a dark hypnotic groove"
-    chord_synth_dna: "Dark atmospheric warehouse stabs and hypnotic looping synth motifs"
+    chord_synth_dna: "Dark minimal percussive accents and hypnotic 1-note warehouse motifs"
     vocal_dna: "Gritty looped vocal chants and eerie pitched vocal snippets with dub echo throws"
     mix_texture: "Sweaty underground Ibiza/London terrace weight, thick warm low-end, organic human drum feel"
     arrangement_arc: "16-bar rolling percussion intro -> hypnotic chant fade-in -> deep driving Drop 1 -> tribal percussive breakdown -> relentless terrace Drop 2 -> 16-bar DJ outro"
@@ -442,6 +456,8 @@ artists:
     name: "Cloonee"
     genre: "tech_house"
     substyle: "Bouncy Cheeky Club Tech House"
+    default_melodic_density: "percussive_raw"
+    default_vocal_mode: "build_hook_only"
     bpm_range: [127.0, 130.0]
     sweet_bpm: 128.0
     swing_pct: 54.0
@@ -453,8 +469,8 @@ artists:
       - "Fine Night"
     drum_dna: "Bouncy ultra-punchy 4x4 kick, snappy claps, tight swung closed hats, crisp Latin-groove rim percussion"
     bass_dna: "Rubberized bouncy sub-bass with playful syncopated slides and tight sidechain bounce"
-    chord_synth_dna: "Sparse horn/brass stabs and quirky minimal synth bleeps"
-    vocal_dna: "Bold rhythmic rap/club vocal loops sitting front-and-center with crisp slap-delay accents"
+    chord_synth_dna: "Sparse percussive hits and quirky minimal synth bleeps"
+    vocal_dna: "Bold rhythmic 1-line club vocal hook on build with crisp slap-delay accents"
     mix_texture: "Loud, clean, bouncy club mix with massive low-end snap and zero mud"
     arrangement_arc: "16-bar bouncy DJ intro -> cheeky vocal hook tease -> punchy Drop 1 -> percussion & vocal breakdown -> heavy groove-switch Drop 2 -> 16-bar DJ outro"
 
@@ -462,6 +478,8 @@ artists:
     name: "Mau P"
     genre: "tech_house"
     substyle: "Dark Driving Electro-Tech House"
+    default_melodic_density: "percussive_raw"
+    default_vocal_mode: "deadpan_mantra"
     bpm_range: [126.0, 130.0]
     sweet_bpm: 128.0
     swing_pct: 52.5
@@ -473,8 +491,8 @@ artists:
       - "BEATS FOR THE UNDERGROUND"
     drum_dna: "Thunderous tight 4x4 kick, industrial-clean claps, driving metallic-free 16th hats, dramatic drum-fill tension turns"
     bass_dna: "Dark growling analog/acid sub-bass with massive warehouse presence and surgical low-end control"
-    chord_synth_dna: "Gritty dark analog lead hooks, acid 303 accents, and tense rave sirens"
-    vocal_dna: "Deadpan hypnotic club vocal hooks with dark swagger"
+    chord_synth_dna: "Gritty dark acid 303 accents and tense warehouse sirens"
+    vocal_dna: "Deadpan hypnotic 1-line club vocal hook with dark swagger"
     mix_texture: "Widescreen warehouse authority, aggressive analog warmth, razor-sharp kick-bass transient alignment"
     arrangement_arc: "16-bar driving warehouse intro -> dark bass tease -> thunderous Drop 1 -> dramatic tension-riser breakdown -> acid-layered peak Drop 2 -> 16-bar DJ mix-out"
 
@@ -482,6 +500,8 @@ artists:
     name: "Chris Stussy"
     genre: "tech_house"
     substyle: "Deep Hypnotic Minimal / House"
+    default_melodic_density: "bass_hook_stabs"
+    default_vocal_mode: "build_hook_only"
     bpm_range: [128.0, 132.0]
     sweet_bpm: 130.0
     swing_pct: 56.5
@@ -493,10 +513,10 @@ artists:
       - "Go"
     drum_dna: "Silky deeply swung minimal 909 groove, shimmering crisp hats, warm tight rimshots, rolling subtle shaker beds"
     bass_dna: "Warm hypnotic analog bassline with subtle liquid filter movement and deep round sub weight"
-    chord_synth_dna: "Lush deep-house minor-9th Juno pads, subtle spacey dub chords, and nostalgic 90s synth warmth"
-    vocal_dna: "Dreamy soulful vocal phrases tucked gracefully inside warm tape-echo delays"
+    chord_synth_dna: "Hypnotic 1-to-2 chord dusty dub stabs and subtle analog tape warmth"
+    vocal_dna: "Minimal 2-to-4 word vocal mantra tucked gracefully inside warm tape-echo delays"
     mix_texture: "Velvety analog vinyl warmth, spacious stereo depth, effortless late-night club hypnosis"
-    arrangement_arc: "16-bar velvety DJ intro -> warm Juno pad entry -> hypnotic rolling Drop 1 -> dreamy dub-chord breakdown -> elevated atmospheric Drop 2 -> 16-bar mix-out"
+    arrangement_arc: "16-bar velvety DJ intro -> subtle dub stab entry -> hypnotic rolling Drop 1 -> stripped dub-chord breakdown -> elevated atmospheric Drop 2 -> 16-bar mix-out"
 
   - id: "mochakk"
     name: "Mochakk"
@@ -522,6 +542,8 @@ artists:
     name: "Prospa"
     genre: "tech_house"
     substyle: "Euphoric UK Rave House / Break-Tech"
+    default_melodic_density: "melodic_soul"
+    default_vocal_mode: "short_vocal_hook"
     bpm_range: [128.0, 134.0]
     sweet_bpm: 131.0
     swing_pct: 55.0
@@ -537,3 +559,47 @@ artists:
     vocal_dna: "Anthemic soulful house vocal hooks with warm stereo harmonies"
     mix_texture: "Glossy modern UK club warmth, euphoric stereo breadth, razor-tight mono sub"
     arrangement_arc: "16-bar driving DJ intro -> euphoric piano/pad build -> anthemic Drop 1 -> emotional vocal breakdown -> peak-time rave Drop 2 -> 16-bar DJ outro"
+
+  - id: "max_dean"
+    name: "Max Dean"
+    genre: "tech_house"
+    substyle: "Raw Minimal Deep Tech / Nexup"
+    default_melodic_density: "percussive_raw"
+    default_vocal_mode: "build_hook_only"
+    bpm_range: [128.0, 132.0]
+    sweet_bpm: 130.0
+    swing_pct: 55.5
+    preferred_keys: ["4A", "5A", "8A", "9A"]
+    reference_vibes:
+      - "Can't Decide"
+      - "The Sesh"
+      - "Fascinator"
+      - "Reckless"
+    drum_dna: "Stripped-back razor-crisp 909 kick and hat groove, hypnotic swung rimshots, dry minimal micro-percussion with massive space between hits"
+    bass_dna: "Rolling rubbery sub-bassline locked tightly to the kick with raw analog punch and zero muddy low-mid clutter"
+    chord_synth_dna: "Ultra-sparse single-note percussive stab accents — zero lush chord progressions"
+    vocal_dna: "Single addictive 2-to-4 word dry spoken/chopped hook landing strictly on the build before a 1-bar drum cutout"
+    mix_texture: "Raw London club headroom, bone-dry punchy percussion, sub pinned dead center"
+    arrangement_arc: "16-bar stripped drum-tool intro -> dry 2-word build hook + 1-bar cutout -> hypnotic drum-and-bass Drop 1 -> minimal percussive tension break -> relentless rolling Drop 2 -> 16-bar DJ mix-out"
+
+  - id: "kettama"
+    name: "KETTAMA"
+    genre: "speed_garage"
+    substyle: "Raw Rave Break-Garage / Warehouse Weapon"
+    default_melodic_density: "percussive_raw"
+    default_vocal_mode: "micro_chops"
+    bpm_range: [134.0, 140.0]
+    sweet_bpm: 137.0
+    swing_pct: 56.5
+    preferred_keys: ["4A", "5A", "9A", "12A"]
+    reference_vibes:
+      - "Pretty Green Eyes"
+      - "G-Town"
+      - "B.O.D.Y."
+      - "Fallen Angel"
+    drum_dna: "Pounding warehouse 909 kick fused with crunchy sped-up breakbeat hats, snappy dry claps, and relentless rave percussion fills"
+    bass_dna: "Heavy distorted rave sub-bass and raw warped bassline stabs hitting with massive chest weight"
+    chord_synth_dna: "Raw 1-chord rave stabs and gritty acid squelches — zero cheesy pop melodies"
+    vocal_dna: "Sparse pitched-up 90s rave vocal micro-chops treated like rhythmic warehouse sirens"
+    mix_texture: "Sweaty Dublin/London warehouse console saturation, razor transient slap, chest-shaking mono sub"
+    arrangement_arc: "16-bar pounding 909 & break intro -> pitched vocal chop build -> 1-bar snare fakeout -> raw warehouse Drop 1 -> stripped breakbeat tension break -> heavier Drop 2 -> 16-bar DJ outro"

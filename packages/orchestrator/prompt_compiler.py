@@ -17,6 +17,16 @@ from typing import Any
 
 from packages.contracts import DSPAnalysisReport
 from packages.orchestrator.cluster_analyzer import format_scaps_blueprint
+from packages.orchestrator.hit_dna import (
+    MelodicDensity,
+    VocalMode,
+    filter_cross_genre_taste_traits,
+    get_melodic_density_spec,
+    get_vocal_mode_spec,
+    resolve_melodic_density,
+    resolve_vocal_mode,
+    strip_melodic_chords_from_caption,
+)
 from packages.orchestrator.taste_learner import LearnedProducerProfile
 from packages.orchestrator.taste_memory import (
     ProducerTasteProfile,
@@ -91,6 +101,8 @@ class CompiledPromptResult:
     guidance_method: str = "apg"
     taste_overrides_applied: dict[str, Any] = field(default_factory=dict)
     taste_confidence_stage: str = "cold_start"
+    vocal_mode: VocalMode = "build_hook_only"
+    melodic_density: MelodicDensity = "bass_hook_stabs"
 
     def to_telemetry_dict(self) -> dict[str, Any]:
         return {
@@ -99,6 +111,8 @@ class CompiledPromptResult:
             "resolved_key_musical": self.resolved_key_musical,
             "resolved_swing_pct": round(float(self.resolved_swing_pct), 2),
             "is_instrumental": bool(self.is_instrumental),
+            "vocal_mode": self.vocal_mode,
+            "melodic_density": self.melodic_density,
             "negative_avoidances": list(self.negative_avoidances),
             "negative_prompt": self.negative_prompt,
             "guidance_method": self.guidance_method,
@@ -136,6 +150,8 @@ def compile_taste_scaps_prompt(
     explicit_lora_adapter: str = "",
     available_loras: Sequence[str] = (),
     lyrics: str = "",
+    vocal_mode: str | None = None,
+    melodic_density: str | None = None,
 ) -> CompiledPromptResult:
     """Compile a universal 3-block SCAPs prompt & safe taste-driven parameter recommendations."""
     genre_key = (target_genre or "uk_garage").strip().lower()
@@ -229,63 +245,14 @@ def compile_taste_scaps_prompt(
         ):
             overrides["lora_adapter_name"] = genre_priors.preferred_lora
 
-    # 3. Assemble 3-block SCAPs caption
+    # 3. Assemble 3-block SCAPs caption conditioned on Melodic Density & Vocal Mode
     user_clean = " ".join((creative_prompt or "").split()).strip()
-    genre_label = genre_key.replace("_", " ")
-    genre_hint = _GENRE_STYLE_HINTS.get(
-        genre_key,
-        f"{genre_label} club production with tight mono sub-bass and crisp transients",
+    resolved_density = resolve_melodic_density(
+        explicit_density=melodic_density,
+        creative_prompt=user_clean,
+        target_genre=genre_key,
     )
-
-    global_parts: list[str] = []
-    if user_clean:
-        global_parts.append(_strip_scaps_headers(user_clean)[:420])
-    global_parts.append(
-        f"{genre_label} ({genre_hint}); {resolved_bpm:.1f} BPM, {resolved_musical} "
-        f"({resolved_camelot}), {resolved_swing:.1f}% swing, strict mono sub <120 Hz, "
-        "club transient punch"
-    )
-    if cluster_blueprint.strip():
-        global_parts.append(f"Cluster Blueprint: {_strip_scaps_headers(cluster_blueprint)[:320]}")
-
-    positive_traits = (
-        learned_profile.positive_traits[:5]
-        if (auto_apply_taste and learned_profile is not None)
-        else ()
-    )
-    if positive_traits:
-        global_parts.append("Prioritize: " + ", ".join(positive_traits))
-
-    from packages.orchestrator.songwriter_planner import GENRE_ANTI_CHEESE_NEGATIVES
-
-    anti_cheese_tokens = [
-        tok.strip().lower()
-        for tok in GENRE_ANTI_CHEESE_NEGATIVES.get(
-            genre_key, GENRE_ANTI_CHEESE_NEGATIVES["uk_garage"]
-        ).split(",")
-        if tok.strip()
-    ]
-    base_avoids = [
-        "vocal bleed",
-        "metallic artifacts",
-        "muddy sub",
-        "harsh 6khz crackle",
-        "dull low-pass wash",
-    ]
-    learned_avoids = (
-        list(learned_profile.negative_avoidances[:5])
-        if (auto_apply_taste and learned_profile is not None)
-        else []
-    )
-    merged_avoids: list[str] = []
-    for item in (*learned_avoids, *base_avoids, *anti_cheese_tokens):
-        low = item.strip().lower()
-        if low and low not in merged_avoids:
-            merged_avoids.append(low)
-    avoid_tuple = tuple(merged_avoids[:18])
-    # Route Kill avoidances & anti-cheese terms strictly to Text-Slice-Only Negative CFG
-    # rather than injecting negative words into the positive DiT prompt.
-    negative_prompt = ", ".join(avoid_tuple)
+    density_spec = get_melodic_density_spec(resolved_density)
 
     clean_lyrics = (lyrics or "").strip()
     prompt_lower = user_clean.lower()
@@ -307,25 +274,114 @@ def compile_taste_scaps_prompt(
             "r&b hook",
         )
     )
-    is_instrumental = (not bool(clean_lyrics)) and (not explicitly_vocal)
+    resolved_vocal = resolve_vocal_mode(
+        explicit_mode=vocal_mode,
+        creative_prompt=user_clean,
+        explicit_lyrics=clean_lyrics,
+        target_genre=genre_key,
+    )
+    vocal_spec = get_vocal_mode_spec(resolved_vocal)
+
+    genre_label = genre_key.replace("_", " ")
+    genre_hint = _GENRE_STYLE_HINTS.get(
+        genre_key,
+        f"{genre_label} club production with tight mono sub-bass and crisp transients",
+    )
+
+    global_parts: list[str] = []
+    if user_clean:
+        user_body = _strip_scaps_headers(user_clean)[:420]
+        if density_spec.strip_melodic_terms:
+            user_body = strip_melodic_chords_from_caption(user_body) or user_body
+        global_parts.append(user_body)
+    global_parts.append(
+        f"{genre_label} ({genre_hint}); {resolved_bpm:.1f} BPM, {resolved_musical} "
+        f"({resolved_camelot}), {resolved_swing:.1f}% swing, strict mono sub <120 Hz, "
+        f"club transient punch; {density_spec.caption_directive}"
+    )
+    if cluster_blueprint.strip():
+        cb_body = _strip_scaps_headers(cluster_blueprint)[:300]
+        if density_spec.strip_melodic_terms:
+            cb_body = strip_melodic_chords_from_caption(cb_body) or cb_body
+        global_parts.append(f"Cluster Blueprint: {cb_body}")
+
+    positive_traits = (
+        filter_cross_genre_taste_traits(
+            learned_profile.positive_traits,
+            target_genre=genre_key,
+            melodic_density=resolved_density,
+        )[:5]
+        if (auto_apply_taste and learned_profile is not None)
+        else ()
+    )
+    if positive_traits:
+        global_parts.append("Prioritize: " + ", ".join(positive_traits))
+
+    from packages.orchestrator.songwriter_planner import GENRE_ANTI_CHEESE_NEGATIVES
+
+    anti_cheese_tokens = [
+        tok.strip().lower()
+        for tok in GENRE_ANTI_CHEESE_NEGATIVES.get(
+            genre_key, GENRE_ANTI_CHEESE_NEGATIVES["uk_garage"]
+        ).split(",")
+        if tok.strip()
+    ]
+    density_neg_tokens = [
+        tok.strip().lower() for tok in density_spec.negative_additions.split(",") if tok.strip()
+    ]
+    vocal_neg_tokens = [
+        tok.strip().lower() for tok in vocal_spec.negative_additions.split(",") if tok.strip()
+    ]
+    base_avoids = [
+        "vocal bleed",
+        "metallic artifacts",
+        "muddy sub",
+        "harsh 6khz crackle",
+        "dull low-pass wash",
+    ]
+    learned_avoids = (
+        list(learned_profile.negative_avoidances[:5])
+        if (auto_apply_taste and learned_profile is not None)
+        else []
+    )
+    merged_avoids: list[str] = []
+    for item in (
+        *learned_avoids,
+        *base_avoids,
+        *density_neg_tokens,
+        *vocal_neg_tokens,
+        *anti_cheese_tokens,
+    ):
+        low = item.strip().lower()
+        if low and low not in merged_avoids:
+            merged_avoids.append(low)
+    avoid_tuple = tuple(merged_avoids[:24])
+    # Route Kill avoidances, melodic exclusions & anti-cheese terms to Text-Slice Negative CFG
+    negative_prompt = ", ".join(avoid_tuple)
+
+    if vocal_mode is not None and vocal_mode.strip().lower() != "auto":
+        is_instrumental = vocal_spec.is_instrumental
+    else:
+        is_instrumental = (not bool(clean_lyrics)) and (
+            vocal_spec.is_instrumental or (not explicitly_vocal)
+        )
     resolved_lyrics = (
         clean_lyrics if clean_lyrics else ("[Instrumental]" if is_instrumental else "")
     )
-    if is_instrumental:
+    if is_instrumental and resolved_vocal == "instrumental_dub":
+        vocal_block = vocal_spec.vocal_block_directive
+    elif is_instrumental:
         vocal_block = (
             "Instrumental or tight rhythmic vocal chops carved cleanly above 220 Hz; "
             "dry foreground studio presence locked tightly to the groove."
         )
     else:
-        vocal_block = (
-            "Crisp, dry lead vocal performance locked tightly to the groove pocket above 220 Hz; "
-            "clear articulation, smooth de-essed highs, studio-clean vocal imaging."
-        )
+        vocal_block = vocal_spec.vocal_block_directive
 
     arrangement_block = (
-        "16-bar DJ mix-in intro -> 8-bar rising tension build -> high-impact Drop 1 with "
-        "locked mono sub & crisp drum pocket -> 16-bar stripped breakdown -> elevated Drop 2 "
-        "switch-up -> clean 16-bar DJ mix-out outro."
+        "16-bar DJ mix-in intro -> 8-bar rising tension build with 1-bar pre-drop fakeout -> "
+        "high-impact Drop 1 with locked mono sub & crisp drum pocket -> 16-bar stripped "
+        "breakdown -> elevated Drop 2 switch-up -> clean 16-bar DJ mix-out outro."
     )
 
     global_text = ". ".join(part.rstrip(".") for part in global_parts if part.strip()) + "."
@@ -357,4 +413,6 @@ def compile_taste_scaps_prompt(
         guidance_method="apg",
         taste_overrides_applied=overrides,
         taste_confidence_stage=confidence_stage,
+        vocal_mode=resolved_vocal,
+        melodic_density=resolved_density,
     )
