@@ -81,6 +81,8 @@ class FromScratchRemixResult:
     vocal_entry_sec: float
     active_vocal_coverage_pct: float
     downbeat_pocket_locked: bool = False
+    aligned_vocal_path: Path | None = None
+    carved_instrumental_path: Path | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -95,6 +97,12 @@ class FromScratchRemixResult:
             "vocal_entry_sec": round(self.vocal_entry_sec, 3),
             "active_vocal_coverage_pct": round(self.active_vocal_coverage_pct, 2),
             "downbeat_pocket_locked": bool(self.downbeat_pocket_locked),
+            "aligned_vocal_path": str(self.aligned_vocal_path)
+            if self.aligned_vocal_path is not None
+            else None,
+            "carved_instrumental_path": str(self.carved_instrumental_path)
+            if self.carved_instrumental_path is not None
+            else None,
         }
 
 
@@ -559,6 +567,7 @@ def marry_acapella_to_scratch_instrumental(
     vocal_drop_stop: bool = True,
     pocket_carve_max_db: float = 4.2,
     source_downbeat_offset_sec: float | None = None,
+    save_split_stems: bool = False,
 ) -> FromScratchRemixResult:
     """Glue a formant-locked real acapella onto a brand-new from-scratch club instrumental.
 
@@ -747,12 +756,35 @@ def marry_acapella_to_scratch_instrumental(
     mixed = inst_carved + vocal_track
     peak = float(np.max(np.abs(mixed))) if mixed.size else 0.0
     ceiling = 10.0 ** (-1.2 / 20.0)
-    if peak > ceiling and peak > 1e-12:
-        mixed = mixed * (ceiling / peak)
-    mixed = np.ascontiguousarray(np.nan_to_num(mixed, nan=0.0, posinf=0.0, neginf=0.0))
+    scale_fac = (ceiling / peak) if (peak > ceiling and peak > 1e-12) else 1.0
+    mixed = np.ascontiguousarray(np.nan_to_num(mixed * scale_fac, nan=0.0, posinf=0.0, neginf=0.0))
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     sf.write(str(output_path), mixed, sr, subtype="PCM_24", format="WAV")
+
+    saved_voc_path: Path | None = None
+    saved_inst_path: Path | None = None
+    if save_split_stems:
+        saved_voc_path = output_path.parent / f"{output_path.stem}_aligned_vocals.wav"
+        saved_inst_path = output_path.parent / f"{output_path.stem}_carved_inst.wav"
+        sf.write(
+            str(saved_voc_path),
+            np.ascontiguousarray(
+                np.nan_to_num(vocal_track * scale_fac, nan=0.0, posinf=0.0, neginf=0.0)
+            ),
+            sr,
+            subtype="PCM_24",
+            format="WAV",
+        )
+        sf.write(
+            str(saved_inst_path),
+            np.ascontiguousarray(
+                np.nan_to_num(inst_carved * scale_fac, nan=0.0, posinf=0.0, neginf=0.0)
+            ),
+            sr,
+            subtype="PCM_24",
+            format="WAV",
+        )
 
     return FromScratchRemixResult(
         output_path=output_path,
@@ -766,4 +798,6 @@ def marry_acapella_to_scratch_instrumental(
         vocal_entry_sec=round(float(entry_sample) / float(sr), 3),
         active_vocal_coverage_pct=round(active_cov_pct, 2),
         downbeat_pocket_locked=downbeat_locked,
+        aligned_vocal_path=saved_voc_path,
+        carved_instrumental_path=saved_inst_path,
     )

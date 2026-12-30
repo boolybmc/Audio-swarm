@@ -3779,9 +3779,11 @@ def run_cli_orchestration(
                     timeout_sec=resolved_modal_timeout_sec,
                 )
 
-            # Wave 24/25/26: From-Scratch Club Remix Engine (Rap -> Speed Garage / Any-Genre)
+            # Wave 24/25/26/27: From-Scratch Club Remix Engine (Rap -> Speed Garage / Any-Genre)
             scratch_remix_active = False
             scratch_isolated_acapella_wav: Path | None = None
+            scratch_aligned_vocal_wav: Path | None = None
+            scratch_carved_inst_wav: Path | None = None
             scratch_song_dna_hint = ""
             scratch_downbeat_offset_sec: float | None = None
             scratch_target_bpm = float(
@@ -3808,11 +3810,26 @@ def run_cli_orchestration(
             ):
                 try:
                     ac_prefix = f"stems/{track_id}/scratch_acapella"
-                    ac_res = _run_roformer_pass(
-                        source_key=active_b2_source_key,
-                        output_prefix=ac_prefix,
-                        mode="stem_fission_full_dereverb",
-                    )
+                    ac_res: Mapping[str, Any] = {}
+                    ac_last_exc: Exception | None = None
+                    for ac_mode in ("stem_fission_fast", "subroformer_4stem_48k"):
+                        try:
+                            ac_res = _run_roformer_pass(
+                                source_key=active_b2_source_key,
+                                output_prefix=ac_prefix,
+                                mode=ac_mode,
+                            )
+                            voc_check = str(
+                                ac_res.get("vocals_b2_key")
+                                or (ac_res.get("stems_b2_keys") or {}).get("vocals")
+                                or ""
+                            )
+                            if voc_check:
+                                break
+                        except Exception as ac_mode_exc:
+                            ac_last_exc = ac_mode_exc
+                    if not ac_res and ac_last_exc is not None:
+                        raise ac_last_exc
                     voc_b2_k = str(
                         ac_res.get("vocals_b2_key")
                         or (ac_res.get("stems_b2_keys") or {}).get("vocals")
@@ -3836,7 +3853,7 @@ def run_cli_orchestration(
                             scratch_isolated_acapella_wav = local_ac
                             scratch_remix_active = True
                             synth_artifacts["scratch_acapella_source_mode"] = str(
-                                ac_res.get("model_mode", "stem_fission_full_dereverb")
+                                ac_res.get("model_mode", "stem_fission_fast")
                             )
                             with contextlib.suppress(Exception):
                                 if wav_path.is_file():
@@ -4775,9 +4792,12 @@ def run_cli_orchestration(
                                 vocal_gain_db=float(remix_vocal_gain_db),
                                 vocal_drop_stop=bool(remix_vocal_drop_stop),
                                 source_downbeat_offset_sec=scratch_downbeat_offset_sec,
+                                save_split_stems=True,
                             )
                             if marry_res.output_path.is_file():
                                 master_input_wav = marry_res.output_path
+                                scratch_aligned_vocal_wav = marry_res.aligned_vocal_path
+                                scratch_carved_inst_wav = marry_res.carved_instrumental_path
                                 synth_artifacts["remix_from_scratch"] = "true"
                                 synth_artifacts["remix_from_scratch_fold_mode"] = (
                                     marry_res.tempo_fold.fold_mode
@@ -4888,13 +4908,28 @@ def run_cli_orchestration(
                 and modal_monthly_spend_usd < modal_policy.soft_cap_usd
             ):
                 try:
+                    # Wave 27: On From-Scratch Remixes, separate ONLY the pure carved instrumental
+                    # and plug the untouched locked acapella straight into finisher_stems["vocals"]
+                    # (zero double-separation vocal degradation + 100% pure ghost-free Club Dub!).
+                    use_pristine_scratch_split = (
+                        scratch_remix_active
+                        and scratch_carved_inst_wav is not None
+                        and scratch_carved_inst_wav.is_file()
+                        and scratch_aligned_vocal_wav is not None
+                        and scratch_aligned_vocal_wav.is_file()
+                    )
+                    finisher_upload_wav = (
+                        scratch_carved_inst_wav
+                        if (use_pristine_scratch_split and scratch_carved_inst_wav is not None)
+                        else master_input_wav
+                    )
                     finisher_src_key = f"stems/{track_id}/finisher_src.wav"
                     resolved_b2.upload_file(
-                        master_input_wav,
+                        finisher_upload_wav,
                         finisher_src_key,
                         content_type="audio/wav",
                     )
-                    b2_staged_bytes += int(master_input_wav.stat().st_size)
+                    b2_staged_bytes += int(finisher_upload_wav.stat().st_size)
                     fin_last_exc: Exception | None = None
                     for fin_mode in ("stem_fission_fast", "subroformer_4stem_48k"):
                         try:
@@ -4905,8 +4940,13 @@ def run_cli_orchestration(
                             )
                             fin_keys = fin_res.get("stems_b2_keys") or fin_res.get("stem_b2_keys")
                             candidate_stems: dict[str, Path] = {}
+                            roles_to_fetch = (
+                                ("drums", "bass", "other")
+                                if use_pristine_scratch_split
+                                else four_stem_roles
+                            )
                             if isinstance(fin_keys, Mapping):
-                                for role in four_stem_roles:
+                                for role in roles_to_fetch:
                                     b2_k = str(fin_keys.get(role) or "")
                                     if b2_k:
                                         local_s = ws.path(
@@ -4919,6 +4959,12 @@ def run_cli_orchestration(
                                             b2_egress_bytes += sz
                                             candidate_stems[role] = local_s
                             if candidate_stems:
+                                if (
+                                    use_pristine_scratch_split
+                                    and scratch_aligned_vocal_wav is not None
+                                ):
+                                    candidate_stems["vocals"] = scratch_aligned_vocal_wav
+                                    synth_artifacts["scratch_pristine_vocal_routing"] = "true"
                                 finisher_stems = candidate_stems
                                 synth_artifacts["club_humanize_stems_source"] = str(
                                     fin_res.get("model_mode", fin_mode)
@@ -5082,13 +5128,10 @@ def run_cli_orchestration(
                     )[:240]
                 phase_timer.mark("club_humanizer")
 
-            # 8d. Beat-Locked DJ Finishing (natural_record on originals & scratch remixes)
+            # 8d. Beat-Locked DJ Finishing (Wave 27: natural_record default on ALL neural runs;
+            # eliminates robotic 26s copy-pasted 16-bar intro/outro loops heard in Wave 24A)
             extended_hotcues: list[Any] | None = None
-            resolved_dj_arr_mode = (
-                "natural_record"
-                if (zero_input_create or scratch_remix_active)
-                else "extended_16bar_splice"
-            )
+            resolved_dj_arr_mode = "natural_record"
             if dj_extended_mix and master_input_wav.is_file():
                 try:
                     ext_wav = ws.path("output", f"{stem_name}_{genre}_dj_extended.wav")
