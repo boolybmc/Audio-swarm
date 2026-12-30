@@ -1,8 +1,42 @@
 {
   "schema_version": "1.0",
   "max_entries": 50,
-  "updated_utc": "2026-12-30T17:12:55Z",
+  "updated_utc": "2026-12-30T17:28:32Z",
   "entries": [
+    {
+      "feedback_id": "fb-b7ae8d8cb9320da4",
+      "job_id": "c4ce0def-ac0e-406f-82db-3e1013094941",
+      "track_filename": "original_bassline_1.wav",
+      "target_genre": "bassline",
+      "verdict": "keep",
+      "critic_score": 9.85,
+      "notes": "Autopilot shortlist winner (9.85/10)",
+      "engine": "ace_step_15_xl_sft",
+      "remix_strength": 0.657,
+      "creative_prompt": "Dark underground Sheffield bass house club weapon, 136 BPM, F minor, punchy 4x4 kick carving space above a filthy modulated FM wobble and warped Reese sub-bass, swung 909 hi-hats, ultra-minimal 2-4 word bone-dry pre-drop vocal hook only, stripped dark percussive breakdown between drops with zero",
+      "tags": [
+        "autopilot_shortlist",
+        "bassline"
+      ],
+      "recorded_utc": "2026-12-30T17:28:32Z",
+      "signal_source": "autopilot_shortlist",
+      "dsp_signature": {
+        "bpm": 133.93,
+        "swing_ratio_pct": 51.19,
+        "crest_factor_db": 8.938,
+        "integrated_lufs": -8.253,
+        "sub_mono_corr": 0.9995,
+        "spec_low": 0.99512,
+        "spec_mid": 0.09689,
+        "spec_high": 0.01858,
+        "audiobox_pq": 9.41,
+        "audiobox_ce": 8.94,
+        "clap2_anchor_sim": 0.85
+      },
+      "pre_clean_vocals": false,
+      "stemfx_transfer": true,
+      "quality_mode": "studio"
+    },
     {
       "feedback_id": "fb-eedbd7bae276d932",
       "job_id": "597386ca-e0f0-4e08-af3f-df1e5821e66a",
