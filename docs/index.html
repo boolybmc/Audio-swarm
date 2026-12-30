@@ -865,23 +865,35 @@
               </div>
 
               <div id="customLoraWrap" class="sub-box emerald">
-                <div class="sub-box-title">
+                <div class="sub-box-title" style="flex-wrap:wrap;gap:6px;">
                   <span>Personal Sound LoRA Adapter (Optional)</span>
-                  <a
-                    id="trainLoraNotebookLink"
-                    href="https://github.com/boolybmc/Audio-swarm/blob/main/notebooks/train_ace_step_lora_kaggle.ipynb"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="btn btn-emerald btn-sm"
-                  >Train Custom LoRA (Kaggle T4x2) ↗</a>
+                  <span style="display:inline-flex;flex-wrap:wrap;gap:6px;">
+                    <a
+                      id="trainLoraModalLink"
+                      href="https://github.com/boolybmc/Audio-swarm/actions/workflows/train_taste_lora.yml"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="btn btn-emerald btn-sm"
+                    >Train on Modal L4 (Shortlist) ↗</a>
+                    <a
+                      id="trainLoraNotebookLink"
+                      href="https://github.com/boolybmc/Audio-swarm/blob/main/notebooks/train_ace_step_lora_kaggle.ipynb"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="btn btn-sm"
+                    >Train Custom LoRA (Kaggle T4x2) ↗</a>
+                  </span>
                 </div>
                 <input
                   id="loraAdapterInput"
                   type="text"
                   list="loraAdapterList"
-                  placeholder="Optional — select a trained personal LoRA adapter"
+                  placeholder="Optional — select a trained personal LoRA adapter (e.g. booly_club_v1)"
                 />
                 <datalist id="loraAdapterList"></datalist>
+                <div id="cachedLorasRow" class="trait-pill-row" style="margin-top:8px;">
+                  <span class="metric-sub" style="margin:0;">Loading trained personal LoRAs…</span>
+                </div>
                 <div class="field-label" style="margin-top:8px;">
                   <span>LoRA Influence Strength</span>
                   <span id="loraScaleVal" class="range-val">0.75</span>
@@ -1507,17 +1519,30 @@
             <div class="bar-track" style="margin:0 0 8px;">
               <div id="loraReadinessBar" class="bar-fill" style="width:0%;"></div>
             </div>
-            <div id="flowDpoReadinessNote" class="metric-sub" style="white-space:normal;margin:0 0 10px;">
+            <div id="flowDpoReadinessNote" class="metric-sub" style="white-space:normal;margin:0 0 8px;">
               Keep-vs-Kill Flow-DPO unlocks once you have &ge; 4 paired Keep &amp; Kill votes (<code>beta=0.05</code> + KL anchor).
             </div>
-            <a
-              id="tasteBrainLoraLink"
-              href="https://github.com/boolybmc/Audio-swarm/blob/main/notebooks/train_ace_step_lora_kaggle.ipynb"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="btn btn-emerald btn-sm"
-              style="width:100%;"
-            >Open Kaggle Free Side-Step LoKr / Flow-DPO Notebook ↗</a>
+            <div id="trainedLorasSummaryNote" class="metric-sub" style="white-space:normal;margin:0 0 10px;color:var(--emerald-text);">
+              Checking cached personal LoRA adapters…
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              <a
+                id="tasteBrainModalLoraLink"
+                href="https://github.com/boolybmc/Audio-swarm/actions/workflows/train_taste_lora.yml"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn-emerald btn-sm"
+                style="width:100%;"
+              >Train Copyright-Clean LoRA on Modal L4 ↗</a>
+              <a
+                id="tasteBrainLoraLink"
+                href="https://github.com/boolybmc/Audio-swarm/blob/main/notebooks/train_ace_step_lora_kaggle.ipynb"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn-sm"
+                style="width:100%;"
+              >Open Kaggle Free Side-Step LoKr / Flow-DPO Notebook ↗</a>
+            </div>
           </section>
 
           <section class="panel" aria-label="Producer Taste Memory">
@@ -3928,7 +3953,15 @@
             critic.clap2_tunejury_score != null
               ? ` · TuneJury ${Number(critic.clap2_tunejury_score).toFixed(1)}`
               : "";
-          $("cClap2").textContent = clapBase + tjSuffix;
+          const rankObj = doc.candidate_ranking || {};
+          const raw497 =
+            rankObj.selected_laion_497 != null
+              ? rankObj.selected_laion_497
+              : rankObj.laion_497_score != null
+                ? rankObj.laion_497_score
+                : critic.laion_497_score;
+          const laion497Suffix = raw497 != null ? ` · 497 ${Number(raw497).toFixed(1)}` : "";
+          $("cClap2").textContent = clapBase + tjSuffix + laion497Suffix;
           if ($("cClap2ModeBadge")) {
             const badgeEl = $("cClap2ModeBadge");
             const rawMode = String(critic.clap2_scorer_mode || "").trim();
@@ -3965,9 +3998,14 @@
               : critic.clap2_scorer_mode
                 ? ` [${critic.clap2_scorer_mode}]`
                 : "";
+          const activeLoraName =
+            (doc.neural_execution && doc.neural_execution.lora_adapter_name) ||
+            (rankObj && rankObj.lora_loaded_ok ? rankObj.lora_adapter_name : "");
+          const loraSuffix = activeLoraName ? ` [LoRA: ${activeLoraName}]` : "";
           $("criticFeedback").textContent =
             (critic.feedback || critic.gemini_fallback_note || "All active critic gates evaluated.") +
-            clapModeLabel;
+            clapModeLabel +
+            loraSuffix;
         } else {
           $("criticCompositeText").textContent = "Composite: —";
           $("criticBarFill").style.width = "0%";
@@ -4120,11 +4158,32 @@
           badges.style.display = "flex";
           badges.style.gap = "5px";
           badges.style.flexWrap = "wrap";
-          badges.innerHTML = `
-            <span class="micro-badge cyan">${engLabel}</span>
-            ${isGpuClap ? `<span class="micro-badge ok" title="${tjTitle}">GPU</span>` : ""}
-            <span class="micro-badge ${statusCls}">${run.status || "—"}</span>
-          `;
+          const engSpan = document.createElement("span");
+          engSpan.className = "micro-badge cyan";
+          engSpan.textContent = engLabel;
+          badges.appendChild(engSpan);
+          const runLora =
+            (run.neural_execution && run.neural_execution.lora_adapter_name) ||
+            (run.candidate_ranking && run.candidate_ranking.lora_loaded_ok
+              ? run.candidate_ranking.lora_adapter_name
+              : "");
+          if (runLora) {
+            const loraSpan = document.createElement("span");
+            loraSpan.className = "micro-badge ok";
+            loraSpan.textContent = `LoRA: ${runLora}`;
+            badges.appendChild(loraSpan);
+          }
+          if (isGpuClap) {
+            const gpuSpan = document.createElement("span");
+            gpuSpan.className = "micro-badge ok";
+            gpuSpan.title = tjTitle;
+            gpuSpan.textContent = "GPU";
+            badges.appendChild(gpuSpan);
+          }
+          const stSpan = document.createElement("span");
+          stSpan.className = `micro-badge ${statusCls}`;
+          stSpan.textContent = run.status || "—";
+          badges.appendChild(stSpan);
           top.appendChild(left);
           top.appendChild(badges);
           item.appendChild(top);
@@ -4318,10 +4377,12 @@
           { key: "subroformer", label: "SubRoformer 48k" },
           { key: "ace_step_xl_turbo", label: "ACE-Step XL Turbo" },
           { key: "ace_step_xl_sft", label: "ACE-Step XL-SFT" },
+          { key: "scragvae", label: "ScragVAE Air" },
           { key: "humaneness_jukebox_12", label: "LAION Jukebox 1.2" },
           { key: "ace_music_v1_flash", label: "ACE Flash" },
           { key: "mrt3", label: "MRT3" },
           { key: "sheetsage2", label: "SheetSage2" },
+          { key: "clap2_l", label: "CLAP2-L + TuneJury" },
           { key: "laion_497_aesthetics", label: "497-Subgenre" },
           { key: "universr_48k", label: "UniverSR 48k" },
           { key: "dettato_midi", label: "Dettato MIDI" }
@@ -4342,6 +4403,19 @@
           container.appendChild(pill);
         });
 
+        const loras = Array.isArray(doc.loras) ? doc.loras : [];
+        loras.forEach((item) => {
+          const name = typeof item === "string" ? item : item && item.name;
+          if (!name) return;
+          const szMb = item && item.size_mb != null ? `${Number(item.size_mb).toFixed(0)} MB` : "";
+          const cleanTag = item && item.copyright_clean ? " · Copyright-Clean" : "";
+          const meta = szMb ? ` (${szMb}${cleanTag})` : "";
+          const pill = document.createElement("span");
+          pill.className = "cache-pill cached";
+          pill.textContent = `LoRA: ${name}${meta}`;
+          container.appendChild(pill);
+        });
+
         const totalGb = Number(doc.total_size_gb || 0);
         $("cacheTotalGbBadge").textContent = `${totalGb.toFixed(2)} GB cached`;
         $("warmupCtaWrap").classList.toggle("hidden", !anyUncached);
@@ -4349,13 +4423,70 @@
           $("homeCachedModels").textContent = `${cachedCount} / ${pillsConfig.length} Ready`;
         }
         if ($("homeCachedGb")) {
-          $("homeCachedGb").textContent = `${totalGb.toFixed(2)} GB · Volume v2`;
+          const loraTag = loras.length ? ` · ${loras.length} LoRA` : "";
+          $("homeCachedGb").textContent = `${totalGb.toFixed(2)} GB · Volume v2${loraTag}`;
         }
 
-        // Populate Custom LoRA Adapter datalist from cached `/models_cache/loras`
+        // Populate Custom LoRA Adapter datalist + one-click Studio chips from cached `/models_cache/loras`
         const dl = $("loraAdapterList");
         dl.innerHTML = "";
-        const loras = Array.isArray(doc.loras) ? doc.loras : [];
+        const chipsRow = $("cachedLorasRow");
+        const inputEl = $("loraAdapterInput");
+        const renderLoraChips = () => {
+          if (!chipsRow) return;
+          chipsRow.innerHTML = "";
+          if (!loras.length) {
+            const empty = document.createElement("span");
+            empty.className = "metric-sub";
+            empty.style.margin = "0";
+            empty.textContent = "No trained personal LoRAs cached yet — train on Modal L4 from your Shortlist winners.";
+            chipsRow.appendChild(empty);
+            return;
+          }
+          const currentVal = (inputEl && inputEl.value ? inputEl.value : "").trim();
+          loras.forEach((item) => {
+            const name = typeof item === "string" ? item : item && item.name;
+            if (!name) return;
+            const parts = [name];
+            if (item && item.base_variant) {
+              parts.push(String(item.base_variant).toUpperCase().replace("_", "-"));
+            }
+            if (item && item.initial_loss != null && item.final_loss != null) {
+              parts.push(`Loss ${Number(item.initial_loss).toFixed(2)}→${Number(item.final_loss).toFixed(2)}`);
+            }
+            if (item && item.source_shortlist_count) {
+              parts.push(`${item.source_shortlist_count} Shortlist`);
+            }
+            if (item && item.copyright_clean) {
+              parts.push("Copyright-Clean");
+            }
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = `director-artist-chip${currentVal === name ? " active" : ""}`;
+            btn.dataset.loraChip = name;
+            btn.textContent = parts.join(" · ");
+            btn.addEventListener("click", () => {
+              if (inputEl) inputEl.value = name;
+              state.loraScale = 0.7;
+              if ($("loraScaleSlider")) $("loraScaleSlider").value = "0.70";
+              if ($("loraScaleVal")) $("loraScaleVal").textContent = "0.70";
+              renderLoraChips();
+            });
+            chipsRow.appendChild(btn);
+          });
+          if (currentVal) {
+            const clearBtn = document.createElement("button");
+            clearBtn.type = "button";
+            clearBtn.className = "director-artist-chip";
+            clearBtn.textContent = "Clear LoRA";
+            clearBtn.addEventListener("click", () => {
+              if (inputEl) inputEl.value = "";
+              renderLoraChips();
+            });
+            chipsRow.appendChild(clearBtn);
+          }
+        };
+
         loras.forEach((item) => {
           const name = typeof item === "string" ? item : item && item.name;
           if (!name) return;
@@ -4363,6 +4494,30 @@
           opt.value = name;
           dl.appendChild(opt);
         });
+        renderLoraChips();
+
+        const summaryNote = $("trainedLorasSummaryNote");
+        if (summaryNote) {
+          if (!loras.length) {
+            summaryNote.textContent = "0 Personal LoRAs trained yet — click Train Copyright-Clean LoRA on Modal L4 once Shortlist winners are ready.";
+          } else {
+            const desc = loras
+              .map((item) => {
+                if (typeof item === "string") return item;
+                const v = item.base_variant ? String(item.base_variant).toUpperCase().replace("_", "-") : "XL-SFT";
+                const steps = item.completed_steps ? `${item.completed_steps} steps` : "";
+                const loss =
+                  item.initial_loss != null && item.final_loss != null
+                    ? `loss ${Number(item.initial_loss).toFixed(2)}→${Number(item.final_loss).toFixed(2)}`
+                    : "";
+                const prov = item.copyright_clean ? "AI Shortlist only" : "";
+                const details = [v, steps, loss, prov].filter(Boolean).join(", ");
+                return details ? `${item.name} (${details})` : item.name;
+              })
+              .join(" · ");
+            summaryNote.textContent = `${loras.length} Personal LoRA${loras.length === 1 ? "" : "s"} live: ${desc}`;
+          }
+        }
       }
 
       function renderCrateDnaProfile(doc) {
@@ -4850,11 +5005,35 @@
           head.className = "history-top";
           const nameEl = document.createElement("strong");
           nameEl.textContent = `${w.track_filename || w.filename || "winner"} (${Number(w.overall_score || 0).toFixed(2)}/10)`;
+          const badgeWrap = document.createElement("div");
+          badgeWrap.style.display = "flex";
+          badgeWrap.style.gap = "5px";
+          badgeWrap.style.flexWrap = "wrap";
           const genreBadge = document.createElement("span");
           genreBadge.className = "micro-badge ok";
           genreBadge.textContent = w.target_genre || doc.target_genre || "uk_garage";
+          badgeWrap.appendChild(genreBadge);
+          if (w.clap2_tunejury_score != null) {
+            const tjBadge = document.createElement("span");
+            tjBadge.className = "micro-badge cyan";
+            tjBadge.textContent = `TuneJury ${Number(w.clap2_tunejury_score).toFixed(1)}`;
+            badgeWrap.appendChild(tjBadge);
+          }
+          if (w.laion_497_score != null) {
+            const s497Badge = document.createElement("span");
+            s497Badge.className = "micro-badge cyan";
+            s497Badge.textContent = `497 ${Number(w.laion_497_score).toFixed(1)}`;
+            badgeWrap.appendChild(s497Badge);
+          }
+          const winnerLora = w.lora_adapter_name || (doc.lora_adapter_name || "");
+          if (winnerLora) {
+            const loraBadge = document.createElement("span");
+            loraBadge.className = "micro-badge ok";
+            loraBadge.textContent = `LoRA: ${winnerLora}`;
+            badgeWrap.appendChild(loraBadge);
+          }
           head.appendChild(nameEl);
-          head.appendChild(genreBadge);
+          head.appendChild(badgeWrap);
           item.appendChild(head);
 
           if (w.harsh_verdict) {
