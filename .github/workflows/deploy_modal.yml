@@ -10,6 +10,7 @@ on:
       - "packages/workers/modal_worker.py"
       - "packages/workers/music_skill_bridge.py"
       - "packages/workers/clap2_scorer.py"
+      - "packages/workers/stemfx_bridge.py"
       - "packages/mcp_gdrive_byos/b2_staging.py"
 
 concurrency:

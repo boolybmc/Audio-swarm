@@ -25,7 +25,9 @@ from scipy import signal  # type: ignore[import-untyped]
 
 STEMFX_REPO_ID = "barry-mir/stemfx"
 STEMFX_STEM_ROLES: tuple[str, ...] = ("drums", "bass", "vocals", "other")
-LAVASR_REPO_ID = "ysharma3501/LavaSR"
+LAVASR_REPO_ID = "YatharthS/LavaSR"
+LAVASR_GITHUB_URL = "https://github.com/ysharma3501/LavaSR"
+LAVASR_CACHE_SUBDIR = "lavasr-v2"
 LAVASR_LICENSE = "Apache-2.0"
 LAVASR_MAX_VRAM_MB = 500
 ALLOWED_LAVASR_VOCAL_ROLES: tuple[str, ...] = ("vocals", "vocal", "acapella")
@@ -115,6 +117,8 @@ class LavaSRRestoreResult:
     sample_rate: int
     vram_budget_mb: int = LAVASR_MAX_VRAM_MB
     high_band_gain_db: float = 0.0
+    is_fallback: bool = False
+    fallback_reason: str | None = None
     note: str = ""
 
     def to_dict(self) -> dict[str, Any]:
@@ -128,6 +132,8 @@ class LavaSRRestoreResult:
             "sample_rate": int(self.sample_rate),
             "vram_budget_mb": int(self.vram_budget_mb),
             "high_band_gain_db": round(float(self.high_band_gain_db), 2),
+            "is_fallback": bool(self.is_fallback),
+            "fallback_reason": self.fallback_reason,
             "note": self.note,
         }
 
@@ -426,14 +432,23 @@ def restore_vocal_stem_lavasr(
     *,
     stem_role: str = "vocals",
     cache_dir: Path | None = None,
+    input_sr: int | None = None,
+    denoise: bool = False,
+    batch: bool = True,
     gpu_runner: Callable[[Path, Path], bool] | None = None,
 ) -> LavaSRRestoreResult:
-    """Restore 48 kHz clarity on muffled isolated vocal stems via LavaSR v2 (<500 MB VRAM)."""
+    """Restore 48 kHz clarity on muffled isolated vocal stems via LavaSR v2 (<500 MB VRAM).
+
+    Note: Upstream `YatharthS/LavaSR` (Interspeech 2026, Apache-2.0) was trained on VCTK speech,
+    so `enforce_lavasr_vocal_stem_only()` strictly blocks full mixes and non-vocal stems.
+    Use `restore_full_mix_universr()` for full club mixes.
+    """
     verified_role = enforce_lavasr_vocal_stem_only(stem_role)
     if not vocal_wav_path.is_file():
         raise FileNotFoundError(f"Isolated vocal stem file not found: {vocal_wav_path}")
 
     output_wav_path.parent.mkdir(parents=True, exist_ok=True)
+    fallback_reason: str | None = None
 
     # 1. Optional injected or cached LavaSR v2 neural runner (<500 MB VRAM, Apache-2.0)
     if gpu_runner is not None and gpu_runner(vocal_wav_path, output_wav_path):
@@ -447,33 +462,121 @@ def restore_vocal_stem_lavasr(
             output_path=output_wav_path,
             sample_rate=int(info.samplerate),
             high_band_gain_db=3.0,
+            is_fallback=False,
+            fallback_reason=None,
             note="Restored isolated vocal stem clarity to 48 kHz via LavaSR v2 (Apache-2.0).",
         )
 
-    if cache_dir is not None and (cache_dir / "lavasr-v2").is_dir():
-        try:
-            lavasr_mod: Any = importlib.import_module("LavaSR.model")
-            enhance_cls: Any = getattr(lavasr_mod, "LavaEnhance", None)
-            if enhance_cls is not None:
-                enhancer = enhance_cls(str(cache_dir / "lavasr-v2"))
-                audio_in, sr_in = _read_stereo_float64(vocal_wav_path)
-                mono_in = 0.5 * (audio_in[:, 0] + audio_in[:, 1])
-                enhanced = np.asarray(enhancer.enhance(mono_in, sr_in), dtype=np.float64)
-                stereo_out = np.column_stack([enhanced, enhanced])
-                sf.write(str(output_wav_path), stereo_out, 48000, subtype="PCM_24", format="WAV")
-                return LavaSRRestoreResult(
-                    applied=True,
-                    stem_role=verified_role,
-                    mode="lavasr_v2_neural_gpu",
-                    checkpoint=LAVASR_REPO_ID,
-                    license=LAVASR_LICENSE,
-                    output_path=output_wav_path,
-                    sample_rate=48000,
-                    high_band_gain_db=3.5,
-                    note="Restored isolated vocal stem clarity to 48 kHz via LavaSR v2 GPU.",
-                )
-        except Exception:
-            pass
+    model_dir = cache_dir / LAVASR_CACHE_SUBDIR if cache_dir is not None else None
+    if model_dir is not None and model_dir.is_dir():
+        has_denoiser = (model_dir / "denoiser" / "denoiser.bin").is_file()
+        has_v2_weights = (
+            has_denoiser
+            and (model_dir / "enhancer_v2" / "pytorch_model.bin").is_file()
+            and (model_dir / "enhancer_v2" / "config.yaml").is_file()
+        )
+        has_v1_weights = (
+            has_denoiser
+            and (model_dir / "enhancer" / "pytorch_model.bin").is_file()
+            and (model_dir / "enhancer" / "config.yaml").is_file()
+        )
+        if not (has_v2_weights or has_v1_weights):
+            fallback_reason = f"lavasr_v2_checkpoint_incomplete:{model_dir}"
+        else:
+            try:
+                lavasr_mod: Any = importlib.import_module("LavaSR.model")
+                enhance_v2_cls: Any = getattr(lavasr_mod, "LavaEnhance2", None)
+                enhance_v1_cls: Any = getattr(lavasr_mod, "LavaEnhance", None)
+                selected_cls: Any = None
+                mode_label = "lavasr_v2_neural_gpu"
+                if has_v2_weights and enhance_v2_cls is not None:
+                    selected_cls = enhance_v2_cls
+                elif has_v1_weights and enhance_v1_cls is not None:
+                    selected_cls = enhance_v1_cls
+                    mode_label = "lavasr_v1_neural_gpu"
+
+                if selected_cls is None:
+                    fallback_reason = "lavasr_model_class_unavailable"
+                else:
+                    device = "cpu"
+                    try:
+                        torch_mod: Any = importlib.import_module("torch")
+                        if bool(torch_mod.cuda.is_available()):
+                            device = "cuda"
+                    except Exception:
+                        device = "cpu"
+
+                    in_info = sf.info(str(vocal_wav_path))
+                    detected_sr = int(in_info.samplerate)
+                    target_samples_48k = max(
+                        1,
+                        round((int(in_info.frames) / float(max(1, detected_sr))) * 48000),
+                    )
+                    resolved_input_sr = (
+                        max(8000, min(48000, int(input_sr)))
+                        if input_sr is not None
+                        else max(8000, min(24000, detected_sr))
+                    )
+
+                    enhancer = selected_cls(str(model_dir), device=device)
+                    load_audio_fn = getattr(enhancer, "load_audio", None)
+                    if callable(load_audio_fn):
+                        loaded_audio, _loaded_sr = load_audio_fn(
+                            str(vocal_wav_path),
+                            input_sr=resolved_input_sr,
+                        )
+                        enhanced_raw = enhancer.enhance(
+                            loaded_audio,
+                            enhance=True,
+                            denoise=bool(denoise),
+                            batch=bool(batch),
+                        )
+                    else:
+                        audio_in, sr_in = _read_stereo_float64(vocal_wav_path)
+                        mono_in = 0.5 * (audio_in[:, 0] + audio_in[:, 1])
+                        enhanced_raw = enhancer.enhance(mono_in, sr_in)
+
+                    enhanced_np = (
+                        enhanced_raw.detach().cpu().numpy()
+                        if hasattr(enhanced_raw, "detach")
+                        else np.asarray(enhanced_raw)
+                    )
+                    enhanced_1d = np.asarray(enhanced_np, dtype=np.float64).reshape(-1)
+                    if batch and enhanced_1d.size > target_samples_48k:
+                        # LavaSR `wav_to_1s_batches` pads to 1.28s multiples without trimming.
+                        enhanced_1d = enhanced_1d[:target_samples_48k]
+                    peak = float(np.max(np.abs(enhanced_1d))) if enhanced_1d.size else 0.0
+                    ceil = 10.0 ** (-1.0 / 20.0)
+                    if peak > ceil and peak > 1e-12:
+                        enhanced_1d = enhanced_1d * (ceil / peak)
+                    stereo_out = np.column_stack([enhanced_1d, enhanced_1d])
+                    sf.write(
+                        str(output_wav_path),
+                        stereo_out,
+                        48000,
+                        subtype="PCM_24",
+                        format="WAV",
+                    )
+                    return LavaSRRestoreResult(
+                        applied=True,
+                        stem_role=verified_role,
+                        mode=mode_label,
+                        checkpoint=LAVASR_REPO_ID,
+                        license=LAVASR_LICENSE,
+                        output_path=output_wav_path,
+                        sample_rate=48000,
+                        high_band_gain_db=3.5,
+                        is_fallback=False,
+                        fallback_reason=None,
+                        note=(
+                            f"Restored isolated vocal stem clarity to 48 kHz via {mode_label} "
+                            f"(device={device}, input_sr={resolved_input_sr}, denoise={denoise})."
+                        ),
+                    )
+            except Exception as exc:
+                fallback_reason = f"{type(exc).__name__}: {exc}"[:200]
+    elif cache_dir is not None:
+        fallback_reason = f"lavasr_v2_cache_dir_missing:{model_dir}"
 
     # 2. Deterministic offline 48 kHz vocal air/presence harmonic restoration fallback
     stereo, sr = _read_stereo_float64(vocal_wav_path)
@@ -517,6 +620,8 @@ def restore_vocal_stem_lavasr(
         output_path=output_wav_path,
         sample_rate=sr,
         high_band_gain_db=2.2,
+        is_fallback=True,
+        fallback_reason=fallback_reason,
         note=(
             "Restored isolated vocal stem clarity to 48 kHz via deterministic LavaSR v2 "
             "offline harmonic fallback."
