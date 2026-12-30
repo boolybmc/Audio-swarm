@@ -1,8 +1,37 @@
 {
   "schema_version": "1.0",
   "max_entries": 50,
-  "updated_utc": "2026-12-30T18:29:48Z",
+  "updated_utc": "2026-12-30T19:21:40Z",
   "entries": [
+    {
+      "feedback_id": "fb-2b064fe4489f52f4",
+      "job_id": "be2ea47a-f3e2-4115-a8df-e13d9a68de31",
+      "track_filename": "booly_uk_garage_w29_v2_sculpted_shortlist_master.aiff",
+      "target_genre": "uk_garage",
+      "verdict": "keep",
+      "critic_score": 9.5,
+      "notes": "Direct ear-test KEEP (Wave 29 Sculpted v2 crown jewel): organic skippy 2-step pocket, dead-stop 1-beat silence + dry deep Don't tell me vocal hook, spinback breakdown, warm chest-pounding analog bass (+3.4 dB + bass warmth), tucked wide dub pads, 1.0000 mono sub, -8.55 LUFS, natural_record flow.",
+      "engine": "ace_step_15_xl_sft",
+      "remix_strength": null,
+      "creative_prompt": "",
+      "tags": [
+        "uk_garage",
+        "2step",
+        "analog_bass_punch",
+        "sculpted_v2",
+        "natural_record",
+        "dj_weapon"
+      ],
+      "recorded_utc": "2026-12-30T19:21:40Z",
+      "signal_source": "explicit_user",
+      "dsp_signature": {
+        "bpm": 134.03,
+        "integrated_lufs": -8.55,
+        "crest_factor_db": 9.18,
+        "sub_mono_correlation_120hz": 1.0
+      },
+      "quality_mode": "master"
+    },
     {
       "feedback_id": "fb-99313552c0c96a10",
       "job_id": "5279f063-ac0b-42b6-ae20-a50d5337fc39",
