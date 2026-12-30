@@ -650,6 +650,25 @@
                   <input id="remixStrengthSlider" type="range" min="0.20" max="0.90" step="0.05" value="0.65" />
                   <span class="metric-sub" style="margin:0;">0.90 Radical</span>
                 </div>
+                <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
+                  <label class="toggle-line" style="margin:0;">
+                    <input id="remixFromScratchCheck" type="checkbox" />
+                    <span><strong>From-Scratch Club Rebuild</strong> (Rap -&gt; Speed Garage / Any Genre)</span>
+                  </label>
+                  <p class="metric-sub" style="margin:4px 0 8px;">
+                    Isolates a studio-dry acapella, auto half/double-time locks flow (zero chipmunking), builds a 100% custom key-matched club instrumental from scratch, and glues them with vocal pocket carving.
+                  </p>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                    <select id="remixVocalModeSelect" aria-label="From-Scratch Vocal Mode" style="flex:1;min-width:170px;">
+                      <option value="full_acapella" selected>Full Acapella Flow (Rap / Vocal Verses)</option>
+                      <option value="hook_and_chops">Hook &amp; Drop Chops (Sparse Bass Switch-Ups)</option>
+                    </select>
+                    <label class="toggle-line" style="margin:0;">
+                      <input id="remixVocalDropStopCheck" type="checkbox" checked />
+                      <span>1.5-Beat Vocal Drop-Stop</span>
+                    </label>
+                  </div>
+                </div>
               </div>
 
               <!-- ACE Music V1 Flash Retake From (sec) Control -->
@@ -4879,7 +4898,10 @@
           extra_options_json: JSON.stringify({
             vocal_mode: state.vocalMode || "build_hook_only",
             melodic_density: state.melodicDensity || "auto",
-            ...(state.targetBpm ? { target_bpm: Number(state.targetBpm) } : {})
+            ...(state.targetBpm ? { target_bpm: Number(state.targetBpm) } : {}),
+            remix_from_scratch: Boolean($("remixFromScratchCheck") && $("remixFromScratchCheck").checked),
+            remix_vocal_mode: ($("remixVocalModeSelect") && $("remixVocalModeSelect").value) || "full_acapella",
+            remix_vocal_drop_stop: Boolean(!$("remixVocalDropStopCheck") || $("remixVocalDropStopCheck").checked)
           }),
           source: "audio_swarm_studio"
         };
@@ -5510,6 +5532,9 @@
             vocal_mode: state.vocalMode || "build_hook_only",
             melodic_density: state.melodicDensity || "auto",
             ...(state.targetBpm ? { target_bpm: Number(state.targetBpm) } : {}),
+            remix_from_scratch: Boolean($("remixFromScratchCheck") && $("remixFromScratchCheck").checked),
+            remix_vocal_mode: ($("remixVocalModeSelect") && $("remixVocalModeSelect").value) || "full_acapella",
+            remix_vocal_drop_stop: Boolean(!$("remixVocalDropStopCheck") || $("remixVocalDropStopCheck").checked),
             auto_apply_taste: Boolean($("autoApplyTasteCheck") ? $("autoApplyTasteCheck").checked : true),
             pre_clean_vocals: Boolean($("preCleanVocalsCheck").checked),
             stemfx_transfer: Boolean($("stemfxTransferCheck").checked),

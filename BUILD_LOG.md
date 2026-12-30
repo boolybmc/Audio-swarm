@@ -1364,3 +1364,21 @@
   - Targeted regression & Wave 23 suite (`test_wave13`, `test_wave19`, `test_wave23`): **`15 passed, 0 failed`** (`+5` Wave 23 tests)
   - `git diff origin/main -- packages/contracts/`: empty (`0` changes).
 - **Next Queued Action:** Merge Wave 23 PR #78 (triggering `deploy_modal.yml` auto-deploy of `modal_worker.py`), immediately build Wave 24 From-Scratch Club Remix Engine (Rap -> Speed Garage / Any Genre rebuild from isolated dry acapella + smart half/double-time R3 flow lock + brand-new key-matched instrumental + 1-beat vocal-only drop-stop), then run live Modal L4 proofs & direct `view_file` ear-tests!
+
+## 2026-12-30T18:05:00Z — Wave 24: From-Scratch Club Remix Engine (Rap -> Speed Garage / Any-Genre Full Rebuild) (`feat/wave24-from-scratch-club-remix-engine`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave24-from-scratch-club-remix-engine` (from `main` `b52569a`)
+- **Giant-Leap Remix Upgrade Shipped (directly answering Blayne's Rap -> Speed Garage & Any-Genre rebuild-from-scratch goal):**
+  1. **From-Scratch Club Remix Engine (`packages/orchestrator/remix_from_scratch.py` [NEW]):**
+     - `select_optimal_vocal_tempo_fold(source_bpm, target_bpm)`: Automatically folds 68–145 BPM Rap/Trap/Hip-Hop/Pop vocals (`direct_1x`, `double_time_2x`, `half_time_0_5x`, `triplet_pocket_1_5x`, `slow_pocket_0_75x`) to keep timestretch near `1.00x` with ZERO chipmunking on `136 BPM` Speed Garage / `132 BPM` UKG / `128 BPM` Tech House beats.
+     - `grid_lock_acapella_to_club_bpm(...)`: Formant-preserved Rubber Band R3 (`--fine --formant`) vocal grid lock.
+     - `marry_acapella_to_scratch_instrumental(...)`: Cleans vocal (`115 Hz` HPF + dynamic sibilance tamer + center focus), aligns bar entry, carves dynamic `280–3800 Hz` vocal pocket out of the brand-new instrumental (keeping `<130 Hz` sub & transients full punch), supports `full_acapella` & `hook_and_chops` modes, and injects a signature **1.5-beat vocal-only pre-drop cutout ("drop-stop")** before Drop 1 & Drop 2 slam in!
+  2. **Orchestrator End-to-End Wiring (`packages/orchestrator/runner.py`):** When `remix_from_scratch=True`, extracts dry studio acapella first via Meta `Stem Fission` + `BS-RoFormer Dereverb`, synthesizes a **100% brand-new, key-matched pure club instrumental from scratch** (`b2_source_key=""`, `is_instrumental=True`, `vocal_mode="instrumental_dub"` — zero original beat bleed, 100% customizable!), micro-snaps to exact target BPM, and re-marries the locked real acapella onto the new club weapon.
+  3. **Studio UI (`docs/index.html` — zero Web Audio/`<canvas`/WebGL/secrets):** Added `From-Scratch Club Rebuild (Rap -> Speed Garage / Any Genre)` toggle, vocal arrangement selector (`Full Acapella Flow` / `Hook & Drop Chops`), and `1.5-Beat Vocal Drop-Stop` checkbox inside Remix Controls, forwarded cleanly via `extra_options_json`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `133 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 72 source files`
+  - Targeted tests (`test_wave24`, `test_wave23`, `test_pass6`): **`14 passed, 0 failed`** (`+3` Wave 24 tests)
+  - `docs/index.html` inline JS syntax: `OK across 2 script block(s)`; `packages/contracts/` untouched.
+- **Next Queued Action:** Merge Wave 24 PR #79, immediately deploy updated `boolyaudio.com` (with Target BPM Lock + From-Scratch Club Rebuild UI), launch **LIVE Wave 23+24 Modal L4 Proofs** (1. Veteran-Producer 165s UK Garage / Tech House club weapon under the Ruthless Headliner A&R Critic + 2. Live From-Scratch Speed Garage Remix), directly ear-test every output via `view_file` with brutal pro-DJ standards, and iterate until it hits!
