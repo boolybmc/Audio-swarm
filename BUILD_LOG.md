@@ -1489,5 +1489,21 @@
   - `pytest` (Waves 23, 25, 26, 28, 29, 31): **`20 passed, 0 failed`** (`+2` Wave 31 tests in `tests/unit/test_wave31_monotony_and_bass_translation.py`); `packages/contracts/`: `0` changes.
 - **Next Queued Action:** Merge Wave 31 PR #87, ear-test Live Wave 29 `v1 -> v2` Sculpted Master (`52820873898`) & Wave 25A Attempt 3, launch Live Wave 30+31 Key-Locked From-Scratch `B.O.T.A.` Remix, record honest `KEEP`/`KILL` ratings, and train `booly_club_v3`!
 
+## 2026-12-30T19:26:00Z — Wave 32: 1-Click Veteran Producer Sculpt Recipes, Rich `v1 -> v2 -> v3` Lineage Cards & Smart Fast-Sculpt (`feat/wave32-sculptor-presets-lineage-cards-and-autopilot-sculpt`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave32-sculptor-presets-lineage-cards-and-autopilot-sculpt` (from `main` `000b484`)
+- **Live Song Sculptor Upgrades Shipped:**
+  1. **6 Battle-Tested Producer Sculpt Recipes (`packages/orchestrator/song_sculptor.py`, `docs/index.html`):** Added `SCULPT_QUICK_PRESETS`, `compile_sculpt_preset()`, and `#sculptQuickPresets` (`Club Sub & Punch (~3m)` — the exact recipe proven live on `v1 -> v2` `1CbSmH8pJzXMZQY1SP0NkWuCRN-OjVptF`, `VIP Dubplate · No Vocals (~3m)`, `Vocal Front & Clear (~3m)`, `Rebuild Drop 2 Harder`, `Keep Vocal · Speed Garage (136)`, `Darker & Less Melodic`), widening Vocals slider to `-9.0..+6.0 dB` and `0.2 dB` precision.
+  2. **Rich `v1 -> v2 -> v3` Version Lineage Cards (`docs/index.html` — zero Web Audio/`<canvas`/WebGL/secrets):** Upgraded `#songVersionsStrip` into structured version cards displaying version pill, BPM/Key, exact stem fader deltas (`Bass +3.4dB · Pads -2.5dB`), direct `Listen ↗` Drive link, and 1-click `Sculpt Next (vN)` CTA.
+  3. **Smart Fast-Sculpt Recommender (`packages/orchestrator/song_sculptor.py`):** Added `should_fast_sculpt_instead_of_resynth()` recommending fast `club_sub_punch` stem sculpting instead of discarding a high-groove track (`overall >= 8.0`, `groove >= 8.0`, `small_speaker_bass_translation < 0.45`, zero whiplash/artifact flags).
+- **Live Ear-Test Milestone Recorded (`PR #88`):** Ear-tested live Wave 29 `v2` UKG master (`1CbSmH8pJzXMZQY1SP0NkWuCRN-OjVptF`, `modal_synth=0.6s`, `1.0000` mono sub, `-8.55 LUFS`, `9.18 dB` crest) -> unconditional **`KEEP`**, copied lossless 24-bit AIFF (`1lICnekIw0S-k7dldeMW57YQBCrmvWO55`) into `Audio-swarm/Shortlist`, recorded `fb-2b064fe4489f52f4`, and launched Kill-Filtered `booly_club_v3` LoRA training (`52822459512`).
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `142 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 73 source files`
+  - `pytest` (Waves 29 & 32): **`7 passed, 0 failed`** (`+3` Wave 32 tests in `tests/unit/test_wave32_sculptor_presets_and_smart_polish.py`); `HTML JS OK: 1`; `packages/contracts/`: `0` changes.
+- **Next Queued Action:** Merge Wave 32 PR #89, deploy `boolyaudio.com` & audit new Sculptor cards, collect & brutally ear-test Live Wave 30+31 Key-Locked `B.O.T.A.` Remix (`52821903237`) and `booly_club_v3` LoRA (`52822459512`) A/B proof!
+
+
 
 
