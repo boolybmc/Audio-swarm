@@ -104,6 +104,7 @@ body {
   font-size: 0.9375rem;
   line-height: 1.55;
   color: var(--text);
+  overflow-wrap: break-word;
   background-color: var(--bg-canvas);
   background-image: radial-gradient(
     ellipse 85% 420px at 50% -140px,
@@ -112,6 +113,15 @@ body {
   );
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+.studio-grid > *,
+.autopilot-layout > *,
+.activity-layout > *,
+.radar-split > *,
+.settings-grid > *,
+.panel {
+  min-inline-size: 0;
 }
 
 a {
@@ -2644,12 +2654,16 @@ dialog.studio-dialog::backdrop {
     display: inline;
   }
 
+  html {
+    scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+
   .site-main {
-    padding: 16px 14px calc(92px + env(safe-area-inset-bottom));
+    padding: 16px 14px calc(120px + env(safe-area-inset-bottom, 0px));
   }
 
   .site-footer {
-    padding-block: 18px calc(86px + env(safe-area-inset-bottom));
+    padding-block: 18px calc(96px + env(safe-area-inset-bottom, 0px));
   }
 
   .mobile-tabbar {

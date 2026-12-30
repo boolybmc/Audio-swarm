@@ -90,7 +90,13 @@ def _scrub_text(raw: str, max_len: int = 500) -> str:
     cleaned = " ".join(str(raw or "").split())
     for pattern in _SECRET_PATTERNS:
         cleaned = pattern.sub("<redacted>", cleaned)
-    return cleaned[:max_len]
+    if len(cleaned) <= max_len:
+        return cleaned
+    trimmed = cleaned[:max_len]
+    cut = trimmed.rfind(" ")
+    if cut >= int(max_len * 0.65):
+        trimmed = trimmed[:cut]
+    return trimmed.rstrip(" ,;:-/")
 
 
 @dataclass(frozen=True)

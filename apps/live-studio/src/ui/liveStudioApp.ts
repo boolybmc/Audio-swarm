@@ -5,6 +5,7 @@ import {
 } from "../ai/patchEngine";
 import { LiveTransport, type QuantizeMode, type TransportPhase } from "../audio/transport";
 import {
+  buildStudioBridgeUrl,
   buildSuggestedFilename,
   downloadBinaryFile,
   exportLoopToMidiBytes,
@@ -294,6 +295,7 @@ export function mountLiveStudioApp(root: HTMLElement): () => void {
           </div>
 
           <div class="bridge-actions">
+            <button type="button" id="sendToStudioBtn" class="btn btn-emerald">🚀 Send to Cloud Master →</button>
             <button type="button" id="bounce4Btn" class="btn btn-emerald">⬇ Bounce 48 kHz WAV (4-Bar)</button>
             <button type="button" id="bounce8Btn" class="btn btn-emerald">⬇ Bounce 48 kHz WAV (8-Bar)</button>
             <button type="button" id="exportMidiBtn" class="btn btn-cyan">⬇ Export MIDI (.mid)</button>
@@ -351,6 +353,7 @@ export function mountLiveStudioApp(root: HTMLElement): () => void {
   const reverbRange = root.querySelector<HTMLInputElement>("#reverbRange")!;
   const reverbVal = root.querySelector<HTMLElement>("#reverbVal")!;
   const scenesGrid = root.querySelector<HTMLElement>("#scenesGrid")!;
+  const sendToStudioBtn = root.querySelector<HTMLButtonElement>("#sendToStudioBtn")!;
   const bounce4Btn = root.querySelector<HTMLButtonElement>("#bounce4Btn")!;
   const bounce8Btn = root.querySelector<HTMLButtonElement>("#bounce8Btn")!;
   const exportMidiBtn = root.querySelector<HTMLButtonElement>("#exportMidiBtn")!;
@@ -994,6 +997,13 @@ export function mountLiveStudioApp(root: HTMLElement): () => void {
       bounce8Btn.disabled = false;
     }
   };
+
+  sendToStudioBtn.addEventListener("click", () => {
+    const st = transport.getState();
+    const url = buildStudioBridgeUrl(st, "../");
+    window.open(url, "_blank", "noopener,noreferrer");
+    setHudTicker(`Sent "${st.name}" (${st.bpm} BPM · ${st.key}) → Booly Audio Studio`, "ok");
+  });
 
   bounce4Btn.addEventListener("click", () => void handleWavBounce(4));
   bounce8Btn.addEventListener("click", () => void handleWavBounce(8));

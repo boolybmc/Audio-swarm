@@ -254,7 +254,7 @@ def compile_taste_scaps_prompt(
         else ()
     )
     if positive_traits:
-        global_parts.append("Emphasize: " + ", ".join(positive_traits))
+        global_parts.append("Prioritize: " + ", ".join(positive_traits))
 
     from packages.orchestrator.songwriter_planner import GENRE_ANTI_CHEESE_NEGATIVES
 
