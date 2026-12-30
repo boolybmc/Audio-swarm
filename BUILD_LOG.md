@@ -1533,6 +1533,21 @@
   - `pytest` (Waves 28, 34 & DJ Humanizer): **`17 passed, 0 failed`** (`+3` Wave 34 tests in `tests/unit/test_wave34_tail_silence_and_musical_ending.py`); `packages/contracts/`: `0` changes.
 - **Next Queued Action:** Merge Wave 34 PR #91, collect & brutally ear-test Live Wave 30+31+`booly_club_v3` Key-Locked `B.O.T.A.` Speed Garage Remix (`52825309653`) AND Live `booly_club_v3` + Wave 31/33 UKG Autopilot (`52825480572`) via `view_file`!
 
+## 2026-12-30T19:53:00Z — Wave 35: Rap-to-Speed-Garage Vocal Opto-Leveler, Articulation Presence & Filtered Intro Dub Tease (`feat/wave35-rap-vocal-leveler-presence-and-intro-tease`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave35-rap-vocal-leveler-presence-and-intro-tease` (from `main` `c0f9228`)
+- **From-Scratch Rap/Vocal Remix Upgrades Shipped:**
+  1. **Consonant Presence + Boxy-Mud Carve + Broadcast Opto-Leveler (`packages/orchestrator/remix_from_scratch.py`):** Upgraded `_clean_studio_acapella()` with `-1.3 dB` `180–280 Hz` mud trim, `+1.8 dB` `2.6–4.6 kHz` consonant articulation presence (so fast rap flows slice cleanly over 136 BPM Speed Garage sub & swung hats), and a noise-gated `2.6:1` RMS opto-leveler keeping whispered ad-libs and shouted bars equally front-of-mix without lifting silence.
+  2. **Signature 1-Beat Filtered Radio/Dub Intro Vocal Tease (`packages/orchestrator/remix_from_scratch.py`):** Added `_apply_vocal_intro_tease()` dropping a 2-tap dotted-8th bandpass (`550–2600 Hz`) stereo vocal tease immediately before Bar-4 Beat-1 vocal entry (`vocal_intro_tease_applied`).
+  3. **Studio LoRA Placeholder Update (`docs/index.html`):** Updated LoRA hint to showcase newly trained `booly_club_v3`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `145 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 73 source files`
+  - `pytest` (Waves 24, 25, 27, 30, 35): **`14 passed, 0 failed`** (`+2` Wave 35 tests in `tests/unit/test_wave35_rap_vocal_leveler_and_intro_tease.py`); `HTML JS OK: 1`; `packages/contracts/`: `0` changes.
+- **Next Queued Action:** Diagnose & fix live `52825309653` failure, merge Wave 35 PR #92, re-prove Wave 30+31+34+35+`booly_club_v3` Key-Locked `B.O.T.A.` Remix live, and ear-test `booly_club_v3` Autopilot (`52825480572`)!
+
+
 
 
 

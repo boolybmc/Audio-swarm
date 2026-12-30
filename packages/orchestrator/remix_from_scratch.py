@@ -88,6 +88,7 @@ class FromScratchRemixResult:
     harmonic_alignment_score: float = 0.0
     vocal_outro_breath_locked: bool = False
     vocal_outro_dub_tail_applied: bool = False
+    vocal_intro_tease_applied: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -112,6 +113,7 @@ class FromScratchRemixResult:
             "harmonic_alignment_score": round(self.harmonic_alignment_score, 4),
             "vocal_outro_breath_locked": bool(self.vocal_outro_breath_locked),
             "vocal_outro_dub_tail_applied": bool(self.vocal_outro_dub_tail_applied),
+            "vocal_intro_tease_applied": bool(self.vocal_intro_tease_applied),
         }
 
 
@@ -587,7 +589,7 @@ def _safe_sos(sos: NDArray[np.float64], stereo: NDArray[np.float64]) -> NDArray[
 
 
 def _clean_studio_acapella(stereo: NDArray[np.float64], sr: int) -> NDArray[np.float64]:
-    """High-pass <115 Hz sub rumble, tame harsh 6-9 kHz sibilance, and center vocal focus."""
+    """HPF <115 Hz, carve chest mud, boost rap consonant presence, de-ess & opto-level vocal."""
     data = _ensure_stereo(stereo)
     nyquist = 0.5 * float(sr)
     if sr <= 0 or data.shape[0] <= 128 or nyquist <= 6000.0:
@@ -599,6 +601,26 @@ def _clean_studio_acapella(stereo: NDArray[np.float64], sr: int) -> NDArray[np.f
         dtype=np.float64,
     )
     out = _safe_sos(sos_hp, data)
+
+    # 1b. Gentle 180-280 Hz boxy mud dip (-1.3 dB) + 2.6-4.6 kHz consonant lift (+1.8 dB)
+    # so rapid rap flows slice cleanly over 136 BPM Speed Garage sub & swung 909 hats
+    m_lo, m_hi = min(0.82, 180.0 / nyquist), min(0.86, 280.0 / nyquist)
+    if m_hi > m_lo + 0.002:
+        sos_mud = np.asarray(
+            signal.butter(2, [m_lo, m_hi], btype="bandpass", output="sos"),
+            dtype=np.float64,
+        )
+        mud = _safe_sos(sos_mud, out)
+        out = out - mud * (1.0 - 10.0 ** (-1.3 / 20.0))
+
+    p_lo, p_hi = min(0.84, 2600.0 / nyquist), min(0.92, 4600.0 / nyquist)
+    if p_hi > p_lo + 0.01:
+        sos_pres = np.asarray(
+            signal.butter(2, [p_lo, p_hi], btype="bandpass", output="sos"),
+            dtype=np.float64,
+        )
+        pres = _safe_sos(sos_pres, out)
+        out = out + pres * (10.0 ** (1.8 / 20.0) - 1.0)
 
     # 2. Gentle sibilance de-esser (5.5-9.5 kHz dynamic control)
     s_lo = min(0.88, 5500.0 / nyquist)
@@ -621,10 +643,97 @@ def _clean_studio_acapella(stereo: NDArray[np.float64], sr: int) -> NDArray[np.f
         att = (1.0 / (1.0 + 0.35 * excess))[:, np.newaxis]
         out = (out - sib) + sib * att
 
+    # 2b. Smooth rap/vocal opto-leveler (2.6:1): keeps quiet ad-libs & loud bars front-of-mix
+    v_mono = 0.5 * (out[:, 0] + out[:, 1])
+    lvl_win = max(64, round(0.045 * float(sr)))
+    if v_mono.size > lvl_win * 2:
+        v_env = np.sqrt(np.maximum(0.0, ndimage.uniform_filter1d(np.square(v_mono), size=lvl_win)))
+        active_vals = v_env[v_env > 1e-4]
+        if active_vals.size > 32:
+            target_lvl = float(np.percentile(active_vals, 72))
+            gate_floor = target_lvl * 0.14
+            # Only level genuinely active vocal syllables (never boost breath/noise floor!)
+            ratio = np.where(
+                v_env > gate_floor,
+                np.power(target_lvl / np.maximum(v_env, gate_floor), 0.48),
+                1.0,
+            )
+            gain_curve = np.clip(ratio, 0.50, 1.65)
+            gain_smooth = ndimage.uniform_filter1d(gain_curve, size=max(16, round(0.025 * sr)))
+            out = out * gain_smooth[:, np.newaxis]
+
     # 3. Focus vocal cleanly in center (keep subtle natural stereo width)
     mid = 0.5 * (out[:, 0] + out[:, 1])
     side = 0.5 * (out[:, 0] - out[:, 1]) * 0.65
     return np.ascontiguousarray(np.column_stack([mid + side, mid - side]))
+
+
+def _apply_vocal_intro_tease(
+    vocal_track: NDArray[np.float64],
+    sr: int,
+    entry_sample: int,
+    target_bpm: float,
+) -> tuple[NDArray[np.float64], bool]:
+    """Drop a signature 1-beat filtered radio/dub vocal tease right before Beat-1 vocal entry."""
+    n = vocal_track.shape[0]
+    nyquist = 0.5 * float(sr)
+    beat_sec = 60.0 / max(85.0, min(185.0, float(target_bpm)))
+    beat_samples = max(256, round(beat_sec * float(sr)))
+    dotted_8th = max(256, round(0.75 * beat_sec * float(sr)))
+    if (
+        sr <= 0
+        or nyquist <= 3500.0
+        or entry_sample < beat_samples * 3
+        or entry_sample + beat_samples * 2 >= n
+    ):
+        return vocal_track, False
+
+    # Grab the first active 1-beat vocal phrase right after entry_sample
+    hook_slice = vocal_track[entry_sample : entry_sample + beat_samples].copy()
+    if float(np.sqrt(np.mean(np.square(hook_slice)))) <= 1e-5:
+        # Look slightly ahead up to 1 bar in case entry_sample has a short upbeat rest
+        for offset_b in (1, 2, 3):
+            s0 = entry_sample + offset_b * beat_samples
+            if s0 + beat_samples < n:
+                cand = vocal_track[s0 : s0 + beat_samples].copy()
+                if float(np.sqrt(np.mean(np.square(cand)))) > 1e-4:
+                    hook_slice = cand
+                    break
+        else:
+            return vocal_track, False
+
+    # Warm UKG radio/telephone bandpass (550-2600 Hz) + smooth click-free edges
+    edge = min(round(0.02 * float(sr)), beat_samples // 5)
+    if edge > 4:
+        hook_slice[:edge] *= np.linspace(0.0, 1.0, edge)[:, np.newaxis]
+        hook_slice[-edge:] *= np.linspace(1.0, 0.0, edge)[:, np.newaxis]
+    b_lo = max(0.01, min(0.80, 550.0 / nyquist))
+    b_hi = max(b_lo + 0.02, min(0.90, 2600.0 / nyquist))
+    sos_radio = np.asarray(
+        signal.butter(2, [b_lo, b_hi], btype="bandpass", output="sos"),
+        dtype=np.float64,
+    )
+    tease = _safe_sos(sos_radio, hook_slice)
+    mono_tease = 0.5 * (tease[:, 0] + tease[:, 1])
+
+    out = vocal_track.copy()
+    # Place 2 subtle dotted-8th stereo tease taps leading straight into entry_sample
+    taps = (
+        (entry_sample - round(1.5 * float(beat_samples)), 0.36, 0.80, 0.30),
+        (entry_sample - dotted_8th, 0.22, 0.30, 0.80),
+    )
+    applied = False
+    for dst, gain, pan_l, pan_r in taps:
+        if dst < 0:
+            continue
+        avail = min(beat_samples, entry_sample - dst)
+        if avail <= 64:
+            continue
+        seg = mono_tease[:avail] * gain
+        out[dst : dst + avail, 0] += seg * pan_l
+        out[dst : dst + avail, 1] += seg * pan_r
+        applied = True
+    return out, applied
 
 
 def _find_first_active_vocal_sample(stereo: NDArray[np.float64], sr: int) -> int:
@@ -957,6 +1066,7 @@ def marry_acapella_to_scratch_instrumental(
     nominal_copy_len = min(ac_trimmed.shape[0], max(0, max_vocal_end - entry_sample))
     outro_breath_locked = False
     outro_dub_tail_applied = False
+    intro_tease_applied = False
     copy_len = nominal_copy_len
     if nominal_copy_len > 0:
         # Snap outro cut to a natural vocal breath pause inside the prior 1.5 bars (never mid-word)
@@ -986,6 +1096,15 @@ def marry_acapella_to_scratch_instrumental(
             vocal_track[entry_sample + copy_len - fo : entry_sample + copy_len] *= np.linspace(
                 1.0, 0.0, fo
             )[:, np.newaxis]
+
+        # Wave 35: Signature 1-beat filtered radio/dub vocal tease right into Beat-1 vocal entry
+        if entry_sample >= bar_samples * 2:
+            vocal_track, intro_tease_applied = _apply_vocal_intro_tease(
+                vocal_track,
+                sr,
+                entry_sample,
+                clamped_bpm,
+            )
 
         # Ring final vocal phrase out into a warm dotted-8th stereo dub-echo tail into the DJ outro!
         if outro_guard_samples > 0 and (entry_sample + copy_len) < n_inst - 512:
@@ -1139,4 +1258,5 @@ def marry_acapella_to_scratch_instrumental(
         harmonic_alignment_score=round(harmonic_align_score, 4),
         vocal_outro_breath_locked=outro_breath_locked,
         vocal_outro_dub_tail_applied=outro_dub_tail_applied,
+        vocal_intro_tease_applied=intro_tease_applied,
     )
