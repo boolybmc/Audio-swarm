@@ -42,6 +42,8 @@ class ClubHumanizerConfig:
     analog_drive: float = 0.20
     stereo_width_above_250hz: float = 1.16
     headroom_dbfs: float = -1.5
+    bass_harmonic_drive: float = 0.32
+    bass_sub_projection: float = 0.24
 
 
 @dataclass(frozen=True)
@@ -87,6 +89,7 @@ class ClubHumanizerResult:
     long_horizon_hf_drift_db: float = 0.0
     long_horizon_width_drift_pct: float = 0.0
     long_horizon_compensated: bool = False
+    bass_harmonic_projected: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -107,6 +110,7 @@ class ClubHumanizerResult:
             "long_horizon_hf_drift_db": round(self.long_horizon_hf_drift_db, 3),
             "long_horizon_width_drift_pct": round(self.long_horizon_width_drift_pct, 2),
             "long_horizon_compensated": bool(self.long_horizon_compensated),
+            "bass_harmonic_projected": bool(self.bass_harmonic_projected),
         }
 
 
@@ -482,7 +486,7 @@ def polish_vocal_stem(
     vocals_stereo: NDArray[np.float64],
     sample_rate: int,
 ) -> NDArray[np.float64]:
-    """Apply 95 Hz HPF, dynamic 5.5-10.5 kHz de-esser, studio presence, and stereo focus."""
+    """Apply 95 Hz HPF, de-esser, anti-AI chest warmth/nasal tame, presence, and stereo focus."""
     data = _ensure_stereo(vocals_stereo)
     nyquist = 0.5 * float(sample_rate)
     if sample_rate <= 0 or data.shape[0] <= 64 or nyquist <= 6000.0:
@@ -497,7 +501,7 @@ def polish_vocal_stem(
     )
     cleaned = _safe_sos_apply(sos_hpf, data)
 
-    # 2. Dynamic sibilance / AI fizz de-esser (5.5-10.5 kHz)
+    # 2. Dynamic sibilance / AI fizz de-esser (5.5-10.5 kHz, up to -4.2 dB on harsh spikes)
     sib_low = min(0.92, 5500.0 / nyquist)
     sib_high = min(0.96, min(10500.0, 0.46 * float(sample_rate)) / nyquist)
     if sib_high > sib_low + 0.01:
@@ -516,12 +520,51 @@ def polish_vocal_stem(
         )
         sib_std = float(np.std(sib_env))
         if sib_std > 1e-8:
-            thresh = float(np.median(sib_env)) + 1.5 * sib_std
+            thresh = float(np.median(sib_env)) + 1.45 * sib_std
             excess = np.clip(
                 (sib_env - thresh) / max(float(np.max(sib_env)) - thresh, 1e-9), 0.0, 1.0
             )
-            sib_gain = np.power(10.0, (-3.5 * excess) / 20.0)
+            sib_gain = np.power(10.0, (-4.2 * excess) / 20.0)
             cleaned = (cleaned - sib_band) + sib_band * sib_gain[:, np.newaxis]
+
+    # 2b. Subtle analog chest warmth (230-420 Hz even-order saturation so build hooks sound sampled)
+    ch_low = min(0.84, 230.0 / nyquist)
+    ch_high = min(0.90, 420.0 / nyquist)
+    if ch_high > ch_low + 0.005:
+        sos_ch = np.asarray(
+            signal.butter(2, [ch_low, ch_high], btype="bandpass", output="sos"),
+            dtype=np.float64,
+        )
+        chest_band = _safe_sos_apply(sos_ch, cleaned)
+        chest_warm = chest_band + 0.12 * (chest_band * chest_band)
+        chest_warm = chest_warm - np.mean(chest_warm, axis=0, keepdims=True)
+        chest_warm = np.asarray(np.tanh(1.15 * chest_warm) / 1.15, dtype=np.float64)
+        chest_boost = 10.0 ** (0.75 / 20.0) - 1.0
+        cleaned = cleaned + chest_warm * chest_boost
+
+    # 2c. Dynamic AI-nasal formant tamer (1.6-2.5 kHz ONLY when nasal energy exceeds vocal body)
+    nas_low = min(0.86, 1600.0 / nyquist)
+    nas_high = min(0.92, 2500.0 / nyquist)
+    body_low = min(0.82, 250.0 / nyquist)
+    body_high = min(0.88, 1200.0 / nyquist)
+    if nas_high > nas_low + 0.01 and body_high > body_low + 0.01:
+        sos_nas = np.asarray(
+            signal.butter(2, [nas_low, nas_high], btype="bandpass", output="sos"),
+            dtype=np.float64,
+        )
+        sos_body = np.asarray(
+            signal.butter(2, [body_low, body_high], btype="bandpass", output="sos"),
+            dtype=np.float64,
+        )
+        nasal_band = _safe_sos_apply(sos_nas, cleaned)
+        body_band = _safe_sos_apply(sos_body, cleaned)
+        nasal_rms = float(np.sqrt(np.mean(np.square(nasal_band))) + 1e-12)
+        body_rms = float(np.sqrt(np.mean(np.square(body_band))) + 1e-12)
+        nasal_ratio = nasal_rms / body_rms
+        if nasal_ratio > 0.72:
+            tame_frac = min(1.0, (nasal_ratio - 0.72) / 0.65)
+            tame_gain = 10.0 ** ((-1.6 * tame_frac) / 20.0)
+            cleaned = (cleaned - nasal_band) + nasal_band * tame_gain
 
     # 3. Gentle +1.0 dB studio vocal presence (2.8-4.5 kHz)
     pres_low = min(0.88, 2800.0 / nyquist)
@@ -596,13 +639,15 @@ def apply_bass_harmonic_warmth(
     sample_rate: int,
     *,
     drive: float = 0.28,
+    sub_harmonic_projection: float = 0.22,
 ) -> NDArray[np.float64]:
-    """Keep <85 Hz pure mono sub untouched while warming 95-380 Hz upper bass."""
+    """Keep <85 Hz pure mono sub untouched while warming 95-380 Hz and projecting sub harmonics."""
     data = _ensure_stereo(bass_stereo)
     nyquist = 0.5 * float(sample_rate)
     d = max(0.0, min(1.0, float(drive)))
+    proj = max(0.0, min(1.0, float(sub_harmonic_projection)))
     if (
-        d <= 0.0
+        (d <= 0.0 and proj <= 0.0)
         or sample_rate <= 0
         or data.shape[0] <= 64
         or nyquist <= 500.0
@@ -627,17 +672,58 @@ def apply_bass_harmonic_warmth(
     if ub_high <= ub_low + 0.005:
         return np.ascontiguousarray(pure_sub_mono + above_85)
 
-    sos_ub = np.asarray(
-        signal.butter(2, [ub_low, ub_high], btype="bandpass", output="sos"),
-        dtype=np.float64,
-    )
-    upper_bass = _safe_sos_apply(sos_ub, above_85)
-    asym = upper_bass + (0.16 * d) * (upper_bass * upper_bass)
-    asym = asym - np.mean(asym, axis=0, keepdims=True)
-    k = 1.0 + 0.65 * d
-    warm_ub = np.asarray(np.tanh(k * asym) / k, dtype=np.float64)
+    out_above = above_85
+    if d > 0.0:
+        sos_ub = np.asarray(
+            signal.butter(2, [ub_low, ub_high], btype="bandpass", output="sos"),
+            dtype=np.float64,
+        )
+        upper_bass = _safe_sos_apply(sos_ub, above_85)
+        asym = upper_bass + (0.16 * d) * (upper_bass * upper_bass)
+        asym = asym - np.mean(asym, axis=0, keepdims=True)
+        k = 1.0 + 0.65 * d
+        warm_ub = np.asarray(np.tanh(k * asym) / k, dtype=np.float64)
+        out_above = (above_85 - upper_bass) + warm_ub
 
-    return np.ascontiguousarray(pure_sub_mono + (above_85 - upper_bass) + warm_ub)
+    # Phone/Club Sub-Harmonic Projection: synthesize 2nd/3rd upper-bass harmonics (110-340 Hz)
+    # strictly from 42-105 Hz mono sub fundamental so deep sub hooks translate on small speakers
+    if proj > 0.0:
+        sf_low = max(0.001, min(0.80, 42.0 / nyquist))
+        sf_high = max(sf_low + 0.003, min(0.86, 105.0 / nyquist))
+        pr_low = max(0.003, min(0.86, 110.0 / nyquist))
+        pr_high = max(pr_low + 0.005, min(0.92, 340.0 / nyquist))
+        if pr_high > pr_low + 0.005:
+            sos_sf = np.asarray(
+                signal.butter(2, [sf_low, sf_high], btype="bandpass", output="sos"),
+                dtype=np.float64,
+            )
+            sub_fund = _safe_sos_apply(sos_sf, data)
+            sub_fund_m = 0.5 * (sub_fund[:, 0] + sub_fund[:, 1])
+            sub_rms = float(np.sqrt(np.mean(np.square(sub_fund_m))))
+            if sub_rms > 1e-4:
+                norm = np.clip(sub_fund_m / max(sub_rms * 2.5, 1e-6), -1.5, 1.5)
+                harm_raw = (norm * norm - float(np.mean(norm * norm))) + 0.35 * np.tanh(1.8 * norm)
+                sos_pr = np.asarray(
+                    signal.butter(2, [pr_low, pr_high], btype="bandpass", output="sos"),
+                    dtype=np.float64,
+                )
+                harm_band = _safe_sos_apply(sos_pr, np.column_stack([harm_raw, harm_raw]))[:, 0]
+                harm_rms = float(np.sqrt(np.mean(np.square(harm_band))))
+                if harm_rms > 1e-8:
+                    scale = (sub_rms / harm_rms) * (0.24 * proj)
+                    proj_m = harm_band * scale
+                    out_above = out_above + np.column_stack([proj_m, proj_m])
+
+    # Strip residual <85 Hz crossover stereo side leakage from out_above so sub stays locked mono
+    out_above_mid = 0.5 * (out_above[:, 0] + out_above[:, 1])
+    out_above_side = 0.5 * (out_above[:, 0] - out_above[:, 1])
+    low_side_leak = _safe_sos_apply(
+        sos_pure_sub, np.column_stack([out_above_side, out_above_side])
+    )[:, 0]
+    clean_side = out_above_side - low_side_leak
+    out_above_clean = np.column_stack([out_above_mid + clean_side, out_above_mid - clean_side])
+
+    return np.ascontiguousarray(pure_sub_mono + out_above_clean)
 
 
 CRATE_EQ_BANDS: tuple[tuple[str, float, float], ...] = (
@@ -1220,6 +1306,8 @@ def _genre_tuned_config(
             kick_sidechain_bass_db=4.0,
             kick_sidechain_other_db=2.0,
             sidechain_release_ms=115.0,
+            bass_harmonic_drive=0.28,
+            bass_sub_projection=0.20,
         )
     if g in ("speed_garage", "bassline"):
         return ClubHumanizerConfig(
@@ -1229,6 +1317,8 @@ def _genre_tuned_config(
             kick_sidechain_bass_db=3.2,
             kick_sidechain_other_db=1.8,
             sidechain_release_ms=95.0,
+            bass_harmonic_drive=0.38,
+            bass_sub_projection=0.30,
         )
     return ClubHumanizerConfig()
 
@@ -1341,6 +1431,7 @@ def humanize_club_stems_mixdown(
     max_sidechain_db = 0.0
     vocal_demask_db = 0.0
     dub_bleed_suppression_db = 0.0
+    bass_harmonic_projected = False
 
     drums_proc: NDArray[np.float64] | None = None
     if "drums" in loaded:
@@ -1368,7 +1459,13 @@ def humanize_club_stems_mixdown(
             low_m = 0.5 * (low[:, 0] + low[:, 1])
             high = b - low
             b = np.column_stack([low_m + high[:, 0], low_m + high[:, 1]])
-        b = apply_bass_harmonic_warmth(b, sample_rate, drive=0.28)
+        b = apply_bass_harmonic_warmth(
+            b,
+            sample_rate,
+            drive=cfg.bass_harmonic_drive,
+            sub_harmonic_projection=cfg.bass_sub_projection,
+        )
+        bass_harmonic_projected = cfg.bass_sub_projection > 0.0
         if drums_proc is not None:
             b, duck_b = apply_kick_sidechain_ducking(
                 b,
@@ -1477,4 +1574,5 @@ def humanize_club_stems_mixdown(
         long_horizon_hf_drift_db=drift_report.hf_air_drift_db,
         long_horizon_width_drift_pct=drift_report.stereo_width_drift_pct,
         long_horizon_compensated=drift_report.needs_compensation,
+        bass_harmonic_projected=bass_harmonic_projected,
     )

@@ -6,6 +6,7 @@ from packages.club_midside_master.club_finisher import (
     ClubHumanizerResult,
     LongHorizonDriftReport,
     apply_analog_console_warmth,
+    apply_bass_harmonic_warmth,
     apply_crate_spectral_match,
     apply_kick_sidechain_ducking,
     apply_vocal_sub_demasking,
@@ -22,6 +23,7 @@ from packages.club_midside_master.club_finisher import (
 )
 from packages.club_midside_master.dj_extended_mix import (
     DJExtendedMixResult,
+    apply_pre_drop_sub_fakeout,
     build_dj_extended_club_mix,
 )
 from packages.club_midside_master.grid_lock import (
@@ -62,10 +64,12 @@ __all__ = [
     "MasteringGateCheck",
     "SubprocessRunner",
     "apply_analog_console_warmth",
+    "apply_bass_harmonic_warmth",
     "apply_crate_spectral_match",
     "apply_kick_sidechain_ducking",
     "apply_lr4_highpass",
     "apply_midside_sub_mono",
+    "apply_pre_drop_sub_fakeout",
     "apply_true_peak_brickwall_limiter",
     "apply_vocal_sub_demasking",
     "attenuate_diffusion_shimmer",
