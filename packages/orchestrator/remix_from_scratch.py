@@ -187,17 +187,18 @@ def _build_triad_templates() -> tuple[list[str], NDArray[np.float64]]:
 
 
 def _segment_chroma_vector(mono: NDArray[np.float64], sr: int) -> NDArray[np.float64]:
-    """Compute a normalized 12-bin chroma vector from mono audio via pure NumPy/SciPy rFFT."""
+    """Compute a normalized 12-bin chroma vector across up to 28 120-1800 Hz harmonic windows."""
     chroma = np.zeros(12, dtype=np.float64)
     if mono.size < 256 or sr <= 0:
         return chroma
-    # Use up to 4 evenly spaced 8192-sample windows for crisp harmonic pitch resolution (~5.8 Hz)
+    # Wave 39: Sample up to 28 evenly spaced 8192-sample windows across 120-1800 Hz
+    # (skipping sub-kick rumble & hi-hat noise) so key-lock sees full song harmony, not 0.68s!
     win_len = min(8192, mono.size)
-    n_hops = max(1, min(4, mono.size // max(1, win_len)))
+    n_hops = max(1, min(28, mono.size // max(1, win_len // 2)))
     starts = np.linspace(0, max(0, mono.size - win_len), num=n_hops, dtype=int)
     window = np.hanning(win_len)
     freqs = np.fft.rfftfreq(win_len, d=1.0 / float(sr))
-    band_mask = (freqs >= 65.0) & (freqs <= 2400.0)
+    band_mask = (freqs >= 120.0) & (freqs <= 1800.0)
     band_freqs = freqs[band_mask]
     if band_freqs.size == 0:
         return chroma
@@ -209,6 +210,8 @@ def _segment_chroma_vector(mono: NDArray[np.float64], sr: int) -> NDArray[np.flo
         seg = mono[st : st + win_len]
         if seg.size < win_len:
             seg = np.pad(seg, (0, win_len - seg.size))
+        if float(np.sqrt(np.mean(np.square(seg)))) < 1e-4:
+            continue
         spec = np.abs(np.fft.rfft(seg * window))[band_mask]
         mag_accum += spec
 
@@ -276,7 +279,7 @@ def detect_optimal_instrumental_pitch_shift_semitones(
     reference_chroma: NDArray[np.float64],
     instrumental_chroma: NDArray[np.float64],
     *,
-    max_semitones: int = 2,
+    max_semitones: int = 3,
     min_corr_gain: float = 0.07,
     min_aligned_corr: float = 0.56,
 ) -> tuple[int, float]:
@@ -556,7 +559,7 @@ def grid_lock_acapella_to_club_bpm(
             target_bpm=plan.target_bpm,
             sample_rate=sample_rate,
             preserve_formants=True,
-            centre_focus=True,
+            centre_focus=False,
         )
         if res.output_path.is_file() and res.output_path.stat().st_size > 256:
             return res.output_path, plan
@@ -923,14 +926,14 @@ def _apply_vocal_chop_air_sparkle(
     stereo: NDArray[np.float64],
     sr: int,
 ) -> NDArray[np.float64]:
-    """Add subtle +12 ms side-only >2.4 kHz air width on chopped hooks (mono center untouched)."""
+    """Add subtle +12 ms side-only >3.6 kHz air width on chopped hooks (mono center untouched)."""
     data = _ensure_stereo(stereo)
     nyquist = 0.5 * float(sr)
     delay_s = round(0.012 * float(sr))
-    if sr <= 0 or data.shape[0] <= max(256, delay_s * 2) or nyquist <= 3000.0:
+    if sr <= 0 or data.shape[0] <= max(256, delay_s * 2) or nyquist <= 4200.0:
         return data.copy()
     sos_air = np.asarray(
-        signal.butter(2, min(0.88, 2400.0 / nyquist), btype="highpass", output="sos"),
+        signal.butter(2, min(0.88, 3600.0 / nyquist), btype="highpass", output="sos"),
         dtype=np.float64,
     )
     air = _safe_sos(sos_air, data)
@@ -943,6 +946,96 @@ def _apply_vocal_chop_air_sparkle(
     out[:, 0] += delayed * wet
     out[:, 1] -= delayed * wet
     return np.ascontiguousarray(out)
+
+
+def _detect_instrumental_downbeat_sec(
+    inst_stereo: NDArray[np.float64],
+    sr: int,
+    target_bpm: float,
+) -> float:
+    """Detect Beat-1 kick downbeat phase in the instrumental (handles 50-350 ms pickup swells)."""
+    data = _ensure_stereo(inst_stereo)
+    nyquist = 0.5 * float(sr)
+    beat_sec = 60.0 / max(85.0, min(185.0, float(target_bpm)))
+    if sr <= 0 or nyquist <= 220.0 or data.shape[0] < round(beat_sec * 4.0 * float(sr)):
+        return 0.0
+    seg = data[: min(data.shape[0], round(32.0 * float(sr)))]
+    lo_n = max(0.001, min(0.82, 40.0 / nyquist))
+    hi_n = max(lo_n + 0.005, min(0.88, 130.0 / nyquist))
+    sos_k = np.asarray(
+        signal.butter(2, [lo_n, hi_n], btype="bandpass", output="sos"), dtype=np.float64
+    )
+    k_band = _safe_sos(sos_k, seg)
+    k_mono = np.abs(0.5 * (k_band[:, 0] + k_band[:, 1]))
+    hop = max(1, round(0.005 * float(sr)))
+    n_frames = k_mono.size // hop
+    if n_frames < 64:
+        return 0.0
+    env = np.sqrt(np.mean(np.square(k_mono[: n_frames * hop].reshape(n_frames, hop)), axis=1))
+    flux = np.maximum(0.0, np.diff(env, prepend=env[0]))
+    if float(np.max(flux)) <= 1e-6:
+        return 0.0
+    frame_sec = hop / float(sr)
+    bins_per_beat = max(16, round(beat_sec / frame_sec))
+    phase_hist = np.zeros(bins_per_beat, dtype=np.float64)
+    for idx, val in enumerate(flux):
+        if val <= 0.0:
+            continue
+        t_sec = idx * frame_sec
+        b_idx = round(((t_sec % beat_sec) / beat_sec) * bins_per_beat) % bins_per_beat
+        phase_hist[b_idx] += float(val)
+    smooth = ndimage.uniform_filter1d(phase_hist, size=max(3, bins_per_beat // 24), mode="wrap")
+    best_bin = int(np.argmax(smooth))
+    if float(np.max(smooth)) <= float(np.mean(smooth)) * 1.15:
+        return 0.0
+    phase_sec = (float(best_bin) / float(bins_per_beat)) * beat_sec
+    return round(float(phase_sec % beat_sec), 4)
+
+
+def _refine_vocal_micro_pocket_samples(
+    ac_trimmed: NDArray[np.float64],
+    sr: int,
+    target_bpm: float,
+    *,
+    max_shift_ms: float = 60.0,
+) -> int:
+    """Nudge vocal entry by +-max_shift_ms so rap consonant onsets lock onto the 16th-note grid."""
+    if sr <= 0 or ac_trimmed.shape[0] < round(2.0 * float(sr)):
+        return 0
+    nyquist = 0.5 * float(sr)
+    if nyquist <= 3500.0:
+        return 0
+    seg = ac_trimmed[: min(ac_trimmed.shape[0], round(16.0 * float(sr)))]
+    lo_n = max(0.01, min(0.84, 1400.0 / nyquist))
+    hi_n = max(lo_n + 0.02, min(0.92, 4800.0 / nyquist))
+    sos_c = np.asarray(
+        signal.butter(2, [lo_n, hi_n], btype="bandpass", output="sos"), dtype=np.float64
+    )
+    cons = _safe_sos(sos_c, seg)
+    c_mono = np.abs(0.5 * (cons[:, 0] + cons[:, 1]))
+    hop = max(1, round(0.004 * float(sr)))
+    n_frames = c_mono.size // hop
+    if n_frames < 48:
+        return 0
+    env = np.sqrt(np.mean(np.square(c_mono[: n_frames * hop].reshape(n_frames, hop)), axis=1))
+    flux = np.maximum(0.0, np.diff(env, prepend=env[0]))
+    if float(np.max(flux)) <= 1e-6:
+        return 0
+    step_16th_sec = (60.0 / max(85.0, min(185.0, float(target_bpm)))) / 4.0
+    frame_sec = hop / float(sr)
+    t_grid = np.arange(n_frames, dtype=np.float64) * frame_sec
+    max_lag_frames = max(1, round((float(max_shift_ms) * 1e-3) / frame_sec))
+    best_lag = 0
+    best_score = -1.0
+    for lag in range(-max_lag_frames, max_lag_frames + 1):
+        shifted_t = t_grid + float(lag) * frame_sec
+        dist = np.abs(((shifted_t + 0.5 * step_16th_sec) % step_16th_sec) - 0.5 * step_16th_sec)
+        grid_pulse = np.exp(-0.5 * np.square(dist / max(0.008, 0.14 * step_16th_sec)))
+        score = float(np.dot(flux, grid_pulse))
+        if score > best_score:
+            best_score = score
+            best_lag = lag
+    return int(best_lag * hop)
 
 
 def marry_acapella_to_scratch_instrumental(
@@ -1067,8 +1160,21 @@ def marry_acapella_to_scratch_instrumental(
         downbeat_locked = True
 
     ac_trimmed = ac_clean[ac_lead_idx:] if ac_lead_idx < ac_clean.shape[0] - 512 else ac_clean
+    # Wave 39: Detect true instrumental Beat-1 phase (handling 50-350 ms neural pickup swells)
+    # + +-60 ms consonant-to-16th-grid micro-pocket alignment so rap rides tight in the pocket!
+    inst_downbeat_sec = _detect_instrumental_downbeat_sec(inst, sr, clamped_bpm)
+    inst_downbeat_samples = round(inst_downbeat_sec * float(sr))
+    micro_shift_samples = _refine_vocal_micro_pocket_samples(ac_trimmed, sr, clamped_bpm)
+    if inst_downbeat_sec > 0.0 or micro_shift_samples != 0:
+        downbeat_locked = True
+
     entry_bars = 4 if n_inst >= bar_samples * 16 else (2 if n_inst >= bar_samples * 8 else 0)
-    entry_sample = min(n_inst - 256, entry_bars * bar_samples) if entry_bars > 0 else 0
+    raw_entry_sample = (
+        entry_bars * bar_samples + inst_downbeat_samples + micro_shift_samples
+        if entry_bars > 0
+        else max(0, inst_downbeat_samples + micro_shift_samples)
+    )
+    entry_sample = max(0, min(n_inst - 256, raw_entry_sample))
 
     # Place vocal cleanly into instrumental timeline (leave last 4 bars vocal-free for DJ mix-out)
     outro_guard_samples = bar_samples * 4 if n_inst >= bar_samples * 16 else 0
@@ -1158,6 +1264,22 @@ def marry_acapella_to_scratch_instrumental(
         target_v_rms = inst_rms * (10.0 ** ((-3.5 + clamped_gain_db) / 20.0))
         norm_gain = max(0.20, min(4.0, target_v_rms / v_active_rms))
         vocal_track *= norm_gain
+
+        # Wave 39: Smooth 2-beat dynamic vocal rider (+-2.5 dB) so vocal sits equally balanced in
+        # stripped breakdowns and full slamming drops without burying or poking out.
+        rider_win = max(64, round(2.0 * (60.0 / clamped_bpm) * float(sr)))
+        if n_inst > rider_win * 2:
+            inst_mono_r = 0.5 * (inst[:, 0] + inst[:, 1])
+            inst_env_r = np.sqrt(
+                np.maximum(1e-12, ndimage.uniform_filter1d(np.square(inst_mono_r), size=rider_win))
+            )
+            inst_med = max(1e-5, float(np.median(inst_env_r)))
+            ride_gain = np.clip(
+                np.power(inst_env_r / inst_med, 0.40),
+                10.0 ** (-2.5 / 20.0),
+                10.0 ** (2.5 / 20.0),
+            )
+            vocal_track *= ride_gain[:, np.newaxis]
 
     # Dynamic Vocal-Pocket Carving (280-3800 Hz): carves clean mid-presence space in instrumental
     # ONLY when vocal is active, leaving <130 Hz sub & >4 kHz hi-hat shimmer completely untouched!

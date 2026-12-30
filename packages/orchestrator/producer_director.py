@@ -734,8 +734,9 @@ def select_latest_cached_taste_lora(
         if gprior is not None and gprior.preferred_lora and gprior.preferred_lora in cleaned:
             best = gprior.preferred_lora
 
-    # Slightly lighter LoRA weight on Tech House / Bassline to keep fresh synth textures open
-    scale = 0.70 if genre in ("uk_garage", "speed_garage") else 0.62
+    # Wave 39: Calibrated 0.60/0.55 LoRA scale gives cohesive Booly club polish without
+    # overpowering 2026 4x4 Nu-UKG prompts or pulling beats back toward legacy 2-step habits.
+    scale = 0.60 if genre in ("uk_garage", "speed_garage") else 0.55
     return best, scale
 
 

@@ -3882,7 +3882,12 @@ def run_cli_orchestration(
                     ac_prefix = f"stems/{track_id}/scratch_acapella"
                     ac_res: Mapping[str, Any] = {}
                     ac_last_exc: Exception | None = None
-                    for ac_mode in ("stem_fission_fast", "subroformer_4stem_48k"):
+                    for ac_mode in (
+                        "stem_fission_full_dereverb",
+                        "stem_fission_large",
+                        "stem_fission_fast",
+                        "subroformer_4stem_48k",
+                    ):
                         try:
                             ac_res = _run_roformer_pass(
                                 source_key=active_b2_source_key,
@@ -4759,6 +4764,12 @@ def run_cli_orchestration(
                         )
                     b2_synth_output_key = f"synth/{track_id}/{safe_b2_stem}_{genre}_synth.wav"
                     synth_b2_source_key = "" if scratch_remix_active else active_b2_source_key
+                    # Wave 39: Calibrate default LoRA weight (0.50 scratch remix / 0.60 originals)
+                    # when caller left the legacy 0.75 fallback so LoRA polishes cleanly without
+                    # overpowering modern 4x4 Nu-UKG / Speed Garage prompts.
+                    effective_lora_scale = resolved_lora_scale
+                    if cleaned_lora_adapter and abs(float(resolved_lora_scale) - 0.75) < 1e-6:
+                        effective_lora_scale = 0.50 if scratch_remix_active else 0.60
                     try:
                         if modal_synth_invoker is not None:
                             modal_result = _call_custom_modal_invoker(
@@ -4773,7 +4784,7 @@ def run_cli_orchestration(
                                 strict_neural=bool(strict_neural),
                                 remix_strength=resolved_remix_strength,
                                 lora_adapter_name=cleaned_lora_adapter,
-                                lora_scale=resolved_lora_scale,
+                                lora_scale=effective_lora_scale,
                             )
                         else:
                             modal_result = _invoke_modal_synthesize_remix(
@@ -4787,7 +4798,7 @@ def run_cli_orchestration(
                                 strict_neural=bool(strict_neural),
                                 remix_strength=resolved_remix_strength,
                                 lora_adapter_name=cleaned_lora_adapter,
-                                lora_scale=resolved_lora_scale,
+                                lora_scale=effective_lora_scale,
                                 env=source_env,
                                 timeout_sec=resolved_modal_timeout_sec,
                             )
@@ -5048,7 +5059,12 @@ def run_cli_orchestration(
                     )
                     b2_staged_bytes += int(finisher_upload_wav.stat().st_size)
                     fin_last_exc: Exception | None = None
-                    for fin_mode in ("stem_fission_fast", "subroformer_4stem_48k"):
+                    fin_modes = (
+                        ("stem_fission_large", "stem_fission_fast", "subroformer_4stem_48k")
+                        if resolved_quality_mode in ("studio", "master")
+                        else ("stem_fission_fast", "subroformer_4stem_48k")
+                    )
+                    for fin_mode in fin_modes:
                         try:
                             fin_res = _run_roformer_pass(
                                 source_key=finisher_src_key,
@@ -5199,6 +5215,9 @@ def run_cli_orchestration(
                             extra_dub_space=bool(
                                 active_sculpt_plan is not None
                                 and active_sculpt_plan.extra_dub_space
+                            ),
+                            skip_vocal_pre_polish=bool(
+                                synth_artifacts.get("scratch_pristine_vocal_routing") == "true"
                             ),
                         )
                     else:

@@ -142,6 +142,8 @@ MODAL_ACE_STEP_5HZ_LM_PATTERNS: tuple[str, ...] = (
     "acestep-5Hz-lm-1.7B/*",
     "acestep-5Hz-lm-1.7B/**",
 )
+MODAL_ACE_STEP_5HZ_LM_4B_REPO = "ACE-Music/acestep-5Hz-lm-4B"
+MODAL_ACE_STEP_5HZ_LM_4B_DIRNAME = "acestep-5Hz-lm-4B"
 MODAL_ACE_MUSIC_FLASH_REPO = "ACE-Music/ACE-Music-V1-Flash"
 MODAL_ACE_MUSIC_FLASH_RELEASE_TAG = "v0.4.3"
 MODAL_ACE_MUSIC_FLASH_LICENSE_NOTICE = (
@@ -177,6 +179,7 @@ MODAL_WARMUP_TARGETS: tuple[str, ...] = (
     "stem_fission",
     "ace_step_xl_turbo",
     "ace_step_xl_sft",
+    "ace_step_lm_4b",
     "scragvae",
     "ace_music_v1_flash",
     "humaneness_jukebox_12",
@@ -2351,6 +2354,26 @@ def rank_synthesis_candidates(
 
             if c_laion497 is not None:
                 any_laion497_gpu = True
+                laion_genre_delta = 0.0
+                if c_laion497_top and target_genre in (
+                    "uk_garage",
+                    "speed_garage",
+                    "bassline",
+                    "tech_house",
+                ):
+                    top_joined = " | ".join(s.lower() for s in c_laion497_top)
+                    if re.search(
+                        r"\b(?:dubstep|brostep|riddim|trap|lo-fi|ambient|downtempo)\b",
+                        top_joined,
+                    ):
+                        laion_genre_delta -= 1.5
+                        if "laion497_dubstep_or_offgenre_drift" not in penalties:
+                            penalties.append("laion497_dubstep_or_offgenre_drift")
+                    elif re.search(
+                        r"\b(?:uk garage|speed garage|garage|bassline|tech house|house|2-step)\b",
+                        top_joined,
+                    ):
+                        laion_genre_delta += 0.5
                 raw_neural_score = (
                     0.24 * tunejury_10
                     + 0.15 * c_laion497
@@ -2360,6 +2383,7 @@ def rank_synthesis_candidates(
                     + 0.08 * ear_pleasure_score
                     + 0.07 * float(reward3.composite_reward_score)
                     + 0.07 * originality_score
+                    + laion_genre_delta
                     - penalty
                     - drift_penalty
                     - ear_penalty
@@ -2650,6 +2674,11 @@ def _generate_5hz_lm_audio_codes(
     ):
         lm_source_dir = model_dir / "lm_4b"
         lm_dirname = "acestep-5Hz-lm-jukebox-4B"
+    elif (core_dir / MODAL_ACE_STEP_5HZ_LM_4B_DIRNAME).is_dir() and any(
+        (core_dir / MODAL_ACE_STEP_5HZ_LM_4B_DIRNAME).iterdir()
+    ):
+        lm_source_dir = core_dir / MODAL_ACE_STEP_5HZ_LM_4B_DIRNAME
+        lm_dirname = MODAL_ACE_STEP_5HZ_LM_4B_DIRNAME
     elif (core_dir / MODAL_ACE_STEP_5HZ_LM_DIRNAME).is_dir() and any(
         (core_dir / MODAL_ACE_STEP_5HZ_LM_DIRNAME).iterdir()
     ):
@@ -2713,8 +2742,9 @@ def _generate_5hz_lm_audio_codes(
                 "caption": caption,
                 "lyrics": lyrics,
                 "infer_type": "llm_dit",
-                "temperature": 0.85,
-                "cfg_scale": 2.0,
+                "temperature": 0.80,
+                "top_p": 0.92,
+                "cfg_scale": 2.3,
                 "negative_prompt": negative_prompt or "NO USER INPUT",
                 "target_duration": float(duration_sec),
                 "user_metadata": user_meta,
@@ -2906,7 +2936,7 @@ def _run_acestep_v15_handler(
         num_candidates = 1
     q_mode = str(cond.get("quality_mode") or "").strip().lower()
     if is_sft_cfg_model:
-        default_steps = {"fast": 36, "studio": 48, "master": 52}.get(q_mode, 44)
+        default_steps = {"fast": 40, "studio": 50, "master": 56}.get(q_mode, 44)
     elif is_jukebox_overlay:
         default_steps = {"fast": 40, "studio": 52, "master": 56}.get(q_mode, 48)
     else:
@@ -2934,7 +2964,7 @@ def _run_acestep_v15_handler(
     else:
         task_type = "text2music"
 
-    clean_prompt = str(prompt or "UK garage club remix 132 BPM").strip()[:2000]
+    clean_prompt = str(prompt or "UK garage club remix 134 BPM").strip()[:2000]
     dit_caption = _condense_acestep_dit_caption(clean_prompt, max_chars=560)
     negative_prompt = str(cond.get("negative_prompt") or "").strip()[:600]
     guidance_method = str(cond.get("guidance_method") or "apg").strip().lower()
@@ -2944,6 +2974,14 @@ def _run_acestep_v15_handler(
         from packages.orchestrator.hit_dna import simplify_bracket_tags_for_acestep
 
         resolved_lyrics = simplify_bracket_tags_for_acestep(raw_lyrics) or "[Instrumental]"
+    elif is_inst and task_type == "text2music":
+        # Wave 39: Bare structural section tags give Phase-1 5Hz Composer LM real
+        # club phrasing (Intro -> Build -> Drop 1 -> Breakdown -> Drop 2 -> Outro)
+        # while explicitly anchoring drops as instrumental.
+        resolved_lyrics = (
+            "[Intro]\n[Instrumental]\n\n[Build]\n\n[Drop 1]\n[Instrumental]\n\n"
+            "[Breakdown]\n\n[Drop 2]\n[Instrumental]\n\n[Outro]\n[Instrumental]"
+        )
     else:
         resolved_lyrics = "[Instrumental]"
 
@@ -3109,7 +3147,8 @@ def _run_acestep_v15_handler(
             _apply_jukebox_12_dit_overlay(handler, dit_pt_path)
 
         lora_telemetry: dict[str, Any] = {}
-        if lora_path is not None:
+        lora_active_ok = False
+        if lora_path is not None and float(lora_scale) > 0.0:
             add_lora = getattr(handler, "add_lora", None) or getattr(handler, "load_lora", None)
             lora_ok = False
             if callable(add_lora):
@@ -3117,6 +3156,7 @@ def _run_acestep_v15_handler(
                     lora_msg = add_lora(str(lora_path))
                     lora_ok = not (isinstance(lora_msg, str) and lora_msg.strip().startswith("❌"))
                     if lora_ok:
+                        lora_active_ok = True
                         set_use_lora = getattr(handler, "set_use_lora", None)
                         if callable(set_use_lora):
                             set_use_lora(True)
@@ -3148,13 +3188,18 @@ def _run_acestep_v15_handler(
             }
             if ranking_out is not None:
                 ranking_out.update(lora_telemetry)
+        elif lora_path is not None and float(lora_scale) <= 0.0:
+            set_use_lora = getattr(handler, "set_use_lora", None)
+            if callable(set_use_lora):
+                with contextlib.suppress(Exception):
+                    set_use_lora(False)
 
         # Map cover strength cleanly by task_type:
-        # - text2music + 5Hz LM codes -> 0.65 (let DiT refine timbre/groove over LM structure)
+        # - text2music + 5Hz LM codes -> 0.72 (stronger 4B LM anti-dubstep & club structure anchor)
         # - text2music DiT-only -> 1.0 (avoid mid-diffusion context switching)
         # - cover/repaint -> inverse map of remix_strength (higher = bolder transform)
         if task_type == "text2music":
-            resolved_cover_strength = 0.65 if lm_audio_codes else 1.0
+            resolved_cover_strength = 0.72 if lm_audio_codes else 1.0
         else:
             resolved_cover_strength = round(
                 max(0.25, min(0.95, 1.15 - 0.85 * float(remix_strength))),
@@ -3178,6 +3223,10 @@ def _run_acestep_v15_handler(
                 )
 
         resolved_shift = 1.0 if is_sft_cfg_model else 3.0
+        # Wave 39: CVPR-2026 Double-Channel Wavelet (DCW, db4) latent sharpness + CFG interval
+        # 0.15-0.95 (~15% faster + noticeably cleaner 6-14 kHz highs) + velocity norm clamp.
+        dcw_high = 0.02 if lm_audio_codes else 0.05
+        dcw_low = 0.06 if lm_audio_codes else 0.02
         raw_gen_params: dict[str, Any] = {
             "task_type": task_type,
             "caption": dit_caption,
@@ -3192,8 +3241,15 @@ def _run_acestep_v15_handler(
             "duration": float(duration_sec),
             "inference_steps": inference_steps,
             "shift": resolved_shift,
-            "cfg_interval_start": 0.0,
-            "cfg_interval_end": 1.0,
+            "cfg_interval_start": 0.15 if (is_sft_cfg_model or is_jukebox_overlay) else 0.0,
+            "cfg_interval_end": 0.95 if (is_sft_cfg_model or is_jukebox_overlay) else 1.0,
+            "dcw_enabled": True,
+            "dcw_mode": "double",
+            "dcw_wavelet": "db4",
+            "dcw_high_scale": dcw_high,
+            "dcw_low_scale": dcw_low,
+            "velocity_norm_threshold": 2.0,
+            "enable_normalization": False,
             "cover_noise_strength": 0.0,
             "src_audio": str(effective_cover_source) if has_source_audio else None,
             "audio_cover_strength": resolved_cover_strength,
@@ -3207,14 +3263,23 @@ def _run_acestep_v15_handler(
             # CRITICAL: ALWAYS use ODE! Upstream SDE mixes shifted t_curr with unshifted next_t.
             "infer_method": "ode",
         }
+        if task_type == "repaint":
+            raw_gen_params.update(
+                {
+                    "chunk_mask_mode": "explicit",
+                    "repaint_mode": "balanced",
+                    "repaint_strength": 0.45,
+                }
+            )
         if lm_audio_codes:
             raw_gen_params["audio_codes"] = lm_audio_codes
 
         if is_sft_cfg_model:
+            default_sft_cfg = 5.8 if lora_active_ok else 6.8
             try:
-                raw_cfg = float(cond.get("guidance_scale") or 6.0)
+                raw_cfg = float(cond.get("guidance_scale") or default_sft_cfg)
             except (TypeError, ValueError):
-                raw_cfg = 6.0
+                raw_cfg = default_sft_cfg
             raw_gen_params["guidance_scale"] = max(3.5, min(8.5, raw_cfg))
         elif is_jukebox_overlay:
             try:
@@ -3253,7 +3318,7 @@ def _run_acestep_v15_handler(
                     config_cls,
                     {
                         "batch_size": max(1, int(batch_sz)),
-                        "audio_format": "wav",
+                        "audio_format": "wav32",
                         "use_random_seed": True,
                     },
                 )
@@ -5718,6 +5783,11 @@ def execute_modal_warmup_weights(
             if hf_downloader is None:
                 _ensure_acestep_v15_core_components(resolved_cache_dir, ensure_5hz_lm=True)
             results["ace_step_xl_sft"] = "cached"
+        elif item == "ace_step_lm_4b":
+            dest = resolved_cache_dir / "acestep-v15-core" / MODAL_ACE_STEP_5HZ_LM_4B_DIRNAME
+            _log_progress("warmup_hf", f"Downloading {MODAL_ACE_STEP_5HZ_LM_4B_REPO} -> {dest}")
+            dl_fn(MODAL_ACE_STEP_5HZ_LM_4B_REPO, dest, token)
+            results["ace_step_lm_4b"] = "cached"
         elif item == "scragvae":
             dest = resolved_cache_dir / "acestep-v15-core" / "scragvae"
             _log_progress("warmup_hf", f"Downloading {MODAL_SCRAGVAE_REPO} -> {dest}")
