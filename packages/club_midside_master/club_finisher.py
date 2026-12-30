@@ -1867,12 +1867,15 @@ def rebalance_club_stems_like_pro_engineer(
     *,
     bpm: float = 132.0,
     target_genre: str = "uk_garage",
+    stem_gain_overrides_db: Mapping[str, float] | None = None,
+    extra_bass_punch: bool = False,
+    extra_dub_space: bool = False,
 ) -> tuple[dict[str, NDArray[np.float64]], float, float, bool]:
     """Re-mix isolated 4 stems to pro club balance (punchy drums/sub front, tucked wide synths).
 
     Fixes the #1 AI music mix tell where `other` synths/pads sit too loud and dry in the center
     while `drums` sit recessed. Strictly preserves `<120 Hz` mono sub and drum transients,
-    and layers a subtle New York parallel drum-crush bus for expensive club kit density.
+    layers a subtle New York parallel drum-crush bus, and honors live producer stem faders.
     """
     out = {k: v.copy() for k, v in stems.items()}
     drums = out.get("drums")
@@ -1883,6 +1886,8 @@ def rebalance_club_stems_like_pro_engineer(
     drums_db_applied = 0.0
     other_db_applied = 0.0
     dub_space_applied = False
+    other_send_db = -16.8 if extra_dub_space else -21.5
+    vocal_send_db = -15.8 if extra_dub_space else -20.0
 
     def _rms(arr: NDArray[np.float64] | None) -> float:
         if arr is None or arr.size == 0:
@@ -1914,10 +1919,10 @@ def rebalance_club_stems_like_pro_engineer(
             o_hi = _safe_sos_apply(sos_hi, other)
             o_lo = other - o_hi
             m_hi = 0.5 * (o_hi[:, 0] + o_hi[:, 1])
-            s_hi = 0.5 * (o_hi[:, 0] - o_hi[:, 1]) * 1.18
+            s_hi = 0.5 * (o_hi[:, 0] - o_hi[:, 1]) * (1.26 if extra_dub_space else 1.18)
             other = np.column_stack([o_lo[:, 0] + m_hi + s_hi, o_lo[:, 1] + m_hi - s_hi])
         other, did_dub_o = _apply_tempo_synced_dub_micro_echo(
-            other, sample_rate, bpm=bpm, send_db=-21.5
+            other, sample_rate, bpm=bpm, send_db=other_send_db
         )
         dub_space_applied = dub_space_applied or did_dub_o
         out["other"] = other
@@ -1935,13 +1940,34 @@ def rebalance_club_stems_like_pro_engineer(
                     drums_db_applied = boost_db
         out["drums"] = drums
 
-    # 3. Subtle tempo-synced dub throw on vocals only (zero drum/bass smear)
+    # 3. Optional extra analog bass punch (Wave 29 live sculptor boost)
+    if extra_bass_punch and bass is not None and _rms(bass) > 1e-5:
+        warm_b = apply_bass_harmonic_warmth(bass, sample_rate, drive=1.55)
+        out["bass"] = warm_b * (10.0 ** (1.35 / 20.0))
+
+    # 4. Subtle tempo-synced dub throw on vocals only (zero drum/bass smear)
     if vocals is not None and _rms(vocals) > 1e-5:
         v_dub, did_dub_v = _apply_tempo_synced_dub_micro_echo(
-            vocals, sample_rate, bpm=bpm, send_db=-20.0
+            vocals, sample_rate, bpm=bpm, send_db=vocal_send_db
         )
         out["vocals"] = v_dub
         dub_space_applied = dub_space_applied or did_dub_v
+
+    # 5. Apply explicit producer live stem fader overrides (`-9.0..+6.0 dB` per stem role)
+    if stem_gain_overrides_db:
+        for role in ("drums", "bass", "vocals", "other"):
+            if role not in out or role not in stem_gain_overrides_db:
+                continue
+            try:
+                g_db = max(-9.0, min(6.0, float(stem_gain_overrides_db[role])))
+            except (TypeError, ValueError):
+                continue
+            if abs(g_db) >= 0.05:
+                out[role] = out[role] * (10.0 ** (g_db / 20.0))
+                if role == "drums":
+                    drums_db_applied += g_db
+                elif role == "other":
+                    other_db_applied += g_db
 
     return out, round(drums_db_applied, 2), round(other_db_applied, 2), dub_space_applied
 
@@ -1956,6 +1982,9 @@ def humanize_club_stems_mixdown(
     crate_eq_blend: float = 0.55,
     dub_vocal_bleed_ref: Path | None = None,
     bpm: float = 132.0,
+    stem_gain_overrides_db: Mapping[str, float] | None = None,
+    extra_bass_punch: bool = False,
+    extra_dub_space: bool = False,
 ) -> ClubHumanizerResult:
     """Process separated `drums`, `bass`, `vocals`, `other` stems and sum into a club mixdown."""
     cfg = _genre_tuned_config(target_genre, config)
@@ -2091,13 +2120,16 @@ def humanize_club_stems_mixdown(
         )
         processed["other"] = cleaned_other
 
-    # Wave 25: Pro-Engineer 4-Stem Rebalancing & Tempo-Synced Dub Space
+    # Wave 25/29: Pro-Engineer 4-Stem Rebalancing, Tempo Dub Space & Live Sculptor Faders
     processed, rebal_drums_db, rebal_other_db, dub_space_ok = (
         rebalance_club_stems_like_pro_engineer(
             processed,
             sample_rate,
             bpm=bpm,
             target_genre=target_genre,
+            stem_gain_overrides_db=stem_gain_overrides_db,
+            extra_bass_punch=extra_bass_punch,
+            extra_dub_space=extra_dub_space,
         )
     )
 

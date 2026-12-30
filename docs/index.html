@@ -1006,6 +1006,91 @@
             </div>
           </details>
 
+          <!-- Wave 29: Live Song Sculptor & Iterative Producer Tuning Workbench -->
+          <details class="rack-drawer" id="songSculptorDrawer">
+            <summary>
+              <span class="rack-summary-left">
+                <span class="rack-chevron" aria-hidden="true">▸</span>
+                <span>Live Song Sculptor · Tune &amp; Evolve a Track (<code>v1 → v2 → v3</code>)</span>
+              </span>
+              <span id="sculptStatusBadge" class="micro-badge cyan">Ready</span>
+            </summary>
+            <div class="rack-drawer-body">
+              <div id="sculptTargetBanner" class="sub-box" style="margin-bottom:10px;">
+                <div class="sub-box-title" style="flex-wrap:wrap;gap:6px;">
+                  <span id="sculptTargetTitle">No track locked — click "Tune / Sculpt" on any finished track, or pick a Drive file above.</span>
+                  <button type="button" class="btn btn-sm" id="sculptClearBtn">Clear</button>
+                </div>
+                <div id="sculptTargetMeta" class="metric-sub" style="margin:2px 0 0;">
+                  Start from any generated master, rough vocal idea, or sound snippet and tune it round by round without starting over.
+                </div>
+              </div>
+
+              <label class="field-label" for="sculptNoteInput">
+                <span>Producer Tuning Note (Plain English)</span>
+                <span class="micro-badge">Natural Language</span>
+              </label>
+              <textarea
+                id="sculptNoteInput"
+                rows="2"
+                placeholder="e.g. Keep the drums and vocal hook, make the bassline way heavier and pitch-bent, strip back the synths on Drop 2"
+              ></textarea>
+
+              <div class="field-label" style="margin-top:10px;">
+                <span>Tuning Mode</span>
+                <span id="sculptModeDesc" class="micro-badge cyan">Evolve Vibe</span>
+              </div>
+              <div class="chip-row" id="sculptActionChips" style="display:flex;flex-wrap:wrap;gap:6px;" role="group" aria-label="Live Song Sculptor Mode">
+                <button type="button" class="chip" data-sculpt-action="stem_rebalance_only">Instant Mix &amp; Stem Tune (~90s)</button>
+                <button type="button" class="chip active" data-sculpt-action="evolve_identity">Evolve Vibe (Keep Hook)</button>
+                <button type="button" class="chip" data-sculpt-action="redo_drop2_surgical">Keep Drop 1 · Redo Drop 2</button>
+                <button type="button" class="chip" data-sculpt-action="keep_vocal_new_beat">Keep Vocal · New Beat</button>
+                <button type="button" class="chip" data-sculpt-action="overdub_layer_mrt3">Overdub Layer (MRT3)</button>
+              </div>
+
+              <div class="sub-box" style="margin-top:10px;">
+                <div class="sub-box-title">
+                  <span>Live 4-Stem Mix Faders (dB)</span>
+                  <button type="button" class="btn btn-sm" id="sculptResetFadersBtn">Reset 0 dB</button>
+                </div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin-top:6px;">
+                  <div>
+                    <div class="field-label" style="margin:0 0 2px;"><span>Drums</span><span id="sculptDrumsVal" class="range-val">0.0 dB</span></div>
+                    <input id="sculptDrumsSlider" type="range" min="-6.0" max="6.0" step="0.5" value="0" style="width:100%;" />
+                  </div>
+                  <div>
+                    <div class="field-label" style="margin:0 0 2px;"><span>Bass</span><span id="sculptBassVal" class="range-val">0.0 dB</span></div>
+                    <input id="sculptBassSlider" type="range" min="-6.0" max="6.0" step="0.5" value="0" style="width:100%;" />
+                  </div>
+                  <div>
+                    <div class="field-label" style="margin:0 0 2px;"><span>Vocals</span><span id="sculptVocalsVal" class="range-val">0.0 dB</span></div>
+                    <input id="sculptVocalsSlider" type="range" min="-6.0" max="6.0" step="0.5" value="0" style="width:100%;" />
+                  </div>
+                  <div>
+                    <div class="field-label" style="margin:0 0 2px;"><span>Synths / Other</span><span id="sculptOtherVal" class="range-val">0.0 dB</span></div>
+                    <input id="sculptOtherSlider" type="range" min="-6.0" max="6.0" step="0.5" value="0" style="width:100%;" />
+                  </div>
+                </div>
+                <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;">
+                  <label class="toggle-line" style="margin:0;">
+                    <input id="sculptExtraBassCheck" type="checkbox" />
+                    <span>Extra Analog Bass Punch</span>
+                  </label>
+                  <label class="toggle-line" style="margin:0;">
+                    <input id="sculptExtraDubCheck" type="checkbox" />
+                    <span>Extra Tempo Dub Echo Space</span>
+                  </label>
+                </div>
+              </div>
+
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;">
+                <button type="button" class="btn btn-emerald" id="launchSculptBtn">Launch Sculpted Take (v2) ↗</button>
+                <span class="metric-sub" style="margin:0;">Non-destructive — always saves a brand-new version without overwriting your master.</span>
+              </div>
+              <div id="songVersionsStrip" class="trait-pill-row" style="margin-top:10px;"></div>
+            </div>
+          </details>
+
           <!-- Progressive Disclosure Drawer 3: Batch Queue -->
           <details class="rack-drawer" id="batchRackDrawer">
             <summary>
@@ -4383,6 +4468,24 @@
             a.rel = "noopener noreferrer";
             a.textContent = "Listen ↗";
             meta.appendChild(a);
+
+            const sculptBtn = document.createElement("button");
+            sculptBtn.type = "button";
+            sculptBtn.className = "btn btn-sm";
+            sculptBtn.style.padding = "2px 8px";
+            sculptBtn.style.fontSize = "11px";
+            sculptBtn.textContent = "Tune / Sculpt";
+            sculptBtn.addEventListener("click", () => {
+              loadTrackIntoSongSculptor({
+                jobId: run.job_id || "",
+                filename: run.original_filename || "master.mp3",
+                driveFileId: histFileId,
+                genre: run.target_genre || state.genre,
+                engine: engId,
+                bpm: run.dsp_metrics && run.dsp_metrics.bpm ? Number(run.dsp_metrics.bpm) : null
+              });
+            });
+            meta.appendChild(sculptBtn);
           }
 
           if (links.mp3) {
@@ -4906,7 +5009,23 @@
             ...(state.targetBpm ? { target_bpm: Number(state.targetBpm) } : {}),
             remix_from_scratch: Boolean($("remixFromScratchCheck") && $("remixFromScratchCheck").checked),
             remix_vocal_mode: ($("remixVocalModeSelect") && $("remixVocalModeSelect").value) || "full_acapella",
-            remix_vocal_drop_stop: Boolean(!$("remixVocalDropStopCheck") || $("remixVocalDropStopCheck").checked)
+            remix_vocal_drop_stop: Boolean(!$("remixVocalDropStopCheck") || $("remixVocalDropStopCheck").checked),
+            ...(state.sculptActive
+              ? {
+                  sculpt_action: state.sculptAction || "evolve_identity",
+                  sculpt_note: ($("sculptNoteInput") && $("sculptNoteInput").value || "").trim(),
+                  parent_job_id: state.sculptParentJobId || "",
+                  source_drive_file_id: state.sculptDriveFileId || "",
+                  stem_gains_db: {
+                    drums: Number($("sculptDrumsSlider") ? $("sculptDrumsSlider").value : 0),
+                    bass: Number($("sculptBassSlider") ? $("sculptBassSlider").value : 0),
+                    vocals: Number($("sculptVocalsSlider") ? $("sculptVocalsSlider").value : 0),
+                    other: Number($("sculptOtherSlider") ? $("sculptOtherSlider").value : 0)
+                  },
+                  extra_bass_punch: Boolean($("sculptExtraBassCheck") && $("sculptExtraBassCheck").checked),
+                  extra_dub_space: Boolean($("sculptExtraDubCheck") && $("sculptExtraDubCheck").checked)
+                }
+              : {})
           }),
           source: "audio_swarm_studio"
         };
@@ -6395,6 +6514,195 @@
             showToast(`Loaded ${chip.textContent} From-Scratch Rebuild preset`);
           });
         });
+
+        // Wave 29: Live Song Sculptor & Iterative Producer Tuning Workbench
+        state.sculptActive = false;
+        state.sculptAction = "evolve_identity";
+        state.sculptParentJobId = "";
+        state.sculptDriveFileId = "";
+        state.sculptFilename = "";
+        state.sculptDrop2Sec = null;
+        const SCULPT_MODE_LABELS = {
+          stem_rebalance_only: "Instant Mix & Stem Tune (~90s)",
+          evolve_identity: "Evolve Vibe (Keep Hook)",
+          redo_drop2_surgical: "Surgical Drop 2 Rebuild",
+          keep_vocal_new_beat: "Keep Vocal · New Beat",
+          overdub_layer_mrt3: "Overdub Layer (MRT3)",
+        };
+        function updateSculptFaderLabels() {
+          [
+            ["sculptDrumsSlider", "sculptDrumsVal"],
+            ["sculptBassSlider", "sculptBassVal"],
+            ["sculptVocalsSlider", "sculptVocalsVal"],
+            ["sculptOtherSlider", "sculptOtherVal"],
+          ].forEach(([sid, vid]) => {
+            const el = $(sid);
+            const lbl = $(vid);
+            if (!el || !lbl) return;
+            const v = Number(el.value || 0);
+            lbl.textContent = `${v > 0 ? "+" : ""}${v.toFixed(1)} dB`;
+          });
+        }
+        window.loadTrackIntoSongSculptor = function loadTrackIntoSongSculptor(track) {
+          if (!track) return;
+          state.sculptActive = true;
+          state.sculptParentJobId = String(track.jobId || "").trim();
+          state.sculptDriveFileId = String(track.driveFileId || "").trim();
+          state.sculptFilename = String(track.filename || "master.mp3").trim();
+          state.sculptDrop2Sec = track.drop2Sec != null ? Number(track.drop2Sec) : null;
+          if (track.genre) setGenre(track.genre);
+          if (track.bpm && Number.isFinite(Number(track.bpm))) {
+            const nearest = Math.round(Number(track.bpm));
+            if (nearest >= 126 && nearest <= 136) setTargetBpm(String(nearest));
+          }
+          if ($("sculptTargetTitle")) {
+            $("sculptTargetTitle").textContent = `Sculpting: ${state.sculptFilename}`;
+          }
+          if ($("sculptTargetMeta")) {
+            $("sculptTargetMeta").textContent =
+              `Parent job: ${state.sculptParentJobId || "drive"} · Drive ID locked — tweak faders or describe changes in plain English.`;
+          }
+          if ($("sculptStatusBadge")) {
+            $("sculptStatusBadge").textContent = "Track Locked";
+          }
+          const drawer = $("songSculptorDrawer");
+          if (drawer) {
+            drawer.open = true;
+            drawer.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+          showToast(`Loaded ${state.sculptFilename} into Live Song Sculptor`);
+        };
+        document.querySelectorAll("#sculptActionChips .chip").forEach((chip) => {
+          chip.addEventListener("click", () => {
+            const act = chip.dataset.sculptAction || "evolve_identity";
+            state.sculptAction = act;
+            document.querySelectorAll("#sculptActionChips .chip").forEach((c) => {
+              c.classList.toggle("active", c === chip);
+            });
+            if ($("sculptModeDesc")) {
+              $("sculptModeDesc").textContent = SCULPT_MODE_LABELS[act] || act;
+            }
+          });
+        });
+        ["sculptDrumsSlider", "sculptBassSlider", "sculptVocalsSlider", "sculptOtherSlider"].forEach(
+          (sid) => {
+            const el = $(sid);
+            if (el) el.addEventListener("input", updateSculptFaderLabels);
+          }
+        );
+        if ($("sculptResetFadersBtn")) {
+          $("sculptResetFadersBtn").addEventListener("click", () => {
+            ["sculptDrumsSlider", "sculptBassSlider", "sculptVocalsSlider", "sculptOtherSlider"].forEach(
+              (sid) => {
+                if ($(sid)) $(sid).value = "0";
+              }
+            );
+            if ($("sculptExtraBassCheck")) $("sculptExtraBassCheck").checked = false;
+            if ($("sculptExtraDubCheck")) $("sculptExtraDubCheck").checked = false;
+            updateSculptFaderLabels();
+          });
+        }
+        if ($("sculptClearBtn")) {
+          $("sculptClearBtn").addEventListener("click", () => {
+            state.sculptActive = false;
+            state.sculptParentJobId = "";
+            state.sculptDriveFileId = "";
+            state.sculptFilename = "";
+            state.sculptDrop2Sec = null;
+            if ($("sculptTargetTitle")) {
+              $("sculptTargetTitle").textContent =
+                'No track locked — click "Tune / Sculpt" on any finished track, or pick a Drive file above.';
+            }
+            if ($("sculptStatusBadge")) $("sculptStatusBadge").textContent = "Ready";
+          });
+        }
+        if ($("launchSculptBtn")) {
+          $("launchSculptBtn").addEventListener("click", async () => {
+            const selectedDriveName = $("trackInput") ? ($("trackInput").value || "").trim() : "";
+            const driveId = state.sculptDriveFileId || state.mainDriveFileId || "";
+            const targetFile = state.sculptFilename || selectedDriveName;
+            if (!driveId && !targetFile) {
+              showToast('Click "Tune / Sculpt" on any track or select a Drive track first', true);
+              return;
+            }
+            state.sculptActive = true;
+            const sculptBtn = $("launchSculptBtn");
+            const prevTxt = sculptBtn.textContent;
+            sculptBtn.disabled = true;
+            sculptBtn.textContent = "Launching Sculpted Take…";
+            try {
+              const baseJob = buildJobPayload();
+              baseJob.original_filename = targetFile || "sculpt_source.mp3";
+              if (driveId) baseJob.main_drive_file_id = driveId;
+              baseJob.studio_mode = "remix";
+              const parsedExtra = JSON.parse(baseJob.extra_options_json || "{}");
+              parsedExtra.sculpt_action = state.sculptAction || "evolve_identity";
+              parsedExtra.sculpt_note = ($("sculptNoteInput") ? $("sculptNoteInput").value : "").trim();
+              parsedExtra.parent_job_id = state.sculptParentJobId || "";
+              if (driveId) parsedExtra.source_drive_file_id = driveId;
+              if (state.sculptDrop2Sec) parsedExtra.parent_drop2_sec = state.sculptDrop2Sec;
+              parsedExtra.stem_gains_db = {
+                drums: Number($("sculptDrumsSlider") ? $("sculptDrumsSlider").value : 0),
+                bass: Number($("sculptBassSlider") ? $("sculptBassSlider").value : 0),
+                vocals: Number($("sculptVocalsSlider") ? $("sculptVocalsSlider").value : 0),
+                other: Number($("sculptOtherSlider") ? $("sculptOtherSlider").value : 0),
+              };
+              parsedExtra.extra_bass_punch = Boolean(
+                $("sculptExtraBassCheck") && $("sculptExtraBassCheck").checked
+              );
+              parsedExtra.extra_dub_space = Boolean(
+                $("sculptExtraDubCheck") && $("sculptExtraDubCheck").checked
+              );
+              baseJob.extra_options_json = JSON.stringify(parsedExtra);
+              await sendStudioDispatchPayload({
+                event_type: "new_track_ingest",
+                client_payload: { job: baseJob },
+              });
+              showToast(
+                `Sculpted take launched (${SCULPT_MODE_LABELS[state.sculptAction] || state.sculptAction})!`
+              );
+            } catch (err) {
+              showToast(`Sculpt launch failed: ${err && err.message ? err.message : err}`, true);
+            } finally {
+              sculptBtn.disabled = false;
+              sculptBtn.textContent = prevTxt;
+            }
+          });
+        }
+        async function refreshSongVersionsLineage() {
+          const strip = $("songVersionsStrip");
+          if (!strip) return;
+          try {
+            const res = await fetch(`./song_versions.json?t=${Date.now()}`, { cache: "no-store" });
+            if (!res.ok) return;
+            const doc = await res.json();
+            const versions = Array.isArray(doc && doc.versions) ? doc.versions.slice(0, 8) : [];
+            strip.innerHTML = "";
+            if (!versions.length) return;
+            versions.forEach((v) => {
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "chip";
+              btn.style.fontSize = "11px";
+              btn.textContent = `${v.version_label || "v1"} · ${v.target_genre || ""} (${v.sculpt_action || "origin"})`;
+              btn.title = v.sculpt_note || v.filename || "";
+              btn.addEventListener("click", () => {
+                loadTrackIntoSongSculptor({
+                  jobId: v.job_id || "",
+                  filename: v.filename || "master.mp3",
+                  driveFileId: v.drive_mp3_file_id || v.drive_file_id || "",
+                  genre: v.target_genre || state.genre,
+                  bpm: v.bpm || null,
+                  drop2Sec: v.drop2_sec || null,
+                });
+              });
+              strip.appendChild(btn);
+            });
+          } catch (_) {
+            // fail-soft if song_versions.json is empty
+          }
+        }
+        refreshSongVersionsLineage();
         $("mrt3MirrorSlider").addEventListener("input", (e) => {
           state.mrt3Mirror = Number(e.target.value);
           $("mrt3MirrorVal").textContent = state.mrt3Mirror.toFixed(2);
