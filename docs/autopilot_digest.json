@@ -1,37 +1,37 @@
 {
   "schema_version": "1.0",
-  "session_id": "ap-dd60ba65ecd3",
-  "started_utc": "2026-12-30T17:15:56Z",
-  "updated_utc": "2026-12-30T17:29:38Z",
+  "session_id": "ap-2076994d4bd4",
+  "started_utc": "2026-12-30T18:07:15Z",
+  "updated_utc": "2026-12-30T18:16:45Z",
   "status": "completed",
   "halt_reason": null,
-  "target_genre": "tech_house",
-  "engine": "ace_music_v1_flash",
+  "target_genre": "uk_garage",
+  "engine": "ace_step_15_xl_sft",
   "strict_neural": true,
   "pass_score_threshold": 8.5,
   "target_tracks": 1,
-  "max_attempts": 2,
-  "session_budget_cap_usd": 0.45,
-  "session_spend_usd": 0.08,
-  "modal_monthly_spend_usd": 1.1858,
+  "max_attempts": 3,
+  "session_budget_cap_usd": 0.6,
+  "session_spend_usd": 0.0,
+  "modal_monthly_spend_usd": 1.128,
   "modal_soft_cap_usd": 28.0,
-  "taste_context_summary": "Producer Taste Memory (last 17 ratings: 16 KEEP, 1 KILL). KEEP patterns: booly_uk_garage_597386ca_master.aiff [uk_garage, note='Direct ear-test KEEP: crown jewel London 2-step pocket, swung 909 drums, sparse vocal chops and bone-dry Tell me straight build hook, dark percussive breakdown, clean mono sub, ghost-free club dub.']; booly_tech_house_ccd7c29e_master.aiff [tech_house, note='Direct ear-test KEEP: crisp swung rolling tech house pocket, bone-dry deadpan 3-word vocal hook Read the room, punchy drums, clean mono sub, gritty Drop 2 synth bass switchup, zero pop lyrics.']; original_uk_garage_1.wav [uk_garage, strength=0.66, note='Autopilot shortlist winner (9.69/10)']; original_tech_house_1.wav [tech_house, strength=0.66, note='Autopilot shortlist winner (9.72/10)']; original_bassline_1.wav [bassline, strength=0.659, note='Autopilot shortlist winner (9.87/10)']; original_uk_garage_1.wav [uk_garage, strength=0.659, note='Autopilot shortlist winner (9.76/10)']. KILL / AVOID patterns: booly_bassline_bdf1c8ee_master.aiff [bassline, avoid='Direct ear-test KILL: mid_track_genre_whiplash at 00:53-01:20 (cheesy tropical marimba plucks and rock guitar stadium EDM breakdown clashed with dark Sheffield bass house drops). Exclude from booly_club_v3 LoRA.'].",
+  "taste_context_summary": "Producer Taste Memory (last 20 ratings: 19 KEEP, 1 KILL). KEEP patterns: booly_tech_house_26381971_master.aiff [tech_house, note='Direct ear-test KEEP: Wave 22B Jackin Modern UK House pure instrumental dubplate, bouncy rubber funk sub-bass, crisp swung 909 hats, hypnotic minimal breakdown, clean 16-bar DJ intro/outro, zero pop vocals.']; booly_bassline_c4ce0def_master.aiff [bassline, note='Direct ear-test KEEP: Wave 22A fixed dark Sheffield FM bass house weapon, zero genre whiplash, zero cheesy marimba/guitar breakdown, progressive 16-bar DJ intro/outro, nuclear Drop 2 bass switchup, clean mono sub.']; original_tech_house_1.wav [tech_house, strength=0.658, note='Autopilot shortlist winner (9.64/10)']; original_bassline_1.wav [bassline, strength=0.657, note='Autopilot shortlist winner (9.85/10)']; booly_uk_garage_597386ca_master.aiff [uk_garage, note='Direct ear-test KEEP: crown jewel London 2-step pocket, swung 909 drums, sparse vocal chops and bone-dry Tell me straight build hook, dark percussive breakdown, clean mono sub, ghost-free club dub.']; booly_tech_house_ccd7c29e_master.aiff [tech_house, note='Direct ear-test KEEP: crisp swung rolling tech house pocket, bone-dry deadpan 3-word vocal hook Read the room, punchy drums, clean mono sub, gritty Drop 2 synth bass switchup, zero pop lyrics.']. KILL / AVOID patterns: booly_bassline_bdf1c8ee_master.aiff [bassline, avoid='Direct ear-test KILL: mid_track_genre_whiplash at 00:53-01:20 (cheesy tropical marimba plucks and rock guitar stadium EDM breakdown clashed with dark Sheffield bass house drops). Exclude from booly_club_v3 LoRA.'].",
   "learned_taste_summary": {
     "schema_version": "1.0",
-    "updated_utc": "2026-12-30T17:29:39Z",
-    "total_ratings": 19,
-    "total_keeps": 18,
+    "updated_utc": "2026-12-30T18:16:45Z",
+    "total_ratings": 21,
+    "total_keeps": 20,
     "total_kills": 1,
     "confidence_stage": "personalized",
     "positive_traits": [
-      "rolling groove",
-      "tight 2-step pocket",
       "swung 909 drums",
       "clean mono sub",
+      "rolling groove",
+      "tight 2-step pocket",
       "punchy drums",
       "minimal club groove",
-      "tech house",
-      "uk garage"
+      "outro",
+      "tech house"
     ],
     "negative_avoidances": [
       "cheesy breakdown / genre whiplash"
@@ -50,9 +50,9 @@
     "genres": {
       "bassline": {
         "genre": "bassline",
-        "kept_count": 3,
+        "kept_count": 4,
         "killed_count": 1,
-        "optimal_remix_strength": 0.657,
+        "optimal_remix_strength": 0.656,
         "preferred_engine": "ace_step_15_xl_sft",
         "preferred_lora": "booly_club_v2",
         "recommended_pre_clean_vocals": false,
@@ -72,13 +72,13 @@
         ],
         "killed_centroid": [],
         "lora_ready": false,
-        "lora_progress_pct": 38
+        "lora_progress_pct": 50
       },
       "speed_garage": {
         "genre": "speed_garage",
         "kept_count": 2,
         "killed_count": 0,
-        "optimal_remix_strength": 0.658,
+        "optimal_remix_strength": 0.657,
         "preferred_engine": "ace_step_15_xl_sft",
         "preferred_lora": null,
         "recommended_pre_clean_vocals": false,
@@ -102,9 +102,9 @@
       },
       "tech_house": {
         "genre": "tech_house",
-        "kept_count": 6,
+        "kept_count": 7,
         "killed_count": 0,
-        "optimal_remix_strength": 0.658,
+        "optimal_remix_strength": 0.657,
         "preferred_engine": "ace_music_v1_flash",
         "preferred_lora": "booly_club_v2",
         "recommended_pre_clean_vocals": false,
@@ -124,7 +124,7 @@
         ],
         "killed_centroid": [],
         "lora_ready": true,
-        "lora_progress_pct": 75
+        "lora_progress_pct": 88
       },
       "uk_garage": {
         "genre": "uk_garage",
@@ -154,102 +154,22 @@
       }
     }
   },
-  "shortlist_winners": [
-    {
-      "job_id": "26381971-9c19-47e1-895e-732290be4b7f",
-      "filename": "original_tech_house_1.wav",
-      "target_genre": "tech_house",
-      "engine": "ace_music_v1_flash",
-      "lora_adapter_name": "",
-      "vocal_mode": "micro_chops",
-      "melodic_density": "bass_hook_stabs",
-      "attempt": 1,
-      "overall_score": 9.64,
-      "axes": {
-        "groove_pocket": 9.4,
-        "transformation_originality": 9.2,
-        "mix_artifact_audit": 9.3,
-        "arrangement_energy_arc": 9.0,
-        "dj_playability": 9.5
-      },
-      "harsh_verdict": "Absolute weapon. Immaculate crisp 909-style transient snap, bone-dry micro-chops, and killer low-end mono sub pocket that will absolutely destroy peak-time London club systems. Zero AI pop cheese, pure underground mastery.",
-      "groove_match_score": 9.4,
-      "uniqueness_signature_score": 9.35,
-      "groove_on_target": true,
-      "groove_summary": "ON TARGET (Tech House (Minimal Solid Grooves & Peak-Time Rolling)): groove=9.4/10, uniqueness=9.3/10 (sync=0.28, pulse=0.95, clutter=0.08).",
-      "groove_auto_healed": false,
-      "remix_strength": 0.658,
-      "clap2_scorer_mode": "clap2_l_open_clip",
-      "clap2_tunejury_score": 5.06,
-      "drive_aiff_link": "https://drive.google.com/file/d/1_Dwnz0BtBY6J3KCl4PRkc2smYxnDaMl0/view?usp=drivesdk",
-      "drive_mp3_link": "https://drive.google.com/file/d/1cM_CTEZCDol8L5qqzT3OBwGB-MvCwSIX/view?usp=drivesdk",
-      "drive_dub_mp3_link": "https://drive.google.com/file/d/1Yn7eYq9YhSrGDJFSgKnCGmAYQixPu8AP/view?usp=drivesdk",
-      "drive_acapella_mp3_link": null,
-      "drive_stems_pack_link": "https://drive.google.com/file/d/1DeYgdIL329jtpc3bEN2P4EKwnl9zs_qf/view?usp=drivesdk",
-      "shortlist_folder_id": "12JnGcFgo0sF9CvAEe5V8b_uNEzSsJeW6",
-      "shortlist_aiff_file_id": "156X2JFrm6sGxeE8dzdwN5YjVTXl_ym_5",
-      "shortlist_aiff_link": "https://drive.google.com/file/d/156X2JFrm6sGxeE8dzdwN5YjVTXl_ym_5/view?usp=drivesdk",
-      "shortlist_mp3_file_id": "1DtYzilG8CHOay_XgiFOR8nzXZbr5nkIZ",
-      "shortlist_mp3_link": "https://drive.google.com/file/d/1DtYzilG8CHOay_XgiFOR8nzXZbr5nkIZ/view?usp=drivesdk",
-      "shortlist_dub_mp3_file_id": "1ygCvxGVFPqsbFQPAblsarayhwwqhMqy3",
-      "shortlist_dub_mp3_link": "https://drive.google.com/file/d/1ygCvxGVFPqsbFQPAblsarayhwwqhMqy3/view?usp=drivesdk"
-    }
-  ],
+  "shortlist_winners": [],
   "tracks": [
     {
-      "filename": "original_tech_house_1.wav",
-      "target_genre": "tech_house",
-      "status": "shortlisted",
-      "best_score": 9.64,
+      "filename": "original_uk_garage_1.wav",
+      "target_genre": "uk_garage",
+      "status": "attempt_failed",
+      "best_score": 0.0,
       "attempts": [
         {
           "attempt": 1,
-          "job_id": "26381971-9c19-47e1-895e-732290be4b7f",
-          "engine_used": "ace_music_v1_flash",
-          "model_mode": "ace_music_v1_flash_gpu",
-          "is_fallback": false,
+          "status": "attempt_failed",
           "remix_strength": 0.658,
           "pre_clean_vocals": false,
           "retake_at_sec": null,
           "retake_end_sec": null,
-          "chain_mrt3_role": null,
-          "estimated_cost_usd": 0.08,
-          "overall_score": 9.64,
-          "passed": true,
-          "hard_red_flags": [],
-          "harsh_verdict": "Absolute weapon. Immaculate crisp 909-style transient snap, bone-dry micro-chops, and killer low-end mono sub pocket that will absolutely destroy peak-time London club systems. Zero AI pop cheese, pure underground mastery.",
-          "axes": {
-            "groove_pocket": 9.4,
-            "transformation_originality": 9.2,
-            "mix_artifact_audit": 9.3,
-            "arrangement_energy_arc": 9.0,
-            "dj_playability": 9.5
-          },
-          "weak_section_start_sec": null,
-          "weak_section_end_sec": null,
-          "mutations_next": {
-            "pre_clean_vocals": false,
-            "remix_strength": 0.658,
-            "retake_at_sec": null,
-            "retake_end_sec": null,
-            "chain_mrt3_role": null,
-            "prompt_addendum": "maintain solid rolling solid grooves percussion swing, dark syncopated sub-bass bounce, and crisp dry micro-chops"
-          },
-          "scorer_source": "gemini_3_5_flash_lite",
-          "taste_affinity_score": 0.9381,
-          "clap2_scorer_mode": "clap2_l_open_clip",
-          "clap2_tunejury_score": 5.06,
-          "clap2_text_sim": 0.2993,
-          "drive_dub_mp3_link": "https://drive.google.com/file/d/1Yn7eYq9YhSrGDJFSgKnCGmAYQixPu8AP/view?usp=drivesdk",
-          "drive_acapella_mp3_link": null,
-          "drive_stems_pack_link": "https://drive.google.com/file/d/1DeYgdIL329jtpc3bEN2P4EKwnl9zs_qf/view?usp=drivesdk",
-          "groove_diagnostic": {
-            "is_on_target": true,
-            "groove_match_score": 9.4,
-            "uniqueness_signature_score": 9.35,
-            "why_not_on_target_summary": "ON TARGET (Tech House (Minimal Solid Grooves & Peak-Time Rolling)): groove=9.4/10, uniqueness=9.3/10 (sync=0.28, pulse=0.95, clutter=0.08).",
-            "diagnosed_symptoms": []
-          }
+          "error": "TimeoutError: Modal remote call 'audio-swarm-synth.synthesize_remix' timed out after 560s"
         }
       ]
     }
