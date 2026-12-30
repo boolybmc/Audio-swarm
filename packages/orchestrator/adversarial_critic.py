@@ -758,6 +758,7 @@ def _collect_deterministic_red_flags(
     existing_flags: list[str] | None = None,
     rubric_mode: str = "vocal_club",
     is_lossy_dsp_source: bool = False,
+    groove_diagnostic: GrooveDiagnosticReport | None = None,
 ) -> list[str]:
     flags = list(dict.fromkeys(str(f).strip() for f in (existing_flags or []) if str(f).strip()))
     if rubric_mode == "instrumental_club":
@@ -786,6 +787,12 @@ def _collect_deterministic_red_flags(
         flags.append("metallic_artifacts")
     if float(dsp_audit.get("kurt6k", 0.0)) > 180.0 and "hf_impulsive_crackle_kurt6k" not in flags:
         flags.append("hf_impulsive_crackle_kurt6k")
+    if (
+        groove_diagnostic is not None
+        and any(g.symptom == "mid_track_genre_whiplash" for g in groove_diagnostic.diagnosed_gaps)
+        and "mid_track_genre_whiplash" not in flags
+    ):
+        flags.append("mid_track_genre_whiplash")
     return flags
 
 
@@ -993,6 +1000,7 @@ def _evaluate_deterministic_offline(
         profile=profile,
         rubric_mode=ai_tell.rubric_mode,
         is_lossy_dsp_source=is_lossy_dsp_source,
+        groove_diagnostic=groove_diagnostic,
     )
 
     # Disentangle vocal vs instrumental rubric weights (instrumentals weight groove & clean mix)
@@ -1069,25 +1077,33 @@ def _evaluate_deterministic_offline(
     }
     if groove_diagnostic is not None:
         diagnostics["groove_diagnostic"] = groove_diagnostic.to_dict()
+        gd_fix = groove_diagnostic.recommended_auto_fix
+        merged_addendum = mutations.prompt_addendum
         if (
             not groove_diagnostic.is_on_target
-            and groove_diagnostic.recommended_auto_fix.prompt_addendum
-            and groove_diagnostic.recommended_auto_fix.prompt_addendum
-            not in mutations.prompt_addendum
+            and gd_fix.prompt_addendum
+            and gd_fix.prompt_addendum not in merged_addendum
         ):
             merged_addendum = " | ".join(
-                p
-                for p in (
-                    mutations.prompt_addendum.strip(),
-                    groove_diagnostic.recommended_auto_fix.prompt_addendum.strip(),
-                )
-                if p
+                p for p in (merged_addendum.strip(), gd_fix.prompt_addendum.strip()) if p
             )
+        next_retake_at = mutations.retake_at_sec
+        next_retake_end = mutations.retake_end_sec
+        if gd_fix.retake_at_sec is not None and gd_fix.retake_end_sec is not None:
+            next_retake_at = gd_fix.retake_at_sec
+            next_retake_end = gd_fix.retake_end_sec
+            weak_sec = gd_fix.retake_at_sec
+            weak_end = gd_fix.retake_end_sec
+        if (
+            merged_addendum != mutations.prompt_addendum
+            or next_retake_at != mutations.retake_at_sec
+            or next_retake_end != mutations.retake_end_sec
+        ):
             mutations = CriticMutations(
                 pre_clean_vocals=mutations.pre_clean_vocals,
                 remix_strength=mutations.remix_strength,
-                retake_at_sec=mutations.retake_at_sec,
-                retake_end_sec=mutations.retake_end_sec,
+                retake_at_sec=next_retake_at,
+                retake_end_sec=next_retake_end,
                 chain_mrt3_role=mutations.chain_mrt3_role,
                 prompt_addendum=merged_addendum,
             )
@@ -1501,6 +1517,13 @@ def evaluate_adversarial_critic(
         "House while sounding uniquely ours (not generic AI stock and not a carbon-copy clone). "
         "If it misses the groove, state WHY in muse_critique_reasoning.groove_notes and emit "
         "a concrete surgical fix in mutations.prompt_addendum.\n"
+        "- MID-TRACK GENRE WHIPLASH CHECK (CRITICAL): Listen closely to the breakdown between "
+        "Drop 1 and Drop 2! If the track abruptly switches genres into rock guitars, cheesy "
+        "stadium EDM chords, tropical marimba plucks, or pop ballad progressions that clash "
+        "with the dark underground club drops, emit 'mid_track_genre_whiplash' in "
+        "hard_red_flags, score arrangement_energy_arc <= 6.5, and set "
+        "weak_section_start_sec/weak_section_end_sec + mutations.retake_at_sec/retake_end_sec "
+        "to surgically replace ONLY that breakdown.\n"
     )
     prompt = (
         f"You are a ruthless London club A&R and mastering engineer auditing the FULL TRACK "
@@ -1593,6 +1616,7 @@ def evaluate_adversarial_critic(
             existing_flags=llm_flags,
             rubric_mode=ai_tell.rubric_mode,
             is_lossy_dsp_source=is_lossy_dsp_source,
+            groove_diagnostic=groove_diag,
         )
 
         raw_overall = compute_weighted_overall_score(
@@ -1622,17 +1646,26 @@ def evaluate_adversarial_critic(
         elif mut_retake_end is not None and mut_retake_end <= mut_retake_at + 1.0:
             mut_retake_end = None
 
+        gd_fix = groove_diag.recommended_auto_fix
+        if gd_fix.retake_at_sec is not None and gd_fix.retake_end_sec is not None:
+            if mut_retake_at is None or mut_retake_end is None:
+                mut_retake_at = gd_fix.retake_at_sec
+                mut_retake_end = gd_fix.retake_end_sec
+            if weak_sec is None or weak_end is None:
+                weak_sec = gd_fix.retake_at_sec
+                weak_end = gd_fix.retake_end_sec
+
         llm_prompt_addendum = str(raw_mut.get("prompt_addendum") or "").strip()
         if (
             not groove_diag.is_on_target
-            and groove_diag.recommended_auto_fix.prompt_addendum
-            and groove_diag.recommended_auto_fix.prompt_addendum not in llm_prompt_addendum
+            and gd_fix.prompt_addendum
+            and gd_fix.prompt_addendum not in llm_prompt_addendum
         ):
             llm_prompt_addendum = " | ".join(
                 p
                 for p in (
                     llm_prompt_addendum,
-                    groove_diag.recommended_auto_fix.prompt_addendum.strip(),
+                    gd_fix.prompt_addendum.strip(),
                 )
                 if p
             )

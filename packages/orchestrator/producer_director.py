@@ -1628,6 +1628,7 @@ def run_director_session(
             dj_extended_mix=bool(config.dj_extended_mix),
             vocal_mode=brief.vocal_mode,
             melodic_density=brief.melodic_density,
+            target_bpm=float(brief.bpm) if float(brief.bpm or 0.0) > 0.0 else None,
             summary_path=config.summary_path,
             digest_path=config.digest_path,
             latest_status_path=config.latest_status_path,

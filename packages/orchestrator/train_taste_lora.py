@@ -94,17 +94,45 @@ def _is_dub_filename(filename: str) -> bool:
     return "_dub" in lower or lower.endswith("_dub.mp3") or lower.endswith("_dub.aiff")
 
 
+def extract_killed_job_ids(taste_memory_data: Mapping[str, Any]) -> set[str]:
+    """Return full and 8-char prefix job IDs whose latest producer verdict is 'kill'."""
+    entries = taste_memory_data.get("entries")
+    if not isinstance(entries, list):
+        return set()
+    latest_verdict_by_job: dict[str, str] = {}
+    for item in entries:
+        if not isinstance(item, Mapping):
+            continue
+        jid = str(item.get("job_id") or "").strip().lower()
+        verdict = str(item.get("verdict") or "").strip().lower()
+        if not jid or verdict not in ("keep", "kill"):
+            continue
+        # docs/taste_memory.json stores newest entries first; keep the first seen per job_id
+        if jid not in latest_verdict_by_job:
+            latest_verdict_by_job[jid] = verdict
+    killed: set[str] = set()
+    for jid, verdict in latest_verdict_by_job.items():
+        if verdict == "kill":
+            killed.add(jid)
+            if len(jid) >= 8:
+                killed.add(jid[:8])
+    return killed
+
+
 def select_shortlist_master_entries(
     entries: Sequence[DriveFileEntry],
     *,
     max_tracks: int = 12,
+    exclude_job_ids: Sequence[str] | set[str] = (),
 ) -> list[DriveFileEntry]:
     """Select Main (non-dub) lossless AIFF/WAV Shortlist masters, falling back to Main MP3.
 
     Preserves every unique Drive `file_id` for lossless masters (even when two winning runs
-    share the same filename stem in Google Drive) while only falling back to Main `.mp3`
-    files whose stem has no lossless master present.
+    share the same filename stem in Google Drive), excludes any job ID explicitly rated
+    `kill` in producer taste memory, and only falls back to Main `.mp3` files whose stem
+    has no lossless master present.
     """
+    excluded = {str(x).strip().lower() for x in exclude_job_ids if str(x).strip()}
     seen_lossless_ids: set[str] = set()
     seen_mp3_ids: set[str] = set()
     lossless_stems: set[str] = set()
@@ -115,6 +143,13 @@ def select_shortlist_master_entries(
         name = (entry.name or "").strip()
         if not name or _is_dub_filename(name):
             continue
+        if excluded:
+            hint = _extract_job_id_hint(name)
+            low_name = name.lower()
+            if (hint and (hint in excluded or hint[:8] in excluded)) or any(
+                ex in low_name for ex in excluded if len(ex) >= 8
+            ):
+                continue
         p = Path(name)
         ext = p.suffix.lower()
         stem_key = p.stem.lower()
@@ -293,17 +328,28 @@ def run_train_taste_lora_pipeline(
         require_shortlist_provenance=True,
     )
 
+    taste_memory_data = _load_json_safe(taste_memory_path)
+    run_history_data = _load_json_safe(run_history_path)
+    killed_job_ids = extract_killed_job_ids(taste_memory_data)
+
     drive = drive_client if drive_client is not None else GoogleDriveBYOSClient.from_env()
     shortlist_folder_id = drive.resolve_shortlist_folder_id(create_if_missing=False)
     all_entries = drive.list_folder_tracks(shortlist_folder_id)
-    selected_entries = select_shortlist_master_entries(all_entries, max_tracks=max_tracks)
+    selected_entries = select_shortlist_master_entries(
+        all_entries,
+        max_tracks=max_tracks,
+        exclude_job_ids=killed_job_ids,
+    )
     if not selected_entries:
         raise FileNotFoundError(
             "No eligible Main Shortlist masters found in Google Drive 'Audio-swarm/Shortlist'."
         )
-
-    taste_memory_data = _load_json_safe(taste_memory_path)
-    run_history_data = _load_json_safe(run_history_path)
+    if killed_job_ids:
+        n_killed = len(killed_job_ids) // 2 or len(killed_job_ids)
+        print(
+            f"[train_taste_lora] Kill-filter excluded {n_killed} KILL-rated job(s); "
+            f"selected {len(selected_entries)} clean Shortlist masters."
+        )
 
     # Pre-validate Shortlist entries before downloading anything
     track_meta_by_id: dict[str, dict[str, Any]] = {}

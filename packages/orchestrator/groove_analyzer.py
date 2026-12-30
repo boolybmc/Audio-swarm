@@ -63,6 +63,9 @@ class ClubGroovePhysics:
     bass_movement_flux: float  # 0.0 - 1.0 (100-500 Hz modulation / wobble / riff movement)
     drop_energy_contrast: float  # >= 1.0 (peak 4-bar RMS vs quietest active 4-bar RMS)
     measured_duration_sec: float
+    whiplash_start_sec: float | None = None
+    whiplash_end_sec: float | None = None
+    whiplash_sustain_ratio: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -73,6 +76,9 @@ class ClubGroovePhysics:
             "bass_movement_flux": round(self.bass_movement_flux, 3),
             "drop_energy_contrast": round(self.drop_energy_contrast, 3),
             "measured_duration_sec": round(self.measured_duration_sec, 2),
+            "whiplash_start_sec": self.whiplash_start_sec,
+            "whiplash_end_sec": self.whiplash_end_sec,
+            "whiplash_sustain_ratio": round(self.whiplash_sustain_ratio, 3),
         }
 
 
@@ -129,6 +135,8 @@ class GrooveAutoFix:
     remix_strength_delta: float = 0.0
     lora_scale_delta: float = 0.0
     escalate_engine: str | None = None
+    retake_at_sec: float | None = None
+    retake_end_sec: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -139,6 +147,8 @@ class GrooveAutoFix:
             "remix_strength_delta": round(self.remix_strength_delta, 3),
             "lora_scale_delta": round(self.lora_scale_delta, 3),
             "escalate_engine": self.escalate_engine,
+            "retake_at_sec": self.retake_at_sec,
+            "retake_end_sec": self.retake_end_sec,
         }
 
 
@@ -283,6 +293,124 @@ def _safe_band_filter(
     return np.asarray(signal.sosfiltfilt(sos, mono), dtype=np.float64)
 
 
+def _detect_mid_track_genre_whiplash(
+    mono: NDArray[np.float64],
+    sr: int,
+    *,
+    section_sec: float = 8.0,
+) -> tuple[float | None, float | None, float]:
+    """Detect jarring mid-track breakdown genre whiplash between Drop 1 and Drop 2.
+
+    Scans non-overlapping 8s sections strictly between the first active drop and
+    the last active drop (avoiding false positives on DJ intros, pre-Drop-1 vocal
+    builds, and DJ outros). Flags sustained tonal mid-band walls (e.g. cheesy
+    stadium EDM chords, rock-guitar buildups, tropical marimba plucks) whose
+    400-3500 Hz sustain spikes >= 2.6x above the track's own drop baseline while
+    staying loud (>= 70% of drop mid RMS).
+    """
+    duration_sec = float(mono.size) / float(max(1, sr))
+    if duration_sec < 48.0 or sr < 8000:
+        return None, None, 0.0
+
+    sec_samples = max(sr * 4, round(section_sec * float(sr)))
+    hop = max(64, round(0.010 * float(sr)))
+    sections: list[dict[str, float]] = []
+
+    for start_idx in range(0, mono.size, sec_samples):
+        seg = mono[start_idx : min(mono.size, start_idx + sec_samples)]
+        if seg.size < sec_samples // 2:
+            continue
+        t0 = round(start_idx / float(sr), 2)
+        t1 = round((start_idx + seg.size) / float(sr), 2)
+        tot_rms = float(np.sqrt(np.mean(np.square(seg)) + 1e-18))
+        sub_sig = _safe_band_filter(seg, sr, cutoff_hz=(30.0, 120.0), btype="bandpass")
+        mid_sig = _safe_band_filter(seg, sr, cutoff_hz=(400.0, 3500.0), btype="bandpass")
+        sub_rms = float(np.sqrt(np.mean(np.square(sub_sig)) + 1e-18))
+        mid_rms = float(np.sqrt(np.mean(np.square(mid_sig)) + 1e-18))
+
+        n_fr = mid_sig.size // hop
+        if n_fr >= 16:
+            m_frames = mid_sig[: n_fr * hop].reshape(n_fr, hop)
+            m_rms_arr = np.sqrt(np.mean(np.square(m_frames), axis=1) + 1e-18)
+            mid_sustain = float(
+                np.clip(
+                    float(np.percentile(m_rms_arr, 30.0))
+                    / max(float(np.percentile(m_rms_arr, 90.0)), 1e-9),
+                    0.0,
+                    1.0,
+                )
+            )
+        else:
+            mid_sustain = 0.0
+
+        sections.append(
+            {
+                "t0": t0,
+                "t1": t1,
+                "tot_rms": tot_rms,
+                "sub_rms": sub_rms,
+                "mid_rms": mid_rms,
+                "mid_sustain": mid_sustain,
+                "mid_to_sub": mid_rms / max(sub_rms, 1e-6),
+            }
+        )
+
+    if len(sections) < 5:
+        return None, None, 0.0
+
+    max_sub = max(s["sub_rms"] for s in sections)
+    max_tot = max(s["tot_rms"] for s in sections)
+    if max_sub <= 1e-4 or max_tot <= 1e-4:
+        return None, None, 0.0
+
+    drop_indices = [
+        idx
+        for idx, s in enumerate(sections)
+        if s["sub_rms"] >= 0.55 * max_sub and s["tot_rms"] >= 0.55 * max_tot
+    ]
+    if len(drop_indices) < 2:
+        return None, None, 0.0
+
+    first_drop = drop_indices[0]
+    last_drop = drop_indices[-1]
+    if last_drop - first_drop < 2:
+        return None, None, 0.0
+
+    drop_sustain_med = float(np.median([sections[i]["mid_sustain"] for i in drop_indices]))
+    drop_mid_med = float(np.median([sections[i]["mid_rms"] for i in drop_indices]))
+    drop_mid_sub_med = float(np.median([sections[i]["mid_to_sub"] for i in drop_indices]))
+
+    sustain_threshold = max(0.24, drop_sustain_med * 2.6)
+    flagged_indices: list[int] = []
+    peak_ratio = 0.0
+    for idx in range(first_drop + 1, last_drop):
+        s = sections[idx]
+        if s["mid_sustain"] >= sustain_threshold and s["mid_rms"] >= 0.70 * drop_mid_med:
+            flagged_indices.append(idx)
+            ratio = s["mid_sustain"] / max(drop_sustain_med, 0.05)
+            peak_ratio = max(peak_ratio, ratio)
+
+    if not flagged_indices:
+        return None, None, 0.0
+
+    # Group contiguous flagged indices and select the strongest whiplash span
+    start_i = flagged_indices[0]
+    end_i = flagged_indices[-1]
+    # Include an immediately preceding tonal lead-in section (e.g. bright plucky riff)
+    if (
+        start_i - 1 > first_drop
+        and sections[start_i - 1]["mid_to_sub"] >= max(0.32, drop_mid_sub_med * 1.65)
+        and sections[start_i - 1]["mid_rms"] >= 0.85 * drop_mid_med
+    ):
+        start_i -= 1
+
+    return (
+        round(sections[start_i]["t0"], 2),
+        round(sections[end_i]["t1"], 2),
+        round(peak_ratio, 3),
+    )
+
+
 def measure_club_groove_physics(
     audio_path: Path,
     *,
@@ -409,6 +537,9 @@ def measure_club_groove_physics(
     else:
         drop_contrast = 1.0
 
+    # 6. Section-by-section mid-track genre whiplash scan (between Drop 1 and Drop 2)
+    whip_start, whip_end, whip_ratio = _detect_mid_track_genre_whiplash(mono, sr)
+
     return ClubGroovePhysics(
         bpm_used=round(eff_bpm, 2),
         offbeat_syncopation_ratio=round(offbeat_syncopation, 3),
@@ -417,6 +548,9 @@ def measure_club_groove_physics(
         bass_movement_flux=round(bass_flux, 3),
         drop_energy_contrast=round(drop_contrast, 3),
         measured_duration_sec=round(duration_sec, 2),
+        whiplash_start_sec=whip_start,
+        whiplash_end_sec=whip_end,
+        whiplash_sustain_ratio=whip_ratio,
     )
 
 
@@ -660,6 +794,39 @@ def diagnose_club_groove(
     else:
         uniqueness_score = round(min(9.8, uniqueness_score + 0.45), 2)
 
+    # Check 7: Mid-track genre whiplash between Drop 1 and Drop 2 (e.g. cheesy rock-guitar/marimba)
+    retake_start: float | None = None
+    retake_end: float | None = None
+    if (
+        physics.whiplash_start_sec is not None
+        and physics.whiplash_end_sec is not None
+        and physics.whiplash_end_sec > physics.whiplash_start_sec + 1.0
+    ):
+        retake_start = round(float(physics.whiplash_start_sec), 2)
+        retake_end = round(float(physics.whiplash_end_sec), 2)
+        groove_score -= 2.4
+        gaps.append(
+            GrooveGap(
+                symptom="mid_track_genre_whiplash",
+                severity="high",
+                why_it_failed=(
+                    f"Mid-track section {retake_start:g}s-{retake_end:g}s spiked to "
+                    f"{physics.whiplash_sustain_ratio:.1f}x sustained tonal mid-band density "
+                    "between Drop 1 and Drop 2 — jarring genre whiplash (cheesy EDM chords, "
+                    "plucky melody, or rock-guitar buildup) clashing with the dark club drops."
+                ),
+                auto_fix_action=(
+                    f"Surgically repaint ONLY {retake_start:g}s-{retake_end:g}s into a stripped "
+                    "dark percussive breakdown and block cheesy chords/guitars via negative CFG."
+                ),
+            )
+        )
+        prompt_fixes.append(
+            f"Keep breakdown {retake_start:g}s-{retake_end:g}s strictly dark, minimal, and "
+            f"percussive in the same underground {bp.label} palette (no genre switch)"
+        )
+        neg_fixes.append("rock guitar, stadium EDM chords, tropical marimba, cheesy pop breakdown")
+
     # Also ensure high-severity robotic/pad failures nudge vocal restraint cleanly
     high_gaps = [g for g in gaps if g.severity == "high"]
     if high_gaps and str(vocal_mode or "").strip().lower() not in (
@@ -695,6 +862,8 @@ def diagnose_club_groove(
         remix_strength_delta=round(min(0.18, strength_delta), 3),
         lora_scale_delta=round(max(-0.15, min(0.15, lora_delta)), 3),
         escalate_engine=escalate_engine,
+        retake_at_sec=retake_start,
+        retake_end_sec=retake_end,
     )
 
     return GrooveDiagnosticReport(

@@ -67,6 +67,22 @@ _RED_FLAG_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "off-grid",
         re.compile(r"\b(?:off[\s_-]*grid|tempo[\s_-]*drift|out[\s_-]*of[\s_-]*time)\b", re.I),
     ),
+    (
+        "cheesy breakdown / genre whiplash",
+        re.compile(
+            r"\b(?:genre[\s_-]*whiplash|rock[\s_-]*guitar|stadium[\s_-]*edm"
+            r"|tropical[\s_-]*marimba|cheesy[\s_-]*(?:breakdown|melody|chords?))\b",
+            re.I,
+        ),
+    ),
+    (
+        "cheesy AI pop vocals",
+        re.compile(
+            r"\b(?:ai[\s_-]*lyrics|cheesy[\s_-]*pop[\s_-]*vocals?"
+            r"|sung[\s_-]*stage[\s_-]*directions|pop[\s_-]*ballad)\b",
+            re.I,
+        ),
+    ),
 )
 
 _POSITIVE_PHRASE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
