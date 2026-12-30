@@ -1496,31 +1496,64 @@ def measure_psychoacoustic_ear_pleasure(
     loop_monotony = 0.0
     if mono.size >= phrase_samples * 3:
         n_phrases = min(10, mono.size // phrase_samples)
-        vecs: list[NDArray[np.float64]] = []
         band_edges = (40.0, 110.0, 250.0, 600.0, 1500.0, 3500.0, 7000.0, 14000.0)
+        phrase_feats: list[tuple[NDArray[np.float64], NDArray[np.float64], float]] = []
         for i in range(n_phrases):
             chunk = mono[i * phrase_samples : (i + 1) * phrase_samples]
-            if float(np.sqrt(np.mean(np.square(chunk)))) < 1e-4:
+            chunk_rms = float(np.sqrt(np.mean(np.square(chunk))))
+            if chunk_rms < 1e-4:
                 continue
             w = np.hanning(chunk.size)
-            c_psd = np.square(np.abs(np.fft.rfft(chunk * w)))
+            # True window-normalized PSD (independent of chunk length -> zero positive-offset bias)
+            norm_denom = float(np.sum(w * w)) * float(sample_rate) + 1e-12
+            c_psd = np.square(np.abs(np.fft.rfft(chunk * w))) / norm_denom
             c_f = np.fft.rfftfreq(chunk.size, d=1.0 / float(sample_rate))
-            b_vals = [
-                float(np.sum(c_psd[(c_f >= band_edges[b]) & (c_f < band_edges[b + 1])]))
-                for b in range(len(band_edges) - 1)
-            ]
-            # Also split chunk into 8 sub-bars for envelope contour similarity
+            b_db = np.asarray(
+                [
+                    10.0
+                    * math.log10(
+                        float(np.sum(c_psd[(c_f >= band_edges[b]) & (c_f < band_edges[b + 1])]))
+                        + 1e-12
+                    )
+                    for b in range(len(band_edges) - 1)
+                ],
+                dtype=np.float64,
+            )
+            # Zero-mean relative spectral shape (dB tilt across 7 perceptual bands)
+            spec_rel = b_db - float(np.mean(b_db))
             sub_len = chunk.size // 8
-            env_vals = [
-                float(np.sqrt(np.mean(np.square(chunk[j * sub_len : (j + 1) * sub_len]))))
-                for j in range(8)
-            ]
-            v = np.asarray([math.log1p(x * 1e6) for x in b_vals] + env_vals, dtype=np.float64)
-            norm = float(np.linalg.norm(v))
-            if norm > 1e-9:
-                vecs.append(v / norm)
-        if len(vecs) >= 2:
-            sims = [float(np.dot(vecs[i], vecs[i + 1])) for i in range(len(vecs) - 1)]
+            env_arr = np.asarray(
+                [
+                    float(np.sqrt(np.mean(np.square(chunk[j * sub_len : (j + 1) * sub_len]))))
+                    for j in range(8)
+                ],
+                dtype=np.float64,
+            )
+            env_rel = env_arr - float(np.mean(env_arr))
+            phrase_feats.append((spec_rel, env_rel, chunk_rms))
+        if len(phrase_feats) >= 2:
+            sims: list[float] = []
+            for i in range(len(phrase_feats) - 1):
+                s0, e0, r0 = phrase_feats[i]
+                s1, e1, r1 = phrase_feats[i + 1]
+                sn0 = float(np.linalg.norm(s0))
+                sn1 = float(np.linalg.norm(s1))
+                spec_sim = (
+                    max(0.0, min(1.0, float(np.dot(s0, s1) / (sn0 * sn1))))
+                    if (sn0 > 1e-6 and sn1 > 1e-6)
+                    else 1.0
+                )
+                en0 = float(np.linalg.norm(e0))
+                en1 = float(np.linalg.norm(e1))
+                if en0 <= 1e-5 and en1 <= 1e-5:
+                    env_sim = 1.0
+                elif en0 <= 1e-5 or en1 <= 1e-5:
+                    env_sim = 0.0
+                else:
+                    env_sim = max(0.0, min(1.0, float(np.dot(e0, e1) / (en0 * en1))))
+                energy_match = min(r0, r1) / max(r0, r1, 1e-9)
+                pair_sim = (0.50 * spec_sim + 0.50 * env_sim) * energy_match
+                sims.append(max(0.0, min(1.0, pair_sim)))
             loop_monotony = max(0.0, min(1.0, float(np.percentile(sims, 75))))
 
     # Measure drop tension-breath contrast (pre-peak 2s dip vs peak 4s energy)
@@ -1940,10 +1973,31 @@ def rebalance_club_stems_like_pro_engineer(
                     drums_db_applied = boost_db
         out["drums"] = drums
 
-    # 3. Optional extra analog bass punch (Wave 29 live sculptor boost)
-    if extra_bass_punch and bass is not None and _rms(bass) > 1e-5:
-        warm_b = apply_bass_harmonic_warmth(bass, sample_rate, drive=1.55)
-        out["bass"] = warm_b * (10.0 ** (1.35 / 20.0))
+    # 3. Auto Small-Speaker Bass Translation Punch & Optional Live Sculptor Bass Boost:
+    # If the AI bassline is too polite / pure-sub (<0.45 upper-bass 110-280 Hz vs 35-95 Hz sub),
+    # automatically saturate warm 2nd/3rd harmonics so bass knocks on both club subs & phones!
+    if bass is not None and _rms(bass) > 1e-5:
+        bass_out = bass
+        nyquist_b = 0.5 * float(sample_rate)
+        needs_auto_trans_punch = False
+        if sample_rate > 0 and bass.shape[0] > 512 and nyquist_b > 400.0:
+            b_mono = 0.5 * (bass[:, 0] + bass[:, 1])
+            b_seg = b_mono[: min(b_mono.size, int(sample_rate * 20))]
+            bw = np.hanning(b_seg.size)
+            b_psd = np.square(np.abs(np.fft.rfft(b_seg * bw)))
+            b_f = np.fft.rfftfreq(b_seg.size, d=1.0 / float(sample_rate))
+            sub_e = float(np.sqrt(np.sum(b_psd[(b_f >= 35.0) & (b_f <= 95.0)]) + 1e-18))
+            up_e = float(np.sqrt(np.sum(b_psd[(b_f >= 110.0) & (b_f <= 280.0)]) + 1e-18))
+            if sub_e > 1e-6 and (up_e / sub_e) < 0.45:
+                needs_auto_trans_punch = True
+
+        if extra_bass_punch:
+            bass_out = apply_bass_harmonic_warmth(bass_out, sample_rate, drive=1.65)
+            bass_out = bass_out * (10.0 ** (1.45 / 20.0))
+        elif needs_auto_trans_punch:
+            bass_out = apply_bass_harmonic_warmth(bass_out, sample_rate, drive=1.42)
+            bass_out = bass_out * (10.0 ** (0.95 / 20.0))
+        out["bass"] = bass_out
 
     # 4. Subtle tempo-synced dub throw on vocals only (zero drum/bass smear)
     if vocals is not None and _rms(vocals) > 1e-5:
