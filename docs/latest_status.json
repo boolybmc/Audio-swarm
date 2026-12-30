@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
-  "started_utc": "2026-12-30T23:04:29Z",
-  "updated_utc": "2026-12-30T23:08:12Z",
-  "job_id": "f2f5601e-7d4c-42b7-b022-7a249c7e437c",
-  "track_id": "30a925e2-e765-40dc-9431-48669b90a253",
+  "started_utc": "2026-12-30T23:04:39Z",
+  "updated_utc": "2026-12-30T23:08:58Z",
+  "job_id": "32bd43d8-0168-49a5-b78f-83ccc8ac76b1",
+  "track_id": "9a0b42ea-0c8a-4eb2-818b-5a6a70ceb414",
   "status": "failed",
   "execution_mode": "live",
   "compute_tier": "modal_l4",
@@ -41,7 +41,7 @@
     "is_fallback": true,
     "checkpoint": "",
     "fallback_reason": "RuntimeError: StrictNeuralExecutionError: Strict Neural Mode blocked DSP fallback for engine='ace_music_v1_flash' (reason=acemusic_service_start_exit_124:timeout after 120s). Expected cached weights in '/models_cache/acestep-v15-xl-turbo'. Run GitHub Actions workflow 'Warmup Modal Model Weights' (.github/workflows/warmup_modal_weights.yml) or disable Strict Neural Mode.",
-    "remix_strength": 0.657,
+    "remix_strength": 0.655,
     "lora_adapter_name": null
   },
   "batch_id": null,
@@ -59,10 +59,10 @@
   "universr_telemetry": null,
   "dettato_midi_telemetry": null,
   "stage_timings_sec": {
-    "setup_and_ingest": 9.24,
-    "crate_dna_calibrate": 46.97,
+    "setup_and_ingest": 8.7,
+    "crate_dna_calibrate": 58.16,
     "dsp_and_prompt": 0.01,
-    "total_sec": 223.15
+    "total_sec": 259.45
   },
   "artifacts": {
     "status": null,
@@ -77,9 +77,9 @@
     "instrumental_link": null
   },
   "b2_egress_guard": {
-    "staged_bytes_this_run": 5941844,
+    "staged_bytes_this_run": 5658372,
     "egress_bytes_this_run": 0,
-    "staged_mb_this_run": 5.667,
+    "staged_mb_this_run": 5.396,
     "egress_mb_this_run": 0.0,
     "egress_to_storage_ratio": 0.0,
     "free_tier_rule": "modal_volume_v2_zero_egress",
@@ -87,10 +87,10 @@
     "status": "ok"
   },
   "dsp_physics": {
-    "bpm": 128.0,
+    "bpm": 132.0,
     "key_camelot": "8A",
     "key_musical": "A minor",
-    "swing_ratio_pct": 52.0,
+    "swing_ratio_pct": 58.0,
     "sub_mono_correlation_120hz": 0.99,
     "integrated_lufs": -9.0,
     "true_peak_dbtp": -1.0,
@@ -128,7 +128,7 @@
     "modal_est_spend_usd": 0.8074,
     "modal_soft_cap_usd": 28.0,
     "github_actions_runs_mtd": 16,
-    "b2_staged_mb_mtd": 2979.976,
+    "b2_staged_mb_mtd": 2979.705,
     "b2_egress_mb_mtd": 2535.536,
     "b2_egress_warning": false,
     "staging_provider": "modal_volume"
