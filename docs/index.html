@@ -5155,6 +5155,24 @@
             mdBadge.textContent = String(w.melodic_density).replace(/_/g, " ");
             badgeWrap.appendChild(mdBadge);
           }
+          if (w.groove_match_score != null) {
+            const grBadge = document.createElement("span");
+            grBadge.className = w.groove_on_target === false ? "micro-badge warn" : "micro-badge ok";
+            grBadge.textContent = `Groove ${Number(w.groove_match_score).toFixed(1)}`;
+            badgeWrap.appendChild(grBadge);
+          }
+          if (w.uniqueness_signature_score != null) {
+            const uqBadge = document.createElement("span");
+            uqBadge.className = "micro-badge cyan";
+            uqBadge.textContent = `Booly Sig ${Number(w.uniqueness_signature_score).toFixed(1)}`;
+            badgeWrap.appendChild(uqBadge);
+          }
+          if (w.groove_auto_healed) {
+            const ahBadge = document.createElement("span");
+            ahBadge.className = "micro-badge ok";
+            ahBadge.textContent = "Auto-Healed Groove";
+            badgeWrap.appendChild(ahBadge);
+          }
           head.appendChild(nameEl);
           head.appendChild(badgeWrap);
           item.appendChild(head);
@@ -5165,6 +5183,14 @@
             note.style.whiteSpace = "normal";
             note.textContent = w.harsh_verdict;
             item.appendChild(note);
+          }
+          if (w.groove_summary) {
+            const gNote = document.createElement("div");
+            gNote.className = "metric-sub";
+            gNote.style.whiteSpace = "normal";
+            gNote.style.color = "var(--text-secondary)";
+            gNote.textContent = String(w.groove_summary);
+            item.appendChild(gNote);
           }
 
           const linksRow = document.createElement("div");
@@ -6699,6 +6725,7 @@
               const badgeCls = item.shortlisted ? "ok" : "cyan";
               const statusTxt = item.shortlisted ? "Shortlisted" : (item.status || "planned");
               const dnaBits = [];
+              if (item.lora_adapter_name) dnaBits.push(`LoRA: ${String(item.lora_adapter_name)}`);
               if (item.vocal_mode) dnaBits.push(`Vocals: ${String(item.vocal_mode).replace(/_/g, " ")}`);
               if (item.melodic_density) dnaBits.push(`Groove: ${String(item.melodic_density).replace(/_/g, " ")}`);
               const dnaLine = dnaBits.length ? ` · ${dnaBits.join(" · ")}` : "";

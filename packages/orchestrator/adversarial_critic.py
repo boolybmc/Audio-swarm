@@ -37,6 +37,7 @@ from packages.contracts import DSPAnalysisReport
 from packages.mcp_dsp_analyzer import analyze_track, load_stereo_audio, to_mono
 from packages.orchestrator.groove_analyzer import (
     GrooveDiagnosticReport,
+    ReferenceGrooveProfile,
     diagnose_club_groove,
 )
 from packages.orchestrator.taste_memory import (
@@ -1307,6 +1308,7 @@ def evaluate_adversarial_critic(
     vocal_hint: bool | None = None,
     vocal_mode: str | None = None,
     melodic_density: str | None = None,
+    reference_groove_profile: ReferenceGrooveProfile | None = None,
 ) -> AdversarialCritique:
     """Evaluate candidate audio across 5 harsh A&R axes with MuseCritic + Audiobox + CLAP2-L.
 
@@ -1356,6 +1358,7 @@ def evaluate_adversarial_critic(
         vocal_mode=str(vocal_mode or "auto"),
         dsp_report=resolved_dsp,
         clap2_anchor_sim=effective_anchor_sim,
+        reference_profile=reference_groove_profile,
     )
     source_env = env if env is not None else os.environ
 

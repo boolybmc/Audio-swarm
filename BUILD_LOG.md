@@ -1303,3 +1303,11 @@
   - `git diff origin/main -- packages/contracts/`: empty (`0` changes).
 - **Next Queued Action:** Merge Waves 18–19 PR to `main`, launch multi-genre live Modal L4 proofs (Tech House, UK Garage, Speed Garage/Bass House, House Dubplate) with `booly_club_v2` + Groove DNA self-healing active, directly ear-test every MP3 via `view_file` (recording honest Keep/Kill ratings), then train & ear-test `booly_club_v3` LoRA.
 
+## 2026-12-30T16:43:00Z — Wave 20: Live Reference-Vault Groove Profiling & Studio Morning A&R Groove DNA Badges (`feat/wave20-reference-groove-vault-and-ui`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave20-reference-groove-vault-and-ui` (from `main` `1435dc4`)
+- **Upgrades Shipped:**
+  1. **Live Reference Vault Groove Extraction (`packages/orchestrator/runner.py`, `adversarial_critic.py`, `autopilot_producer.py`):** Whenever `Audio-swarm/References` Sound Cluster tracks are present, extracts copyright-free aggregate groove physics (`extract_reference_groove_profile`), stores `reference_groove_profile_json` in `synth_artifacts`, and forwards `ReferenceGrooveProfile` into `evaluate_adversarial_critic()` -> `diagnose_club_groove()` (70% Reference Vault groove physics + 30% Booly signature uniqueness envelope).
+  2. **Rich Digest Telemetry & Studio UI (`packages/orchestrator/autopilot_producer.py`, `docs/index.html` — zero Web Audio/`<audio`/`<canvas`/WebGL/secrets):** Surfaces `lora_adapter_name`, `vocal_mode`, `melodic_density`, `groove_match_score`, `uniqueness_signature_score`, `groove_on_target`, `groove_summary`, and `groove_auto_healed` on `shortlist_winners` in `docs/autopilot_digest.json`, and renders `Groove 9.x`, `Booly Sig 9.x`, `Auto-Healed Groove`, and Director Slate `LoRA:` badges in `docs/index.html`.
+- **Verification (`devbox` Linux):** `ruff check .` (0 errors), `ruff format --check .` (127 files), `mypy packages/` (0 issues in 70 files), `docs/index.html` inline JS (`script[0] OK`, `script[1] OK`), targeted `pytest` (`18 passed, 0 failed`), `packages/contracts/` untouched.
+- **Next Queued Action:** Collect live Wave 18–19 Modal L4 runs (`52793623054` Tech House + UKG Director & `52793629147` Bass House `booly_club_v2`), directly ear-test every MP3 via `view_file`, run a House + Instrumental Dubplate proof, then train & ear-test `booly_club_v3` LoRA.

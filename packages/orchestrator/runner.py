@@ -3591,6 +3591,7 @@ def run_cli_orchestration(
 
             # 7a. Optional Sound Cluster ("Mimic Palette") multi-reference analysis
             cluster_analysis: SoundClusterAnalysis | None = None
+            reference_groove_profile_json_val: str | None = None
             if parsed_cluster_specs:
                 cluster_analysis = analyze_sound_cluster(
                     parsed_cluster_specs,
@@ -3615,6 +3616,22 @@ def run_cli_orchestration(
                         blueprint=cluster_analysis.blueprint,
                     )
                     saved_palette_for_summary = saved_pal.to_dict()
+                if cluster_analysis.reference_wavs:
+                    with contextlib.suppress(Exception):
+                        from packages.orchestrator.groove_analyzer import (
+                            extract_reference_groove_profile,
+                        )
+
+                        ref_gp = extract_reference_groove_profile(
+                            cluster_analysis.reference_wavs,
+                            target_genre=genre,
+                            bpm_hint=(
+                                float(cluster_analysis.cluster_dna.get("target_bpm", 0.0) or 0.0)
+                                or None
+                            ),
+                        )
+                        if ref_gp is not None:
+                            reference_groove_profile_json_val = json.dumps(ref_gp.to_dict())
 
             compiled_scaps = compile_taste_scaps_prompt(
                 target_genre=genre,
@@ -3686,6 +3703,8 @@ def run_cli_orchestration(
             master_input_wav = wav_path
             active_b2_source_key = staging_b2_key
             synth_artifacts: dict[str, str] = {"engine_used": engine}
+            if reference_groove_profile_json_val:
+                synth_artifacts["reference_groove_profile_json"] = reference_groove_profile_json_val
             symbolic_midi_path: Path | None = None
             stem_drive_upload_files: dict[str, Path] = {}
             modal_policy = load_modal_policy()

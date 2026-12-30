@@ -110,6 +110,7 @@ class AttemptRunOutcome:
     clap2_tunejury_score: float | None = None
     dsp_report: DSPAnalysisReport | None = None
     synth_b2_key: str | None = None
+    reference_groove_profile: Any = None
 
 
 AttemptExecutor = Callable[[dict[str, Any]], AttemptRunOutcome]
@@ -640,6 +641,29 @@ def run_autopilot_session(
 
         raw_res_dsp = getattr(res, "dsp_report", None)
         res_dsp_report = raw_res_dsp if isinstance(raw_res_dsp, DSPAnalysisReport) else None
+        parsed_ref_groove: Any = None
+        raw_ref_gp_str = str(artifacts.get("reference_groove_profile_json") or "").strip()
+        if raw_ref_gp_str:
+            with contextlib.suppress(Exception):
+                from packages.orchestrator.groove_analyzer import ReferenceGrooveProfile
+
+                gp_dict = json.loads(raw_ref_gp_str)
+                if isinstance(gp_dict, Mapping) and int(gp_dict.get("reference_count", 0)) > 0:
+                    parsed_ref_groove = ReferenceGrooveProfile(
+                        genre=str(gp_dict.get("genre") or params["target_genre"]),
+                        reference_count=int(gp_dict["reference_count"]),
+                        mean_offbeat_syncopation=float(
+                            gp_dict.get("mean_offbeat_syncopation", 0.30)
+                        ),
+                        mean_low_band_pulse_depth=float(
+                            gp_dict.get("mean_low_band_pulse_depth", 0.25)
+                        ),
+                        mean_harmonic_clutter=float(gp_dict.get("mean_harmonic_clutter", 0.55)),
+                        mean_bass_movement_flux=float(gp_dict.get("mean_bass_movement_flux", 0.15)),
+                        mean_drop_energy_contrast=float(
+                            gp_dict.get("mean_drop_energy_contrast", 1.18)
+                        ),
+                    )
 
         return AttemptRunOutcome(
             job_id=str(res.ticket.job_id),
@@ -669,6 +693,7 @@ def run_autopilot_session(
             model_mode=model_mode,
             dsp_report=res_dsp_report,
             synth_b2_key=str(artifacts.get("synth_b2_key") or "").strip() or None,
+            reference_groove_profile=parsed_ref_groove,
         )
 
     def _default_critic_evaluator(
@@ -712,6 +737,7 @@ def run_autopilot_session(
             pass_threshold=pass_threshold,
             vocal_mode=str(params.get("vocal_mode", config.vocal_mode) or "auto"),
             melodic_density=str(params.get("melodic_density", config.melodic_density) or "auto"),
+            reference_groove_profile=outcome.reference_groove_profile,
             env=source_env,
             gemini_client=gemini_client,
         )
@@ -996,16 +1022,31 @@ def run_autopilot_session(
                         attempt_num=attempt_num,
                         rights_confirmed=config.rights_attestation_confirmed,
                     )
+                    gd_map = raw_groove_diag if isinstance(raw_groove_diag, Mapping) else {}
+                    had_groove_auto_heal = any(
+                        isinstance(prev, Mapping) and bool(prev.get("groove_auto_fix_applied"))
+                        for prev in attempts_log
+                    )
                     shortlist_winners.append(
                         {
                             "job_id": outcome.job_id,
                             "filename": display_filename,
                             "target_genre": config.target_genre,
                             "engine": outcome.engine_used or config.engine,
+                            "lora_adapter_name": config.lora_adapter_name,
+                            "vocal_mode": active_vocal_mode,
+                            "melodic_density": active_melodic_density,
                             "attempt": attempt_num,
                             "overall_score": critique.overall_score,
                             "axes": attempt_record["axes"],
                             "harsh_verdict": critique.harsh_verdict,
+                            "groove_match_score": gd_map.get("groove_match_score"),
+                            "uniqueness_signature_score": gd_map.get("uniqueness_signature_score"),
+                            "groove_on_target": gd_map.get("is_on_target"),
+                            "groove_summary": str(gd_map.get("why_not_on_target_summary") or "")[
+                                :280
+                            ],
+                            "groove_auto_healed": had_groove_auto_heal,
                             "remix_strength": remix_strength,
                             "clap2_scorer_mode": outcome.clap2_scorer_mode,
                             "clap2_tunejury_score": outcome.clap2_tunejury_score,
