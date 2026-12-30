@@ -1273,6 +1273,7 @@ def test_deploy_modal_workflow_is_manual_only_and_uses_ubuntu_2404() -> None:
     assert push_cfg["branches"] == ["main"]
     assert set(push_cfg["paths"]) == {
         "packages/workers/modal_worker.py",
+        "packages/workers/lora_trainer.py",
         "packages/workers/music_skill_bridge.py",
         "packages/workers/clap2_scorer.py",
         "packages/mcp_gdrive_byos/b2_staging.py",

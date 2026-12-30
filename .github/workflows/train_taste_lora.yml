@@ -1,0 +1,136 @@
+name: Train Personalized Taste LoRA (Modal L4)
+
+# Strictly manual event-driven execution ($0/month guardrail — NEVER add `schedule:` triggers).
+# Trains exclusively on Blayne's own AI-generated Shortlist masters (zero third-party copyright audio).
+on:
+  workflow_dispatch:
+    inputs:
+      adapter_name:
+        description: "Personalized LoRA adapter name under /models_cache/loras/ (lowercase a-z0-9_-)"
+        required: true
+        default: "booly_club_v1"
+        type: string
+      base_variant:
+        description: "ACE-Step 1.5 XL base checkpoint variant"
+        required: true
+        default: "xl_sft"
+        type: choice
+        options:
+          - xl_sft
+          - xl_turbo
+      max_steps:
+        description: "Optimizer steps (10-400; 120 recommended on Modal L4)"
+        required: false
+        default: "120"
+        type: string
+      lora_rank:
+        description: "PEFT LoRA rank r (4-64; 16 recommended)"
+        required: false
+        default: "16"
+        type: string
+      learning_rate:
+        description: "AdamW peak learning rate (e.g. 0.00015)"
+        required: false
+        default: "0.00015"
+        type: string
+      segment_sec:
+        description: "Duration in seconds per sliced club training segment (15-90)"
+        required: false
+        default: "45"
+        type: string
+      segments_per_track:
+        description: "Max non-overlapping high-energy segments per Shortlist master (1-4)"
+        required: false
+        default: "3"
+        type: string
+      confirm_ai_shortlist_only:
+        description: "Confirm training uses ONLY AI-generated Audio-swarm/Shortlist winners"
+        required: true
+        default: true
+        type: boolean
+
+concurrency:
+  group: train-taste-lora-audio-swarm
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  train-taste-lora:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install ffmpeg for audio decoding
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12 and sync hub/dev dependencies
+        run: |
+          uv python install 3.12
+          uv sync --frozen --group dev --group hub
+
+      - name: Train copyright-clean Taste LoRA on Modal L4 and refresh cache inventory
+        env:
+          LORA_ADAPTER_NAME: ${{ inputs.adapter_name || 'booly_club_v1' }}
+          LORA_BASE_VARIANT: ${{ inputs.base_variant || 'xl_sft' }}
+          LORA_MAX_STEPS: ${{ inputs.max_steps || '120' }}
+          LORA_RANK: ${{ inputs.lora_rank || '16' }}
+          LORA_LEARNING_RATE: ${{ inputs.learning_rate || '0.00015' }}
+          LORA_SEGMENT_SEC: ${{ inputs.segment_sec || '45' }}
+          LORA_SEGMENTS_PER_TRACK: ${{ inputs.segments_per_track || '3' }}
+          LORA_CONFIRM_SHORTLIST_ONLY: ${{ inputs.confirm_ai_shortlist_only }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          LORA_ALPHA=$((LORA_RANK * 2))
+          uv run python -m packages.orchestrator.train_taste_lora \
+            --adapter-name "$LORA_ADAPTER_NAME" \
+            --base-variant "$LORA_BASE_VARIANT" \
+            --max-steps "$LORA_MAX_STEPS" \
+            --lora-rank "$LORA_RANK" \
+            --lora-alpha "$LORA_ALPHA" \
+            --learning-rate "$LORA_LEARNING_RATE" \
+            --segment-sec "$LORA_SEGMENT_SEC" \
+            --segments-per-track "$LORA_SEGMENTS_PER_TRACK" \
+            --confirm-ai-shortlist-only "$LORA_CONFIRM_SHORTLIST_ONLY" \
+            --output-cache-status docs/model_cache_status.json
+
+      - name: Commit and push updated docs/model_cache_status.json to main
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain docs/model_cache_status.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add docs/model_cache_status.json
+            git commit -m "chore(lora): update Modal model_cache_status.json after Taste LoRA training [skip ci]"
+            for attempt in 1 2 3; do
+              git pull --rebase --autostash -X theirs origin main || {
+                git rebase --abort || true
+                sleep 3
+                continue
+              }
+              if git push origin HEAD:main; then
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                echo "Failed to push docs/model_cache_status.json after 3 attempts" >&2
+                exit 1
+              fi
+              sleep 3
+            done
+          else
+            echo "docs/model_cache_status.json unchanged; skipping commit."
+          fi
