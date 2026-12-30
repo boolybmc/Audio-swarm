@@ -1,8 +1,42 @@
 {
   "schema_version": "1.0",
   "max_entries": 50,
-  "updated_utc": "2026-12-30T05:31:20Z",
+  "updated_utc": "2026-12-30T15:22:09Z",
   "entries": [
+    {
+      "feedback_id": "fb-21ed36b36270109e",
+      "job_id": "b4e5d481-637a-428f-9ecd-8c3ba173ac30",
+      "track_filename": "original_speed_garage_1.wav",
+      "target_genre": "speed_garage",
+      "verdict": "keep",
+      "critic_score": 9.39,
+      "notes": "Autopilot shortlist winner (9.39/10)",
+      "engine": "ace_step_15_xl_sft",
+      "remix_strength": 0.662,
+      "creative_prompt": "Raw 135 BPM underground Speed Garage club weapon built strictly for peak-time warehouse sound systems. Heavy mono warped Reese sub bass, snappy swung 909 kick and skippy hi-hat pocket, crisp rimshots, zero sweet chord progressions, minimal pitched build-only vocal hook right before the 1-bar",
+      "tags": [
+        "autopilot_shortlist",
+        "speed_garage"
+      ],
+      "recorded_utc": "2026-12-30T15:22:09Z",
+      "signal_source": "autopilot_shortlist",
+      "dsp_signature": {
+        "bpm": 137.2,
+        "swing_ratio_pct": 51.22,
+        "crest_factor_db": 11.332,
+        "integrated_lufs": -8.528,
+        "sub_mono_corr": 0.9993,
+        "spec_low": 0.97089,
+        "spec_mid": 0.23793,
+        "spec_high": 0.02744,
+        "audiobox_pq": 9.39,
+        "audiobox_ce": 8.93,
+        "clap2_anchor_sim": 0.85
+      },
+      "pre_clean_vocals": false,
+      "stemfx_transfer": true,
+      "quality_mode": "studio"
+    },
     {
       "feedback_id": "fb-7df1b22397fe4eb9",
       "job_id": "23b9ac9f-a026-4603-8a8c-f744122f921a",

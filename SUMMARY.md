@@ -1,15 +1,15 @@
 # Audio-Swarm Autopilot — Morning A&R Digest
 
-- **Session ID:** `ap-29d395c16faf`
+- **Session ID:** `ap-b9790e801bc7`
 - **Status:** `completed`
-- **Genre / Engine:** `uk_garage` / `ace_step_15_xl_sft`
-- **Pass Bar:** `8.5 / 10.0` (zero hard red flags)
+- **Genre / Engine:** `speed_garage` / `ace_step_15_xl_sft`
+- **Pass Bar:** `8.4 / 10.0` (zero hard red flags)
 - **Winners Shortlisted:** `1 / 1`
-- **Session Budget Used:** `$0.08 / $1.50` (Modal MTD `$1.02 / $28.00`)
-- **Updated UTC:** `2026-12-30T05:31:21Z`
+- **Session Budget Used:** `$0.08 / $0.50` (Modal MTD `$1.10 / $28.00`)
+- **Updated UTC:** `2026-12-30T15:22:10Z`
 
 ## Shortlist Winners (`Audio-swarm/Shortlist`)
-- **original_uk_garage_1.wav** (Attempt #1) — **8.98/10** | Groove `8.8`, Orig `8.6`, Mix `8.9`, Arc `7.9`, DJ `9.2` — Solid club-ready UKG track with pristine low-end control and strong DJ playability, though the arrangement dips slightly in energy before the outro.
+- **original_speed_garage_1.wav** (Attempt #1) — **9.39/10** | Groove `9.2`, Orig `8.8`, Mix `9.1`, Arc `8.7`, DJ `9.4` — Passes underground club standards cleanly with high transient snap, solid sub weight, and proper genre execution.
 
 ## Track Attempt Ledger
-- `original_uk_garage_1.wav`: status=`shortlisted`, attempts=`1`, best_score=`8.98`
+- `original_speed_garage_1.wav`: status=`shortlisted`, attempts=`1`, best_score=`9.39`
