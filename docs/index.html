@@ -6565,6 +6565,7 @@
           if ($("sculptStatusBadge")) {
             $("sculptStatusBadge").textContent = "Track Locked";
           }
+          navigateToPage("studio", { focusHeading: false });
           const drawer = $("songSculptorDrawer");
           if (drawer) {
             drawer.open = true;

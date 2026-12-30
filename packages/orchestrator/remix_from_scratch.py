@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 import shutil
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -83,6 +84,10 @@ class FromScratchRemixResult:
     downbeat_pocket_locked: bool = False
     aligned_vocal_path: Path | None = None
     carved_instrumental_path: Path | None = None
+    instrumental_pitch_shift_semitones: int = 0
+    harmonic_alignment_score: float = 0.0
+    vocal_outro_breath_locked: bool = False
+    vocal_outro_dub_tail_applied: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -103,6 +108,10 @@ class FromScratchRemixResult:
             "carved_instrumental_path": str(self.carved_instrumental_path)
             if self.carved_instrumental_path is not None
             else None,
+            "instrumental_pitch_shift_semitones": int(self.instrumental_pitch_shift_semitones),
+            "harmonic_alignment_score": round(self.harmonic_alignment_score, 4),
+            "vocal_outro_breath_locked": bool(self.vocal_outro_breath_locked),
+            "vocal_outro_dub_tail_applied": bool(self.vocal_outro_dub_tail_applied),
         }
 
 
@@ -120,6 +129,8 @@ class SourceSongDNA:
     hook_peak_sec: float
     energy_arc_profile: str
     reproduction_prompt_hint: str
+    consensus_key_musical: str = ""
+    consensus_key_confidence: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -128,6 +139,8 @@ class SourceSongDNA:
             "hook_peak_sec": round(self.hook_peak_sec, 2),
             "energy_arc_profile": self.energy_arc_profile,
             "reproduction_prompt_hint": self.reproduction_prompt_hint,
+            "consensus_key_musical": self.consensus_key_musical,
+            "consensus_key_confidence": round(self.consensus_key_confidence, 4),
         }
 
 
@@ -205,13 +218,152 @@ def _segment_chroma_vector(mono: NDArray[np.float64], sr: int) -> NDArray[np.flo
     return chroma
 
 
+_KS_MAJOR_PROFILE = np.asarray(
+    [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88],
+    dtype=np.float64,
+)
+_KS_MINOR_PROFILE = np.asarray(
+    [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17],
+    dtype=np.float64,
+)
+
+
+def estimate_harmonic_key_consensus(
+    chroma: NDArray[np.float64],
+    *,
+    chord_progression: tuple[str, ...] = (),
+) -> tuple[str, float]:
+    """Estimate musical key (`e.g. 'E minor'`) & confidence from 12-bin chroma + chord roots."""
+    vec = np.asarray(chroma, dtype=np.float64).reshape(-1)
+    if vec.size != 12 or float(np.linalg.norm(vec)) <= 1e-9:
+        return "", 0.0
+    vec_norm = vec - float(np.mean(vec))
+    vec_denom = float(np.linalg.norm(vec_norm))
+    if vec_denom <= 1e-9:
+        return "", 0.0
+
+    # Tonic anchor bonus for chord-progression roots (Bar-1 chorus chord strongly anchors tonic)
+    chord_bonus: dict[str, float] = {}
+    for idx, ch in enumerate(chord_progression):
+        cleaned = str(ch or "").strip()
+        if not cleaned:
+            continue
+        is_min = cleaned.endswith("m") and not cleaned.endswith("dim")
+        root_txt = cleaned[:-1] if is_min else cleaned
+        if root_txt in _PITCH_CLASS_NAMES:
+            label = f"{root_txt} minor" if is_min else f"{root_txt} major"
+            chord_bonus[label] = chord_bonus.get(label, 0.0) + (0.20 if idx == 0 else 0.05)
+
+    scored: list[tuple[float, str]] = []
+    for root in range(12):
+        for mode_name, base_prof in (("major", _KS_MAJOR_PROFILE), ("minor", _KS_MINOR_PROFILE)):
+            prof = np.roll(base_prof, root)
+            prof_z = prof - float(np.mean(prof))
+            corr = float(np.dot(vec_norm, prof_z) / (vec_denom * float(np.linalg.norm(prof_z))))
+            label = f"{_PITCH_CLASS_NAMES[root]} {mode_name}"
+            scored.append((corr + chord_bonus.get(label, 0.0), label))
+
+    scored.sort(key=lambda item: item[0], reverse=True)
+    best_score, best_label = scored[0]
+    second_score = scored[1][0] if len(scored) > 1 else 0.0
+    conf = max(0.0, min(1.0, float(best_score - second_score)))
+    return best_label, round(conf, 4)
+
+
+def detect_optimal_instrumental_pitch_shift_semitones(
+    reference_chroma: NDArray[np.float64],
+    instrumental_chroma: NDArray[np.float64],
+    *,
+    max_semitones: int = 2,
+    min_corr_gain: float = 0.07,
+    min_aligned_corr: float = 0.56,
+) -> tuple[int, float]:
+    """Find best small pitch shift (`-2..+2` st) to lock a brand-new beat onto a real vocal key.
+
+    Leaves the real artist's voice 100% untouched by recommending a tiny instrumental-only pitch
+    shift ONLY when shifting clearly resolves a neural synth key drift (`>= +0.07` cosine gain).
+    """
+    ref = np.asarray(reference_chroma, dtype=np.float64).reshape(-1)
+    inst = np.asarray(instrumental_chroma, dtype=np.float64).reshape(-1)
+    if ref.size != 12 or inst.size != 12:
+        return 0, 0.0
+    ref_n = float(np.linalg.norm(ref))
+    inst_n = float(np.linalg.norm(inst))
+    if ref_n <= 1e-9 or inst_n <= 1e-9:
+        return 0, 0.0
+    ref_u = ref / ref_n
+    inst_u = inst / inst_n
+
+    base_corr = float(np.dot(ref_u, inst_u))
+    best_shift = 0
+    best_corr = base_corr
+    cap = max(1, min(3, int(max_semitones)))
+    for shift in range(-cap, cap + 1):
+        if shift == 0:
+            continue
+        shifted_corr = float(np.dot(ref_u, np.roll(inst_u, shift)))
+        if shifted_corr > best_corr:
+            best_corr = shifted_corr
+            best_shift = shift
+
+    if (
+        best_shift != 0
+        and (best_corr - base_corr) >= float(min_corr_gain)
+        and best_corr >= float(min_aligned_corr)
+    ):
+        return best_shift, round(best_corr, 4)
+    return 0, round(base_corr, 4)
+
+
+def _pitch_shift_instrumental_semitones(
+    stereo: NDArray[np.float64],
+    sr: int,
+    semitones: int,
+    work_dir: Path,
+) -> tuple[NDArray[np.float64], bool]:
+    """Pitch-shift stereo instrumental cleanly via Rubber Band R3 (`-3 --fine --pitch <st>`)."""
+    if semitones == 0 or sr <= 0 or stereo.shape[0] < 512 or shutil.which("rubberband") is None:
+        return stereo, False
+    in_wav = work_dir / ".wave30_inst_pitch_in.wav"
+    out_wav = work_dir / ".wave30_inst_pitch_out.wav"
+    try:
+        sf.write(str(in_wav), stereo, sr, subtype="PCM_24", format="WAV")
+        cmd = [
+            "rubberband",
+            "-3",
+            "--fine",
+            "--pitch",
+            f"{int(semitones)}",
+            str(in_wav),
+            str(out_wav),
+        ]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=90, check=False)
+        if res.returncode == 0 and out_wav.is_file() and out_wav.stat().st_size > 256:
+            shifted_raw, shifted_sr = load_stereo_audio(out_wav)
+            shifted = _ensure_stereo(shifted_raw)
+            if shifted_sr == sr and shifted.shape[0] >= 512:
+                # Match exact original sample count so bar grid stays sample-accurate
+                if shifted.shape[0] > stereo.shape[0]:
+                    shifted = shifted[: stereo.shape[0]]
+                elif shifted.shape[0] < stereo.shape[0]:
+                    shifted = np.pad(shifted, ((0, stereo.shape[0] - shifted.shape[0]), (0, 0)))
+                return shifted, True
+    except Exception:
+        pass
+    finally:
+        in_wav.unlink(missing_ok=True)
+        out_wav.unlink(missing_ok=True)
+    return stereo, False
+
+
 def extract_source_song_dna(
     audio_path: Path,
     *,
     source_bpm: float = 0.0,
     key_musical: str = "",
+    acapella_path: Path | None = None,
 ) -> SourceSongDNA:
-    """Extract a 4-chord harmonic progression & energy-arc DNA blueprint from ANY source song.
+    """Extract a 4-chord harmonic progression, consensus key & energy-arc DNA from ANY source song.
 
     Pure Python/NumPy/SciPy (<40 ms CPU, zero GPU, zero copyrighted text/artist leakage).
     """
@@ -258,10 +410,12 @@ def extract_source_song_dna(
         seg_samples = max(256, mono.size // 4)
 
     chords: list[str] = []
+    chroma_accum = np.zeros(12, dtype=np.float64)
     for slot in range(4):
         s0 = min(mono.size - 1, anchor_sample + slot * seg_samples)
         s1 = min(mono.size, s0 + seg_samples)
         chroma = _segment_chroma_vector(mono[s0:s1], sr)
+        chroma_accum += chroma
         if float(np.sum(chroma)) > 1e-9:
             scores = templates @ chroma
             chords.append(labels[int(np.argmax(scores))])
@@ -269,11 +423,28 @@ def extract_source_song_dna(
             fallback_chord = key_musical.split()[0] if key_musical.strip() else "Fm"
             chords.append(fallback_chord)
 
-    # Collapse trivial all-identical drone if key_musical is given
+    # Blend global chroma + optional isolated acapella pitch chroma for rock-solid key consensus
+    global_chroma = _segment_chroma_vector(mono, sr)
+    blended_chroma = 0.55 * chroma_accum + 0.45 * global_chroma
+    if acapella_path is not None and acapella_path.is_file():
+        try:
+            ac_raw, ac_sr = load_stereo_audio(acapella_path)
+            ac_st = _ensure_stereo(ac_raw)
+            ac_mono = 0.5 * (ac_st[:, 0] + ac_st[:, 1])
+            ac_chroma = _segment_chroma_vector(ac_mono, ac_sr)
+            if float(np.linalg.norm(ac_chroma)) > 1e-6:
+                blended_chroma = 0.65 * blended_chroma + 0.35 * ac_chroma
+        except Exception:
+            pass
+
     chord_tuple = tuple(chords) if chords else ("Fm", "Db", "Ab", "Eb")
+    consensus_key, consensus_conf = estimate_harmonic_key_consensus(
+        blended_chroma, chord_progression=chord_tuple
+    )
+    resolved_key = consensus_key if (consensus_key and consensus_conf >= 0.03) else key_musical
     prog_str = " -> ".join(chord_tuple)
     bars_label = "2-bar" if chord_span_bars >= 1.5 else "1-bar"
-    key_clause = f" in {key_musical.strip()}" if key_musical.strip() else ""
+    key_clause = f" in {resolved_key.strip()}" if resolved_key.strip() else ""
     hint = (
         f"Mirror source harmonic progression {prog_str}{key_clause} ({bars_label} chord motion, "
         f"{energy_arc_profile.replace('_', ' ')} energy arc) with clean sub-bass root weight and "
@@ -286,6 +457,8 @@ def extract_source_song_dna(
         hook_peak_sec=hook_peak_sec,
         energy_arc_profile=energy_arc_profile,
         reproduction_prompt_hint=hint,
+        consensus_key_musical=consensus_key,
+        consensus_key_confidence=consensus_conf,
     )
 
 
@@ -460,13 +633,110 @@ def _find_first_active_vocal_sample(stereo: NDArray[np.float64], sr: int) -> int
     win = max(64, round(0.05 * float(sr)))
     if mono.size <= win * 2 or rms_all < 1e-5:
         return 0
-    env = np.sqrt(ndimage.uniform_filter1d(np.square(mono), size=win))
+    env = np.sqrt(np.maximum(0.0, ndimage.uniform_filter1d(np.square(mono), size=win)))
     thresh = max(1e-4, rms_all * 0.25)
-    hits = np.flatnonzero(env >= thresh)
-    if hits.size == 0:
+    active = env >= thresh
+    if not np.any(active):
         return 0
+    # Require >= 120 ms sustained phrase activity so isolated mic clicks/breaths don't fire early
+    min_run = max(1, round(0.12 * float(sr)))
+    if mono.size > min_run * 2:
+        run_frac = ndimage.uniform_filter1d(active.astype(np.float64), size=min_run)
+        sustained = np.flatnonzero(run_frac >= 0.72)
+        if sustained.size > 0:
+            phrase_start = max(0, int(sustained[0]) - (min_run // 2))
+            return max(0, phrase_start - round(0.02 * float(sr)))
+    hits = np.flatnonzero(active)
     # Back off 20 ms so initial consonant/breath stays completely intact
     return max(0, int(hits[0]) - round(0.02 * float(sr)))
+
+
+def _find_breath_gap_cut_sample(
+    mono: NDArray[np.float64],
+    sr: int,
+    nominal_end: int,
+    search_window_samples: int,
+) -> tuple[int, bool]:
+    """Snap a vocal outro cut to a natural breath/silence pause instead of chopping mid-word."""
+    n = mono.size
+    end_idx = max(0, min(n, int(nominal_end)))
+    win = max(32, round(0.05 * float(sr)))
+    if end_idx <= win * 4 or search_window_samples <= win * 2:
+        return end_idx, False
+    lo = max(win * 2, end_idx - int(search_window_samples))
+    seg = mono[lo:end_idx]
+    if seg.size <= win * 2:
+        return end_idx, False
+    env = np.sqrt(np.maximum(0.0, ndimage.uniform_filter1d(np.square(seg), size=win)))
+    active_ref = float(np.percentile(env, 85))
+    if active_ref <= 1e-5:
+        return end_idx, False
+    # Check if nominal_end is already cleanly silent
+    tail_rms = float(np.mean(env[-win:]))
+    if tail_rms <= active_ref * 0.18:
+        return end_idx, True
+    # Prefer the latest natural breath valley (< 22% of active vocal RMS) inside the search window
+    quiet_idxs = np.flatnonzero(env <= active_ref * 0.22)
+    if quiet_idxs.size > 0:
+        best_rel = int(quiet_idxs[-1])
+        return lo + best_rel, True
+    # Fallback: pick the quietest local dip if clearly quieter than nominal_end
+    min_rel = int(np.argmin(env))
+    if float(env[min_rel]) <= min(tail_rms * 0.55, active_ref * 0.35):
+        return lo + min_rel, True
+    return end_idx, False
+
+
+def _apply_vocal_dub_outro_tail(
+    vocal_track: NDArray[np.float64],
+    sr: int,
+    cut_sample: int,
+    target_bpm: float,
+) -> tuple[NDArray[np.float64], bool]:
+    """Ring out the final vocal phrase before `cut_sample` into a dotted-8th stereo dub echo."""
+    n = vocal_track.shape[0]
+    nyquist = 0.5 * float(sr)
+    if sr <= 0 or n < 1024 or cut_sample <= 512 or cut_sample >= n - 512 or nyquist <= 4000.0:
+        return vocal_track, False
+    beat_sec = 60.0 / max(85.0, min(185.0, float(target_bpm)))
+    dotted_8th = max(256, round(0.75 * beat_sec * float(sr)))
+    capture_len = min(cut_sample, max(512, round(1.25 * beat_sec * float(sr))))
+    src_slice = vocal_track[cut_sample - capture_len : cut_sample].copy()
+    if float(np.sqrt(np.mean(np.square(src_slice)))) <= 1e-5:
+        return vocal_track, False
+
+    # Warm dub-tape bandpass (450-3600 Hz) so echoes sit cleanly behind the DJ mix-out
+    b_lo = max(0.01, min(0.80, 450.0 / nyquist))
+    b_hi = max(b_lo + 0.02, min(0.92, 3600.0 / nyquist))
+    sos_dub = np.asarray(
+        signal.butter(2, [b_lo, b_hi], btype="bandpass", output="sos"),
+        dtype=np.float64,
+    )
+    dub_src = _safe_sos(sos_dub, src_slice)
+    # Soft fade-in on capture edge so echo onset is click-free
+    edge = min(round(0.025 * float(sr)), capture_len // 4)
+    if edge > 4:
+        dub_src[:edge] *= np.linspace(0.0, 1.0, edge)[:, np.newaxis]
+
+    out = vocal_track.copy()
+    mono_dub = 0.5 * (dub_src[:, 0] + dub_src[:, 1])
+    taps = (
+        (1, 0.34, 0.78, 0.35),
+        (2, 0.18, 0.35, 0.78),
+        (3, 0.09, 0.70, 0.42),
+    )
+    applied = False
+    for tap_idx, gain, pan_l, pan_r in taps:
+        dst_start = cut_sample - capture_len + tap_idx * dotted_8th
+        dst_start = max(cut_sample, dst_start)
+        avail = min(capture_len, n - dst_start)
+        if avail <= 64:
+            continue
+        seg = mono_dub[:avail] * gain
+        out[dst_start : dst_start + avail, 0] += seg * pan_l
+        out[dst_start : dst_start + avail, 1] += seg * pan_r
+        applied = True
+    return out, applied
 
 
 def detect_source_downbeat_offset_sec(
@@ -568,13 +838,17 @@ def marry_acapella_to_scratch_instrumental(
     pocket_carve_max_db: float = 4.2,
     source_downbeat_offset_sec: float | None = None,
     save_split_stems: bool = False,
+    reference_harmonic_path: Path | None = None,
+    auto_harmonic_key_lock: bool = True,
 ) -> FromScratchRemixResult:
     """Glue a formant-locked real acapella onto a brand-new from-scratch club instrumental.
 
     Applies:
     - Smart half/double-time/4:3 tempo fold + Rubber Band R3 `--fine --formant` vocal lock
+    - Optional auto-harmonic key-lock (`±1..2` st instrumental-only Rubber Band shift so vocal stays
+      100% pure and harmonically locked even if neural synth drifted off key!)
     - Bar-boundary downbeat pocket lock (preserving upbeat rap pickups!) when source downbeat given
-    - Automatic bar-aligned vocal entry after a tight 4-bar instrumental hook tease
+    - Breath-gap phrase-boundary vocal outro cut + dotted-8th stereo dub-echo fade into DJ outro
     - Dynamic 280-3800 Hz vocal-pocket carving on the instrumental whenever the vocalist speaks
     - Optional `hook_and_chops` rhythmic vocal gating + stereo air sparkle on switch-up bars
     - Signature 1.5-beat vocal-only pre-drop instrumental cutout (`vocal_drop_stop=True`)
@@ -612,6 +886,40 @@ def marry_acapella_to_scratch_instrumental(
             locked_ac_tmp.unlink(missing_ok=True)
 
     ac_clean = _clean_studio_acapella(ac, sr)
+
+    # Wave 30: Auto-Harmonic Key-Lock — keep the real artist's voice 100% pure & un-shifted while
+    # pitch-nudging ONLY the new instrumental (±1..2 st) if neural synthesis drifted off key!
+    applied_pitch_shift = 0
+    harmonic_align_score = 0.0
+    if auto_harmonic_key_lock and inst.shape[0] >= 4096:
+        inst_mono_h = 0.5 * (inst[:, 0] + inst[:, 1])
+        inst_chroma = _segment_chroma_vector(inst_mono_h, sr)
+        ref_chroma = _segment_chroma_vector(0.5 * (ac_clean[:, 0] + ac_clean[:, 1]), sr)
+        if reference_harmonic_path is not None and reference_harmonic_path.is_file():
+            try:
+                ref_raw, ref_sr = load_stereo_audio(reference_harmonic_path)
+                ref_st = _ensure_stereo(ref_raw)
+                src_chroma = _segment_chroma_vector(0.5 * (ref_st[:, 0] + ref_st[:, 1]), ref_sr)
+                if float(np.linalg.norm(src_chroma)) > 1e-6:
+                    ref_chroma = (
+                        0.65 * src_chroma + 0.35 * ref_chroma
+                        if float(np.linalg.norm(ref_chroma)) > 1e-6
+                        else src_chroma
+                    )
+            except Exception:
+                pass
+        rec_shift, align_score = detect_optimal_instrumental_pitch_shift_semitones(
+            ref_chroma, inst_chroma
+        )
+        harmonic_align_score = align_score
+        if rec_shift != 0:
+            shifted_inst, did_shift = _pitch_shift_instrumental_semitones(
+                inst, sr, rec_shift, output_path.parent
+            )
+            if did_shift:
+                inst = shifted_inst
+                applied_pitch_shift = rec_shift
+
     bar_sec = 4.0 * (60.0 / clamped_bpm)
     bar_samples = max(256, round(bar_sec * float(sr)))
     n_inst = inst.shape[0]
@@ -646,12 +954,30 @@ def marry_acapella_to_scratch_instrumental(
     outro_guard_samples = bar_samples * 4 if n_inst >= bar_samples * 16 else 0
     max_vocal_end = max(entry_sample + 256, n_inst - outro_guard_samples)
     vocal_track = np.zeros_like(inst)
-    copy_len = min(ac_trimmed.shape[0], max(0, max_vocal_end - entry_sample))
-    if copy_len > 0:
+    nominal_copy_len = min(ac_trimmed.shape[0], max(0, max_vocal_end - entry_sample))
+    outro_breath_locked = False
+    outro_dub_tail_applied = False
+    copy_len = nominal_copy_len
+    if nominal_copy_len > 0:
+        # Snap outro cut to a natural vocal breath pause inside the prior 1.5 bars (never mid-word)
+        if outro_guard_samples > 0 and nominal_copy_len < ac_trimmed.shape[0]:
+            ac_trim_mono = 0.5 * (
+                ac_trimmed[:nominal_copy_len, 0] + ac_trimmed[:nominal_copy_len, 1]
+            )
+            breath_cut, found_gap = _find_breath_gap_cut_sample(
+                ac_trim_mono,
+                sr,
+                nominal_copy_len,
+                round(1.5 * float(bar_samples)),
+            )
+            if found_gap and breath_cut > max(512, nominal_copy_len // 2):
+                copy_len = breath_cut
+                outro_breath_locked = True
+
         vocal_track[entry_sample : entry_sample + copy_len] = ac_trimmed[:copy_len]
-        # Smooth 40 ms fade-in & 250 ms fade-out on vocal boundaries
+        # Smooth 40 ms fade-in & natural fade-out on vocal boundaries
         fi = min(round(0.04 * float(sr)), copy_len // 4)
-        fo = min(round(0.25 * float(sr)), copy_len // 3)
+        fo = min(round((0.12 if outro_breath_locked else 0.25) * float(sr)), copy_len // 3)
         if fi > 4:
             vocal_track[entry_sample : entry_sample + fi] *= np.linspace(0.0, 1.0, fi)[
                 :, np.newaxis
@@ -660,6 +986,15 @@ def marry_acapella_to_scratch_instrumental(
             vocal_track[entry_sample + copy_len - fo : entry_sample + copy_len] *= np.linspace(
                 1.0, 0.0, fo
             )[:, np.newaxis]
+
+        # Ring final vocal phrase out into a warm dotted-8th stereo dub-echo tail into the DJ outro!
+        if outro_guard_samples > 0 and (entry_sample + copy_len) < n_inst - 512:
+            vocal_track, outro_dub_tail_applied = _apply_vocal_dub_outro_tail(
+                vocal_track,
+                sr,
+                entry_sample + copy_len,
+                clamped_bpm,
+            )
 
     # Optional `hook_and_chops`: keep vocals prominent on bars 1-8 of each 16-bar cycle and
     # rhythmically gate to 1-beat chop accents on bars 9-16 so bassline switch-ups breathe!
@@ -800,4 +1135,8 @@ def marry_acapella_to_scratch_instrumental(
         downbeat_pocket_locked=downbeat_locked,
         aligned_vocal_path=saved_voc_path,
         carved_instrumental_path=saved_inst_path,
+        instrumental_pitch_shift_semitones=applied_pitch_shift,
+        harmonic_alignment_score=round(harmonic_align_score, 4),
+        vocal_outro_breath_locked=outro_breath_locked,
+        vocal_outro_dub_tail_applied=outro_dub_tail_applied,
     )

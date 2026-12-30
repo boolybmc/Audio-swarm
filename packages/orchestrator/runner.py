@@ -3854,6 +3854,7 @@ def run_cli_orchestration(
             scratch_aligned_vocal_wav: Path | None = None
             scratch_carved_inst_wav: Path | None = None
             scratch_song_dna_hint = ""
+            scratch_consensus_key_musical = ""
             scratch_downbeat_offset_sec: float | None = None
             scratch_target_bpm = float(
                 target_bpm
@@ -3933,8 +3934,22 @@ def run_cli_orchestration(
                                         key_musical=str(
                                             getattr(source_dsp_report, "key_musical", "") or ""
                                         ),
+                                        acapella_path=local_ac if local_ac.is_file() else None,
                                     )
                                     scratch_song_dna_hint = song_dna.reproduction_prompt_hint
+                                    if (
+                                        song_dna.consensus_key_musical
+                                        and song_dna.consensus_key_confidence >= 0.03
+                                    ):
+                                        scratch_consensus_key_musical = (
+                                            song_dna.consensus_key_musical
+                                        )
+                                        synth_artifacts["scratch_consensus_key_musical"] = (
+                                            song_dna.consensus_key_musical
+                                        )
+                                        synth_artifacts["scratch_consensus_key_conf"] = (
+                                            f"{song_dna.consensus_key_confidence:.4f}"
+                                        )
                                     synth_artifacts["scratch_song_dna_chords"] = " -> ".join(
                                         song_dna.chord_progression
                                     )
@@ -4514,7 +4529,11 @@ def run_cli_orchestration(
                             if scratch_remix_active
                             else compiled_scaps.resolved_bpm
                         ),
-                        key_musical=compiled_scaps.resolved_key_musical,
+                        key_musical=(
+                            scratch_consensus_key_musical
+                            if (scratch_remix_active and scratch_consensus_key_musical)
+                            else compiled_scaps.resolved_key_musical
+                        ),
                         duration_sec=synth_duration_sec,
                         explicit_lyrics="[Instrumental]" if scratch_remix_active else lyrics,
                         taste_profile=learned_profile,
@@ -4872,6 +4891,8 @@ def run_cli_orchestration(
                                 vocal_drop_stop=bool(remix_vocal_drop_stop),
                                 source_downbeat_offset_sec=scratch_downbeat_offset_sec,
                                 save_split_stems=True,
+                                reference_harmonic_path=wav_path if wav_path.is_file() else None,
+                                auto_harmonic_key_lock=True,
                             )
                             if marry_res.output_path.is_file():
                                 master_input_wav = marry_res.output_path
@@ -4895,6 +4916,18 @@ def run_cli_orchestration(
                                 )
                                 synth_artifacts["remix_from_scratch_downbeat_locked"] = (
                                     "true" if marry_res.downbeat_pocket_locked else "false"
+                                )
+                                synth_artifacts["remix_from_scratch_pitch_shift_semitones"] = str(
+                                    marry_res.instrumental_pitch_shift_semitones
+                                )
+                                synth_artifacts["remix_from_scratch_harmonic_alignment"] = (
+                                    f"{marry_res.harmonic_alignment_score:.4f}"
+                                )
+                                synth_artifacts["remix_from_scratch_outro_breath_locked"] = (
+                                    "true" if marry_res.vocal_outro_breath_locked else "false"
+                                )
+                                synth_artifacts["remix_from_scratch_outro_dub_tail"] = (
+                                    "true" if marry_res.vocal_outro_dub_tail_applied else "false"
                                 )
                         if parsed_retake_sec is not None:
                             synth_artifacts["retake_at_sec"] = f"{parsed_retake_sec:g}"
