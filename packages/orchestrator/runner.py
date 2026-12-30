@@ -152,7 +152,10 @@ from packages.workers import (
     validate_modal_config,
 )
 from packages.workers.dettato_midi import transcribe_audio_to_multitrack_midi
-from packages.workers.modal_worker import MODAL_CLAP2_FUNCTION_NAME
+from packages.workers.modal_worker import (
+    MODAL_CLAP2_EMBED_FUNCTION_NAME,
+    MODAL_CLAP2_FUNCTION_NAME,
+)
 from packages.workers.stemfx_bridge import (
     apply_stemfx_transfer,
     restore_full_mix_universr,
@@ -161,8 +164,8 @@ from packages.workers.stemfx_bridge import (
 
 QUALITY_MODE_PRESETS: dict[str, tuple[int, int]] = {
     "fast": (1, 8),
-    "studio": (2, 10),
-    "master": (3, 12),
+    "studio": (3, 10),
+    "master": (4, 12),
 }
 
 _ENGINE_QUALITY_STEPS: dict[str, dict[str, int]] = {
@@ -2526,6 +2529,25 @@ def _invoke_modal_score_clap2(
     )
 
 
+def _invoke_modal_extract_clap2_embeddings(
+    *,
+    b2_audio_keys: Sequence[str],
+    b2_config: dict[str, str],
+    env: Mapping[str, str] | None = None,
+    timeout_sec: float | None = None,
+) -> Mapping[str, Any]:
+    """Invoke deployed Modal `audio-swarm-synth` -> `extract_clap2_embeddings` (CLAP2-L)."""
+    return _invoke_modal_remote_function(
+        MODAL_CLAP2_EMBED_FUNCTION_NAME,
+        {
+            "b2_audio_keys": list(b2_audio_keys),
+            "b2_config": b2_config,
+        },
+        env=env,
+        timeout_sec=timeout_sec,
+    )
+
+
 def _prepare_compact_clap2_excerpt(
     source_audio_path: Path,
     dst_wav_path: Path,
@@ -3362,20 +3384,87 @@ def run_cli_orchestration(
                 priority_recipes=priority_recipes,
             )
 
-            # 7a-0. Personal Crate Sound DNA (auto-calibrate once from Drive /References if absent)
+            # 7a-0. Personal Crate Sound DNA (auto-calibrate from Drive /References if absent,
+            #       or upgrade existing DSP-only DNA with live GPU CLAP2-L centroid when ready)
             active_crate_dna = crate_dna_profile.for_genre(genre)
+            crate_modal_policy = load_modal_policy()
+            can_live_clap2_crate = bool(
+                readiness.modal_ready
+                and modal_synth_invoker is None
+                and modal_roformer_invoker is None
+                and modal_monthly_spend_usd < crate_modal_policy.soft_cap_usd
+                and resolved_b2 is not None
+            )
+            has_references_folder = False
+            if resolved_drive is not None and hasattr(
+                resolved_drive, "resolve_references_folder_id"
+            ):
+                with contextlib.suppress(Exception):
+                    has_references_folder = bool(
+                        resolved_drive.resolve_references_folder_id(create_if_missing=False)
+                    )
+            needs_crate_calibration = active_crate_dna is None or (
+                can_live_clap2_crate
+                and has_references_folder
+                and not active_crate_dna.clap2_centroid
+            )
             if (
-                active_crate_dna is None
+                needs_crate_calibration
                 and resolved_drive is not None
                 and hasattr(resolved_drive, "list_reference_tracks")
                 and (drive_client is None or readiness.drive_ready)
             ):
+                clap2_crate_extractor: Callable[[Sequence[Path]], Sequence[float] | None] | None = (
+                    None
+                )
+                if can_live_clap2_crate and has_references_folder:
+                    crate_b2_cfg = {
+                        "endpoint_url": resolved_b2.config.endpoint_url,
+                        "bucket_name": resolved_b2.config.bucket_name,
+                        "access_key_id": resolved_b2.config.access_key_id,
+                        "secret_access_key": resolved_b2.config.secret_access_key,
+                        "region_name": resolved_b2.config.region_name,
+                        "provider": resolved_b2.config.provider,
+                    }
+
+                    def _extract_crate_clap2_centroid(
+                        ref_paths: Sequence[Path],
+                    ) -> list[float] | None:
+                        tmp_ex_dir = ws.path("scratch", f"crate_clap2_{genre}")
+                        staged_keys: list[str] = []
+                        try:
+                            for idx, rp in enumerate(ref_paths[:6]):
+                                ex_wav = tmp_ex_dir / f"crate_{idx:02d}.wav"
+                                prepared = _prepare_compact_clap2_excerpt(rp, ex_wav)
+                                b2_k = f"clap2/{track_id}/crate_{genre}_{idx:02d}.wav"
+                                resolved_b2.upload_file(prepared, b2_k, content_type="audio/wav")
+                                staged_keys.append(b2_k)
+                            if not staged_keys:
+                                return None
+                            res_emb = _invoke_modal_extract_clap2_embeddings(
+                                b2_audio_keys=staged_keys,
+                                b2_config=crate_b2_cfg,
+                                env=source_env,
+                                timeout_sec=120.0,
+                            )
+                            raw_c = res_emb.get("centroid")
+                            if isinstance(raw_c, list) and raw_c:
+                                return [float(v) for v in raw_c]
+                            return None
+                        except Exception:
+                            return None
+                        finally:
+                            shutil.rmtree(tmp_ex_dir, ignore_errors=True)
+
+                    clap2_crate_extractor = _extract_crate_clap2_centroid
+
                 with contextlib.suppress(Exception):
                     calibrated_genre_dna = calibrate_crate_dna_from_drive(
                         resolved_drive,
                         genre=genre,
                         max_tracks=6,
                         rights_attestation_confirmed=rights_confirmed,
+                        clap2_embeddings_extractor=clap2_crate_extractor,
                     )
                     merged_crate_genres = dict(crate_dna_profile.genres)
                     merged_crate_genres[calibrated_genre_dna.genre] = calibrated_genre_dna
@@ -3388,7 +3477,11 @@ def run_cli_orchestration(
                     active_crate_dna = calibrated_genre_dna
                     phase_timer.mark(
                         "crate_dna_calibrate",
-                        detail=f"tracks={calibrated_genre_dna.track_count},bpm={calibrated_genre_dna.target_bpm}",
+                        detail=(
+                            f"tracks={calibrated_genre_dna.track_count},"
+                            f"bpm={calibrated_genre_dna.target_bpm},"
+                            f"clap2_dim={len(calibrated_genre_dna.clap2_centroid)}"
+                        ),
                     )
             active_crate_dict: dict[str, Any] | None = (
                 active_crate_dna.to_dict() if active_crate_dna is not None else None
@@ -4096,6 +4189,10 @@ def run_cli_orchestration(
                         "quality_mode": resolved_quality_mode,
                         "num_candidates": resolved_num_candidates,
                         "inference_steps": resolved_inference_steps,
+                        "flash_loop_depth": (
+                            3 if resolved_quality_mode in ("studio", "master") else 2
+                        ),
+                        "flash_max_wall_sec": 420.0,
                         "bpm": songwriter_plan.bpm,
                         "key_camelot": compiled_scaps.resolved_key_camelot,
                         "key_musical": songwriter_plan.keyscale,
@@ -4113,6 +4210,31 @@ def run_cli_orchestration(
                     }
                     if active_crate_dict is not None:
                         conditioning_dict["crate_dna"] = active_crate_dict
+                    if active_crate_dna is not None and active_crate_dna.clap2_centroid:
+                        conditioning_dict["clap2_crate_centroid"] = list(
+                            active_crate_dna.clap2_centroid
+                        )
+                    genre_learned_prior = learned_profile.for_genre(genre)
+                    kept_clap2_c = (
+                        list(genre_learned_prior.clap2_kept_centroid)
+                        if (
+                            genre_learned_prior is not None
+                            and genre_learned_prior.clap2_kept_centroid
+                        )
+                        else list(learned_profile.global_clap2_kept_centroid)
+                    )
+                    killed_clap2_c = (
+                        list(genre_learned_prior.clap2_killed_centroid)
+                        if (
+                            genre_learned_prior is not None
+                            and genre_learned_prior.clap2_killed_centroid
+                        )
+                        else list(learned_profile.global_clap2_killed_centroid)
+                    )
+                    if kept_clap2_c:
+                        conditioning_dict["clap2_kept_centroid"] = kept_clap2_c
+                    if killed_clap2_c:
+                        conditioning_dict["clap2_killed_centroid"] = killed_clap2_c
                     abc_remix_result: ABCRemixResult | None = None
                     raw_abc_input = abc_score.strip() or (
                         extract_abc_from_text(effective_creative_prompt) or ""
@@ -4380,74 +4502,26 @@ def run_cli_orchestration(
             ticket = resolved_store.upsert_job_ticket(
                 ticket.model_copy(update={"status": "mastering"})
             )
-            if (
-                effective_stemfx_transfer
-                and cluster_analysis is not None
-                and cluster_analysis.reference_wavs
-            ):
-                with contextlib.suppress(Exception):
-                    stemfx_out = ws.path("output", f"{stem_name}_{genre}_stemfx.wav")
-                    four_stems = ("drums", "bass", "vocals", "other")
-                    if engine_used == "stem_lab_roformer" and all(
-                        k in stem_drive_upload_files and stem_drive_upload_files[k].is_file()
-                        for k in four_stems
-                    ):
-                        stem_bundle: dict[str, Path] = {
-                            k: stem_drive_upload_files[k] for k in four_stems
-                        }
-                    else:
-                        # Full stereo mix: route through club-safe drums bus (32 Hz HPF)
-                        # to preserve sub-bass and avoid double-layering vocals.
-                        stem_bundle = {"drums": master_input_wav}
-                    sfx_res = apply_stemfx_transfer(
-                        stem_bundle,
-                        cluster_analysis.reference_wavs,
-                        cluster_analysis.normalized_weights,
-                        stemfx_out,
-                        target_genre=genre,
-                    )
-                    stemfx_telemetry_for_summary = sfx_res.to_dict()
-                    if sfx_res.applied and sfx_res.output_mix_path.is_file():
-                        master_input_wav = sfx_res.output_mix_path
-                        synth_artifacts["stemfx_transfer_mode"] = sfx_res.mode
-
-            matchering_applied = False
-            matchering_note: str | None = None
-            if (
-                cluster_analysis is not None
-                and cluster_matchering_enabled
-                and cluster_analysis.reference_wavs
-            ):
-                matchered_wav = ws.path("output", f"{stem_name}_{genre}_matchered.wav")
-                mg_result = apply_cluster_matchering(
-                    master_input_wav,
-                    cluster_analysis.reference_wavs,
-                    cluster_analysis.normalized_weights,
-                    matchered_wav,
-                )
-                matchering_applied = mg_result.applied
-                matchering_note = mg_result.note
-                if mg_result.applied and mg_result.output_path.is_file():
-                    master_input_wav = mg_result.output_path
-
             phase_timer.mark("modal_synth", detail=f"engine={engine_used}")
 
-            # 8b. Post-Synthesis De-AI Club Humanizer (2-bus or Meta Stem Fission 4-stem mixdown)
-            #     + optional 16-bar DJ Extended Club Mix builder (pure NumPy/SciPy, $0 extra GPU).
+            # 8a. Meta Stem Fission 4-stem separation FIRST so StemFX, Club Humanizer, and
+            #     16+16 DJ Extended Mix all operate on real drums/bass/vocals/other stems!
             effective_club_humanizer = (
                 bool(club_humanizer)
                 if club_humanizer is not None
                 else (engine in _CLUB_HUMANIZER_DEFAULT_ENGINES)
             )
+            will_run_matchering = bool(
+                cluster_analysis is not None
+                and cluster_matchering_enabled
+                and cluster_analysis.reference_wavs
+            )
             active_crate_target_band_db: Mapping[str, float] | None = (
                 active_crate_dna.target_band_db
-                if (
-                    active_crate_dna is not None
-                    and active_crate_dna.target_band_db
-                    and not matchering_applied
-                )
+                if (active_crate_dna is not None and active_crate_dna.target_band_db)
                 else None
             )
+            crate_eq_blend_val = 0.35 if will_run_matchering else 0.55
             crate_eq_applied_flag = False
             finisher_stems: dict[str, Path] = {}
             four_stem_roles = ("drums", "bass", "vocals", "other")
@@ -4516,6 +4590,53 @@ def run_cli_orchestration(
                     detail=synth_artifacts.get("club_humanize_stems_source", "none"),
                 )
 
+            # 8b. Real 4-Stem StemFX Transfer (falls back to drums bus when 4 stems absent)
+            if (
+                effective_stemfx_transfer
+                and cluster_analysis is not None
+                and cluster_analysis.reference_wavs
+            ):
+                with contextlib.suppress(Exception):
+                    stemfx_out = ws.path("output", f"{stem_name}_{genre}_stemfx.wav")
+                    has_four_finisher = all(
+                        k in finisher_stems and finisher_stems[k].is_file() for k in four_stem_roles
+                    )
+                    if has_four_finisher:
+                        stem_bundle: dict[str, Path] = {
+                            k: finisher_stems[k] for k in four_stem_roles
+                        }
+                        stemfx_stems_dir: Path | None = ws.path(
+                            "stems", f"{stem_name}_stemfx_stems"
+                        )
+                    else:
+                        # Full stereo mix: route through club-safe drums bus (32 Hz HPF)
+                        # to preserve sub-bass and avoid double-layering vocals.
+                        stem_bundle = {"drums": master_input_wav}
+                        stemfx_stems_dir = None
+                    sfx_res = apply_stemfx_transfer(
+                        stem_bundle,
+                        cluster_analysis.reference_wavs,
+                        cluster_analysis.normalized_weights,
+                        stemfx_out,
+                        target_genre=genre,
+                        output_stems_dir=stemfx_stems_dir,
+                    )
+                    stemfx_telemetry_for_summary = sfx_res.to_dict()
+                    if sfx_res.applied and sfx_res.output_mix_path.is_file():
+                        master_input_wav = sfx_res.output_mix_path
+                        synth_artifacts["stemfx_transfer_mode"] = sfx_res.mode
+                        if has_four_finisher and sfx_res.output_stem_paths:
+                            updated_stems: dict[str, Path] = {}
+                            for role in four_stem_roles:
+                                p_raw = sfx_res.output_stem_paths.get(role)
+                                p_obj = Path(p_raw) if p_raw else None
+                                if p_obj is not None and p_obj.is_file():
+                                    updated_stems[role] = p_obj
+                            if len(updated_stems) == len(four_stem_roles):
+                                finisher_stems = updated_stems
+                                synth_artifacts["stemfx_4stem_active"] = "true"
+
+            # 8c. Post-Synthesis De-AI Club Humanizer + Long-Horizon Drift Compensation + Crate EQ
             if effective_club_humanizer and master_input_wav.is_file():
                 try:
                     humanized_wav = ws.path("output", f"{stem_name}_{genre}_humanized.wav")
@@ -4525,6 +4646,7 @@ def run_cli_orchestration(
                             humanized_wav,
                             target_genre=genre,
                             target_band_db=active_crate_target_band_db,
+                            crate_eq_blend=crate_eq_blend_val,
                         )
                     else:
                         hum_res = humanize_club_mix_2bus(
@@ -4532,6 +4654,7 @@ def run_cli_orchestration(
                             humanized_wav,
                             target_genre=genre,
                             target_band_db=active_crate_target_band_db,
+                            crate_eq_blend=crate_eq_blend_val,
                         )
                     if hum_res.output_path.is_file():
                         master_input_wav = hum_res.output_path
@@ -4552,12 +4675,22 @@ def run_cli_orchestration(
                         synth_artifacts["club_humanizer_crate_eq_applied"] = (
                             "true" if hum_res.crate_eq_applied else "false"
                         )
+                        synth_artifacts["club_humanizer_hf_drift_db"] = (
+                            f"{hum_res.long_horizon_hf_drift_db:.2f}"
+                        )
+                        synth_artifacts["club_humanizer_width_drift_pct"] = (
+                            f"{hum_res.long_horizon_width_drift_pct:.2f}"
+                        )
+                        synth_artifacts["club_humanizer_drift_compensated"] = (
+                            "true" if hum_res.long_horizon_compensated else "false"
+                        )
                 except Exception as exc:
                     synth_artifacts["club_humanizer_error"] = sanitize_error_message(
                         exc, source_env
                     )[:240]
                 phase_timer.mark("club_humanizer")
 
+            # 8d. Optional 16+16 Bar DJ Extended Club Mix Builder
             extended_hotcues: list[Any] | None = None
             if dj_extended_mix and master_input_wav.is_file():
                 try:
@@ -4586,6 +4719,25 @@ def run_cli_orchestration(
                         exc, source_env
                     )[:240]
                 phase_timer.mark("dj_extended_mix")
+
+            # 8e. Gentle Matchering 2.0 Tonal Glue (38% wet blend + skips quiet rips < -13 LUFS)
+            matchering_applied = False
+            matchering_note: str | None = None
+            if will_run_matchering and cluster_analysis is not None:
+                matchered_wav = ws.path("output", f"{stem_name}_{genre}_matchered.wav")
+                mg_result = apply_cluster_matchering(
+                    master_input_wav,
+                    cluster_analysis.reference_wavs,
+                    cluster_analysis.normalized_weights,
+                    matchered_wav,
+                    dry_wet_blend=0.38,
+                    min_ref_lufs=-13.0,
+                )
+                matchering_applied = mg_result.applied
+                matchering_note = mg_result.note
+                if mg_result.applied and mg_result.output_path.is_file():
+                    master_input_wav = mg_result.output_path
+                    synth_artifacts["matchering_blend"] = "0.38"
 
             aiff_remote_name = f"{stem_name}_{genre}_master.aiff"
             raw_master_aiff = ws.path("output", f"{stem_name}_{genre}_raw_master.aiff")

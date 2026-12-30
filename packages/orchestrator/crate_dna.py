@@ -24,7 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -142,10 +142,11 @@ class GenreCrateDNA:
     target_sub_mono_corr: float = 0.99
     target_band_db: dict[str, float] = field(default_factory=dict)
     centroid: list[float] = field(default_factory=list)
+    clap2_centroid: list[float] = field(default_factory=list)
     sonic_summary: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "genre": self.genre,
             "track_count": int(self.track_count),
             "target_bpm": round(float(self.target_bpm), 2),
@@ -161,6 +162,9 @@ class GenreCrateDNA:
             "centroid": [round(float(x), 6) for x in self.centroid],
             "sonic_summary": _scrub_text(self.sonic_summary),
         }
+        if self.clap2_centroid:
+            payload["clap2_centroid"] = [round(float(x), 5) for x in self.clap2_centroid]
+        return payload
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> GenreCrateDNA:
@@ -174,6 +178,11 @@ class GenreCrateDNA:
         centroid = [
             round(float(x), 6) for x in (data.get("centroid") or []) if _safe_float(x) is not None
         ]
+        clap2_centroid = [
+            round(float(x), 5)
+            for x in (data.get("clap2_centroid") or [])
+            if _safe_float(x) is not None
+        ]
         return cls(
             genre=str(data.get("genre") or "uk_garage").strip().lower(),
             track_count=max(0, int(data.get("track_count") or 0)),
@@ -184,6 +193,7 @@ class GenreCrateDNA:
             target_sub_mono_corr=float(_safe_float(data.get("target_sub_mono_corr")) or 0.99),
             target_band_db=bands,
             centroid=centroid,
+            clap2_centroid=clap2_centroid,
             sonic_summary=_scrub_text(str(data.get("sonic_summary") or "")),
         )
 
@@ -255,6 +265,7 @@ def calibrate_genre_crate_dna(
     audio_paths: Sequence[Path],
     *,
     genre: str = "uk_garage",
+    clap2_embeddings_extractor: Callable[[Sequence[Path]], Sequence[float] | None] | None = None,
 ) -> GenreCrateDNA:
     """Analyze a list of reference tracks into a median-aggregated `GenreCrateDNA`."""
     genre_key = (genre or "uk_garage").strip().lower()
@@ -312,6 +323,19 @@ def calibrate_genre_crate_dna(
         if norm > 1e-12 and math.isfinite(norm):
             centroid = [round(float(x), 6) for x in (mean_v / norm)]
 
+    clap2_centroid: list[float] = []
+    if clap2_embeddings_extractor is not None:
+        with contextlib.suppress(Exception):
+            raw_emb = clap2_embeddings_extractor(valid_paths)
+            if raw_emb:
+                arr = np.asarray(
+                    [float(x) for x in raw_emb if _safe_float(x) is not None],
+                    dtype=np.float64,
+                )
+                norm_c = float(np.linalg.norm(arr))
+                if arr.size > 0 and norm_c > 1e-12 and math.isfinite(norm_c):
+                    clap2_centroid = [round(float(x), 5) for x in (arr / norm_c)]
+
     summary = _build_sonic_summary(
         genre=genre_key,
         track_count=len(valid_paths),
@@ -332,6 +356,7 @@ def calibrate_genre_crate_dna(
         target_sub_mono_corr=target_sub_mono,
         target_band_db=target_band_db,
         centroid=centroid,
+        clap2_centroid=clap2_centroid,
         sonic_summary=summary,
     )
 
@@ -407,6 +432,40 @@ def score_crate_dna_affinity(
 MAX_DRIVE_REF_FILE_BYTES = 65 * 1024 * 1024
 
 
+def _normalize_ref_base_stem(filename: str) -> str:
+    """Strip extension and quality/duplicate suffixes (`[RIP]`, `MASTER`, `copy`) for dedupe."""
+    stem = Path(filename).stem.lower()
+    stem = re.sub(r"\[[^\]]*(?:rip|clean|dirty|radio|demo|master)[^\]]*\]", " ", stem)
+    stem = re.sub(r"\b(?:master|mastered|rip|copy|final|v\d+)\b", " ", stem)
+    stem = re.sub(r"[^a-z0-9]+", " ", stem)
+    return " ".join(stem.split())
+
+
+def _is_low_quality_ref_name(filename: str) -> bool:
+    """Detect quiet rips, copy duplicates, or smoke test placeholders."""
+    low = filename.lower()
+    return (
+        "[rip]" in low
+        or " rip" in low
+        or low.startswith("test_track")
+        or bool(re.search(r"\bcopy\b", low))
+    )
+
+
+def _reference_quality_rank(filename: str) -> int:
+    """Rank clean lossless/MASTER files ahead of lossy copies and rips (lower = better)."""
+    low = filename.lower()
+    ext = Path(low).suffix
+    rank = 0
+    if _is_low_quality_ref_name(low):
+        rank += 50
+    if ext in {".flac", ".wav", ".aiff", ".aif"}:
+        rank -= 20
+    if "master" in low:
+        rank -= 10
+    return rank
+
+
 def _extract_drive_entry_fields(entry: Any) -> tuple[str, str, int]:
     """Return `(file_id, name, size_bytes)` from a DriveFileEntry or mapping."""
     if isinstance(entry, Mapping):
@@ -463,17 +522,21 @@ def calibrate_crate_dna_from_drive(
     genre: str = "uk_garage",
     max_tracks: int = 6,
     rights_attestation_confirmed: bool = True,
+    clap2_embeddings_extractor: Callable[[Sequence[Path]], Sequence[float] | None] | None = None,
 ) -> GenreCrateDNA:
     """Download up to `max_tracks` from Drive `/References` (+ `/Input` fallback) & calibrate DNA.
 
-    Strictly read-only against Google Drive and wipes all temporary files in `try/finally`.
+    Drops `[RIP]` / `copy` duplicates when clean masters exist, deduplicates by base stem,
+    stays strictly read-only against Drive, and wipes all temp files in `try/finally`.
     """
     cap = max(1, min(12, int(max_tracks)))
     selected: list[tuple[str, str, int]] = []
     seen_names: set[str] = set()
+    seen_stems: set[str] = set()
 
     def _collect(raw_entries: Sequence[Any], *, skip_test_track: bool = False) -> None:
-        candidates: list[tuple[int, str, str, int]] = []
+        clean_candidates: list[tuple[int, str, str, int]] = []
+        rip_fallback: list[tuple[int, str, str, int]] = []
         for entry in raw_entries:
             fid, name, sz = _extract_drive_entry_fields(entry)
             if not fid or not name:
@@ -487,21 +550,22 @@ def calibrate_crate_dna_from_drive(
                 continue
             if low in seen_names:
                 continue
-            # Prefer clean MASTER / non-[RIP] releases first
-            priority = 0
-            if "[rip]" in low or " rip" in low:
-                priority = 2
-            elif "master" in low:
-                priority = -1
-            candidates.append((priority, low, fid, sz))
-        candidates.sort(key=lambda item: (item[0], item[1]))
-        for _, low_name, fid, sz in candidates:
+            rank = _reference_quality_rank(low)
+            if _is_low_quality_ref_name(low):
+                rip_fallback.append((rank, low, fid, sz))
+            else:
+                clean_candidates.append((rank, low, fid, sz))
+        clean_candidates.sort(key=lambda item: (item[0], item[1]))
+        rip_fallback.sort(key=lambda item: (item[0], item[1]))
+        ordered = clean_candidates if clean_candidates else rip_fallback
+        for _, low_name, fid, sz in ordered:
             if len(selected) >= cap:
                 break
-            if low_name in seen_names:
+            stem_key = _normalize_ref_base_stem(low_name) or low_name
+            if low_name in seen_names or stem_key in seen_stems:
                 continue
             seen_names.add(low_name)
-            # Recover original filename extension safely
+            seen_stems.add(stem_key)
             selected.append((fid, low_name, sz))
 
     with contextlib.suppress(Exception):
@@ -538,7 +602,11 @@ def calibrate_crate_dna_from_drive(
                 continue
         if not local_paths:
             raise FileNotFoundError("Failed to download any readable reference tracks from Drive")
-        return calibrate_genre_crate_dna(local_paths, genre=genre)
+        return calibrate_genre_crate_dna(
+            local_paths,
+            genre=genre,
+            clap2_embeddings_extractor=clap2_embeddings_extractor,
+        )
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 

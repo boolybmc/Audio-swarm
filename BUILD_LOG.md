@@ -1090,3 +1090,20 @@
   - Inline JS `node --check`: `JS syntax OK`
   - `git diff main -- packages/contracts/`: empty (`0` changes)
 - **Next Queued Action:** Merge Wave 7b PR #59 into `main`, verify live `#autopilot` Morning A&R Digest winner card on `https://boolyaudio.com/` after Cloudflare Pages auto-deploy, and deliver the comprehensive 5:00 PM PST producer recap.
+
+## 2026-12-30T01:24:30Z — Wave 8: Neural Best-of-4 (`CLAP2-L` + `TuneJury B1L`), Flash `--loop-depth 3`, Long-Horizon Drift Compensation & Studio Signal Chain (`feat/wave8-neural-bon-loop3-drift-signal-chain`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave8-neural-bon-loop3-drift-signal-chain` (from `main` `b0d0794`)
+- **Upgrades Shipped:**
+  1. **GPU Neural Best-of-N (`CLAP2-L` + `TuneJury B1L` + Crate DNA Centroid):** Added `CLAP2BatchItem`, `score_clap2_candidate_batch`, and `extract_clap2_pooled_embeddings` in `packages/workers/clap2_scorer.py`; registered `rank_candidates_clap2` and `extract_clap2_embeddings` on existing Modal `surgery_image` (ZERO Docker pip layer rebuilds) with zero-egress `/models_cache/staging` volume transfer and upgraded `rank_synthesis_candidates` (`ranking_mode="clap2_l_tunejury_gpu"` + drift penalty).
+  2. **Flash `--loop-depth 3` (40 layers/token), Best-of-4 & XL-SFT Remix Auto-Upgrade:** Updated `QUALITY_MODE_PRESETS` (`studio: (3, 10)`, `master: (4, 12)`), added `--loop-depth 3` (with automatic flag-rejection retry) and `flash_max_wall_sec=420.0` in `_run_acemusic_flash_cli`, and auto-routed Flash audio-to-audio remixes to cached `ace_step_15_xl_sft` (+ `ScragVAE`).
+  3. **Long-Horizon Drift Compensation & Studio Finishing Signal Chain:** Added `LongHorizonDriftReport`, `measure_long_horizon_drift`, and `compensate_long_horizon_drift` in `packages/club_midside_master/club_finisher.py` (restoring late-song `>4 kHz` air up to `+2.4 dB` and `>250 Hz` stereo width up to `1.24x` while leaving `<120 Hz` mono sub untouched); upgraded `stemfx_bridge.py` (`output_stems_dir` / `output_stem_paths`); reordered `runner.py` finishing chain to **Stem Fission 4-stem -> Real 4-stem StemFX -> 4-stem Club Humanizer + Drift + Crate EQ -> 16+16 DJ Extended -> Gentle Matchering (`dry_wet_blend=0.38`, `min_ref_lufs=-13.0`) -> `master_for_club()`**.
+  4. **Reference Hygiene, Neural Crate DNA & Director `quality_mode`:** Dropped `[RIP]`/`copy`/`test_track` duplicates and deduplicated by base stem across `producer_director.py` and `crate_dna.py`; wired `/References`-gated live GPU `clap2_centroid` Crate DNA enrichment in `runner.py`; wired `quality_mode` (`DIR_QUALITY_MODE`) and `docs/crate_dna.json` commits into `producer_director.py` and `.github/workflows/autopilot_session.yml`.
+- **Files Modified / Created:** `packages/club_midside_master/club_finisher.py`, `packages/club_midside_master/__init__.py`, `packages/orchestrator/cluster_analyzer.py`, `packages/orchestrator/crate_dna.py`, `packages/orchestrator/producer_director.py`, `packages/orchestrator/runner.py`, `packages/orchestrator/taste_learner.py`, `packages/workers/clap2_scorer.py`, `packages/workers/modal_worker.py`, `packages/workers/stemfx_bridge.py`, `.github/workflows/autopilot_session.yml`, `tests/unit/test_compounding_taste_quality.py`, `tests/unit/test_wave8_neural_bon_drift_chain.py`, `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `114 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 66 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `303 passed` (0 failed, 0 skipped)
+  - `git diff main -- packages/contracts/`: empty (`0` changes); Modal image pip layers untouched.
+- **Next Queued Action:** Merge Wave 8 PR #60, confirm fast `Deploy Modal GPU Worker` auto-deploy on `main`, dispatch live Wave 8 UKG Master proof run (`quality_mode="master"`), download & ear-test live Main + Club Dub MP3s via `view_file`, then launch Wave 9.

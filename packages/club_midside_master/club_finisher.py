@@ -45,6 +45,28 @@ class ClubHumanizerConfig:
 
 
 @dataclass(frozen=True)
+class LongHorizonDriftReport:
+    """Measures late-song (>55%) HF air dulling and stereo narrowing vs early body (15-50%)."""
+
+    duration_sec: float = 0.0
+    hf_air_drift_db: float = 0.0
+    stereo_width_drift_pct: float = 0.0
+    needs_compensation: bool = False
+    air_boost_applied_db: float = 0.0
+    width_boost_applied: float = 1.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "duration_sec": round(self.duration_sec, 2),
+            "hf_air_drift_db": round(self.hf_air_drift_db, 3),
+            "stereo_width_drift_pct": round(self.stereo_width_drift_pct, 2),
+            "needs_compensation": bool(self.needs_compensation),
+            "air_boost_applied_db": round(self.air_boost_applied_db, 3),
+            "width_boost_applied": round(self.width_boost_applied, 3),
+        }
+
+
+@dataclass(frozen=True)
 class ClubHumanizerResult:
     """Telemetry and output path from `humanize_club_mix_2bus` or `humanize_club_stems_mixdown`."""
 
@@ -62,6 +84,9 @@ class ClubHumanizerResult:
     vocal_demask_db: float = 0.0
     dub_bleed_suppression_db: float = 0.0
     crate_eq_applied: bool = False
+    long_horizon_hf_drift_db: float = 0.0
+    long_horizon_width_drift_pct: float = 0.0
+    long_horizon_compensated: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -79,6 +104,9 @@ class ClubHumanizerResult:
             "vocal_demask_db": round(self.vocal_demask_db, 2),
             "dub_bleed_suppression_db": round(self.dub_bleed_suppression_db, 2),
             "crate_eq_applied": bool(self.crate_eq_applied),
+            "long_horizon_hf_drift_db": round(self.long_horizon_hf_drift_db, 3),
+            "long_horizon_width_drift_pct": round(self.long_horizon_width_drift_pct, 2),
+            "long_horizon_compensated": bool(self.long_horizon_compensated),
         }
 
 
@@ -958,6 +986,157 @@ def apply_crate_spectral_match(
     return matched, True
 
 
+def _band_rms(stereo: NDArray[np.float64], sample_rate: int, cutoff_hz: float, btype: str) -> float:
+    nyquist = 0.5 * float(sample_rate)
+    if stereo.shape[0] < 64 or nyquist <= cutoff_hz + 50.0:
+        return 0.0
+    wn = max(0.001, min(0.94, cutoff_hz / nyquist))
+    sos = np.asarray(signal.butter(2, wn, btype=btype, output="sos"), dtype=np.float64)
+    filt = _safe_sos_apply(sos, stereo)
+    return float(np.sqrt(np.mean(np.square(filt))) + 1e-12)
+
+
+def measure_long_horizon_drift(
+    stereo: NDArray[np.float64],
+    sample_rate: int,
+    *,
+    min_duration_sec: float = 24.0,
+) -> LongHorizonDriftReport:
+    """Measure late-song (55-90%) HF >4 kHz dulling and stereo narrowing vs early body (15-50%)."""
+    data = _ensure_stereo(stereo)
+    if sample_rate <= 0 or data.shape[0] < 128:
+        return LongHorizonDriftReport()
+    duration_sec = float(data.shape[0]) / float(sample_rate)
+    if duration_sec < float(min_duration_sec) or float(np.max(np.abs(data))) <= 1e-9:
+        return LongHorizonDriftReport(duration_sec=duration_sec)
+
+    n = data.shape[0]
+    early = data[int(0.15 * n) : int(0.50 * n)]
+    late = data[int(0.55 * n) : int(0.90 * n)]
+    if early.shape[0] < 128 or late.shape[0] < 128:
+        return LongHorizonDriftReport(duration_sec=duration_sec)
+
+    early_body = _band_rms(early, sample_rate, 120.0, "highpass")
+    late_body = _band_rms(late, sample_rate, 120.0, "highpass")
+    if early_body <= 1e-6 or late_body <= 1e-6:
+        return LongHorizonDriftReport(duration_sec=duration_sec)
+
+    early_hf = _band_rms(early, sample_rate, 4000.0, "highpass")
+    late_hf = _band_rms(late, sample_rate, 4000.0, "highpass")
+    early_hf_ratio = max(early_hf / early_body, 1e-9)
+    late_hf_ratio = max(late_hf / late_body, 1e-9)
+    hf_air_drift_db = 20.0 * math.log10(late_hf_ratio / early_hf_ratio)
+
+    # Stereo width (>250 Hz Side / Mid ratio)
+    nyquist = 0.5 * float(sample_rate)
+    if nyquist > 400.0:
+        sos_hi = np.asarray(
+            signal.butter(2, min(0.92, 250.0 / nyquist), btype="highpass", output="sos"),
+            dtype=np.float64,
+        )
+        early_hi = _safe_sos_apply(sos_hi, early)
+        late_hi = _safe_sos_apply(sos_hi, late)
+    else:
+        early_hi, late_hi = early, late
+
+    early_mid_rms = float(
+        np.sqrt(np.mean(np.square(0.5 * (early_hi[:, 0] + early_hi[:, 1])))) + 1e-12
+    )
+    early_side_rms = float(
+        np.sqrt(np.mean(np.square(0.5 * (early_hi[:, 0] - early_hi[:, 1])))) + 1e-12
+    )
+    late_mid_rms = float(np.sqrt(np.mean(np.square(0.5 * (late_hi[:, 0] + late_hi[:, 1])))) + 1e-12)
+    late_side_rms = float(
+        np.sqrt(np.mean(np.square(0.5 * (late_hi[:, 0] - late_hi[:, 1])))) + 1e-12
+    )
+    early_side_ratio = early_side_rms / early_mid_rms
+    late_side_ratio = late_side_rms / late_mid_rms
+    if early_side_ratio >= 0.03:
+        stereo_width_drift_pct = (
+            (late_side_ratio - early_side_ratio) / max(early_side_ratio, 1e-6)
+        ) * 100.0
+    else:
+        stereo_width_drift_pct = 0.0
+
+    needs_comp = hf_air_drift_db < -1.2 or stereo_width_drift_pct < -12.0
+    return LongHorizonDriftReport(
+        duration_sec=round(duration_sec, 2),
+        hf_air_drift_db=round(hf_air_drift_db, 3),
+        stereo_width_drift_pct=round(stereo_width_drift_pct, 2),
+        needs_compensation=needs_comp,
+    )
+
+
+def compensate_long_horizon_drift(
+    stereo: NDArray[np.float64],
+    sample_rate: int,
+    *,
+    min_duration_sec: float = 24.0,
+) -> tuple[NDArray[np.float64], LongHorizonDriftReport]:
+    """Restore late-track >4 kHz air (<=+2.4 dB) & >250 Hz width (<=1.24x); <120 Hz untouched."""
+    data = _ensure_stereo(stereo)
+    report = measure_long_horizon_drift(data, sample_rate, min_duration_sec=min_duration_sec)
+    if not report.needs_compensation or sample_rate <= 0 or data.shape[0] < 128:
+        return data.copy(), report
+
+    nyquist = 0.5 * float(sample_rate)
+    if nyquist <= 4500.0:
+        return data.copy(), report
+
+    n = data.shape[0]
+    start_idx = int(0.50 * n)
+    end_idx = max(start_idx + 1, int(0.95 * n))
+    ramp = np.zeros(n, dtype=np.float64)
+    ramp_len = end_idx - start_idx
+    if ramp_len > 1:
+        ramp[start_idx:end_idx] = 0.5 * (1.0 - np.cos(np.linspace(0.0, np.pi, ramp_len)))
+    if end_idx < n:
+        ramp[end_idx:] = 1.0
+
+    out = data.copy()
+    air_boost_db = 0.0
+    width_boost = 1.0
+
+    # 1. Restore >4 kHz air progressively across the second half (strictly capped at +2.4 dB)
+    if report.hf_air_drift_db < -1.2:
+        air_boost_db = min(2.4, max(0.0, (-report.hf_air_drift_db - 0.6) * 0.65))
+        if air_boost_db > 0.05:
+            sos_air = np.asarray(
+                signal.butter(2, min(0.92, 4000.0 / nyquist), btype="highpass", output="sos"),
+                dtype=np.float64,
+            )
+            air_band = _safe_sos_apply(sos_air, out)
+            gain_delta = (10.0 ** (air_boost_db / 20.0)) - 1.0
+            out = out + air_band * (gain_delta * ramp[:, np.newaxis])
+
+    # 2. Restore >250 Hz stereo Side width progressively (<120 Hz mono sub stays 100% untouched)
+    if report.stereo_width_drift_pct < -12.0:
+        width_boost = min(1.24, 1.0 + max(0.0, (-report.stereo_width_drift_pct - 8.0) / 160.0))
+        if width_boost > 1.005:
+            sos_hi = np.asarray(
+                signal.butter(2, min(0.92, 250.0 / nyquist), btype="highpass", output="sos"),
+                dtype=np.float64,
+            )
+            hi_band = _safe_sos_apply(sos_hi, out)
+            low_band = out - hi_band
+            mid_hi = 0.5 * (hi_band[:, 0] + hi_band[:, 1])
+            side_hi = 0.5 * (hi_band[:, 0] - hi_band[:, 1])
+            eff_width = 1.0 + (width_boost - 1.0) * ramp
+            side_scaled = side_hi * eff_width
+            widened_hi = np.column_stack([mid_hi + side_scaled, mid_hi - side_scaled])
+            out = low_band + widened_hi
+
+    updated_report = LongHorizonDriftReport(
+        duration_sec=report.duration_sec,
+        hf_air_drift_db=report.hf_air_drift_db,
+        stereo_width_drift_pct=report.stereo_width_drift_pct,
+        needs_compensation=True,
+        air_boost_applied_db=round(air_boost_db, 3),
+        width_boost_applied=round(width_boost, 3),
+    )
+    return np.ascontiguousarray(out), updated_report
+
+
 def _genre_tuned_config(
     target_genre: str, config: ClubHumanizerConfig | None
 ) -> ClubHumanizerConfig:
@@ -992,6 +1171,7 @@ def humanize_club_mix_2bus(
     target_genre: str = "uk_garage",
     config: ClubHumanizerConfig | None = None,
     target_band_db: Mapping[str, float] | None = None,
+    crate_eq_blend: float = 0.55,
 ) -> ClubHumanizerResult:
     """Apply deterministic 2-bus De-AI club finishing before `master_for_club()`."""
     cfg = _genre_tuned_config(target_genre, config)
@@ -1016,9 +1196,12 @@ def humanize_club_mix_2bus(
         drive=cfg.analog_drive,
         stereo_width_above_250hz=cfg.stereo_width_above_250hz,
     )
+    stage, drift_report = compensate_long_horizon_drift(stage, sr)
     crate_eq_applied = False
     if target_band_db:
-        stage, crate_eq_applied = apply_crate_spectral_match(stage, sr, target_band_db)
+        stage, crate_eq_applied = apply_crate_spectral_match(
+            stage, sr, target_band_db, blend=crate_eq_blend
+        )
     finished = _safe_headroom_normalize(stage, headroom_dbfs=cfg.headroom_dbfs)
 
     shimmer_after, mud_after = measure_hf_shimmer_and_mud(finished, sr)
@@ -1041,6 +1224,9 @@ def humanize_club_mix_2bus(
         vocal_demask_db=0.0,
         dub_bleed_suppression_db=0.0,
         crate_eq_applied=crate_eq_applied,
+        long_horizon_hf_drift_db=drift_report.hf_air_drift_db,
+        long_horizon_width_drift_pct=drift_report.stereo_width_drift_pct,
+        long_horizon_compensated=drift_report.needs_compensation,
     )
 
 
@@ -1051,6 +1237,7 @@ def humanize_club_stems_mixdown(
     target_genre: str = "uk_garage",
     config: ClubHumanizerConfig | None = None,
     target_band_db: Mapping[str, float] | None = None,
+    crate_eq_blend: float = 0.55,
     dub_vocal_bleed_ref: Path | None = None,
 ) -> ClubHumanizerResult:
     """Process separated `drums`, `bass`, `vocals`, `other` stems and sum into a club mixdown."""
@@ -1188,9 +1375,12 @@ def humanize_club_stems_mixdown(
         drive=cfg.analog_drive * 0.5,
         stereo_width_above_250hz=1.04,
     )
+    summed, drift_report = compensate_long_horizon_drift(summed, sample_rate)
     crate_eq_applied = False
     if target_band_db:
-        summed, crate_eq_applied = apply_crate_spectral_match(summed, sample_rate, target_band_db)
+        summed, crate_eq_applied = apply_crate_spectral_match(
+            summed, sample_rate, target_band_db, blend=crate_eq_blend
+        )
     finished = _safe_headroom_normalize(summed, headroom_dbfs=cfg.headroom_dbfs)
 
     shimmer_after, mud_after = measure_hf_shimmer_and_mud(finished, sample_rate)
@@ -1213,4 +1403,7 @@ def humanize_club_stems_mixdown(
         vocal_demask_db=round(vocal_demask_db, 3),
         dub_bleed_suppression_db=round(dub_bleed_suppression_db, 3),
         crate_eq_applied=crate_eq_applied,
+        long_horizon_hf_drift_db=drift_report.hf_air_drift_db,
+        long_horizon_width_drift_pct=drift_report.stereo_width_drift_pct,
+        long_horizon_compensated=drift_report.needs_compensation,
     )
