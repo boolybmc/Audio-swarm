@@ -1,8 +1,42 @@
 {
   "schema_version": "1.0",
   "max_entries": 50,
-  "updated_utc": "2026-12-30T15:27:13Z",
+  "updated_utc": "2026-12-30T16:05:43Z",
   "entries": [
+    {
+      "feedback_id": "fb-86d1d1d6dd36b520",
+      "job_id": "7de8e29c-3d4a-4c8a-a645-8d2690602c1d",
+      "track_filename": "original_uk_garage_1.wav",
+      "target_genre": "uk_garage",
+      "verdict": "keep",
+      "critic_score": 9.76,
+      "notes": "Autopilot shortlist winner (9.76/10)",
+      "engine": "ace_step_15_xl_sft",
+      "remix_strength": 0.659,
+      "creative_prompt": "Raw stripped-back London underground 2-step UK Garage club weapon at 134 BPM in F minor, crisp skippy shuffled hi-hats, dry punchy snare pocket, heavy wobbling UKG bassline with tight mono sub, zero chord progressions, zero verses or pop choruses, sparse chopped vocal micro-stabs and a single",
+      "tags": [
+        "autopilot_shortlist",
+        "uk_garage"
+      ],
+      "recorded_utc": "2026-12-30T16:05:43Z",
+      "signal_source": "autopilot_shortlist",
+      "dsp_signature": {
+        "bpm": 130.81,
+        "swing_ratio_pct": 62.5,
+        "crest_factor_db": 10.432,
+        "integrated_lufs": -9.159,
+        "sub_mono_corr": 0.9984,
+        "spec_low": 0.99036,
+        "spec_mid": 0.13702,
+        "spec_high": 0.02015,
+        "audiobox_pq": 9.38,
+        "audiobox_ce": 8.92,
+        "clap2_anchor_sim": 0.85
+      },
+      "pre_clean_vocals": false,
+      "stemfx_transfer": true,
+      "quality_mode": "master"
+    },
     {
       "feedback_id": "fb-41208b52b330ab48",
       "job_id": "9c0af11b-81a7-4c61-b078-ba0ecacd6234",

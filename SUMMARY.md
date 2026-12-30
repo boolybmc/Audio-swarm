@@ -1,16 +1,15 @@
-# Booly Audio — Autonomous Producer Director Report
+# Audio-Swarm Autopilot — Morning A&R Digest
 
-- **Director Session ID:** `director-20261230T145553Z`
+- **Session ID:** `ap-99aa36c68b70`
 - **Status:** `completed`
-- **Tracks Planned:** `2` · **Shortlist Winners:** `2`
-- **Session Spend:** `$0.16 / $0.70`
-
-## Engineered Track Briefs
-1. **Uk Garage · Interplanetary Criminal x Oppidan DNA (11A · 134 BPM)** - `create_original` · Engine `ace_music_v1_flash` · Twist: *Call-and-Response Micro-Vocal Hook* (`club_humanizer=ON`, `4-stem_sidechain=True`, `16bar_dj_mix=True`)
-   > Authentic F# minor UKG white-label at 133.6 BPM with 58.6% MPC swing. Gritty 90s sampler-crunch 2-step drums, snappy rimshots, and loose vinyl fills roll over a fat, saturated mono sub-bass and mid-bass bite. Rhythmic pitched vocal chops trade percussive bars with the bass stabs. Pre-drop build features the dry 4-word hook "Push it right back" hitting before a stark 1-bar negative-space cutout
-2. **Tech House · PAWSA x Chris Lake DNA (5A · 128 BPM)** - `create_original` · Engine `ace_music_v1_flash` · Twist: *Drop 2 Bass Topology Switch* (`club_humanizer=ON`, `4-stem_sidechain=True`, `16bar_dj_mix=True`)
-   > Raw underground 128 BPM tech house white-label in C minor with a 55.2% swung pocket. Hypnotic 909 kick, tight dry rimshots, relentless off-beat hat shuffle, and crispy swung shakers. Analog mono sub-bass with gritty mid-bass bite locks a tight percussive groove on Drop 1, leaving heavy negative space. Pre-drop build features a single dry vocal hook "Move your body now" hitting before a stark 1-bar silent cutout
+- **Genre / Engine:** `uk_garage` / `ace_step_15_xl_sft`
+- **Pass Bar:** `8.5 / 10.0` (zero hard red flags)
+- **Winners Shortlisted:** `1 / 1`
+- **Session Budget Used:** `$0.08 / $0.35` (Modal MTD `$1.26 / $28.00`)
+- **Updated UTC:** `2026-12-30T16:05:43Z`
 
 ## Shortlist Winners (`Audio-swarm/Shortlist`)
-- **original_uk_garage_1.wav** - Score `9.54/10` (Attempt #1)
-- **original_tech_house_1.wav** - Score `9.54/10` (Attempt #1)
+- **original_uk_garage_1.wav** (Attempt #1) — **9.76/10** | Groove `9.6`, Orig `9.1`, Mix `9.7`, Arc `8.3`, DJ `9.7` — PASS (9.76/8.5): Club-ready uk garage pocket (130.8 BPM, sub mono 1.00, -9.2 LUFS, PQ=9.4) with zero hard red flags.
+
+## Track Attempt Ledger
+- `original_uk_garage_1.wav`: status=`shortlisted`, attempts=`1`, best_score=`9.76`
