@@ -337,7 +337,8 @@ def test_runner_stem_fission_fast_fallback_and_club_dub_export(tmp_path: Path) -
     arts = res.ticket.output_artifacts
     assert arts.get("club_humanize_stems_source") == "subroformer_4stem_48k"
     assert arts.get("club_humanizer_mode") == "4stem_hybrid_club_mixdown"
-    assert arts.get("dj_extended_mix_used_stems") == "true"
+    assert arts.get("dj_extended_mix_arrangement_mode") == "natural_record"
+    assert arts.get("dj_extended_mix_bars") == "0+0"
     if shutil.which("ffmpeg") is not None:
         assert arts.get("drive_output_dub_mp3_file_id")
         assert str(arts.get("drive_output_dub_mp3_filename", "")).endswith("_dub.mp3")

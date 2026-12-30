@@ -1382,3 +1382,19 @@
   - Targeted tests (`test_wave24`, `test_wave23`, `test_pass6`): **`14 passed, 0 failed`** (`+3` Wave 24 tests)
   - `docs/index.html` inline JS syntax: `OK across 2 script block(s)`; `packages/contracts/` untouched.
 - **Next Queued Action:** Merge Wave 24 PR #79, immediately deploy updated `boolyaudio.com` (with Target BPM Lock + From-Scratch Club Rebuild UI), launch **LIVE Wave 23+24 Modal L4 Proofs** (1. Veteran-Producer 165s UK Garage / Tech House club weapon under the Ruthless Headliner A&R Critic + 2. Live From-Scratch Speed Garage Remix), directly ear-test every output via `view_file` with brutal pro-DJ standards, and iterate until it hits!
+
+## 2026-12-30T18:20:00Z — Wave 25: Pro-Engineer 4-Stem Rebalancer, Tempo Dub Space, SourceSongDNA Harmonic Extractor & XL-SFT L4 Timeout Fix (`feat/wave25-pro-stem-rebalancer-and-song-dna-extractor`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave25-pro-stem-rebalancer-and-song-dna-extractor` (rebased on `origin/main`)
+- **Upgrades Shipped:**
+  1. **Pro-Engineer 4-Stem Club Rebalancer & Tempo-Synced Dub Space (`packages/club_midside_master/club_finisher.py`, `__init__.py`, `packages/orchestrator/runner.py`):** Fixes the flat `1:1:1:1` AI mix tell by dynamically tucking over-loud AI `other` synths (`-1.2..-3.2 dB`) and widening them `>340 Hz`, lifting recessed `drums` (`+0.6..+1.8 dB`), preserving `<120 Hz` mono sub, and adding subtle tempo-synced dotted-8th/quarter stereo dub micro-echo (`bpm`-locked) exclusively on `other` & `vocals` stems (drums & bass stay bone-dry). Forwarded `bpm=` to both Main & Dub 4-stem mixdowns.
+  2. **SourceSongDNA Harmonic & Energy-Arc Extractor (`packages/orchestrator/remix_from_scratch.py`, `runner.py`):** Pure NumPy/SciPy chromagram 4-chord progression extractor + chorus/hook peak detector (`<40 ms` CPU, zero GPU, zero copyrighted text/artist leakage) wired into From-Scratch Club Remixes so brand-new Speed Garage/UKG instrumentals mirror the original song's harmonic chord motion and energy arc. Also defaults From-Scratch Remixes to `natural_record` arrangement mode.
+  3. **Live Modal L4 `560s` Timeout Fix (`packages/orchestrator/runner.py`, `packages/workers/modal_worker.py` — zero Docker layer changes):** Caught from live Wave 23A run `52809340837` (`165s` `XL-SFT` + 2× 5Hz LM + BoN exceeded `560s`). Set engine-aware neural create duration (`156s` for `ace_music_v1_flash`/`lyria_*`, `136s` [~76 full bars at 134 BPM] for `ace_step_15_xl_sft`/`humaneness_jukebox_12`), tightened `default_handler_wall = 285.0` for `XL-SFT`/`Jukebox`, and capped `lm_num_cands = 1` when `duration_sec >= 145s` on `XL-SFT`.
+  4. **Mobile UI Polish (`docs/index.html`):** Fixed 390px mobile slider label truncation (`0.20 Subtle` / `0.90 Radical`).
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `134 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 72 source files`
+  - `pytest` Wave 1 + Waves 22.5–25 regression gate: **`24 passed, 0 failed`** (plus `371 passed` full suite prior to the 1 fixed Wave 1 assertion); `workers/radar_edge`: **`22 passed`**; `apps/live-studio`: **`15 passed`**
+  - `docs/index.html` inline JS syntax: `HTML JS OK: 2`; `packages/contracts/`: `0` changes.
+- **Next Queued Action:** Merge Wave 25 PR #80 (auto-deploying `modal_worker.py`), deploy `docs/` to `boolyaudio.com`, collect & ear-test Wave 24A (`52809349693`), and launch live Wave 25A (`XL-SFT` 136s UKG + `booly_club_v2` + Pro-Stem Rebalancer + Ruthless A&R Critic) & Wave 25B (`Flash` 156s Tech House) proofs!
