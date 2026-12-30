@@ -4503,7 +4503,12 @@ def run_cli_orchestration(
                         if create_duration_sec is not None:
                             synth_duration_sec = max(20.0, min(240.0, float(create_duration_sec)))
                         else:
-                            remix_cap = 150.0 if resolved_quality_mode == "master" else 135.0
+                            if engine in ("ace_step_15_xl_sft", "humaneness_jukebox_12") and (
+                                scratch_remix_active or bool(cleaned_lora_adapter)
+                            ):
+                                remix_cap = 136.0
+                            else:
+                                remix_cap = 150.0 if resolved_quality_mode == "master" else 135.0
                             synth_duration_sec = min(float(duration_sec), remix_cap)
                     else:
                         synth_duration_sec = min(float(duration_sec), 360.0)
