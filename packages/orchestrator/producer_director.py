@@ -702,6 +702,43 @@ def select_best_human_engine(
     )
 
 
+def _lora_version_sort_key(name: str) -> tuple[int, int, str]:
+    """Natural sort key prioritizing newest `booly_club_vN` personal taste LoRAs."""
+    clean = str(name or "").strip()
+    m = re.match(r"^booly_club_v(\d+)$", clean, flags=re.IGNORECASE)
+    if m:
+        return (2, int(m.group(1)), clean.lower())
+    m_any = re.search(r"(\d+)$", clean)
+    return (1, int(m_any.group(1)) if m_any else 0, clean.lower())
+
+
+def select_latest_cached_taste_lora(
+    available_loras: Sequence[str],
+    *,
+    engine: SynthEngineChoice,
+    genre: TargetGenre = "uk_garage",
+    learned_profile: LearnedProducerProfile | None = None,
+) -> tuple[str, float]:
+    """Auto-select newest cached copyright-clean Taste LoRA for compatible ACE-Step XL engines."""
+    if engine not in ("ace_step_15_xl_sft", "ace_step_15_xl"):
+        return "", 0.70
+    cleaned = [str(x).strip() for x in available_loras if str(x).strip()]
+    if not cleaned:
+        return "", 0.70
+
+    # Prefer highest-versioned booly_club_vN adapter (e.g., booly_club_v2 over v1)
+    best = max(cleaned, key=_lora_version_sort_key)
+    is_booly_ver = bool(re.match(r"^booly_club_v\d+$", best, flags=re.IGNORECASE))
+    if not is_booly_ver and learned_profile is not None:
+        gprior = learned_profile.for_genre(genre)
+        if gprior is not None and gprior.preferred_lora and gprior.preferred_lora in cleaned:
+            best = gprior.preferred_lora
+
+    # Slightly lighter LoRA weight on Tech House / Bassline to keep fresh synth textures open
+    scale = 0.70 if genre in ("uk_garage", "speed_garage") else 0.62
+    return best, scale
+
+
 @dataclass(frozen=True)
 class TrackProductionBrief:
     """Complete engineered track brief ready for Studio Workbench or Autonomous Autopilot."""
@@ -741,6 +778,8 @@ class TrackProductionBrief:
     llm_elevated: bool = False
     vocal_mode: VocalMode = "build_hook_only"
     melodic_density: MelodicDensity = "bass_hook_stabs"
+    lora_adapter_name: str = ""
+    lora_scale: float = 0.70
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -766,6 +805,8 @@ class TrackProductionBrief:
             "melodic_density": self.melodic_density,
             "engine": self.engine,
             "engine_rationale": self.engine_rationale,
+            "lora_adapter_name": self.lora_adapter_name,
+            "lora_scale": round(self.lora_scale, 2),
             "remix_strength": round(self.remix_strength, 2),
             "quality_mode": self.quality_mode,
             "club_humanizer": self.club_humanizer,
@@ -1112,10 +1153,13 @@ def plan_director_brief(
         chord_layer = primary.chord_synth_dna
         prompt_segments.append(f"Harmonic Pocket ({density_spec.label}): {chord_layer}.")
 
+    from packages.orchestrator.groove_analyzer import get_groove_blueprint
+
+    groove_bp = get_groove_blueprint(genre)
     prompt_segments.extend(
         [
             f"Vocals: {vocal_layer}.",
-            f"Originality Twist: {twist.directive}.",
+            f"Originality Twist: {twist.directive}. {groove_bp.booly_signature_twist}",
             f"Mix & Feel: {mix_layer}; {groove_directive}.",
         ]
     )
@@ -1205,7 +1249,7 @@ def plan_director_brief(
     seed_hash = hashlib.sha256(f"{now_iso}:{combo_key}:{key_camelot}:{salt}".encode()).hexdigest()
     brief_id = f"dir-{seed_hash[:12]}"
 
-    authenticity_notes = (
+    authenticity_notes: tuple[str, ...] = (
         f"Engine: {engine} - {engine_rationale}",
         (
             f"Hit Structure DNA: density={resolved_density} ({density_spec.label}), "
@@ -1221,6 +1265,21 @@ def plan_director_brief(
         ),
         f"Originality Guard: {twist.label} - zero artist names injected into synthesis prompt.",
     )
+
+    auto_lora_name, auto_lora_scale = select_latest_cached_taste_lora(
+        resolved_snap.available_loras,
+        engine=engine,
+        genre=genre,
+        learned_profile=resolved_learned,
+    )
+    if auto_lora_name:
+        authenticity_notes = (
+            *authenticity_notes,
+            (
+                f"Personal Taste LoRA Active: `{auto_lora_name}` (scale={auto_lora_scale:.2f}, "
+                "copyright-clean AI Shortlist provenance)."
+            ),
+        )
 
     return TrackProductionBrief(
         brief_id=brief_id,
@@ -1262,6 +1321,8 @@ def plan_director_brief(
         llm_elevated=llm_elevated,
         vocal_mode=resolved_vocal_mode,
         melodic_density=resolved_density,
+        lora_adapter_name=auto_lora_name,
+        lora_scale=auto_lora_scale,
     )
 
 
@@ -1532,6 +1593,16 @@ def run_director_session(
             break
 
         active_engine: SynthEngineChoice = escalate_engine or brief.engine
+        active_lora_name, active_lora_scale = (
+            (brief.lora_adapter_name, brief.lora_scale)
+            if active_engine == brief.engine and brief.lora_adapter_name
+            else select_latest_cached_taste_lora(
+                snapshot.available_loras,
+                engine=active_engine,
+                genre=brief.target_genre,
+                learned_profile=learned,
+            )
+        )
         ap_cfg = AutopilotSessionConfig(
             filenames=(brief.source_filename,),
             target_genre=brief.target_genre,
@@ -1546,6 +1617,8 @@ def run_director_session(
             creative_prompt=brief.describe_your_track_prompt,
             initial_remix_strength=brief.remix_strength,
             reference_cluster_json=json.dumps(list(brief.reference_cluster)),
+            lora_adapter_name=active_lora_name,
+            lora_scale=active_lora_scale,
             auto_serato_hotcues=True,
             pre_clean_vocals=brief.pre_clean_vocals,
             quality_mode=brief.quality_mode,

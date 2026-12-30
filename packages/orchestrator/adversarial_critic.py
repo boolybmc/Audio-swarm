@@ -35,6 +35,10 @@ import numpy as np
 
 from packages.contracts import DSPAnalysisReport
 from packages.mcp_dsp_analyzer import analyze_track, load_stereo_audio, to_mono
+from packages.orchestrator.groove_analyzer import (
+    GrooveDiagnosticReport,
+    diagnose_club_groove,
+)
 from packages.orchestrator.taste_memory import (
     ProducerTasteProfile,
     load_producer_taste_profile,
@@ -873,6 +877,7 @@ def _evaluate_deterministic_offline(
     pass_threshold: float,
     taste_affinity_score: float | None = None,
     ai_tell_audit: AITellAuditResult | None = None,
+    groove_diagnostic: GrooveDiagnosticReport | None = None,
     is_lossy_dsp_source: bool = False,
     dsp_source: str | None = None,
     fallback_note: str | None = None,
@@ -1061,6 +1066,30 @@ def _evaluate_deterministic_offline(
         "dsp_crest_factor_db": dsp_report.crest_factor_db,
         "dsp_sub_mono_120hz": dsp_report.sub_mono_correlation_120hz,
     }
+    if groove_diagnostic is not None:
+        diagnostics["groove_diagnostic"] = groove_diagnostic.to_dict()
+        if (
+            not groove_diagnostic.is_on_target
+            and groove_diagnostic.recommended_auto_fix.prompt_addendum
+            and groove_diagnostic.recommended_auto_fix.prompt_addendum
+            not in mutations.prompt_addendum
+        ):
+            merged_addendum = " | ".join(
+                p
+                for p in (
+                    mutations.prompt_addendum.strip(),
+                    groove_diagnostic.recommended_auto_fix.prompt_addendum.strip(),
+                )
+                if p
+            )
+            mutations = CriticMutations(
+                pre_clean_vocals=mutations.pre_clean_vocals,
+                remix_strength=mutations.remix_strength,
+                retake_at_sec=mutations.retake_at_sec,
+                retake_end_sec=mutations.retake_end_sec,
+                chain_mrt3_role=mutations.chain_mrt3_role,
+                prompt_addendum=merged_addendum,
+            )
     if taste_affinity_score is not None:
         diagnostics["taste_affinity_score"] = round(float(taste_affinity_score), 4)
         diagnostics["taste_affinity_nudge"] = affinity_nudge
@@ -1320,6 +1349,14 @@ def evaluate_adversarial_critic(
         scorer=clap2_scorer,
     )
     effective_anchor_sim = clap2.anchor_sim
+    groove_diag = diagnose_club_groove(
+        candidate_audio_path,
+        target_genre=target_genre,
+        melodic_density=str(melodic_density or "auto"),
+        vocal_mode=str(vocal_mode or "auto"),
+        dsp_report=resolved_dsp,
+        clap2_anchor_sim=effective_anchor_sim,
+    )
     source_env = env if env is not None else os.environ
 
     # Hard privacy wall: never send private unreleased audio to external Gemini APIs
@@ -1336,6 +1373,7 @@ def evaluate_adversarial_critic(
             pass_threshold=threshold,
             taste_affinity_score=taste_affinity_score,
             ai_tell_audit=ai_tell,
+            groove_diagnostic=groove_diag,
             is_lossy_dsp_source=is_lossy_dsp_source,
             dsp_source=dsp_source_label,
             fallback_note="private_unreleased_local_only",
@@ -1362,6 +1400,7 @@ def evaluate_adversarial_critic(
                 pass_threshold=threshold,
                 taste_affinity_score=taste_affinity_score,
                 ai_tell_audit=ai_tell,
+                groove_diagnostic=groove_diag,
                 is_lossy_dsp_source=is_lossy_dsp_source,
                 dsp_source=dsp_source_label,
                 fallback_note="gemini_api_key_missing",
@@ -1383,6 +1422,7 @@ def evaluate_adversarial_critic(
                 pass_threshold=threshold,
                 taste_affinity_score=taste_affinity_score,
                 ai_tell_audit=ai_tell,
+                groove_diagnostic=groove_diag,
                 is_lossy_dsp_source=is_lossy_dsp_source,
                 dsp_source=dsp_source_label,
                 fallback_note=f"gemini_client_init_error:{type(exc).__name__}",
@@ -1450,6 +1490,15 @@ def evaluate_adversarial_critic(
             else ""
         )
     )
+    groove_dna_line = (
+        "CLUB GROOVE DNA & BOOLY SIGNATURE UNIQUENESS AUDIT:\n"
+        f"- Automated Groove Diagnostic: {groove_diag.why_not_on_target_summary}\n"
+        f"- Booly Unique Signature Target: {groove_diag.booly_signature_twist}\n"
+        "- Explicitly verify whether this track grooves like top-tier House/Tech House/UKG/Bass "
+        "House while sounding uniquely ours (not generic AI stock and not a carbon-copy clone). "
+        "If it misses the groove, state WHY in muse_critique_reasoning.groove_notes and emit "
+        "a concrete surgical fix in mutations.prompt_addendum.\n"
+    )
     prompt = (
         f"You are a ruthless London club A&R and mastering engineer auditing the FULL TRACK "
         f"(up to {CRITIC_PREVIEW_MAX_SEC} seconds: Intro, Drop 1, Breakdown, Drop 2, Outro) of a "
@@ -1464,6 +1513,7 @@ def evaluate_adversarial_critic(
         "outro! Specifically inspect the second half for repetitive or stuck vocal chop loops, "
         "phrase fatigue, or late-track energy collapse.\n"
         + hit_dna_audit_line
+        + groove_dna_line
         + rubric_note
         + "MUSECRITIC PROTOCOL: Populate `muse_critique_reasoning` FIRST (diagnosing groove, "
         "originality including lyric/vocal authenticity & melodic restraint, mix artifacts "
@@ -1569,6 +1619,21 @@ def evaluate_adversarial_critic(
         elif mut_retake_end is not None and mut_retake_end <= mut_retake_at + 1.0:
             mut_retake_end = None
 
+        llm_prompt_addendum = str(raw_mut.get("prompt_addendum") or "").strip()
+        if (
+            not groove_diag.is_on_target
+            and groove_diag.recommended_auto_fix.prompt_addendum
+            and groove_diag.recommended_auto_fix.prompt_addendum not in llm_prompt_addendum
+        ):
+            llm_prompt_addendum = " | ".join(
+                p
+                for p in (
+                    llm_prompt_addendum,
+                    groove_diag.recommended_auto_fix.prompt_addendum.strip(),
+                )
+                if p
+            )
+
         mutations = CriticMutations(
             pre_clean_vocals=bool(raw_mut.get("pre_clean_vocals", "vocal_bleed" in merged_flags)),
             remix_strength=clamp_remix_strength(
@@ -1578,7 +1643,7 @@ def evaluate_adversarial_critic(
             retake_at_sec=mut_retake_at,
             retake_end_sec=mut_retake_end,
             chain_mrt3_role=_normalize_mrt3_role(raw_mut.get("chain_mrt3_role")),
-            prompt_addendum=str(raw_mut.get("prompt_addendum") or "").strip(),
+            prompt_addendum=llm_prompt_addendum,
         )
         verdict = str(parsed.get("harsh_verdict") or "").strip() or (
             f"{'PASS' if passed else 'KILL'} ({overall:.2f}/{threshold:.1f})"
@@ -1589,6 +1654,7 @@ def evaluate_adversarial_critic(
             "dsp_source": dsp_source_label,
             "rubric_mode": ai_tell.rubric_mode,
             "ai_tell_audit": ai_tell.to_dict(),
+            "groove_diagnostic": groove_diag.to_dict(),
             "clap2_anchor_sim": effective_anchor_sim,
             "clap2_text_sim": clap2.text_sim,
             "tunejury_preference_score": clap2.tunejury_preference_score,
@@ -1638,6 +1704,7 @@ def evaluate_adversarial_critic(
             pass_threshold=threshold,
             taste_affinity_score=taste_affinity_score,
             ai_tell_audit=ai_tell,
+            groove_diagnostic=groove_diag,
             is_lossy_dsp_source=is_lossy_dsp_source,
             dsp_source=dsp_source_label,
             fallback_note=f"gemini_critic_fallback:{type(exc).__name__}",

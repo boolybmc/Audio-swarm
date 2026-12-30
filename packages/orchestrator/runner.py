@@ -1124,6 +1124,46 @@ def _measure_wav_rms_dbfs(wav_path: Path) -> float:
         return -120.0
 
 
+def _maybe_micro_snap_club_bpm(
+    wav_path: Path,
+    *,
+    output_path: Path,
+    target_bpm: float | None,
+    max_drift_ratio: float = 0.035,
+    min_drift_bpm: float = 0.12,
+) -> tuple[Path, float | None, float | None]:
+    """R3 micro-snap slight neural tempo drift (<=3.5%) onto exact integer club BPM."""
+    if (
+        target_bpm is None
+        or not wav_path.is_file()
+        or shutil.which("rubberband") is None
+        or not (85.0 <= float(target_bpm) <= 185.0)
+    ):
+        return wav_path, None, None
+    goal_bpm = float(round(float(target_bpm)))
+    try:
+        measured = float(analyze_track(wav_path).bpm)
+    except Exception:
+        return wav_path, None, None
+    if not (85.0 <= measured <= 185.0):
+        return wav_path, None, None
+    drift_bpm = abs(measured - goal_bpm)
+    if drift_bpm <= min_drift_bpm or (drift_bpm / goal_bpm) > max_drift_ratio:
+        return wav_path, None, None
+    try:
+        res = grid_lock_stem(
+            wav_path,
+            output_path,
+            source_bpm=measured,
+            target_bpm=goal_bpm,
+        )
+        if res.output_path.is_file():
+            return res.output_path, round(measured, 2), round(goal_bpm, 2)
+    except Exception:
+        return wav_path, None, None
+    return wav_path, None, None
+
+
 def _export_dj_acapella_and_stems_pack(
     *,
     finisher_stems: Mapping[str, Path],
@@ -4533,6 +4573,16 @@ def run_cli_orchestration(
                                 "quality_mode": resolved_quality_mode,
                             }
                         )
+                        if zero_input_create and not modal_is_fallback:
+                            snapped_wav, snap_from, snap_to = _maybe_micro_snap_club_bpm(
+                                master_input_wav,
+                                output_path=ws.path("synth", f"{stem_name}_{genre}_bpm_locked.wav"),
+                                target_bpm=compiled_scaps.resolved_bpm,
+                            )
+                            if snap_from is not None and snap_to is not None:
+                                master_input_wav = snapped_wav
+                                synth_artifacts["bpm_grid_snapped_from"] = f"{snap_from:.2f}"
+                                synth_artifacts["bpm_grid_snapped_to"] = f"{snap_to:.2f}"
                         if parsed_retake_sec is not None:
                             synth_artifacts["retake_at_sec"] = f"{parsed_retake_sec:g}"
                         if parsed_retake_end_sec is not None:
@@ -4794,6 +4844,9 @@ def run_cli_orchestration(
                         synth_artifacts["club_humanizer_bass_projected"] = (
                             "true" if hum_res.bass_harmonic_projected else "false"
                         )
+                        synth_artifacts["club_humanizer_bus_glue_gr_db"] = (
+                            f"{hum_res.console_bus_glue_gr_db:.2f}"
+                        )
                 except Exception as exc:
                     synth_artifacts["club_humanizer_error"] = sanitize_error_message(
                         exc, source_env
@@ -4832,6 +4885,9 @@ def run_cli_orchestration(
                         )
                         synth_artifacts["dj_extended_edge_silence_trimmed_sec"] = (
                             f"{ext_res.edge_silence_trimmed_sec:.2f}"
+                        )
+                        synth_artifacts["dj_extended_progressive_arrangement"] = (
+                            "true" if ext_res.progressive_arrangement_applied else "false"
                         )
                 except Exception as exc:
                     synth_artifacts["dj_extended_mix_error"] = sanitize_error_message(

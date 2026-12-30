@@ -1,0 +1,115 @@
+# Club Groove Reference DNA & Booly Signature Uniqueness Blueprints (Wave 19)
+#
+# Encodes quantifiable groove physics & production techniques distilled from top-streaming
+# House, Tech House, UK Garage, Speed Garage, and Bass House records — paired with a
+# distinct "Booly Signature Twist" so every generated record grooves like a top club weapon
+# while staying unmistakably unique (never a carbon copy of any artist or track).
+
+schema_version: "1.0"
+
+genres:
+  uk_garage:
+    label: "UK Garage (2-Step & Modern London Club)"
+    bpm_range: [129.0, 138.0]
+    sweet_bpm: 134.0
+    swing_pct_range: [55.0, 63.0]
+    min_offbeat_syncopation: 0.30
+    min_low_band_pulse_depth: 0.22
+    max_harmonic_clutter_raw: 0.66
+    max_harmonic_clutter_balanced: 0.78
+    min_drop_energy_contrast: 1.15
+    min_bass_flux_100_500hz: 0.13
+    target_crest_db_range: [8.8, 13.0]
+    core_groove_techniques:
+      - "Skipped 2-step kick/snare pocket with ghost rimshots on the 16th offbeats"
+      - "Tight <90ms closed hi-hat swing (57-61%) leaving open negative space between hits"
+      - "Warped LFO mid-bass and rubbery mono sub answering the snare pocket"
+      - "Sparse 2-5 word build hooks or pitched micro-chops instead of full pop verses"
+    booly_signature_twist: >
+      Keep the authentic London 2-step skip swing and crisp rimshot pocket, but push
+      slightly dirtier even-order analog bass grit, surgical sub-cut drop fakeouts, and
+      an unexpected Drop 2 bassline switchup so it hits harder and sounds uniquely ours.
+
+  tech_house:
+    label: "Tech House (Minimal Solid Grooves & Peak-Time Rolling)"
+    bpm_range: [125.0, 131.0]
+    sweet_bpm: 128.0
+    swing_pct_range: [52.0, 58.0]
+    min_offbeat_syncopation: 0.24
+    min_low_band_pulse_depth: 0.26
+    max_harmonic_clutter_raw: 0.58
+    max_harmonic_clutter_balanced: 0.70
+    min_drop_energy_contrast: 1.14
+    min_bass_flux_100_500hz: 0.10
+    target_crest_db_range: [8.2, 12.2]
+    core_groove_techniques:
+      - "Locked 4x4 kick anchor with tightly sidechained rolling offbeat rubbery sub-bass"
+      - "Crisp swung 909 open/closed hat interplay + dry woodblock/tom percussion ear-candy"
+      - "Strict melodic restraint — rhythm and bass groove carry the floor with zero ballad pads"
+      - "Bone-dry close-mic deadpan spoken build hooks with stereo dub delay throws"
+    booly_signature_twist: >
+      Blend minimal Solid Grooves drum swing and dry deadpan vocal attitude with darker
+      UK-influenced syncopated bass bounce and crisp 8-bar percussion turnarounds.
+
+  house:
+    label: "House (Jackin' 909 & Modern UK Club House)"
+    bpm_range: [122.0, 130.0]
+    sweet_bpm: 126.0
+    swing_pct_range: [53.0, 59.0]
+    min_offbeat_syncopation: 0.26
+    min_low_band_pulse_depth: 0.24
+    max_harmonic_clutter_raw: 0.64
+    max_harmonic_clutter_balanced: 0.76
+    min_drop_energy_contrast: 1.15
+    min_bass_flux_100_500hz: 0.11
+    target_crest_db_range: [8.4, 12.2]
+    core_groove_techniques:
+      - "Driving jackin' 4x4 909 kick/clap bounce with swung offbeat shaker and open hat push"
+      - "Warm rolling analog bassline paired with sparse filtered chord stabs (never wall-to-wall pads)"
+      - "Clear 8-bar phrase builds with filtered percussion risers and crisp breakdown release"
+      - "Minimal sampled vocal refrain or chopped soul ad-lib tucked cleanly in the groove"
+    booly_signature_twist: >
+      Fuse classic jackin' house bounce and warm filtered stabs with modern UK club sub-punch,
+      tight low-mid clarity, and raw underground drum grit with zero commercial pop cheese.
+
+  speed_garage:
+    label: "Speed Garage (Warehouse 4x4 & Warped Sub)"
+    bpm_range: [132.0, 142.0]
+    sweet_bpm: 136.0
+    swing_pct_range: [53.0, 61.0]
+    min_offbeat_syncopation: 0.28
+    min_low_band_pulse_depth: 0.25
+    max_harmonic_clutter_raw: 0.62
+    max_harmonic_clutter_balanced: 0.74
+    min_drop_energy_contrast: 1.18
+    min_bass_flux_100_500hz: 0.16
+    target_crest_db_range: [9.0, 13.5]
+    core_groove_techniques:
+      - "Heavy driving 4x4 warehouse kick colliding with snapping 909 clap and shuffled hats"
+      - "Aggressive warped organ/Reese bass modulation sweeping through 100-500 Hz"
+      - "Dramatic 2-beat sub-cut fakeouts before heavy bassline drops"
+      - "Rare pirate-radio style 1-line vocal hook or chopped diva stab on drop turnarounds"
+    booly_signature_twist: >
+      Pair massive warehouse speed-garage bass weight with nimble 2-step hi-hat fills,
+      surgical low-mid separation, and crisp upper-harmonic bass projection.
+
+  bassline:
+    label: "Bass House & UK Bassline (High-Impact Club Growl)"
+    bpm_range: [128.0, 140.0]
+    sweet_bpm: 134.0
+    swing_pct_range: [51.0, 58.0]
+    min_offbeat_syncopation: 0.25
+    min_low_band_pulse_depth: 0.27
+    max_harmonic_clutter_raw: 0.60
+    max_harmonic_clutter_balanced: 0.72
+    min_drop_energy_contrast: 1.20
+    min_bass_flux_100_500hz: 0.18
+    target_crest_db_range: [9.0, 13.5]
+    core_groove_techniques:
+      - "Punchy high-impact 4x4 kick + crisp snare cutting cleanly through heavy FM/wobble bass"
+      - "Call-and-response modulated bass phrases with tight rhythm stops and silence pockets"
+      - "High drop-to-breakdown contrast with sharp pre-drop riser tension"
+      - "Minimal hype vocal shout or chopped turnaround sample — zero ballad singing"
+    booly_signature_twist: >
+      Drive gritty Bass House / Sheffield midrange growl with surgical low-mid clarity,
+      swung UKG-style percussion fills, and tight mono sub lock below 85 Hz.
