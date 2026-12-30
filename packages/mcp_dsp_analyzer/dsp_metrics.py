@@ -188,6 +188,70 @@ def _extract_scalar_tempo(tempo: Any) -> float:
     return float(tempo)
 
 
+def _refine_bpm_subframe_parabolic(
+    mono: NDArray[np.float64],
+    sample_rate: int,
+    coarse_bpm: float,
+) -> float:
+    """Refine coarse librosa hop=512 BPM to <=0.1 BPM using parabolic autocorrelation at hop=128.
+
+    At 48 kHz and hop_length=512, integer frame lags quantize BPM in ~2.8-3.3 BPM steps
+    (e.g., 125.0, 127.84, 130.81, 133.93, 137.20), causing false micro-snap stretches on
+    already-locked 126/130/136 BPM club tracks. Refining the onset-envelope autocorrelation
+    peak around ``coarse_bpm`` at hop=128 eliminates bin quantization deterministically.
+    """
+    if not math.isfinite(coarse_bpm) or not (55.0 <= coarse_bpm <= 220.0):
+        return coarse_bpm
+    hop_fine = 128
+    if sample_rate <= 0 or mono.shape[0] < hop_fine * 64:
+        return coarse_bpm
+    try:
+        onset_fine = np.asarray(
+            librosa.onset.onset_strength(y=mono, sr=sample_rate, hop_length=hop_fine),
+            dtype=np.float64,
+        )
+        if onset_fine.size < 64 or float(np.max(onset_fine)) <= 1e-8:
+            return coarse_bpm
+        fps = float(sample_rate) / float(hop_fine)
+        expected_lag = (60.0 * fps) / float(coarse_bpm)
+        search_lo = max(2, math.floor(expected_lag * 0.93))
+        search_hi = math.ceil(expected_lag * 1.07)
+        max_size = min(onset_fine.size, search_hi + 4)
+        if max_size <= search_hi + 1 or search_hi <= search_lo:
+            return coarse_bpm
+        ac = np.asarray(
+            librosa.autocorrelate(onset_fine, max_size=max_size),
+            dtype=np.float64,
+        )
+        if ac.size <= search_hi + 1 or float(ac[0]) <= 1e-12:
+            return coarse_bpm
+        window = ac[search_lo : search_hi + 1]
+        if window.size < 3:
+            return coarse_bpm
+        local_idx = int(np.argmax(window))
+        peak_lag = search_lo + local_idx
+        if peak_lag <= 1 or peak_lag >= ac.size - 1:
+            return coarse_bpm
+        y0 = float(ac[peak_lag - 1])
+        y1 = float(ac[peak_lag])
+        y2 = float(ac[peak_lag + 1])
+        # Require a true local maximum with meaningful autocorrelation prominence
+        if y1 < y0 or y1 < y2 or (y1 / float(ac[0])) < 0.03:
+            return coarse_bpm
+        denom = y0 - 2.0 * y1 + y2
+        delta = 0.5 * (y0 - y2) / denom if abs(denom) > 1e-12 else 0.0
+        delta = max(-0.5, min(0.5, delta))
+        refined_lag = float(peak_lag) + delta
+        if refined_lag <= 0.0:
+            return coarse_bpm
+        refined_bpm = (60.0 * fps) / refined_lag
+        if math.isfinite(refined_bpm) and abs(refined_bpm - coarse_bpm) <= coarse_bpm * 0.075:
+            return round(refined_bpm, 2)
+    except Exception:
+        return coarse_bpm
+    return coarse_bpm
+
+
 def estimate_rhythm_and_grid(
     mono: NDArray[np.float64],
     sample_rate: int,
@@ -224,6 +288,8 @@ def estimate_rhythm_and_grid(
     bpm = _extract_scalar_tempo(tempo_raw)
     if not math.isfinite(bpm) or bpm <= 0.0:
         bpm = 128.0
+    else:
+        bpm = _refine_bpm_subframe_parabolic(mono, sample_rate, bpm)
 
     beat_times = [
         round(float(t), 4) for t in np.asarray(beat_times_raw, dtype=np.float64) if t >= 0

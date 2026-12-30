@@ -194,6 +194,7 @@ jobs:
           AP_STRICT_NEURAL: ${{ format('{0}', inputs.strict_neural) || format('{0}', github.event.client_payload.job.strict_neural) || format('{0}', github.event.client_payload.strict_neural) || 'true' }}
           AP_RIGHTS_ATTESTATION_CONFIRMED: ${{ format('{0}', inputs.rights_attestation_confirmed) || format('{0}', github.event.client_payload.job.rights_attestation_confirmed) || format('{0}', github.event.client_payload.rights_attestation_confirmed) || 'false' }}
           AP_IS_PRIVATE_UNRELEASED: ${{ format('{0}', inputs.is_private_unreleased) || format('{0}', github.event.client_payload.job.is_private_unreleased) || format('{0}', github.event.client_payload.is_private_unreleased) || 'false' }}
+          AP_LORA_ADAPTER_NAME: ${{ github.event.client_payload.job.lora_adapter_name || github.event.client_payload.lora_adapter_name || '' }}
           AP_EXTRA_OPTIONS_JSON: ${{ inputs.extra_options_json || github.event.client_payload.job.extra_options_json || github.event.client_payload.extra_options_json || '{}' }}
           NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
           B2_BUCKET_NAME: ${{ secrets.B2_BUCKET_NAME }}
@@ -224,6 +225,7 @@ jobs:
             --strict-neural "$AP_STRICT_NEURAL" \
             --rights-confirmed "$AP_RIGHTS_ATTESTATION_CONFIRMED" \
             --private-unreleased "$AP_IS_PRIVATE_UNRELEASED" \
+            --lora-adapter-name "$AP_LORA_ADAPTER_NAME" \
             --extra-options-json "$AP_EXTRA_OPTIONS_JSON" \
             --digest-path docs/autopilot_digest.json \
             --taste-memory-path docs/taste_memory.json \
