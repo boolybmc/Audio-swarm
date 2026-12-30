@@ -1504,6 +1504,23 @@
   - `pytest` (Waves 29 & 32): **`7 passed, 0 failed`** (`+3` Wave 32 tests in `tests/unit/test_wave32_sculptor_presets_and_smart_polish.py`); `HTML JS OK: 1`; `packages/contracts/`: `0` changes.
 - **Next Queued Action:** Merge Wave 32 PR #89, deploy `boolyaudio.com` & audit new Sculptor cards, collect & brutally ear-test Live Wave 30+31 Key-Locked `B.O.T.A.` Remix (`52821903237`) and `booly_club_v3` LoRA (`52822459512`) A/B proof!
 
+## 2026-12-30T19:37:00Z — Wave 33: Autopilot Smart Fast-Sculpt (`v1 -> v2` Automatic Mix-Polish Loop) & Sculptor Micro-Polish (`feat/wave33-autopilot-smart-fast-sculpt`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave33-autopilot-smart-fast-sculpt` (from `main` `b3b5239`)
+- **Autonomous Producer & UI Upgrades Shipped:**
+  1. **Autopilot Smart Fast-Sculpt Wire-Up (`packages/orchestrator/autopilot_producer.py`):** Added `drive_aiff_file_id`/`drive_mp3_file_id` to `AttemptRunOutcome`, forwarded live sculpt parameters (`main_drive_file_id`, `sculpt_action`, `sculpt_note`, `parent_job_id`, `stem_gains_db`, `extra_bass_punch`, `extra_dub_space`) into `run_cli_orchestration()`, and wired one-shot `should_fast_sculpt_instead_of_resynth()` so whenever Attempt 1 nails groove/musicality (`>=8.0`) with zero whiplash/artifact flags and only lacks small-speaker bass translation (`<0.45`), Autopilot automatically executes our proven 3-minute zero-resynth `club_sub_punch` `v1 -> v2` stem rebalance instead of throwing away a killer hook.
+  2. **Studio Sculptor Micro-Polish (`docs/index.html`):** Upgraded Sculptor faders to `0.1 dB` step precision (so `-2.5 dB` displays exact `-2.5 dB`) and enabled clean wrapping (`whiteSpace = "normal"`) on `#songVersionsStrip` lineage card fader summaries.
+- **Live Cloud Milestones Confirmed:**
+  - Live Wave 30+31 Key-Locked From-Scratch `B.O.T.A.` Speed Garage Remix (`52821903237`) **SUCCEEDED** in `8m 28s`.
+  - Kill-Filtered `booly_club_v3` Personal Taste LoRA (`52822459512`, `xl_sft`, `160` steps, `rank=16`, including Wave 29 `v2` UKG crown jewel) **SUCCEEDED** in `12m 12s`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `143 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 73 source files`
+  - `pytest` (Pass 6 Autopilot + Waves 29, 32, 33): **`14 passed, 0 failed`**; `HTML JS OK: 1`; `packages/contracts/`: `0` changes.
+- **Next Queued Action:** Merge Wave 33 PR #90, deploy `boolyaudio.com`, brutally ear-test Live Wave 30+31 Key-Locked `B.O.T.A.` Remix (`52821903237`) via `view_file`, and launch live `booly_club_v3` + Wave 31/33 Autopilot A/B proof!
+
+
 
 
 

@@ -1069,19 +1069,19 @@
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin-top:6px;">
                   <div>
                     <div class="field-label" style="margin:0 0 2px;"><span>Drums</span><span id="sculptDrumsVal" class="range-val">0.0 dB</span></div>
-                    <input id="sculptDrumsSlider" type="range" min="-6.0" max="6.0" step="0.2" value="0" style="width:100%;" />
+                    <input id="sculptDrumsSlider" type="range" min="-6.0" max="6.0" step="0.1" value="0" style="width:100%;" />
                   </div>
                   <div>
                     <div class="field-label" style="margin:0 0 2px;"><span>Bass</span><span id="sculptBassVal" class="range-val">0.0 dB</span></div>
-                    <input id="sculptBassSlider" type="range" min="-6.0" max="6.0" step="0.2" value="0" style="width:100%;" />
+                    <input id="sculptBassSlider" type="range" min="-6.0" max="6.0" step="0.1" value="0" style="width:100%;" />
                   </div>
                   <div>
                     <div class="field-label" style="margin:0 0 2px;"><span>Vocals</span><span id="sculptVocalsVal" class="range-val">0.0 dB</span></div>
-                    <input id="sculptVocalsSlider" type="range" min="-9.0" max="6.0" step="0.2" value="0" style="width:100%;" />
+                    <input id="sculptVocalsSlider" type="range" min="-9.0" max="6.0" step="0.1" value="0" style="width:100%;" />
                   </div>
                   <div>
                     <div class="field-label" style="margin:0 0 2px;"><span>Synths / Other</span><span id="sculptOtherVal" class="range-val">0.0 dB</span></div>
-                    <input id="sculptOtherSlider" type="range" min="-6.0" max="6.0" step="0.2" value="0" style="width:100%;" />
+                    <input id="sculptOtherSlider" type="range" min="-6.0" max="6.0" step="0.1" value="0" style="width:100%;" />
                   </div>
                 </div>
                 <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;">
@@ -6815,6 +6815,7 @@
                 noteEl.className = "metric-sub";
                 noteEl.style.margin = "4px 0 6px";
                 noteEl.style.fontSize = "11px";
+                noteEl.style.whiteSpace = "normal";
                 noteEl.textContent = deltaParts.length
                   ? deltaParts.join(" · ")
                   : String(v.sculpt_note || "").slice(0, 72);
