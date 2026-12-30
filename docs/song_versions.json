@@ -1,7 +1,33 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-30T19:26:57Z",
+  "updated_utc": "2026-12-30T20:05:48Z",
   "versions": [
+    {
+      "job_id": "74469f80-8faa-47c9-a964-e1d96b44b0f0",
+      "song_root_id": "74469f80-8faa-47c9-a964-e1d96b44b0f0",
+      "parent_job_id": null,
+      "version_number": 1,
+      "version_label": "v1",
+      "filename": "B.O.T.A. (Baddest Of Them All) copy_speed_garage_master.mp3",
+      "target_genre": "speed_garage",
+      "engine": "ace_step_15_xl_sft",
+      "sculpt_action": "origin",
+      "sculpt_note": "",
+      "stem_gains_db": {
+        "drums": 0.0,
+        "bass": 0.0,
+        "vocals": 0.0,
+        "other": 0.0
+      },
+      "drive_file_id": "1sO6J4hUAc2Pvwjt1bO976g_GV3spYejr",
+      "drive_mp3_file_id": "1AVSicrI44Ez09m_GWGj9pYDM2Pa0c8M2",
+      "drive_mp3_link": "https://drive.google.com/file/d/1AVSicrI44Ez09m_GWGj9pYDM2Pa0c8M2/view?usp=drivesdk",
+      "bpm": 90.58,
+      "key_camelot": "4A",
+      "drop2_sec": 104.35,
+      "duration_sec": 357.49,
+      "created_utc": "2026-12-30T20:05:48Z"
+    },
     {
       "job_id": "959c672c-b0eb-41c8-a545-c5fa794b1132",
       "song_root_id": "959c672c-b0eb-41c8-a545-c5fa794b1132",
