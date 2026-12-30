@@ -1123,3 +1123,19 @@
   - `uv run --no-sync pytest tests/unit/test_wave8_neural_bon_drift_chain.py tests/unit/test_gpu_workers.py tests/unit/test_compounding_taste_quality.py -q`: `26 passed`
   - `git diff main -- packages/contracts/`: empty (`0` changes)
 - **Next Queued Action:** Merge Wave 8b PR #62, confirm fast ~2s Modal deploy, re-dispatch live Wave 8b UKG Master proof run (reusing newly calibrated 960-D `CLAP2-L` `docs/crate_dna.json`), ear-test Main + Club Dub MP3s via `view_file`, then launch Wave 9.
+
+## 2026-12-30T02:20:00Z — Wave 9: Full-Track 210s Gemini Critic, Surgical Weak-Section Repair (`acemusic replace` + MIT XL-SFT Repaint), & Jukebox/XL-SFT VRAM/Wall Guards (`feat/wave9-full-critic-surgical-repair`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave9-full-critic-surgical-repair` (from `main`)
+- **Upgrades Shipped:**
+  1. **Full-Track 210s Gemini Adversarial Critic (`packages/orchestrator/adversarial_critic.py`):** Upgraded `_prepare_upload_audio_path` from `-t 90` (`128k`) to `-t 210` (`96k`) so Gemini audits the full club arrangement including Drop 2, late-track vocal chop loops, and outro. Added optional `weak_section_end_sec` & `retake_end_sec` across `ADVERSARIAL_CRITIC_JSON_SCHEMA`, `CriticMutations`, `AdversarialCritique`, offline/Gemini scoring, and deterministic late-track vocal-band (300–3400 Hz) monotony telemetry (`>= 60s` tracks).
+  2. **Surgical Weak-Section Repair (`packages/workers/modal_worker.py`, `packages/orchestrator/runner.py`, `packages/orchestrator/autopilot_producer.py`):** Added `_normalize_retake_window`, wired `acemusic replace <song> --from X --to Y` with smooth fallback to `acemusic retake` and automatic fallback to cached commercial-safe MIT `ace_step_15_xl_sft` `repaint` (`repaint_end_sec`). Wired `retake_end_sec` and `surgical_source_b2_key` through `runner.py` and `autopilot_producer.py` so localized high-scoring defects (`overall >= 7.5`, zero blocking red flags) surgically repair Attempt `k`'s audio instead of regenerating from scratch.
+  3. **Jukebox 1.2 & XL-SFT Sequential VRAM + Wall-Clock Guards (`packages/workers/modal_worker.py`):** Added `acestep_max_wall_sec` early-stop budget (`320s` default for XL-SFT / Jukebox), capped Phase-1 5Hz LM batch (`<= 2`) for Jukebox/XL-SFT, and forced sequential `batch_size=1` VRAM-safe generation for `humaneness_jukebox_12` on L4. ZERO Modal pip layer modifications.
+- **Files Modified / Created:** `packages/orchestrator/adversarial_critic.py`, `packages/orchestrator/autopilot_producer.py`, `packages/orchestrator/runner.py`, `packages/workers/modal_worker.py`, `tests/unit/test_wave9_full_critic_and_surgical_repair.py`, `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `115 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 66 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `309 passed` (0 failed, 0 skipped)
+  - `git diff main -- packages/contracts/`: empty (`0` changes)
+- **Next Queued Action:** Merge Wave 9 PR to `main`, verify fast `Deploy Modal GPU Worker` auto-deploy (~2s), execute Live Head-to-Head Engine Showdown (`humaneness_jukebox_12` Bassline Original + `ace_step_15_xl_sft` + `ScragVAE` UKG Club Remix), download & ear-test all 4 live MP3s via `view_file`, then launch Wave 10.

@@ -840,6 +840,27 @@ def _normalize_retake_at_sec(retake_at_sec: float | int | str | None) -> float |
     return round(val, 3)
 
 
+def _normalize_retake_window(
+    retake_at_sec: float | int | str | None,
+    retake_end_sec: float | int | str | None,
+    *,
+    duration_sec: float | None = None,
+) -> tuple[float | None, float | None]:
+    """Validate optional surgical repair window `(start_sec, end_sec)` with `end > start + 1.0`."""
+    start = _normalize_retake_at_sec(retake_at_sec)
+    if start is None:
+        return None, None
+    start_r = round(start, 2)
+    end = _normalize_retake_at_sec(retake_end_sec)
+    if end is None:
+        return start_r, None
+    if duration_sec is not None and np.isfinite(duration_sec) and duration_sec > 0.0:
+        end = min(end, float(duration_sec))
+    if end <= start_r + 1.0:
+        return start_r, None
+    return start_r, round(end, 2)
+
+
 def _splice_retake_audio(
     original_stereo: np.ndarray,
     transformed_stereo: np.ndarray,
@@ -959,6 +980,7 @@ def _run_acemusic_flash_cli(
     checkpoint_id: str,
     conditioning: Mapping[str, Any],
     retake_at_sec: float | None = None,
+    retake_end_sec: float | None = None,
     lora_path: Path | None = None,
     lora_scale: float = 0.75,
     reference_wav_path: Path | None = None,
@@ -1187,6 +1209,10 @@ def _run_acemusic_flash_cli(
         service_started = True
 
         if retake_at_sec is not None:
+            resolved_retake_start, resolved_retake_end = _normalize_retake_window(
+                retake_at_sec,
+                retake_end_sec if retake_end_sec is not None else cond.get("retake_end_sec"),
+            )
             upload_proc = _invoke([acemusic_bin, "upload", str(source_wav_path), "--json"])
             if int(getattr(upload_proc, "returncode", 1)) != 0:
                 detail = _log_cli_err("upload", upload_proc)
@@ -1219,6 +1245,76 @@ def _run_acemusic_flash_cli(
                     "dsp_ace_music_v1_flash_fallback",
                     checkpoint_id,
                 )
+
+            raw_replace_lyrics = str(cond.get("lyrics") or "").strip()
+            replace_lyrics_path: Path | None = None
+            if raw_replace_lyrics and raw_replace_lyrics.lower() != "[instrumental]":
+                replace_lyrics_path = lib_dir / "replace_lyrics.txt"
+                replace_lyrics_path.write_text(raw_replace_lyrics + "\n", encoding="utf-8")
+
+            use_replace_cmd = (
+                resolved_retake_start is not None
+                and resolved_retake_end is not None
+                and resolved_retake_end > resolved_retake_start + 1.0
+                and resolved_retake_start >= 1.0
+            )
+            if (
+                use_replace_cmd
+                and resolved_retake_start is not None
+                and resolved_retake_end is not None
+            ):
+                replace_cmd: list[str] = [
+                    acemusic_bin,
+                    "replace",
+                    song_id,
+                    "--from",
+                    f"{resolved_retake_start:g}",
+                    "--to",
+                    f"{resolved_retake_end:g}",
+                    "--description",
+                    clean_prompt,
+                ]
+                if replace_lyrics_path is not None:
+                    replace_cmd.extend(["--lyrics-file", str(replace_lyrics_path)])
+                replace_cmd.extend(["--format", "wav", "-o", str(output_wav_path), "--json"])
+                t_replace = time.monotonic()
+                rep_proc = _invoke(replace_cmd)
+                rep_elapsed = time.monotonic() - t_replace
+                if (
+                    int(getattr(rep_proc, "returncode", 1)) == 0
+                    and output_wav_path.is_file()
+                    and output_wav_path.stat().st_size > 0
+                ):
+                    _log_progress(
+                        "synthesis",
+                        f"acemusic replace [{resolved_retake_start:g}s..{resolved_retake_end:g}s] "
+                        f"completed in {rep_elapsed:.1f}s.",
+                    )
+                    return True, None, "ace_music_v1_flash_replace_gpu", checkpoint_id
+                rep_detail = _log_cli_err("replace", rep_proc)
+                low_rep = rep_detail.lower()
+                if any(
+                    tok in low_rep
+                    for tok in (
+                        "unknown",
+                        "unrecognized",
+                        "unexpected argument",
+                        "no such subcommand",
+                        "invalid subcommand",
+                    )
+                ):
+                    _log_progress(
+                        "synthesis",
+                        "acemusic CLI rejected 'replace'; falling back cleanly to 'retake'.",
+                    )
+                else:
+                    return (
+                        False,
+                        f"acemusic_replace_exit_{getattr(rep_proc, 'returncode', 1)}"
+                        + (f":{rep_detail}" if rep_detail else ""),
+                        "dsp_ace_music_v1_flash_fallback",
+                        checkpoint_id,
+                    )
 
             t_retake = time.monotonic()
             proc = _invoke(
@@ -2842,8 +2938,25 @@ def _run_acestep_v15_handler(
         )
 
         # Phase 1: Sequential 5Hz Semantic Composer LM for text2music (unloaded before DiT init!)
+        handler_t0 = time.monotonic()
+        raw_handler_wall = cond.get("acestep_max_wall_sec")
+        default_handler_wall = 320.0 if (is_sft_cfg_model or is_jukebox_overlay) else 360.0
+        try:
+            max_handler_wall_sec = (
+                max(0.0, float(raw_handler_wall))
+                if raw_handler_wall is not None
+                else default_handler_wall
+            )
+        except (TypeError, ValueError):
+            max_handler_wall_sec = default_handler_wall
+
         lm_audio_codes: str | list[str] | None = None
         if task_type == "text2music":
+            lm_num_cands = (
+                min(num_candidates, 2)
+                if (is_jukebox_overlay or is_sft_cfg_model)
+                else num_candidates
+            )
             lm_audio_codes = _generate_5hz_lm_audio_codes(
                 effective_engine=effective_engine,
                 model_dir=model_dir,
@@ -2855,7 +2968,7 @@ def _run_acestep_v15_handler(
                 duration_sec=float(duration_sec),
                 bpm=bpm_int,
                 keyscale=keyscale,
-                num_candidates=num_candidates,
+                num_candidates=lm_num_cands,
             )
 
         _log_progress(
@@ -3060,6 +3173,19 @@ def _run_acestep_v15_handler(
             candidate_wavs: list[Path] = []
             last_err: str | None = None
             for cand_idx in range(num_candidates):
+                if cand_idx >= 1 and max_handler_wall_sec > 0.0:
+                    elapsed_handler = time.monotonic() - handler_t0
+                    if (
+                        len(candidate_wavs) >= 2 and elapsed_handler >= max_handler_wall_sec * 0.72
+                    ) or (len(candidate_wavs) >= 1 and elapsed_handler >= max_handler_wall_sec):
+                        _log_progress(
+                            "synthesis",
+                            f"Stopping ACE-Step sequential loop after {len(candidate_wavs)} "
+                            f"candidate(s) ({elapsed_handler:.1f}s elapsed vs "
+                            f"{max_handler_wall_sec:.0f}s wall budget) so GPU ranking & upload "
+                            "finish cleanly inside timeout.",
+                        )
+                        break
                 cand_params = dict(attempt_params)
                 raw_codes = cand_params.get("audio_codes")
                 if isinstance(raw_codes, list) and cand_idx < len(raw_codes):
@@ -3091,7 +3217,7 @@ def _run_acestep_v15_handler(
             cand_dir = staged_root / f"candidates_{attempt_tag}"
             cand_dir.mkdir(parents=True, exist_ok=True)
             use_sequential_vram_safe = num_candidates > 1 and (
-                float(duration_sec) >= 90.0 or is_sft_cfg_model
+                float(duration_sec) >= 90.0 or is_sft_cfg_model or is_jukebox_overlay
             )
 
             candidate_wavs: list[Path] = []
@@ -3365,10 +3491,15 @@ def _try_run_ace_step_15_xl_gpu(
             "continuing with base checkpoint.",
         )
 
-    # 1. ACE Music V1 Flash CLI path (retake or prompt/ABC generation)
+    resolved_retake_sec, resolved_retake_end_sec = _normalize_retake_window(
+        retake_at_sec,
+        conditioning.get("retake_end_sec"),
+    )
+
+    # 1. ACE Music V1 Flash CLI path (retake/replace or prompt/ABC generation)
     acemusic_bin = shutil.which("acemusic")
     if effective_engine == "ace_music_v1_flash" and acemusic_bin:
-        return _run_acemusic_flash_cli(
+        flash_outcome = _run_acemusic_flash_cli(
             acemusic_bin=acemusic_bin,
             model_dir=model_dir,
             source_wav_path=source_wav_path,
@@ -3377,7 +3508,8 @@ def _try_run_ace_step_15_xl_gpu(
             duration_sec=float(request.duration_sec),
             checkpoint_id=checkpoint_id,
             conditioning=conditioning,
-            retake_at_sec=retake_at_sec,
+            retake_at_sec=resolved_retake_sec,
+            retake_end_sec=resolved_retake_end_sec,
             lora_path=lora_path,
             lora_scale=lora_scale,
             reference_wav_path=reference_wav_path,
@@ -3385,6 +3517,51 @@ def _try_run_ace_step_15_xl_gpu(
             cache_dir=cache_dir,
             volume=volume,
         )
+        if not flash_outcome[0] and resolved_retake_sec is not None and has_source_audio:
+            xl_sft_fb_dir = _resolve_engine_cache_dir("ace_step_15_xl_sft", cache_dir)
+            xl_turbo_fb_dir = _resolve_engine_cache_dir("ace_step_15_xl", cache_dir)
+            fb_engine = ""
+            fb_dir: Path | None = None
+            fb_ckpt = ""
+            if xl_sft_fb_dir.is_dir() and any(xl_sft_fb_dir.iterdir()):
+                fb_engine = "ace_step_15_xl_sft"
+                fb_dir = xl_sft_fb_dir
+                fb_ckpt = MODAL_ACE_STEP_XL_SFT_REPO
+            elif xl_turbo_fb_dir.is_dir() and any(xl_turbo_fb_dir.iterdir()):
+                fb_engine = "ace_step_15_xl"
+                fb_dir = xl_turbo_fb_dir
+                fb_ckpt = MODAL_ACE_STEP_XL_TURBO_REPO
+            if fb_dir is not None:
+                _log_progress(
+                    "synthesis",
+                    f"ACE-Music Flash surgical repair unavailable ({flash_outcome[1]}); "
+                    f"falling back to commercial-safe MIT '{fb_engine}' repaint "
+                    f"[{resolved_retake_sec:g}s..{resolved_retake_end_sec or 'end'}].",
+                )
+                repaint_outcome = _run_acestep_v15_handler(
+                    model_dir=fb_dir,
+                    cache_dir=cache_dir,
+                    source_wav_path=source_wav_path,
+                    output_wav_path=output_wav_path,
+                    prompt=prompt,
+                    duration_sec=float(request.duration_sec),
+                    checkpoint_id=fb_ckpt,
+                    routed_flash_to_xl_turbo=True,
+                    has_source_audio=True,
+                    retake_at_sec=resolved_retake_sec,
+                    repaint_end_sec=resolved_retake_end_sec,
+                    remix_strength=remix_strength,
+                    lora_path=lora_path,
+                    lora_scale=lora_scale,
+                    conditioning=conditioning,
+                    reference_wav_path=reference_wav_path,
+                    ranking_out=ranking_out,
+                    effective_engine=fb_engine,
+                    volume=volume,
+                )
+                if repaint_outcome is not None and repaint_outcome[0]:
+                    return repaint_outcome
+        return flash_outcome
 
     # 2. Official ACE-Step 1.5 handler (`acestep.handler.AceStepHandler` + `generate_music`)
     if effective_engine.startswith("ace_step_15") or effective_engine == "humaneness_jukebox_12":
@@ -3398,7 +3575,8 @@ def _try_run_ace_step_15_xl_gpu(
             checkpoint_id=checkpoint_id,
             routed_flash_to_xl_turbo=routed_flash_to_xl_turbo,
             has_source_audio=has_source_audio,
-            retake_at_sec=retake_at_sec,
+            retake_at_sec=resolved_retake_sec,
+            repaint_end_sec=resolved_retake_end_sec,
             remix_strength=remix_strength,
             lora_path=lora_path,
             lora_scale=lora_scale,

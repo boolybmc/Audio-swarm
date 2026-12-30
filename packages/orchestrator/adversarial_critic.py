@@ -97,6 +97,8 @@ ALLOWED_MRT3_ROLES: tuple[str, ...] = ("bass", "percussion", "synth", "groove", 
 AUDIOBOX_AESTHETICS_LICENSE = "CC-BY-4.0"
 LOSSY_AUDIO_EXTENSIONS: frozenset[str] = frozenset({".mp3", ".m4a", ".ogg", ".aac"})
 LOSSY_TRUE_PEAK_RED_FLAG_DBTP = 0.25
+CRITIC_PREVIEW_MAX_SEC = 210
+CRITIC_PREVIEW_BITRATE = "96k"
 
 # MuseCritic critique-before-score JSON schema:
 # `muse_critique_reasoning` is declared FIRST in `properties` and `required` so LLMs
@@ -126,6 +128,7 @@ ADVERSARIAL_CRITIC_JSON_SCHEMA: dict[str, Any] = {
         "mix_artifact_audit": {"type": "number", "minimum": 0.0, "maximum": 10.0},
         "arrangement_energy_arc": {"type": "number", "minimum": 0.0, "maximum": 10.0},
         "weak_section_start_sec": {"type": ["number", "null"], "minimum": 0.0},
+        "weak_section_end_sec": {"type": ["number", "null"], "minimum": 0.0},
         "dj_playability": {"type": "number", "minimum": 0.0, "maximum": 10.0},
         "hard_red_flags": {
             "type": "array",
@@ -142,6 +145,7 @@ ADVERSARIAL_CRITIC_JSON_SCHEMA: dict[str, Any] = {
                     "maximum": MAX_MUTATION_REMIX_STRENGTH,
                 },
                 "retake_at_sec": {"type": ["number", "null"], "minimum": 0.0},
+                "retake_end_sec": {"type": ["number", "null"], "minimum": 0.0},
                 "chain_mrt3_role": {"type": ["string", "null"]},
                 "prompt_addendum": {"type": "string"},
             },
@@ -315,14 +319,19 @@ class CriticMutations:
     pre_clean_vocals: bool = False
     remix_strength: float = 0.68
     retake_at_sec: float | None = None
+    retake_end_sec: float | None = None
     chain_mrt3_role: str | None = None
     prompt_addendum: str = ""
 
     def to_dict(self) -> dict[str, Any]:
+        start = _normalize_optional_sec(self.retake_at_sec)
+        end = _normalize_optional_sec(self.retake_end_sec)
+        valid_end = end if (start is not None and end is not None and end > start) else None
         return {
             "pre_clean_vocals": bool(self.pre_clean_vocals),
             "remix_strength": clamp_remix_strength(self.remix_strength),
-            "retake_at_sec": _normalize_optional_sec(self.retake_at_sec),
+            "retake_at_sec": start,
+            "retake_end_sec": valid_end,
             "chain_mrt3_role": _normalize_mrt3_role(self.chain_mrt3_role),
             "prompt_addendum": self.prompt_addendum.strip(),
         }
@@ -344,6 +353,7 @@ class AdversarialCritique:
     harsh_verdict: str
     mutations: CriticMutations
     weak_section_start_sec: float | None = None
+    weak_section_end_sec: float | None = None
     scorer_source: str = "deterministic_offline_dsp"
     model_used: str = ""
     muse_critique_reasoning: dict[str, str] = field(default_factory=dict)
@@ -360,6 +370,7 @@ class AdversarialCritique:
             "mix_artifact_audit": round(self.mix_artifact_audit, 2),
             "arrangement_energy_arc": round(self.arrangement_energy_arc, 2),
             "weak_section_start_sec": self.weak_section_start_sec,
+            "weak_section_end_sec": self.weak_section_end_sec,
             "dj_playability": round(self.dj_playability, 2),
             "overall_score": round(self.overall_score, 2),
             "pass_threshold": round(self.pass_threshold, 2),
@@ -428,7 +439,7 @@ def compute_weighted_overall_score(
 
 
 def _analyze_arrangement_and_artifacts(audio_path: Path) -> dict[str, Any]:
-    """Deterministic DSP audit for weak sections, metallic harshness, and vocal-band bleed."""
+    """Deterministic DSP audit for weak sections, late repetition, harshness, and vocal bleed."""
     stereo, sr = load_stereo_audio(audio_path)
     mono = to_mono(stereo)
     duration_sec = float(mono.size) / float(max(sr, 1))
@@ -437,6 +448,9 @@ def _analyze_arrangement_and_artifacts(audio_path: Path) -> dict[str, Any]:
         return {
             "duration_sec": round(duration_sec, 2),
             "weak_section_start_sec": None,
+            "weak_section_end_sec": None,
+            "late_repetition_window_sec": None,
+            "late_track_repetition_score": 0.0,
             "energy_contrast_db": 0.0,
             "metallic_harshness_ratio": 0.0,
             "center_vocal_energy_ratio": 0.0,
@@ -452,6 +466,7 @@ def _analyze_arrangement_and_artifacts(audio_path: Path) -> dict[str, Any]:
         rms = float(np.sqrt(np.mean(seg**2)) + 1e-9)
         rms_vals.append((round(start_idx / float(sr), 2), rms))
 
+    weak_section_end_sec: float | None = None
     if len(rms_vals) >= 3:
         rms_only = [r for _, r in rms_vals]
         max_rms = max(rms_only)
@@ -460,9 +475,84 @@ def _analyze_arrangement_and_artifacts(audio_path: Path) -> dict[str, Any]:
         interior = rms_vals[1:-1] if len(rms_vals) > 2 else rms_vals
         weak_ts, weak_rms = min(interior, key=lambda pair: pair[1])
         weak_section_start_sec: float | None = weak_ts if weak_rms < max_rms * 0.78 else None
+        if weak_section_start_sec is not None:
+            cand_end = round(min(duration_sec, weak_section_start_sec + max(8.0, win_sec * 2.0)), 2)
+            weak_section_end_sec = cand_end if cand_end > weak_section_start_sec else None
     else:
         energy_contrast_db = 3.0
         weak_section_start_sec = None
+
+    # Deterministic late-track vocal-band (300-3400 Hz) monotony detector for tracks >= 60s
+    # Diagnostic telemetry only — never emits false-positive hard red flags on clean grooves.
+    late_repetition_window_sec: list[float] | None = None
+    late_track_repetition_score = 0.0
+    if duration_sec >= 60.0 and sr >= 8000:
+        half_start = int(0.50 * mono.size)
+        half_end = int(0.95 * mono.size)
+        rep_win = max(256, int(4.0 * sr))
+        band_vecs: list[tuple[float, np.ndarray]] = []
+        rep_freqs = np.fft.rfftfreq(rep_win, d=1.0 / float(sr))
+        rep_vocal_mask = (rep_freqs >= 300.0) & (rep_freqs <= 3400.0)
+        if np.any(rep_vocal_mask):
+            rep_hann = np.hanning(rep_win)
+            v_indices = np.flatnonzero(rep_vocal_mask)
+            bin_edges = np.linspace(0, v_indices.size, 25, dtype=int)
+            for idx in range(half_start, max(half_start, half_end - rep_win + 1), rep_win):
+                seg = mono[idx : idx + rep_win]
+                if seg.size < rep_win:
+                    continue
+                seg_rms = float(np.sqrt(np.mean(seg**2)))
+                if seg_rms < 1e-4:
+                    band_vecs.append((idx / float(sr), np.zeros(24, dtype=np.float64)))
+                    continue
+                mag = np.abs(np.fft.rfft(seg * rep_hann))[v_indices]
+                env = np.array(
+                    [
+                        float(np.mean(mag[bin_edges[b] : max(bin_edges[b] + 1, bin_edges[b + 1])]))
+                        for b in range(24)
+                    ],
+                    dtype=np.float64,
+                )
+                norm = float(np.linalg.norm(env))
+                if norm > 1e-12:
+                    env = env / norm
+                band_vecs.append((idx / float(sr), env))
+
+            best_run_len = 0
+            best_run_start = 0.0
+            best_run_end = 0.0
+            best_run_sim = 0.0
+            cur_run_len = 0
+            cur_start = 0.0
+            cur_sims: list[float] = []
+            for i in range(len(band_vecs) - 1):
+                t0, v0 = band_vecs[i]
+                t1, v1 = band_vecs[i + 1]
+                n0 = float(np.linalg.norm(v0))
+                n1 = float(np.linalg.norm(v1))
+                sim = float(np.dot(v0, v1)) if (n0 > 0.5 and n1 > 0.5) else 0.0
+                if sim >= 0.985:
+                    if cur_run_len == 0:
+                        cur_start = t0
+                        cur_sims = []
+                    cur_run_len += 1
+                    cur_sims.append(sim)
+                    cur_end = t1 + 4.0
+                    mean_sim = sum(cur_sims) / float(len(cur_sims))
+                    if cur_run_len > best_run_len or (
+                        cur_run_len == best_run_len and mean_sim > best_run_sim
+                    ):
+                        best_run_len = cur_run_len
+                        best_run_start = cur_start
+                        best_run_end = min(duration_sec, cur_end)
+                        best_run_sim = mean_sim
+                else:
+                    cur_run_len = 0
+                    cur_sims = []
+
+            if best_run_len >= 3:
+                late_repetition_window_sec = [round(best_run_start, 2), round(best_run_end, 2)]
+                late_track_repetition_score = round(best_run_sim, 4)
 
     max_fft = min(mono.size, sr * 12)
     start = max(0, (mono.size - max_fft) // 2)
@@ -499,6 +589,9 @@ def _analyze_arrangement_and_artifacts(audio_path: Path) -> dict[str, Any]:
     return {
         "duration_sec": round(duration_sec, 2),
         "weak_section_start_sec": weak_section_start_sec,
+        "weak_section_end_sec": weak_section_end_sec,
+        "late_repetition_window_sec": late_repetition_window_sec,
+        "late_track_repetition_score": late_track_repetition_score,
         "energy_contrast_db": energy_contrast_db,
         "metallic_harshness_ratio": round(metallic_ratio, 4),
         "center_vocal_energy_ratio": round(center_vocal_ratio, 4),
@@ -701,6 +794,8 @@ def _derive_mutations_from_scores(
     weak_section_start_sec: float | None,
     hard_red_flags: list[str],
     target_genre: str,
+    weak_section_end_sec: float | None = None,
+    duration_sec: float | None = None,
 ) -> CriticMutations:
     pre_clean = "vocal_bleed" in hard_red_flags or mix_artifact_audit < 7.0
     next_strength = float(current_remix_strength)
@@ -728,10 +823,24 @@ def _derive_mutations_from_scores(
         if (arrangement_energy_arc < 8.0 and weak_section_start_sec is not None)
         else None
     )
+    retake_end: float | None = None
     if retake_sec is not None:
-        addendum_parts.append(
-            f"Rebuild energy drop/transition cleanly from {retake_sec:g}s onward."
-        )
+        if weak_section_end_sec is not None and weak_section_end_sec > retake_sec + 1.0:
+            retake_end = round(weak_section_end_sec, 2)
+        else:
+            cand_end = retake_sec + 16.0
+            if duration_sec is not None and duration_sec > retake_sec + 2.0:
+                cand_end = min(cand_end, duration_sec - 1.0)
+            if cand_end > retake_sec + 1.0:
+                retake_end = round(cand_end, 2)
+        if retake_end is not None:
+            addendum_parts.append(
+                f"Surgically replace weak section {retake_sec:g}s-{retake_end:g}s cleanly."
+            )
+        else:
+            addendum_parts.append(
+                f"Rebuild energy drop/transition cleanly from {retake_sec:g}s onward."
+            )
 
     mrt3_role: str | None = None
     if groove_pocket < 7.8:
@@ -745,6 +854,7 @@ def _derive_mutations_from_scores(
         pre_clean_vocals=pre_clean,
         remix_strength=next_strength,
         retake_at_sec=retake_sec,
+        retake_end_sec=retake_end,
         chain_mrt3_role=mrt3_role,
         prompt_addendum=" ".join(addendum_parts).strip(),
     )
@@ -852,6 +962,11 @@ def _evaluate_deterministic_offline(
 
     contrast_db = float(dsp_audit.get("energy_contrast_db", 3.0))
     weak_sec = _normalize_optional_sec(dsp_audit.get("weak_section_start_sec"))
+    weak_end = _normalize_optional_sec(dsp_audit.get("weak_section_end_sec"))
+    if weak_sec is None or (weak_end is not None and weak_end <= weak_sec):
+        weak_end = None
+    dur_val = float(dsp_audit.get("duration_sec", 0.0))
+    dur_opt = dur_val if dur_val > 0.0 else None
     arc_base = 8.9 if contrast_db >= 4.0 else (7.6 + contrast_db * 0.3)
     if weak_sec is not None:
         arc_base -= 0.7
@@ -903,6 +1018,8 @@ def _evaluate_deterministic_offline(
         mix_artifact_audit=mix_artifact_audit,
         arrangement_energy_arc=arrangement_energy_arc,
         weak_section_start_sec=weak_sec,
+        weak_section_end_sec=weak_end,
+        duration_sec=dur_opt,
         hard_red_flags=hard_red_flags,
         target_genre=target_genre,
     )
@@ -956,6 +1073,7 @@ def _evaluate_deterministic_offline(
         mix_artifact_audit=mix_artifact_audit,
         arrangement_energy_arc=arrangement_energy_arc,
         weak_section_start_sec=weak_sec,
+        weak_section_end_sec=weak_end,
         dj_playability=dj_playability,
         overall_score=overall,
         pass_threshold=pass_threshold,
@@ -974,7 +1092,7 @@ def _evaluate_deterministic_offline(
 
 
 def _prepare_upload_audio_path(audio_path: Path, tmp_dir: Path) -> tuple[Path, str]:
-    """Encode a compact 90s MP3 preview for Gemini upload (fallback to original file)."""
+    """Encode a full-track MP3 preview (up to 210s @ 96k) for Gemini upload."""
     ffmpeg_bin = shutil.which("ffmpeg")
     if ffmpeg_bin is not None:
         preview_mp3 = tmp_dir / "adversarial_critic_preview.mp3"
@@ -987,7 +1105,7 @@ def _prepare_upload_audio_path(audio_path: Path, tmp_dir: Path) -> tuple[Path, s
                 "-i",
                 str(audio_path),
                 "-t",
-                "90",
+                str(CRITIC_PREVIEW_MAX_SEC),
                 "-ac",
                 "2",
                 "-ar",
@@ -995,7 +1113,7 @@ def _prepare_upload_audio_path(audio_path: Path, tmp_dir: Path) -> tuple[Path, s
                 "-c:a",
                 "libmp3lame",
                 "-b:a",
-                "128k",
+                CRITIC_PREVIEW_BITRATE,
                 str(preview_mp3),
             ],
             capture_output=True,
@@ -1282,25 +1400,41 @@ def evaluate_adversarial_critic(
         else "Rubric Mode: vocal_club (audit vocal clarity, de-reverb cleanliness, and sibilance "
         "alongside 6-14 kHz AI shimmer, kick-bass pocket, and DJ mixability).\n"
     )
+    dur_sec = float(dsp_audit.get("duration_sec", 0.0))
+    late_rep_win = dsp_audit.get("late_repetition_window_sec")
+    late_rep_line = (
+        f"Late-Track Repetition Telemetry: vocal-band monotony window={late_rep_win} "
+        f"(sim={float(dsp_audit.get('late_track_repetition_score', 0.0)):.4f}) — "
+        "audit carefully for stuck vocal chop loops.\n"
+        if late_rep_win
+        else ""
+    )
     prompt = (
-        f"You are a ruthless London club A&R and mastering engineer auditing a "
-        f"'{target_genre.replace('_', ' ')}' remix (target BPM {bpm_win.min_bpm:.0f}-"
+        f"You are a ruthless London club A&R and mastering engineer auditing the FULL TRACK "
+        f"(up to {CRITIC_PREVIEW_MAX_SEC} seconds: Intro, Drop 1, Breakdown, Drop 2, Outro) of a "
+        f"'{target_genre.replace('_', ' ')}' club track (target BPM {bpm_win.min_bpm:.0f}-"
         f"{bpm_win.max_bpm:.0f}, sweet spot {bpm_win.sweet_spot_bpm:.0f}). "
         f"Pass threshold is {threshold:.1f}/10.0 AND zero hard_red_flags.\n"
         "FIRST-PRIORITY AUDIO INTEGRITY CHECK: Immediately audit whether the audio contains "
         "broadband white noise, static, metallic diffusion blowup, or a sudden mid-track "
         "collapse into silence/unrelated noise. If static, white noise, or blowup is present, "
         "assign 0.0 across all 5 axes and include 'static_or_white_noise' in hard_red_flags.\n"
+        "FULL-TRACK SECOND-HALF AUDIT (01:30-03:30): Listen all the way through Drop 2 and the "
+        "outro! Specifically inspect the second half for repetitive or stuck vocal chop loops, "
+        "phrase fatigue, or late-track energy collapse.\n"
         + rubric_note
         + "MUSECRITIC PROTOCOL: Populate `muse_critique_reasoning` FIRST (diagnosing groove, "
-        "originality, mix artifacts including 6-14 kHz AI shimmer & low-mid mud, arrangement arc, "
-        "and DJ playability qualitatively) BEFORE assigning the five numeric scores.\n"
-        f"DSP Telemetry: bpm={resolved_dsp.bpm:.2f}, key={resolved_dsp.key_camelot}, "
-        f"swing={resolved_dsp.swing_ratio_pct:.1f}%, lufs={resolved_dsp.integrated_lufs:.2f}, "
+        "originality, mix artifacts including 6-14 kHz AI shimmer & low-mid mud, full-track "
+        "arrangement arc including second-half evolution, and DJ playability qualitatively) "
+        "BEFORE assigning the five numeric scores.\n"
+        f"DSP Telemetry: duration_sec={dur_sec:.1f}s, bpm={resolved_dsp.bpm:.2f}, "
+        f"key={resolved_dsp.key_camelot}, swing={resolved_dsp.swing_ratio_pct:.1f}%, "
+        f"lufs={resolved_dsp.integrated_lufs:.2f}, "
         f"true_peak={resolved_dsp.true_peak_dbtp:.2f} dBTP, "
         f"crest={resolved_dsp.crest_factor_db:.2f} dB, "
         f"sub_mono_120hz={resolved_dsp.sub_mono_correlation_120hz:.4f}.\n"
-        f"AI-Tell Audit: hf_shimmer_6_14khz={ai_tell.hf_shimmer_index:.3f}, "
+        + late_rep_line
+        + f"AI-Tell Audit: hf_shimmer_6_14khz={ai_tell.hf_shimmer_index:.3f}, "
         f"low_mid_mud={ai_tell.low_mid_mud_ratio:.3f}, "
         f"transient_punch={ai_tell.transient_punch_score:.1f}/10, "
         f"human_authenticity={ai_tell.human_authenticity_score:.1f}/10.\n"
@@ -1315,8 +1449,10 @@ def evaluate_adversarial_critic(
         "or the track barely transforms the original.\n"
         + affinity_line
         + (f"Producer Taste Memory: {taste_context}\n" if taste_context.strip() else "")
-        + "Score all 5 axes strictly (0.0-10.0), identify weak_section_start_sec if any section "
-        "loses energy, and output concrete next-attempt mutations "
+        + "Score all 5 axes strictly (0.0-10.0). Whenever a localized section loses energy or "
+        "gets stuck in a repetitive vocal chop loop, emit BOTH weak_section_start_sec AND "
+        "weak_section_end_sec (and matching mutations.retake_at_sec + mutations.retake_end_sec, "
+        "typically an 8-24s surgical replacement window) plus concrete next-attempt mutations "
         "(remix_strength strictly 0.25-0.92). "
         "Return ONLY valid JSON matching the required schema."
     )
@@ -1338,6 +1474,14 @@ def evaluate_adversarial_critic(
         arc = clamp_score(parsed.get("arrangement_energy_arc"))
         dj_play = clamp_score(parsed.get("dj_playability"))
         weak_sec = _normalize_optional_sec(parsed.get("weak_section_start_sec"))
+        weak_end = _normalize_optional_sec(parsed.get("weak_section_end_sec"))
+        if weak_sec is None:
+            weak_end = None
+        elif (weak_end is None or weak_end <= weak_sec + 1.0) and dur_sec > weak_sec + 4.0:
+            derived_end = min(round(dur_sec - 2.0, 2), round(weak_sec + 16.0, 2))
+            weak_end = derived_end if derived_end > weak_sec + 1.0 else None
+        elif weak_end is not None and weak_end <= weak_sec + 1.0:
+            weak_end = None
 
         raw_flags = parsed.get("hard_red_flags") or []
         llm_flags = (
@@ -1370,13 +1514,26 @@ def evaluate_adversarial_critic(
 
         raw_mut_val = parsed.get("mutations")
         raw_mut: Mapping[str, Any] = raw_mut_val if isinstance(raw_mut_val, Mapping) else {}
+        mut_retake_at = _normalize_optional_sec(raw_mut.get("retake_at_sec", weak_sec))
+        mut_retake_end = _normalize_optional_sec(raw_mut.get("retake_end_sec", weak_end))
+        if mut_retake_at is None:
+            mut_retake_end = None
+        elif (mut_retake_end is None or mut_retake_end <= mut_retake_at + 1.0) and (
+            dur_sec > mut_retake_at + 4.0
+        ):
+            derived_mut_end = min(round(dur_sec - 2.0, 2), round(mut_retake_at + 16.0, 2))
+            mut_retake_end = derived_mut_end if derived_mut_end > mut_retake_at + 1.0 else None
+        elif mut_retake_end is not None and mut_retake_end <= mut_retake_at + 1.0:
+            mut_retake_end = None
+
         mutations = CriticMutations(
             pre_clean_vocals=bool(raw_mut.get("pre_clean_vocals", "vocal_bleed" in merged_flags)),
             remix_strength=clamp_remix_strength(
                 raw_mut.get("remix_strength"),
                 default=clamp_remix_strength(current_remix_strength),
             ),
-            retake_at_sec=_normalize_optional_sec(raw_mut.get("retake_at_sec", weak_sec)),
+            retake_at_sec=mut_retake_at,
+            retake_end_sec=mut_retake_end,
             chain_mrt3_role=_normalize_mrt3_role(raw_mut.get("chain_mrt3_role")),
             prompt_addendum=str(raw_mut.get("prompt_addendum") or "").strip(),
         )
@@ -1409,6 +1566,7 @@ def evaluate_adversarial_critic(
             mix_artifact_audit=mix_audit,
             arrangement_energy_arc=arc,
             weak_section_start_sec=weak_sec,
+            weak_section_end_sec=weak_end,
             dj_playability=dj_play,
             overall_score=overall,
             pass_threshold=threshold,
