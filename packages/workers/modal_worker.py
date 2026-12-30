@@ -3017,7 +3017,7 @@ def _run_acestep_v15_handler(
         # Phase 1: Sequential 5Hz Semantic Composer LM for text2music (unloaded before DiT init!)
         handler_t0 = time.monotonic()
         raw_handler_wall = cond.get("acestep_max_wall_sec")
-        default_handler_wall = 320.0 if (is_sft_cfg_model or is_jukebox_overlay) else 360.0
+        default_handler_wall = 285.0 if (is_sft_cfg_model or is_jukebox_overlay) else 340.0
         try:
             max_handler_wall_sec = (
                 max(0.0, float(raw_handler_wall))
@@ -3029,11 +3029,12 @@ def _run_acestep_v15_handler(
 
         lm_audio_codes: str | list[str] | None = None
         if task_type == "text2music":
-            lm_num_cands = (
-                min(num_candidates, 2)
-                if (is_jukebox_overlay or is_sft_cfg_model)
-                else num_candidates
-            )
+            if is_sft_cfg_model and float(duration_sec) >= 145.0:
+                lm_num_cands = 1
+            elif is_jukebox_overlay or is_sft_cfg_model:
+                lm_num_cands = min(num_candidates, 2)
+            else:
+                lm_num_cands = num_candidates
             lm_audio_codes = _generate_5hz_lm_audio_codes(
                 effective_engine=effective_engine,
                 model_dir=model_dir,

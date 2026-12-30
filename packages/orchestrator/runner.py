@@ -122,7 +122,10 @@ from packages.orchestrator.palette_store import (
     SoundPaletteStore,
 )
 from packages.orchestrator.prompt_compiler import compile_taste_scaps_prompt
-from packages.orchestrator.remix_from_scratch import marry_acapella_to_scratch_instrumental
+from packages.orchestrator.remix_from_scratch import (
+    extract_source_song_dna,
+    marry_acapella_to_scratch_instrumental,
+)
 from packages.orchestrator.router import (
     ComputeQuotaState,
     RouteDecision,
@@ -3389,16 +3392,13 @@ def run_cli_orchestration(
                 sample_rate = 48000
                 if engine == "symbolic_music_skill":
                     default_create_dur = 32.0
-                elif engine in (
-                    "ace_music_v1_flash",
-                    "ace_step_15_xl_sft",
-                    "humaneness_jukebox_12",
-                    "lyria_4",
-                    "lyria_35",
-                ):
-                    default_create_dur = 120.0 if resolved_quality_mode == "fast" else 165.0
+                elif engine in ("ace_music_v1_flash", "lyria_4", "lyria_35"):
+                    default_create_dur = 120.0 if resolved_quality_mode == "fast" else 156.0
+                elif engine in ("ace_step_15_xl_sft", "humaneness_jukebox_12"):
+                    # 136s (~76 bars at 134 BPM): full natural record arc well inside L4 560s budget
+                    default_create_dur = 115.0 if resolved_quality_mode == "fast" else 136.0
                 else:
-                    default_create_dur = 120.0 if resolved_quality_mode == "fast" else 150.0
+                    default_create_dur = 120.0 if resolved_quality_mode == "fast" else 144.0
                 if create_duration_sec is not None:
                     duration_sec = max(20.0, min(300.0, float(create_duration_sec)))
                 else:
@@ -3778,9 +3778,10 @@ def run_cli_orchestration(
                     timeout_sec=resolved_modal_timeout_sec,
                 )
 
-            # Wave 24: From-Scratch Club Remix Engine (Rap -> Speed Garage / Any-Genre Rebuild)
+            # Wave 24/25: From-Scratch Club Remix Engine (Rap -> Speed Garage / Any-Genre Rebuild)
             scratch_remix_active = False
             scratch_isolated_acapella_wav: Path | None = None
+            scratch_song_dna_hint = ""
             scratch_target_bpm = float(
                 target_bpm
                 if (
@@ -3835,6 +3836,25 @@ def run_cli_orchestration(
                             synth_artifacts["scratch_acapella_source_mode"] = str(
                                 ac_res.get("model_mode", "stem_fission_full_dereverb")
                             )
+                            with contextlib.suppress(Exception):
+                                if wav_path.is_file():
+                                    song_dna = extract_source_song_dna(
+                                        wav_path,
+                                        source_bpm=float(source_dsp_report.bpm or 0.0),
+                                        key_musical=str(
+                                            getattr(source_dsp_report, "key_musical", "") or ""
+                                        ),
+                                    )
+                                    scratch_song_dna_hint = song_dna.reproduction_prompt_hint
+                                    synth_artifacts["scratch_song_dna_chords"] = " -> ".join(
+                                        song_dna.chord_progression
+                                    )
+                                    synth_artifacts["scratch_song_dna_hook_sec"] = (
+                                        f"{song_dna.hook_peak_sec:.2f}"
+                                    )
+                                    synth_artifacts["scratch_song_dna_arc"] = (
+                                        song_dna.energy_arc_profile
+                                    )
                 except Exception as scratch_exc:
                     synth_artifacts["scratch_acapella_fallback"] = sanitize_error_message(
                         scratch_exc, source_env
@@ -4371,8 +4391,15 @@ def run_cli_orchestration(
                         engine=contract_engine,
                         duration_sec=synth_duration_sec,
                     )
+                    scratch_creative_base = creative_prompt or effective_creative_prompt
+                    if scratch_remix_active and scratch_song_dna_hint:
+                        scratch_creative_base = (
+                            f"{scratch_creative_base}. {scratch_song_dna_hint}"
+                            if scratch_creative_base
+                            else scratch_song_dna_hint
+                        )
                     songwriter_plan = plan_song_blueprint(
-                        creative_prompt=creative_prompt or effective_creative_prompt,
+                        creative_prompt=scratch_creative_base,
                         target_genre=genre,
                         bpm=(
                             scratch_target_bpm
@@ -4968,6 +4995,11 @@ def run_cli_orchestration(
                                     "true" if lava_auto else "false"
                                 )
                     humanized_wav = ws.path("output", f"{stem_name}_{genre}_humanized.wav")
+                    hum_bpm = float(
+                        scratch_target_bpm
+                        if scratch_remix_active
+                        else (compiled_scaps.resolved_bpm or source_dsp_report.bpm or 132.0)
+                    )
                     if len(finisher_stems) >= 2 and "drums" in finisher_stems:
                         hum_res = humanize_club_stems_mixdown(
                             finisher_stems,
@@ -4975,6 +5007,7 @@ def run_cli_orchestration(
                             target_genre=genre,
                             target_band_db=active_crate_target_band_db,
                             crate_eq_blend=crate_eq_blend_val,
+                            bpm=hum_bpm,
                         )
                     else:
                         hum_res = humanize_club_mix_2bus(
@@ -5003,6 +5036,15 @@ def run_cli_orchestration(
                         synth_artifacts["club_humanizer_crate_eq_applied"] = (
                             "true" if hum_res.crate_eq_applied else "false"
                         )
+                        synth_artifacts["club_humanizer_stem_drums_db"] = (
+                            f"{hum_res.stem_rebalance_drums_db:+.2f}"
+                        )
+                        synth_artifacts["club_humanizer_stem_other_db"] = (
+                            f"{hum_res.stem_rebalance_other_db:+.2f}"
+                        )
+                        synth_artifacts["club_humanizer_dub_space"] = (
+                            "true" if hum_res.dub_space_applied else "false"
+                        )
                         synth_artifacts["club_humanizer_hf_drift_db"] = (
                             f"{hum_res.long_horizon_hf_drift_db:.2f}"
                         )
@@ -5024,15 +5066,21 @@ def run_cli_orchestration(
                     )[:240]
                 phase_timer.mark("club_humanizer")
 
-            # 8d. Beat-Locked DJ Finishing (Wave 23: natural_record default on originals)
+            # 8d. Beat-Locked DJ Finishing (natural_record on originals & scratch remixes)
             extended_hotcues: list[Any] | None = None
             resolved_dj_arr_mode = (
-                "natural_record" if zero_input_create else "extended_16bar_splice"
+                "natural_record"
+                if (zero_input_create or scratch_remix_active)
+                else "extended_16bar_splice"
             )
             if dj_extended_mix and master_input_wav.is_file():
                 try:
                     ext_wav = ws.path("output", f"{stem_name}_{genre}_dj_extended.wav")
-                    ext_bpm = float(compiled_scaps.resolved_bpm or source_dsp_report.bpm or 132.0)
+                    ext_bpm = float(
+                        scratch_target_bpm
+                        if scratch_remix_active
+                        else (compiled_scaps.resolved_bpm or source_dsp_report.bpm or 132.0)
+                    )
                     ext_res = build_dj_extended_club_mix(
                         master_input_wav,
                         ext_wav,
@@ -5043,6 +5091,7 @@ def run_cli_orchestration(
                     if ext_res.output_path.is_file():
                         master_input_wav = ext_res.output_path
                         extended_hotcues = list(ext_res.hotcues)
+                        synth_artifacts["dj_extended_mix_arrangement_mode"] = resolved_dj_arr_mode
                         synth_artifacts["dj_extended_mix_bars"] = (
                             f"{ext_res.intro_bars}+{ext_res.outro_bars}"
                         )
@@ -5379,12 +5428,18 @@ def run_cli_orchestration(
                 try:
                     dub_stems = {k: finisher_stems[k] for k in ("drums", "bass", "other")}
                     dub_hum_wav = ws.path("output", f"{stem_name}_{genre}_dub_humanized.wav")
+                    dub_hum_bpm = float(
+                        scratch_target_bpm
+                        if scratch_remix_active
+                        else (compiled_scaps.resolved_bpm or source_dsp_report.bpm or 132.0)
+                    )
                     dub_hum_res = humanize_club_stems_mixdown(
                         dub_stems,
                         dub_hum_wav,
                         target_genre=genre,
                         target_band_db=active_crate_target_band_db,
                         dub_vocal_bleed_ref=finisher_stems.get("vocals"),
+                        bpm=dub_hum_bpm,
                     )
                     synth_artifacts["club_dub_bleed_suppression_db"] = (
                         f"{dub_hum_res.dub_bleed_suppression_db:.2f}"

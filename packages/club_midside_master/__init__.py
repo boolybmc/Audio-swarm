@@ -22,6 +22,7 @@ from packages.club_midside_master.club_finisher import (
     measure_long_horizon_drift,
     measure_psychoacoustic_ear_pleasure,
     polish_vocal_stem,
+    rebalance_club_stems_like_pro_engineer,
     shape_drum_transients,
     suppress_dub_vocal_bleed,
 )
@@ -93,6 +94,7 @@ __all__ = [
     "measure_long_horizon_drift",
     "measure_psychoacoustic_ear_pleasure",
     "polish_vocal_stem",
+    "rebalance_club_stems_like_pro_engineer",
     "run_club_mastering_chain",
     "shape_drum_transients",
     "suppress_dub_vocal_bleed",

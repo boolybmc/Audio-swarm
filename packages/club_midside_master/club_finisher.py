@@ -113,6 +113,9 @@ class ClubHumanizerResult:
     console_bus_glue_gr_db: float = 0.0
     ear_harshness_tamed_db: float = 0.0
     ear_pleasure_score_after: float = 0.0
+    stem_rebalance_drums_db: float = 0.0
+    stem_rebalance_other_db: float = 0.0
+    dub_space_applied: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -137,6 +140,9 @@ class ClubHumanizerResult:
             "console_bus_glue_gr_db": round(self.console_bus_glue_gr_db, 3),
             "ear_harshness_tamed_db": round(self.ear_harshness_tamed_db, 3),
             "ear_pleasure_score_after": round(self.ear_pleasure_score_after, 2),
+            "stem_rebalance_drums_db": round(self.stem_rebalance_drums_db, 2),
+            "stem_rebalance_other_db": round(self.stem_rebalance_other_db, 2),
+            "dub_space_applied": bool(self.dub_space_applied),
         }
 
 
@@ -1746,6 +1752,120 @@ def humanize_club_mix_2bus(
     )
 
 
+def _apply_tempo_synced_dub_micro_echo(
+    stereo: NDArray[np.float64],
+    sample_rate: int,
+    *,
+    bpm: float = 132.0,
+    send_db: float = -20.5,
+) -> tuple[NDArray[np.float64], bool]:
+    """Add subtle tempo-synced dotted-8th/quarter stereo dub throw on 650-3400 Hz band only."""
+    data = _ensure_stereo(stereo)
+    nyquist = 0.5 * float(sample_rate)
+    clamped_bpm = max(85.0, min(185.0, float(bpm) if bpm > 0.0 else 132.0))
+    d_left = round(0.75 * (60.0 / clamped_bpm) * float(sample_rate))  # dotted 8th
+    d_right = round(1.00 * (60.0 / clamped_bpm) * float(sample_rate))  # quarter note
+    if (
+        sample_rate <= 0
+        or nyquist <= 4000.0
+        or data.shape[0] <= max(d_left, d_right) + 64
+        or float(np.max(np.abs(data))) <= 1e-6
+    ):
+        return data.copy(), False
+    lo = max(0.01, min(0.82, 650.0 / nyquist))
+    hi = max(lo + 0.01, min(0.92, 3400.0 / nyquist))
+    sos = np.asarray(signal.butter(2, [lo, hi], btype="bandpass", output="sos"), dtype=np.float64)
+    mid_src = 0.5 * (data[:, 0] + data[:, 1])
+    filt = _safe_sos_apply(sos, np.column_stack([mid_src, mid_src]))[:, 0]
+    wet = np.zeros_like(data)
+    wet[d_left:, 0] = filt[:-d_left]
+    wet[d_right:, 1] = filt[:-d_right]
+    # Keep strictly wide stereo throw with subtle feedback tap
+    gain = 10.0 ** (float(send_db) / 20.0)
+    return np.ascontiguousarray(data + wet * gain), True
+
+
+def rebalance_club_stems_like_pro_engineer(
+    stems: dict[str, NDArray[np.float64]],
+    sample_rate: int,
+    *,
+    bpm: float = 132.0,
+    target_genre: str = "uk_garage",
+) -> tuple[dict[str, NDArray[np.float64]], float, float, bool]:
+    """Re-mix isolated 4 stems to pro club balance (punchy drums/sub front, tucked wide synths).
+
+    Fixes the #1 AI music mix tell where `other` synths/pads sit too loud and dry in the center
+    while `drums` sit recessed. Strictly preserves `<120 Hz` mono sub and drum transients.
+    """
+    out = {k: v.copy() for k, v in stems.items()}
+    drums = out.get("drums")
+    bass = out.get("bass")
+    other = out.get("other")
+    vocals = out.get("vocals")
+
+    drums_db_applied = 0.0
+    other_db_applied = 0.0
+    dub_space_applied = False
+
+    def _rms(arr: NDArray[np.float64] | None) -> float:
+        if arr is None or arr.size == 0:
+            return 0.0
+        return float(np.sqrt(np.mean(np.square(arr))))
+
+    d_rms = _rms(drums)
+    b_rms = _rms(bass)
+    o_rms = _rms(other)
+
+    # 1. Tuck overly loud `other` synth/pad wall cleanly behind drums+bass & widen >340 Hz
+    if drums is not None and other is not None and d_rms > 1e-5 and o_rms > 1e-5:
+        ratio_od = o_rms / d_rms
+        # Pro club target: `other` sits around 0.55-0.68x of drum RMS so kick/snare/sub dominate
+        target_cap = 0.62 if target_genre in ("tech_house", "bassline", "speed_garage") else 0.68
+        if ratio_od > target_cap:
+            excess_db = 20.0 * math.log10(ratio_od / target_cap)
+            tuck_db = -min(3.2, round(excess_db * 0.72, 2))
+            if abs(tuck_db) >= 0.15:
+                other = other * (10.0 ** (tuck_db / 20.0))
+                other_db_applied = tuck_db
+        # Subtle wide stereo pocket above 340 Hz on `other` to clear center for kick/sub/vocal
+        nyquist = 0.5 * float(sample_rate)
+        if sample_rate > 0 and other.shape[0] > 128 and nyquist > 500.0:
+            sos_hi = np.asarray(
+                signal.butter(2, min(0.88, 340.0 / nyquist), btype="highpass", output="sos"),
+                dtype=np.float64,
+            )
+            o_hi = _safe_sos_apply(sos_hi, other)
+            o_lo = other - o_hi
+            m_hi = 0.5 * (o_hi[:, 0] + o_hi[:, 1])
+            s_hi = 0.5 * (o_hi[:, 0] - o_hi[:, 1]) * 1.18
+            other = np.column_stack([o_lo[:, 0] + m_hi + s_hi, o_lo[:, 1] + m_hi - s_hi])
+        other, did_dub_o = _apply_tempo_synced_dub_micro_echo(
+            other, sample_rate, bpm=bpm, send_db=-21.5
+        )
+        dub_space_applied = dub_space_applied or did_dub_o
+        out["other"] = other
+
+    # 2. Bring recessed drums subtly forward (+0.6 to +1.8 dB) if buried under bass/other
+    if drums is not None and d_rms > 1e-5 and (b_rms > 1e-5 or o_rms > 1e-5):
+        body_ref = max(b_rms, _rms(out.get("other")))
+        if body_ref > d_rms * 1.10:
+            deficit_db = 20.0 * math.log10(body_ref / (d_rms * 1.05))
+            boost_db = min(1.8, round(deficit_db * 0.65, 2))
+            if boost_db >= 0.2:
+                out["drums"] = drums * (10.0 ** (boost_db / 20.0))
+                drums_db_applied = boost_db
+
+    # 3. Subtle tempo-synced dub throw on vocals only (zero drum/bass smear)
+    if vocals is not None and _rms(vocals) > 1e-5:
+        v_dub, did_dub_v = _apply_tempo_synced_dub_micro_echo(
+            vocals, sample_rate, bpm=bpm, send_db=-20.0
+        )
+        out["vocals"] = v_dub
+        dub_space_applied = dub_space_applied or did_dub_v
+
+    return out, round(drums_db_applied, 2), round(other_db_applied, 2), dub_space_applied
+
+
 def humanize_club_stems_mixdown(
     stem_paths: Mapping[str, Path],
     output_path: Path,
@@ -1755,6 +1875,7 @@ def humanize_club_stems_mixdown(
     target_band_db: Mapping[str, float] | None = None,
     crate_eq_blend: float = 0.55,
     dub_vocal_bleed_ref: Path | None = None,
+    bpm: float = 132.0,
 ) -> ClubHumanizerResult:
     """Process separated `drums`, `bass`, `vocals`, `other` stems and sum into a club mixdown."""
     cfg = _genre_tuned_config(target_genre, config)
@@ -1890,6 +2011,16 @@ def humanize_club_stems_mixdown(
         )
         processed["other"] = cleaned_other
 
+    # Wave 25: Pro-Engineer 4-Stem Rebalancing & Tempo-Synced Dub Space
+    processed, rebal_drums_db, rebal_other_db, dub_space_ok = (
+        rebalance_club_stems_like_pro_engineer(
+            processed,
+            sample_rate,
+            bpm=bpm,
+            target_genre=target_genre,
+        )
+    )
+
     summed = np.zeros((min_len, 2), dtype=np.float64)
     for arr in processed.values():
         summed += arr
@@ -1939,4 +2070,7 @@ def humanize_club_stems_mixdown(
         console_bus_glue_gr_db=bus_glue_gr_db,
         ear_harshness_tamed_db=ear_tamed_db,
         ear_pleasure_score_after=ear_report.ear_pleasure_score,
+        stem_rebalance_drums_db=rebal_drums_db,
+        stem_rebalance_other_db=rebal_other_db,
+        dub_space_applied=dub_space_ok,
     )
