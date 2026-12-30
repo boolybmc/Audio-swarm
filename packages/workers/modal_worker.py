@@ -146,6 +146,9 @@ MODAL_ACE_STEP_5HZ_LM_PATTERNS: tuple[str, ...] = (
 MODAL_ACE_STEP_5HZ_LM_4B_REPO = "ACE-Music/acestep-5Hz-lm-4B"
 MODAL_ACE_STEP_5HZ_LM_4B_DIRNAME = "acestep-5Hz-lm-4B"
 MODAL_ACE_MUSIC_FLASH_REPO = "ACE-Music/ACE-Music-V1-Flash"
+MODAL_ACE_MUSIC_FLASH_MS2_REPO = "mcnameface/ACE-Music-v1-Flash-MS2-Latent-Encoder"
+MODAL_ACE_MUSIC_FLASH_TOKENIZER_REPO = "HoppouAI/ACE-Music-v1-Flash-LM-Audio-Tokenizer"
+MODAL_ACE_MUSIC_FLASH_HISSYFILTER_REPO = "mcnameface/ACE-Music-v1-Flash-hissyfilter"
 MODAL_ACE_MUSIC_FLASH_RELEASE_TAG = "v0.4.3"
 MODAL_ACE_MUSIC_FLASH_LICENSE_NOTICE = (
     "Code under Apache-2.0; weights under ACE Music v1 Flash Community License Agreement "
@@ -184,6 +187,7 @@ MODAL_WARMUP_TARGETS: tuple[str, ...] = (
     "ace_step_lm_4b",
     "scragvae",
     "ace_music_v1_flash",
+    "ace_music_v1_flash_audio_encoder",
     "humaneness_jukebox_12",
     "mrt3",
     "sheetsage2",
@@ -1105,6 +1109,7 @@ def _run_acemusic_flash_cli(
         lm_backend: str,
         target_dir: Path | None = None,
         bits: int | None = None,
+        precision: str | None = None,
         staged: bool = False,
         loop_depth: int | None = None,
     ) -> list[str]:
@@ -1123,6 +1128,8 @@ def _run_acemusic_flash_cli(
             "--model",
             "flash",
         ]
+        if precision:
+            cmd.extend(["--precision", precision])
         if target_dir is not None:
             cmd.extend(["--target", str(target_dir)])
         elif bits is not None:
@@ -1150,9 +1157,20 @@ def _run_acemusic_flash_cli(
         detail = _log_cli_err(f"service start ({label})", proc)
         return False, rc, elapsed, detail
 
+    # Wave 44 Breakthrough: On a 24 GB Modal L4, Flash 2B LM + 2B DiT needs only ~10 GB in BF16!
+    # Running full BF16 eliminates INT8 quantization jitter on hi-hat micro-timing & enables
+    # `--style` audio-encoder conditioning cleanly.
+    lm_bf16_dir = model_dir / "lm"
     lm_int8_dir = model_dir / "lm-int8"
-    if (lm_int8_dir / "config.json").is_file():
-        primary_kwargs: dict[str, Any] = {"lm_backend": "nanovllm", "target_dir": lm_int8_dir}
+    if (lm_bf16_dir / "config.json").is_file():
+        primary_kwargs: dict[str, Any] = {
+            "lm_backend": "nanovllm",
+            "target_dir": lm_bf16_dir,
+            "precision": "bf16",
+        }
+        primary_label = "nanovllm:lm-bf16"
+    elif (lm_int8_dir / "config.json").is_file():
+        primary_kwargs = {"lm_backend": "nanovllm", "target_dir": lm_int8_dir}
         primary_label = "nanovllm:lm-int8"
     else:
         primary_kwargs = {"lm_backend": "nanovllm", "bits": 8}
@@ -1475,7 +1493,7 @@ def _run_acemusic_flash_cli(
             if lyrics_path is not None:
                 cmd.extend(["--lyrics-file", str(lyrics_path)])
             if plan_path is not None:
-                cmd.extend(["--plan", str(plan_path)])
+                cmd.extend(["--plan", str(plan_path), "--plan-caption-prompt"])
             if abc_path is not None:
                 cmd.extend(["--score", str(abc_path)])
             if allow_nc and has_audio_enc:
@@ -1484,9 +1502,26 @@ def _run_acemusic_flash_cli(
                     and reference_wav_path.is_file()
                     and not abc_score
                 ):
-                    cmd.extend(["--style", str(reference_wav_path), "--style-as", "slot"])
+                    # Wave 44: `--style-as both` locks real-record drum/bass/mix fidelity harder on
+                    # instrumental and minimal-hook club tracks; `slot` preserves dense lyrics.
+                    vm_low = str(cond.get("vocal_mode") or "").strip().lower()
+                    style_as_mode = (
+                        "both"
+                        if (
+                            bool(cond.get("is_instrumental"))
+                            or vm_low
+                            in (
+                                "instrumental_dub",
+                                "build_hook_only",
+                                "micro_chops",
+                                "deadpan_mantra",
+                            )
+                        )
+                        else "slot"
+                    )
+                    cmd.extend(["--style", str(reference_wav_path), "--style-as", style_as_mode])
                 if has_hissy:
-                    cmd.extend(["--hissyfilter", "0.85"])
+                    cmd.extend(["--hissyfilter", "0.65"])
             return cmd
 
         try:
@@ -5702,6 +5737,12 @@ def inspect_model_cache_inventory(
             "repo_id": MODAL_ACE_MUSIC_FLASH_REPO,
             "license_notice": MODAL_ACE_MUSIC_FLASH_LICENSE_NOTICE,
         },
+        "ace_music_v1_flash_audio_encoder": {
+            "label": "ACE-Music V1 Flash Audio-Encoder (--style + Hissyfilter)",
+            "path": root / "ace-music-v1-flash" / "audio-encoder",
+            "repo_id": MODAL_ACE_MUSIC_FLASH_MS2_REPO,
+            "license_notice": MODAL_ACE_MUSIC_FLASH_LICENSE_NOTICE,
+        },
         "mrt3": {
             "label": "Magenta RT3",
             "path": root / "mrt3",
@@ -5939,6 +5980,17 @@ def execute_modal_warmup_weights(
             _log_progress("warmup_hf", f"Downloading {MODAL_ACE_MUSIC_FLASH_REPO} -> {dest}")
             dl_fn(MODAL_ACE_MUSIC_FLASH_REPO, dest, token)
             results["ace_music_v1_flash"] = "cached"
+        elif item == "ace_music_v1_flash_audio_encoder":
+            enc_root = resolved_cache_dir / "ace-music-v1-flash" / "audio-encoder"
+            for sub_name, repo_id in (
+                ("ms2", MODAL_ACE_MUSIC_FLASH_MS2_REPO),
+                ("tokenizer", MODAL_ACE_MUSIC_FLASH_TOKENIZER_REPO),
+                ("hissyfilter", MODAL_ACE_MUSIC_FLASH_HISSYFILTER_REPO),
+            ):
+                sub_dest = enc_root / sub_name
+                _log_progress("warmup_hf", f"Downloading {repo_id} -> {sub_dest}")
+                dl_fn(repo_id, sub_dest, token)
+            results["ace_music_v1_flash_audio_encoder"] = "cached"
         elif item == "mrt3":
             dest = resolved_cache_dir / "mrt3"
             _log_progress("warmup_hf", f"Downloading {MODAL_MRT3_REPO} -> {dest}")

@@ -1697,3 +1697,28 @@
   - `workers/radar_edge` (`npm run typecheck && npm test`): **`22 passed (22)`**
   - `git diff origin/main -- packages/contracts/`: `0` changes; Modal Docker pip layers: `0` changes; `docs/index.html` static safety: clean.
 - **Next Queued Action:** Merge Wave 42+43 PR, deploy `boolyaudio.com` via Cloudflare Pages, wait for Modal auto-deploy (~28s), and launch live GPU proof runs (`ACE-Music V1 Flash` + auto Drive `/References` `--style` + Best-of-4 + zero AI LoRA + clean 2-bus split-band master) for BOTH 4x4 Nu-UKG and Minimal Deep Tech, then ear-test directly via `view_file`!
+
+## 2026-12-30T22:16:30Z — Wave 44: Flash Audio-Encoder Warmup + BF16 LM + Beat-Locked Studio 909 Drum Anchor + Stratified Crate DNA + Intro/Drop-2 Fixes (`feat/wave44-studio-drum-anchor-and-crate-fix`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave44-studio-drum-anchor-and-crate-fix` (rebased cleanly onto `origin/main` `cecbf29`)
+- **Wave 43 Live Ear-Test Breakthroughs Validated (Direct `view_file` Listening + Acoustic Forensics):**
+  - **Wave 43 Flash 4x4 Nu-UKG (`916b5c6c`, MP3 `1N90REFKAYBqkHTg6xQRdvHCDO9BhGbqF` -> Shortlisted):** `134.01 BPM` (`12B`), `-8.76 LUFS` (`-8.27` target telemetry), `LRA 4.30`, `rms_spread_db 6.9 dB`, `TuneJury 5.98`, `Audiobox 8.93`, `Ear Pleasure 10.0`, `CLAP2 Crate Sim 0.9588`, `Gemini 0.85` — genuine Virji/IPC-grade club weapon with real Rhodes/organ stabs, bouncy 4x4 UKG Reese/FM bass, vocal chops, stripped breakdowns, and Drop 2 switch-ups!
+  - **Wave 43 Flash Minimal Tech House (`7be69bf0`, MP3 `1QuNLLfQAHOoTDlfZ3yvqEj90S8og490m` -> Shortlisted):** `127.98 BPM` (`12B`), `-9.33 LUFS`, `Gemini 0.80`, `Taste Affinity 0.9662` — crisp Beltran/PAWSA underground groove & bone-dry hook; identified remaining flat 8-bar loop contrast (`LRA 1.20`, `rms_spread_db 1.9 dB`) for Wave 45 arrangement arc fix.
+- **Wave 44 Upgrades Shipped:**
+  1. **Flash Audio-Encoder Warmup + BF16 LM Precision (`packages/workers/modal_worker.py`, `.github/workflows/warmup_modal_weights.yml`):**
+     - Added `ace_music_v1_flash_audio_encoder` warmup target & cache inventory downloading `mcnameface/ACE-Music-v1-Flash-MS2-Latent-Encoder` (`audio-encoder/ms2/`), `HoppouAI/ACE-Music-v1-Flash-LM-Audio-Tokenizer` (`audio-encoder/tokenizer/`), and `mcnameface/ACE-Music-v1-Flash-hissyfilter` (`audio-encoder/hissyfilter/`) so `--style` and `--hissyfilter` execute live instead of silently skipping.
+     - Upgraded Flash LM service on 24 GB Modal L4 from `lm-int8` -> `--precision bf16`, added `--plan-caption-prompt`, `--style-as both` for instrumental/minimal-hook club tracks, and `--hissyfilter 0.65`.
+  2. **Beat-Locked Studio 909 / UKG 2-Bus Drum Core Anchor (`packages/club_midside_master/studio_drum_anchor.py`, `packages/orchestrator/runner.py`):**
+     - Pure NumPy/SciPy phase-locked (`<2 ms`) polarity-matched analog TR-909 sub-kick, bone-dry 2&4 clap, and swung offbeat hat reinforcement gated strictly to active `<140 Hz` drop sections (breakdowns & drop-stops stay 100% untouched; opt-in via `studio_drum_anchor=True`).
+  3. **Strict Per-Genre Crate DNA Stratification & Clone Guard (`packages/orchestrator/crate_dna.py`):**
+     - Added include/exclude genre rules in `calibrate_crate_dna_from_drive()`, removed `/Input` remix-source fallback, added BPM/LUFS/air validation gate, and added cross-genre clone guard in `CrateDNAProfile.for_genre()` to immediately reject stale duplicated profiles in `docs/crate_dna.json`.
+  4. **Overlong Intro Auto-Trim, Drop-2 Global Loudness Dip Fix & 8-Bar Intro Hygiene (`packages/club_midside_master/dj_extended_mix.py`, `club_finisher.py`, `config/producer_artist_dna.yaml`, `songwriter_planner.py`):**
+     - Added `_trim_overlong_bare_intro()` in `natural_record` mode (trims >=12-bar bare drum intros to 8-bar Beat-1 aligned DJ intro with 12 ms cosine fade-in).
+     - Fixed `_apply_drop2_payoff_lift()` so local soft-ceiling applies strictly to the Drop-2 slice without pulling down Intro & Drop-1 loudness; made `humanize_club_mix_2bus` truly transparent (`pultec_sub_db=0.0`); purged all 15 legacy `"16-bar ... intro"` directives -> `"8-bar"`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .` & `ruff format --check .`: `All checks passed!`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 75 source files`
+  - `pytest` (Wave 44, Wave 43, Wave 41, Crate DNA, Club Midside Master + `tests/contracts`): verified green (`+5` new Wave 44 tests in `tests/unit/test_wave44_studio_drum_anchor.py`)
+  - `git diff origin/main -- packages/contracts/`: `0` changes; Modal Docker pip layers: `0` changes.
+- **Next Queued Action:** Merge Wave 44 PR #100, wait for Modal auto-deploy, immediately run `warmup_modal_weights.yml -f target="ace_music_v1_flash_audio_encoder"`, launch Wave 44 live BF16 + `--style` + `--hissyfilter` GPU proofs, and build **Wave 45** (Flash localhost HTTP Parallel Best-of-4 + Club Groove `sampling.music` + Multi-Section DJ Arrangement Arcs + Studio 909 Drum-Seeded `XL-Base complete` + Zero-Rebuild `beat-this-onnx` / `FlashSR` vocal upsampler).
+
