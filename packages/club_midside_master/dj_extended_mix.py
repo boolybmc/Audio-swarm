@@ -40,6 +40,7 @@ class DJExtendedMixResult:
     hotcues: tuple[DJHotCue, ...]
     phrase_sweeps_applied: bool = False
     pre_drop_fakeout_applied: bool = False
+    edge_silence_trimmed_sec: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -54,6 +55,7 @@ class DJExtendedMixResult:
             "used_stems": bool(self.used_stems),
             "phrase_sweeps_applied": bool(self.phrase_sweeps_applied),
             "pre_drop_fakeout_applied": bool(self.pre_drop_fakeout_applied),
+            "edge_silence_trimmed_sec": round(self.edge_silence_trimmed_sec, 3),
             "hotcues": [cue.to_dict() for cue in self.hotcues],
         }
 
@@ -237,6 +239,64 @@ def _tile_with_crossfade(
         pos += take
         first = False
     return out
+
+
+def _trim_main_edge_silence(
+    main: NDArray[np.float64],
+    *,
+    sample_rate: int,
+    bar_samples: int,
+    threshold_dbfs: float = -42.0,
+    min_silence_sec: float = 0.25,
+) -> tuple[NDArray[np.float64], float]:
+    """Trim >0.25s leading/trailing dead silence (< -42 dBFS) on beat boundaries."""
+    data = _ensure_stereo(main)
+    n = data.shape[0]
+    if sample_rate <= 0 or n <= bar_samples:
+        return data, 0.0
+
+    frame_len = max(64, round(0.05 * float(sample_rate)))
+    n_frames = n // frame_len
+    if n_frames <= 0:
+        return data, 0.0
+
+    framed = data[: n_frames * frame_len].reshape(n_frames, frame_len, 2)
+    frame_rms = np.sqrt(np.mean(np.square(framed), axis=(1, 2)) + 1e-18)
+    threshold_rms = 10.0 ** (float(threshold_dbfs) / 20.0)
+    active = np.flatnonzero(frame_rms >= threshold_rms)
+    if active.size == 0:
+        return data, 0.0
+
+    beat_samples = max(64, bar_samples // 4)
+    min_silence_samples = round(max(0.05, float(min_silence_sec)) * float(sample_rate))
+
+    first_sample = int(active[0]) * frame_len
+    if first_sample > min_silence_samples:
+        pre_roll = round(0.02 * float(sample_rate))
+        trim_start = (max(0, first_sample - pre_roll) // beat_samples) * beat_samples
+    else:
+        trim_start = 0
+
+    last_sample = min(n, (int(active[-1]) + 1) * frame_len)
+    rem = data[n_frames * frame_len :]
+    if rem.shape[0] > 0 and float(np.sqrt(np.mean(np.square(rem)) + 1e-18)) >= threshold_rms:
+        last_sample = n
+
+    trail_silence = n - last_sample
+    if trail_silence > min_silence_samples:
+        tail_pad = round(0.08 * float(sample_rate))
+        raw_len = max(beat_samples, (last_sample + tail_pad) - trim_start)
+        snapped_beats = int(np.ceil(raw_len / float(beat_samples)))
+        trim_end = min(n, trim_start + snapped_beats * beat_samples)
+    else:
+        trim_end = n
+
+    min_keep = min(n, max(bar_samples, 2 * bar_samples))
+    if (trim_end - trim_start) < min_keep or (trim_start == 0 and trim_end == n):
+        return data, 0.0
+
+    trimmed_sec = round((n - (trim_end - trim_start)) / float(sample_rate), 3)
+    return np.ascontiguousarray(data[trim_start:trim_end]), trimmed_sec
 
 
 def _overlap_concat(
@@ -444,6 +504,11 @@ def build_dj_extended_club_mix(
     clamped_bpm = max(85.0, min(185.0, float(bpm) if bpm > 0.0 else 132.0))
     bar_sec = 4.0 * (60.0 / clamped_bpm)
     bar_samples = max(256, round(bar_sec * float(sr)))
+    # Wave 15b: Trim >0.25s leading/trailing dead silence on beat grid so early-ending neural
+    # renders never leave a silent pocket right before the DJ Outro overlap.
+    main, edge_silence_trimmed_sec = _trim_main_edge_silence(
+        main, sample_rate=sr, bar_samples=bar_samples
+    )
     total_main_bars = max(1, round(main.shape[0] / float(bar_samples)))
 
     req_intro = max(2, min(32, int(intro_bars)))
@@ -694,4 +759,5 @@ def build_dj_extended_club_mix(
         hotcues=hotcues,
         phrase_sweeps_applied=sweeps_applied,
         pre_drop_fakeout_applied=fakeout_applied,
+        edge_silence_trimmed_sec=edge_silence_trimmed_sec,
     )

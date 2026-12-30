@@ -183,3 +183,71 @@ def test_build_dj_extended_mix_and_stem_mixdown_wire_wave15_telemetry(tmp_path: 
     assert ext_on.pre_drop_fakeout_applied is True
     assert ext_on.to_dict()["pre_drop_fakeout_applied"] is True
     assert ext_off.pre_drop_fakeout_applied is False
+
+
+def test_build_dj_extended_mix_trims_trailing_silence_preventing_outro_gap(
+    tmp_path: Path,
+) -> None:
+    """Early-ending neural render with 2.8s trailing silence blends into DJ Outro without a gap."""
+    sr = 48000
+    bpm = 136.0
+    bar_sec = 4.0 * (60.0 / bpm)
+    bar_samples = round(bar_sec * sr)
+    active_samples = 8 * bar_samples
+    trail_silence_samples = round(2.8 * sr)
+
+    t = np.arange(active_samples, dtype=np.float64) / float(sr)
+    active_mono = 0.32 * np.sin(2.0 * np.pi * 65.0 * t) + 0.18 * np.sin(2.0 * np.pi * 180.0 * t)
+    active_stereo = np.column_stack([active_mono, active_mono])
+    silent_tail = np.zeros((trail_silence_samples, 2), dtype=np.float64)
+    main_with_tail = np.vstack([active_stereo, silent_tail])
+
+    main_wav = tmp_path / "main_tail.wav"
+    drums_wav = tmp_path / "drums.wav"
+    sf.write(str(main_wav), main_with_tail, sr, subtype="PCM_24")
+    sf.write(str(drums_wav), active_stereo, sr, subtype="PCM_24")
+
+    out_wav = tmp_path / "ext_trimmed.wav"
+    res = build_dj_extended_club_mix(
+        main_wav,
+        out_wav,
+        bpm=bpm,
+        stem_paths={"drums": drums_wav},
+        intro_bars=4,
+        outro_bars=4,
+    )
+
+    assert res.edge_silence_trimmed_sec >= 2.0
+    assert res.to_dict()["edge_silence_trimmed_sec"] == res.edge_silence_trimmed_sec
+
+    rendered, r_sr = sf.read(str(out_wav), dtype="float64")
+    assert r_sr == sr
+    outro_cue = next(c for c in res.hotcues if c.name == "Outro")
+    outro_idx = round((outro_cue.position_ms / 1000.0) * sr)
+
+    # Check every 0.4s window across +/- 2.0s around the Outro handoff: zero dead-silence pocket!
+    win = round(0.4 * sr)
+    scan_start = max(0, outro_idx - round(2.0 * sr))
+    scan_end = min(rendered.shape[0] - win, outro_idx + round(1.6 * sr))
+    min_rms_dbfs = 0.0
+    for pos in range(scan_start, scan_end, win // 2):
+        rms = float(np.sqrt(np.mean(np.square(rendered[pos : pos + win])) + 1e-18))
+        dbfs = 20.0 * float(np.log10(rms))
+        if dbfs < min_rms_dbfs:
+            min_rms_dbfs = dbfs
+    assert min_rms_dbfs > -26.0
+
+
+def test_strip_artist_names_preserves_zero_negations_while_redacting_zero_uk() -> None:
+    """'Zero (UK)' must be redacted without inverting 'zero chord progressions' in prompts."""
+    from packages.orchestrator.producer_director import _strip_artist_names
+
+    raw = (
+        "Inspired by Zero (UK) and Sammy Virji: stripped-back raw percussive groove, "
+        "zero chord progressions, zero verses or pop choruses."
+    )
+    cleaned = _strip_artist_names(raw, ["Zero (UK)", "Sammy Virji"])
+    assert "Zero (UK)" not in cleaned
+    assert "Sammy Virji" not in cleaned
+    assert "zero chord progressions" in cleaned
+    assert "zero verses or pop choruses" in cleaned

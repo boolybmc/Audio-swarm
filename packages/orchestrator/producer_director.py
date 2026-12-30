@@ -335,18 +335,28 @@ def _normalize_genre(raw: str) -> TargetGenre:
     return "uk_garage"
 
 
+_PROTECTED_PROMPT_WORDS: frozenset[str] = frozenset(
+    {"zero", "main", "phase", "club", "bass", "house", "dark", "deep", "soul", "live", "raw"}
+)
+
+
 def _strip_artist_names(text: str, artist_names: Sequence[str]) -> str:
     """Guarantee zero copyrighted artist names leak into neural synth prompts."""
     out = text
     for name in sorted(
         {n.strip() for n in artist_names if len(n.strip()) >= 3}, key=len, reverse=True
     ):
-        # Strip full name and parenthetical variants case-insensitively
+        # Strip full name and parenthetical variants case-insensitively.
+        # Use (?<!\w)/(?!\w) instead of \b so names ending in ')' (e.g. "Zero (UK)") match cleanly.
         escaped = re.escape(name)
-        out = re.sub(rf"\b{escaped}\b", "", out, flags=re.IGNORECASE)
+        out = re.sub(rf"(?<!\w){escaped}(?!\w)", "", out, flags=re.IGNORECASE)
         base = re.sub(r"\s*\([^)]*\)", "", name).strip()
-        if len(base) >= 4 and base.lower() != name.lower():
-            out = re.sub(rf"\b{re.escape(base)}\b", "", out, flags=re.IGNORECASE)
+        if (
+            len(base) >= 4
+            and base.lower() != name.lower()
+            and base.lower() not in _PROTECTED_PROMPT_WORDS
+        ):
+            out = re.sub(rf"(?<!\w){re.escape(base)}(?!\w)", "", out, flags=re.IGNORECASE)
     # Collapse stray punctuation left by redactions
     out = re.sub(r"\s{2,}", " ", out)
     out = re.sub(r"\s+([,.;:])", r"\1", out)
