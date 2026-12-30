@@ -431,6 +431,28 @@
               <button type="button" class="chip" data-genre="bassline">Bassline · 138</button>
               <button type="button" class="chip" data-genre="tech_house">Tech House · 128</button>
             </div>
+            <div class="field-label" style="margin-top:10px;">
+              <span>Vocal Mode (Hit Economy)</span>
+              <span id="vocalModeBadge" class="micro-badge ok">Build Hook Only · Pure Drop</span>
+            </div>
+            <div class="chip-row rail-scroll" id="vocalModeChips" role="group" aria-label="Vocal Mode">
+              <button type="button" class="chip active" data-vocal-mode="build_hook_only" aria-pressed="true">Build Hook Only</button>
+              <button type="button" class="chip" data-vocal-mode="micro_chops" aria-pressed="false">Micro Chops</button>
+              <button type="button" class="chip" data-vocal-mode="deadpan_mantra" aria-pressed="false">Deadpan Mantra</button>
+              <button type="button" class="chip" data-vocal-mode="instrumental_dub" aria-pressed="false">Instrumental Dub</button>
+              <button type="button" class="chip" data-vocal-mode="short_vocal_hook" aria-pressed="false">Short Vocal Hook</button>
+              <button type="button" class="chip" data-vocal-mode="auto" aria-pressed="false">Auto</button>
+            </div>
+            <div class="field-label" style="margin-top:10px;">
+              <span>Groove vs Melody</span>
+              <span id="melodicDensityBadge" class="micro-badge cyan">Auto Rotate · Balanced</span>
+            </div>
+            <div class="chip-row rail-scroll" id="melodicDensityChips" role="group" aria-label="Groove vs Melody Density">
+              <button type="button" class="chip" data-melodic-density="percussive_raw" aria-pressed="false">Raw Percussive</button>
+              <button type="button" class="chip" data-melodic-density="bass_hook_stabs" aria-pressed="false">Bass &amp; Stabs</button>
+              <button type="button" class="chip" data-melodic-density="melodic_soul" aria-pressed="false">Melodic Soul</button>
+              <button type="button" class="chip active" data-melodic-density="auto" aria-pressed="true">Auto Rotate</button>
+            </div>
           </div>
 
           <div class="composer-block">
@@ -1310,6 +1332,29 @@
               <button type="button" class="chip" data-dir-genre="speed_garage">Speed Garage</button>
               <button type="button" class="chip" data-dir-genre="bassline">Bassline</button>
               <button type="button" class="chip active" data-dir-genre="tech_house">Tech House</button>
+            </div>
+
+            <div class="director-grid-3" style="margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));">
+              <div>
+                <label class="field-label" for="directorVocalModeSelect" style="margin-top:0;"><span>Vocal Mode (Hit Economy)</span></label>
+                <select id="directorVocalModeSelect">
+                  <option value="build_hook_only" selected>Build Hook Only (Default)</option>
+                  <option value="micro_chops">Micro Chops (UKG)</option>
+                  <option value="deadpan_mantra">Deadpan Mantra (Tech House)</option>
+                  <option value="instrumental_dub">Instrumental Dub (Zero Vocals)</option>
+                  <option value="short_vocal_hook">Short Vocal Hook</option>
+                  <option value="auto">Auto (Artist DNA)</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="directorMelodicDensitySelect" style="margin-top:0;"><span>Groove vs Melody</span></label>
+                <select id="directorMelodicDensitySelect">
+                  <option value="auto" selected>Auto Rotate (Anti-Melodic Guard)</option>
+                  <option value="percussive_raw">Raw Percussive (Zero Chords)</option>
+                  <option value="bass_hook_stabs">Bass &amp; Sparse Stabs</option>
+                  <option value="melodic_soul">Melodic Soul (Warm Chords)</option>
+                </select>
+              </div>
             </div>
 
             <div class="field-label" style="margin-top:12px;">
@@ -2287,6 +2332,8 @@
         mrt3Mirror: 0.35,
         remixStrength: 0.65,
         qualityMode: "studio",
+        vocalMode: "build_hook_only",
+        melodicDensity: "auto",
         loraScale: 0.75,
         batchQueue: [],
         batchRunning: false,
@@ -3452,6 +3499,66 @@
           };
           badge.textContent = labels[clean] || "Studio Pick · Best of 2";
           badge.className = `micro-badge ${clean === "fast" ? "cyan" : "ok"}`;
+        }
+      }
+
+      function setVocalMode(mode) {
+        const allowed = [
+          "build_hook_only",
+          "micro_chops",
+          "deadpan_mantra",
+          "instrumental_dub",
+          "short_vocal_hook",
+          "auto"
+        ];
+        const clean = allowed.includes(mode) ? mode : "build_hook_only";
+        state.vocalMode = clean;
+        document.querySelectorAll("#vocalModeChips .chip").forEach((chip) => {
+          const active = chip.dataset.vocalMode === clean;
+          chip.classList.toggle("active", active);
+          chip.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+        const badge = $("vocalModeBadge");
+        if (badge) {
+          const labels = {
+            build_hook_only: "Build Hook Only · Pure Drop",
+            micro_chops: "Micro Chops · Rhythmic UKG",
+            deadpan_mantra: "Deadpan Mantra · Spoken Club",
+            instrumental_dub: "Instrumental Dub · Zero Vocals",
+            short_vocal_hook: "Short Vocal Hook · Minimal",
+            auto: "Auto · Genre Hit Rotation"
+          };
+          badge.textContent = labels[clean] || "Build Hook Only · Pure Drop";
+          badge.className = `micro-badge ${clean === "instrumental_dub" ? "cyan" : "ok"}`;
+        }
+        const dirSelect = $("directorVocalStyleSelect");
+        if (dirSelect) {
+          if (clean === "instrumental_dub") dirSelect.value = "instrumental_dub";
+          else if (clean === "deadpan_mantra") dirSelect.value = "minimal_spoken";
+          else if (clean === "short_vocal_hook") dirSelect.value = "soulful_hook";
+          else dirSelect.value = "chopped_ukg";
+        }
+      }
+
+      function setMelodicDensity(density) {
+        const allowed = ["percussive_raw", "bass_hook_stabs", "melodic_soul", "auto"];
+        const clean = allowed.includes(density) ? density : "auto";
+        state.melodicDensity = clean;
+        document.querySelectorAll("#melodicDensityChips .chip").forEach((chip) => {
+          const active = chip.dataset.melodicDensity === clean;
+          chip.classList.toggle("active", active);
+          chip.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+        const badge = $("melodicDensityBadge");
+        if (badge) {
+          const labels = {
+            percussive_raw: "Raw Percussive · Zero Chords",
+            bass_hook_stabs: "Bass & Stabs · Sparse Club",
+            melodic_soul: "Melodic Soul · Warm Chords",
+            auto: "Auto Rotate · Balanced"
+          };
+          badge.textContent = labels[clean] || "Auto Rotate · Balanced";
+          badge.className = `micro-badge ${clean === "percussive_raw" ? "ok" : "cyan"}`;
         }
       }
 
@@ -4740,6 +4847,10 @@
           rights_attestation_confirmed: true,
           is_private_unreleased: Boolean($("privateToggle").checked),
           studio_mode: state.mode,
+          extra_options_json: JSON.stringify({
+            vocal_mode: state.vocalMode || "build_hook_only",
+            melodic_density: state.melodicDensity || "auto"
+          }),
           source: "audio_swarm_studio"
         };
         return job;
@@ -5031,6 +5142,18 @@
             loraBadge.className = "micro-badge ok";
             loraBadge.textContent = `LoRA: ${winnerLora}`;
             badgeWrap.appendChild(loraBadge);
+          }
+          if (w.vocal_mode) {
+            const vmBadge = document.createElement("span");
+            vmBadge.className = "micro-badge";
+            vmBadge.textContent = String(w.vocal_mode).replace(/_/g, " ");
+            badgeWrap.appendChild(vmBadge);
+          }
+          if (w.melodic_density) {
+            const mdBadge = document.createElement("span");
+            mdBadge.className = "micro-badge";
+            mdBadge.textContent = String(w.melodic_density).replace(/_/g, " ");
+            badgeWrap.appendChild(mdBadge);
           }
           head.appendChild(nameEl);
           head.appendChild(badgeWrap);
@@ -5328,6 +5451,8 @@
             lora_adapter_name: ($("loraAdapterInput").value || "").trim(),
             lora_scale: Number(state.loraScale),
             quality_mode: state.qualityMode || "studio",
+            vocal_mode: state.vocalMode || "build_hook_only",
+            melodic_density: state.melodicDensity || "auto",
             auto_apply_taste: Boolean($("autoApplyTasteCheck") ? $("autoApplyTasteCheck").checked : true),
             pre_clean_vocals: Boolean($("preCleanVocalsCheck").checked),
             stemfx_transfer: Boolean($("stemfxTransferCheck").checked),
@@ -6127,6 +6252,12 @@
         document.querySelectorAll("#qualityModeChips .chip").forEach((chip) => {
           chip.addEventListener("click", () => setQualityMode(chip.dataset.qualityMode));
         });
+        document.querySelectorAll("#vocalModeChips .chip").forEach((chip) => {
+          chip.addEventListener("click", () => setVocalMode(chip.dataset.vocalMode));
+        });
+        document.querySelectorAll("#melodicDensityChips .chip").forEach((chip) => {
+          chip.addEventListener("click", () => setMelodicDensity(chip.dataset.melodicDensity));
+        });
         $("mrt3MirrorSlider").addEventListener("input", (e) => {
           state.mrt3Mirror = Number(e.target.value);
           $("mrt3MirrorVal").textContent = state.mrt3Mirror.toFixed(2);
@@ -6507,6 +6638,12 @@
           if ($("directorHumanizeStemsCheck")) {
             $("directorHumanizeStemsCheck").checked = cfg.club_humanize_stems !== false;
           }
+          if ($("directorVocalModeSelect") && cfg.vocal_mode) {
+            $("directorVocalModeSelect").value = cfg.vocal_mode;
+          }
+          if ($("directorMelodicDensitySelect") && cfg.melodic_density) {
+            $("directorMelodicDensitySelect").value = cfg.melodic_density;
+          }
           if ($("directorRightsCheck")) {
             $("directorRightsCheck").checked = Boolean(cfg.rights_attestation_confirmed);
           }
@@ -6561,13 +6698,17 @@
               const scoreTxt = item.best_score ? ` · Score ${Number(item.best_score).toFixed(1)}/10` : "";
               const badgeCls = item.shortlisted ? "ok" : "cyan";
               const statusTxt = item.shortlisted ? "Shortlisted" : (item.status || "planned");
+              const dnaBits = [];
+              if (item.vocal_mode) dnaBits.push(`Vocals: ${String(item.vocal_mode).replace(/_/g, " ")}`);
+              if (item.melodic_density) dnaBits.push(`Groove: ${String(item.melodic_density).replace(/_/g, " ")}`);
+              const dnaLine = dnaBits.length ? ` · ${dnaBits.join(" · ")}` : "";
               return `<div class="director-history-item">
                 <div class="director-history-top">
                   <strong>${escapeDirHtml(item.title_concept || "Autonomous Track")}</strong>
                   <span class="micro-badge ${badgeCls}">${escapeDirHtml(statusTxt)}${escapeDirHtml(scoreTxt)}</span>
                 </div>
                 <div class="metric-sub" style="white-space:normal;">
-                  Engine: <code>${escapeDirHtml(item.engine_used || "ace_step_15_xl_sft")}</code> · Twist: ${escapeDirHtml(item.originality_twist_label || "Original Blend")}
+                  Engine: <code>${escapeDirHtml(item.engine_used || "ace_step_15_xl_sft")}</code> · Twist: ${escapeDirHtml(item.originality_twist_label || "Original Blend")}${escapeDirHtml(dnaLine)}
                 </div>
                 <div class="metric-sub" style="white-space:normal;color:var(--text-secondary);">
                   ${escapeDirHtml((item.describe_your_track_prompt || "").slice(0, 220))}
@@ -6595,6 +6736,8 @@
             daily_budget_cap_usd: Math.max(0.25, Math.min(10, Number(($("directorDailyCapInput") && $("directorDailyCapInput").value) || 2.0))),
             club_humanize_stems: Boolean($("directorHumanizeStemsCheck") && $("directorHumanizeStemsCheck").checked),
             dj_extended_mix: Boolean($("directorHumanizeStemsCheck") && $("directorHumanizeStemsCheck").checked),
+            vocal_mode: ($("directorVocalModeSelect") && $("directorVocalModeSelect").value) || "build_hook_only",
+            melodic_density: ($("directorMelodicDensitySelect") && $("directorMelodicDensitySelect").value) || "auto",
             rights_attestation_confirmed: Boolean($("directorRightsCheck") && $("directorRightsCheck").checked),
             custom_vibe_note: ($("directorVibeNoteInput") && $("directorVibeNoteInput").value || "").trim()
           };
@@ -6673,6 +6816,8 @@
                 rights_attestation_confirmed: true,
                 club_humanize_stems: cfg.club_humanize_stems,
                 dj_extended_mix: cfg.dj_extended_mix,
+                vocal_mode: cfg.vocal_mode,
+                melodic_density: cfg.melodic_density,
                 custom_vibe_note: cfg.custom_vibe_note
               })
             });

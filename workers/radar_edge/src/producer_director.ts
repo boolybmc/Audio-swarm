@@ -29,6 +29,24 @@ export const VOCAL_STYLES = [
 ] as const;
 export type VocalStyle = (typeof VOCAL_STYLES)[number];
 
+export const VOCAL_MODES = [
+  "auto",
+  "build_hook_only",
+  "micro_chops",
+  "deadpan_mantra",
+  "instrumental_dub",
+  "short_vocal_hook",
+] as const;
+export type VocalMode = (typeof VOCAL_MODES)[number];
+
+export const MELODIC_DENSITIES = [
+  "auto",
+  "percussive_raw",
+  "bass_hook_stabs",
+  "melodic_soul",
+] as const;
+export type MelodicDensity = (typeof MELODIC_DENSITIES)[number];
+
 export interface ArtistDnaEntry {
   id: string;
   name: string;
@@ -614,6 +632,8 @@ export interface ProducerDirectorConfig {
   daily_budget_cap_usd: number;
   club_humanize_stems: boolean;
   dj_extended_mix: boolean;
+  vocal_mode: VocalMode;
+  melodic_density: MelodicDensity;
   rights_attestation_confirmed: boolean;
   is_private_unreleased: boolean;
   custom_vibe_note: string;
@@ -684,6 +704,8 @@ const DEFAULT_CONFIG_SEED: Omit<
   daily_budget_cap_usd: 2.0,
   club_humanize_stems: true,
   dj_extended_mix: true,
+  vocal_mode: "build_hook_only",
+  melodic_density: "auto",
   rights_attestation_confirmed: false,
   is_private_unreleased: false,
   custom_vibe_note: "",
@@ -712,6 +734,8 @@ const DirectorConfigPatchSchema = z.object({
   daily_budget_cap_usd: z.number().min(0.25).max(10.0).optional(),
   club_humanize_stems: z.boolean().optional(),
   dj_extended_mix: z.boolean().optional(),
+  vocal_mode: z.enum(VOCAL_MODES).optional(),
+  melodic_density: z.enum(MELODIC_DENSITIES).optional(),
   rights_attestation_confirmed: z.boolean().optional(),
   is_private_unreleased: z.boolean().optional(),
   custom_vibe_note: z.string().max(300).optional(),
@@ -744,6 +768,8 @@ const DirectorRunRequestSchema = z
     rights_attestation_confirmed: z.boolean().optional(),
     club_humanize_stems: z.boolean().optional(),
     dj_extended_mix: z.boolean().optional(),
+    vocal_mode: z.enum(VOCAL_MODES).optional(),
+    melodic_density: z.enum(MELODIC_DENSITIES).optional(),
   })
   .default({});
 
@@ -1127,6 +1153,24 @@ function hydrateDirectorConfig(row: RawDirectorRow | null, nowDate: Date = new D
     }
   }
 
+  const lastBrief = safeParseJsonObject(row?.last_brief_json);
+  const rawPrefs =
+    lastBrief._hit_dna_prefs && typeof lastBrief._hit_dna_prefs === "object"
+      ? (lastBrief._hit_dna_prefs as Record<string, unknown>)
+      : {};
+  const vocalModeRaw = String(rawPrefs.vocal_mode || DEFAULT_CONFIG_SEED.vocal_mode) as VocalMode;
+  const vocalMode: VocalMode = (VOCAL_MODES as readonly string[]).includes(vocalModeRaw)
+    ? vocalModeRaw
+    : DEFAULT_CONFIG_SEED.vocal_mode;
+  const densityRaw = String(
+    rawPrefs.melodic_density || DEFAULT_CONFIG_SEED.melodic_density
+  ) as MelodicDensity;
+  const melodicDensity: MelodicDensity = (MELODIC_DENSITIES as readonly string[]).includes(
+    densityRaw
+  )
+    ? densityRaw
+    : DEFAULT_CONFIG_SEED.melodic_density;
+
   return {
     id: "default",
     enabled,
@@ -1143,11 +1187,13 @@ function hydrateDirectorConfig(row: RawDirectorRow | null, nowDate: Date = new D
     daily_budget_cap_usd: dailyCap,
     club_humanize_stems: row ? Number(row.club_humanize_stems) === 1 : true,
     dj_extended_mix: row ? Number(row.dj_extended_mix) === 1 : true,
+    vocal_mode: vocalMode,
+    melodic_density: melodicDensity,
     rights_attestation_confirmed: row ? Number(row.rights_attestation_confirmed) === 1 : false,
     is_private_unreleased: row ? Number(row.is_private_unreleased) === 1 : false,
     custom_vibe_note: String(row?.custom_vibe_note || ""),
     last_dispatched_utc: lastDispatched,
-    last_brief: safeParseJsonObject(row?.last_brief_json),
+    last_brief: lastBrief,
     today_utc: today,
     today_spent_usd: Math.round(todaySpent * 100) / 100,
     total_sessions_dispatched: Math.max(0, Number(row?.total_sessions_dispatched ?? 0)),
@@ -1177,9 +1223,21 @@ export async function saveDirectorConfig(
   nowDate: Date = new Date()
 ): Promise<ProducerDirectorConfig> {
   const current = await loadDirectorConfig(db, nowDate);
+  const nextVocalMode = patch.vocal_mode ?? current.vocal_mode;
+  const nextMelodicDensity = patch.melodic_density ?? current.melodic_density;
+  const mergedLastBrief: Record<string, unknown> = {
+    ...(patch.last_brief ?? current.last_brief ?? {}),
+    _hit_dna_prefs: {
+      vocal_mode: nextVocalMode,
+      melodic_density: nextMelodicDensity,
+    },
+  };
   const merged: ProducerDirectorConfig = {
     ...current,
     ...patch,
+    vocal_mode: nextVocalMode,
+    melodic_density: nextMelodicDensity,
+    last_brief: mergedLastBrief,
     updated_utc: nowDate.toISOString(),
   };
 
@@ -1334,6 +1392,8 @@ export async function dispatchDirectorSessionToGitHub(
         is_private_unreleased: cfg.is_private_unreleased ? "true" : "false",
         club_humanize_stems: cfg.club_humanize_stems ? "true" : "false",
         dj_extended_mix: cfg.dj_extended_mix ? "true" : "false",
+        vocal_mode: cfg.vocal_mode || "build_hook_only",
+        melodic_density: cfg.melodic_density || "auto",
         trigger_source: options.trigger ?? "studio",
       },
     },
@@ -1571,6 +1631,8 @@ export async function handleDirectorRunNow(
       parsed.data.rights_attestation_confirmed ?? currentCfg.rights_attestation_confirmed,
     club_humanize_stems: parsed.data.club_humanize_stems ?? currentCfg.club_humanize_stems,
     dj_extended_mix: parsed.data.dj_extended_mix ?? currentCfg.dj_extended_mix,
+    vocal_mode: parsed.data.vocal_mode ?? currentCfg.vocal_mode,
+    melodic_density: parsed.data.melodic_density ?? currentCfg.melodic_density,
   };
 
   const result = await dispatchDirectorSessionToGitHub(c.env, effectiveCfg, {

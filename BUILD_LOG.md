@@ -1249,3 +1249,19 @@
   - `git diff origin/main -- packages/contracts/`: empty (`0` changes); `modal_worker.py` untouched.
 - **Next Queued Action:** Merge Wave 15 PR into `main`, finish Wave 14 ear-testing (`Run 52774873311` + Session #2), train & ear-test `booly_club_v2` LoRA (Wave 16), then sync `docs/index.html` + `workers/radar_edge` Studio/Director UI with live Desktop/Mobile browser audit (Wave 17).
 
+## 2026-12-30T15:15:30Z — Wave 17: Studio & Autonomous Director 1-Tap Vocal Mode & Groove-vs-Melody Hit-DNA UI (`feat/wave17-hit-dna-studio-ui-and-director`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave17-hit-dna-studio-ui-and-director` (from `main` `7f2301d`)
+- **Upgrades Shipped:**
+  1. **Studio Create 1-Tap Hit-DNA Rails (`docs/index.html` — ZERO `AudioContext`/`<audio`/`<canvas`/`webgl`/secrets):** Added `#vocalModeChips` (`Build Hook Only` default, `Micro Chops`, `Deadpan Mantra`, `Instrumental Dub`, `Short Vocal Hook`, `Auto`) and `#melodicDensityChips` (`Raw Percussive`, `Bass & Stabs`, `Melodic Soul`, `Auto Rotate` default) with `aria-pressed`, live micro-badges, and automatic `extra_options_json` forwarding in `buildValidatedJobFromForm` (`new_track_ingest`) and `launchAutopilotSession` (`audio-swarm-autopilot`), keeping literal 1-key `client_payload: { job }`.
+  2. **Autonomous Producer Director & Cloudflare Worker Hit-DNA Persistence (`docs/index.html`, `workers/radar_edge/src/producer_director.ts`):** Added `#directorVocalModeSelect` & `#directorMelodicDensitySelect` in `#autonomousDirectorPanel`, persisted `vocal_mode` & `melodic_density` cleanly inside D1 `last_brief_json._hit_dna_prefs` (zero D1 schema migration downtime), forwarded both in `PUT /api/studio/director/config`, `POST /api/studio/director/run`, and the 5-minute Cloudflare continuous cron (`client_payload.job.vocal_mode` / `melodic_density`), and surfaced `vocal_mode` & `melodic_density` badges in Morning A&R Digest & Director Slate history.
+- **Files Modified / Created:** `docs/index.html`, `workers/radar_edge/src/producer_director.ts`, `workers/radar_edge/test/producer_director.test.ts`, `tests/unit/test_wave17_hit_dna_studio_ui.py`, `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `docs/index.html` inline JS check: `Inline script #0 syntax OK`
+  - `npm --prefix workers/radar_edge run typecheck && test`: `tsc --noEmit` exit 0, **`22 passed (22)`**
+  - `npm --prefix apps/live-studio run typecheck && test`: `tsc --noEmit` exit 0, **`15 passed (15)`**
+  - `uv run --no-sync ruff check` + `ruff format --check` + targeted UI/Director `pytest`: **`21 passed, 0 failed`**
+  - `git diff origin/main -- packages/contracts/`: empty (`0` changes).
+- **Next Queued Action:** Merge Wave 17 PR to `main` (auto-deploys Cloudflare Pages & Worker via `deploy_cloudflare.yml`), complete Wave 14 direct MP3 ear-testing (`52774873311` + `52777421597`), train & ear-test `booly_club_v2` LoRA (Wave 16), and run live Desktop (`1440×900`) + Mobile (`390×844`) browser audit on `https://boolyaudio.com/`.
+
+
