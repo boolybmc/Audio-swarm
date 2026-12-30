@@ -1,8 +1,8 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-30T20:58:13Z",
+  "updated_utc": "2026-12-30T21:18:57Z",
   "cache_mount": "/models_cache",
-  "last_warmup_target": "ace_step_lm_4b",
+  "last_warmup_target": "ace_step_xl_base",
   "total_size_gb": 108.546,
   "models": {
     "roformer": {
@@ -183,7 +183,7 @@
     }
   ],
   "warmup_results": {
-    "ace_step_lm_4b": "cached"
+    "ace_step_xl_base": "cached"
   },
   "volume_committed": true
 }
