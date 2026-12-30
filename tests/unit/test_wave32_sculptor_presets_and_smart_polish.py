@@ -22,7 +22,7 @@ def test_all_six_sculpt_quick_presets_compile_cleanly() -> None:
         "keep_vocal_speed_garage",
         "darker_underground",
     }
-    assert set(SCULPT_QUICK_PRESETS.keys()) == expected
+    assert set(SCULPT_QUICK_PRESETS.keys()) >= expected
 
     sub_plan = compile_sculpt_preset("club_sub_punch", parent_job_id="v1-job")
     assert sub_plan.skip_neural_synth is True

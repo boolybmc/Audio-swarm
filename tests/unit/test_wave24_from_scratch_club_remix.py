@@ -27,10 +27,13 @@ def test_tempo_fold_locks_rap_bpms_to_speed_garage_without_chipmunking() -> None
     assert p140.fold_mode == "direct_1x"
     assert 0.94 <= p140.stretch_ratio <= 1.02
 
-    # 92 BPM boom-bap -> 136 BPM Speed Garage uses triplet_pocket_1_5x (eff=138 -> 0.986x)
-    p92 = select_optimal_vocal_tempo_fold(92.0, 136.0)
-    assert p92.fold_mode == "triplet_pocket_1_5x"
-    assert 0.94 <= p92.stretch_ratio <= 1.04
+    # Wave 40: 92 BPM boom-bap defaults to bar-preserving 2x fold (no 3:4 trainwreck);
+    # opt-in allow_triplet_fold=True still selects triplet_pocket_1_5x when requested.
+    p92_default = select_optimal_vocal_tempo_fold(92.0, 136.0)
+    assert p92_default.fold_mode == "double_time_2x"
+    p92_triplet = select_optimal_vocal_tempo_fold(92.0, 136.0, allow_triplet_fold=True)
+    assert p92_triplet.fold_mode == "triplet_pocket_1_5x"
+    assert 0.94 <= p92_triplet.stretch_ratio <= 1.04
 
 
 def test_marry_acapella_to_scratch_instrumental_carves_pocket_and_applies_drop_stop(

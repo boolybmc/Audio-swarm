@@ -1629,3 +1629,24 @@
   - `pytest` (Waves 10, 11, 24, 30, 35, 37, 39 + `test_dj_ready_stem_fission_humanizer`, `test_club_midside_master`, `test_gpu_workers`): **`66 passed, 0 failed`** (`+4` new Wave 39 tests in `tests/unit/test_wave39_xl_sft_dcw_sidechain_pocket.py`)
   - `git diff origin/main -- packages/contracts/`: `0` changes; Modal Docker pip layers: `0` changes.
 - **Next Queued Action:** Merge Wave 39 PR #96, wait for fast ~20s Modal auto-deploy, warm up `ace_step_lm_4b` (`ACE-Music/acestep-5Hz-lm-4B`), dispatch **LIVE Wave 38+39 Modern 4x4 Nu-UKG + Minimal Deep Tech proofs** on Modal L4, ear-test via `view_file`, and immediately build **Wave 40 (Boiler Room Rap-to-Speed-Garage Flip + `acestep-v15-xl-base` `complete` + `cover-nofsq` + PEFT DoRA/MLP `booly_club_v4`)**!
+
+## 2026-12-30T21:15:30Z — Wave 40: Boiler Room Rap-to-Speed-Garage Flip + ACE-Step 1.5 XL-Base `complete` / `cover-nofsq` / Heun ODE + DoRA/EMA LoRA Trainer + 2026 Sculptor (`feat/wave40-boiler-room-rap-flip-xl-base-dora`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave40-boiler-room-rap-flip-xl-base-dora` (from `main` `21a140f`)
+- **Upgrades Shipped (ZERO Modal Docker pip layer rebuilds!):**
+  1. **Boiler Room Rap-to-Speed-Garage Mix Architecture (`packages/orchestrator/remix_from_scratch.py`):**
+     - Replaced `1.5x/0.75x` triplet defaults with binary bar-preserving tempo fold (`1x/2x/0.5x` default; opt-in `allow_triplet_fold=True`) so 4-bar rap phrases stay locked on 4/4 phrase boundaries.
+     - Upgraded vocal pocket carving to asymmetric `8 ms / 20 ms / 75 ms` Mid-Side `700–3500 Hz` carving (leaving stereo Side full & wide) + breath-gap swell.
+     - Replaced hardcoded Drop-Stop bars `[16, 48]` with real 2-bar `<140 Hz` Drop 1 & Drop 2 sub-energy onset detection + Drop 2 `+12%` Side (`>500 Hz`) & `+0.8 dB` air (`>6 kHz`) payoff lift outside the vocal Mid lane.
+  2. **`ACE-Step 1.5 XL-Base` (`complete`, `cover-nofsq`, Heun 2nd-Order ODE, Seed-Locked Micro-Variation) (`packages/workers/modal_worker.py`, `packages/orchestrator/runner.py`, `.github/workflows/warmup_modal_weights.yml`, `.github/workflows/swarm_dispatch.yml`):**
+     - Added `ACE-Music/acestep-v15-xl-base` (`ace_step_xl_base` warmup target, `ace_step_15_xl_base` selectable engine) with native vocal-reactive `task_type="complete"` (`DRUMS | BASS | SYNTH | PERCUSSION`, `chunk_mask_mode="auto"`, `instrumental=False`, zero `audio_codes`), `task_type="cover-nofsq"` (`cover_noise_strength` 0.08–0.22 for low-strength groove covers), 2nd-order Heun ODE (`28` steps, `cfg_interval_end=0.92`, `velocity_ema_factor=0.08` on `master` / `sampler_mode="heun"`), and seed-locked `retake_variance` micro-variations.
+     - Fixed `__CREATE_ORIGINAL__` sentinel handling in `_is_zero_input_create_request()` and ensured `docs/song_versions.json` is committed in `.github/workflows/swarm_dispatch.yml`.
+  3. **DoRA + MLP+Attention + EMA `booly_club_v4` Trainer & 2026 Sculptor (`packages/workers/lora_trainer.py`, `packages/orchestrator/song_sculptor.py`, `packages/orchestrator/taste_learner.py`):**
+     - Upgraded `TasteLoRATrainSpec` with PEFT DoRA (`use_dora=True`), CPU fp32 EMA weight shadows (`ema_decay=0.985`), Attention+MLP target modules (`q/k/v/o/gate/up/down_proj`), `dropout=0.08`, `lr=1e-4`, `wd=0.02`, `cfg_ratio=0.20`, `segment_sec=36.0`, `max_grad_norm=0.8`.
+     - Added `keep_vocal_complete_xl` & `micro_variation_seed` Sculptor actions + 4 new 2026 recipes (`nu_ukg_4x4_bounce`, `boiler_room_rap_flip`, `micro_variation_fresh_drop`, `silky_minimal_tech_pocket`) and updated `taste_learner.py` to track `bubbly organ bass`, `4x4 kick lock`, and `half-time dubstep drift`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .` & `ruff format --check .`: `All checks passed!` (151 files)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 74 source files`
+  - `pytest` (Waves 11, 24, 29, 30, 32, 35, 38, 39, 40 + `test_compounding_taste_quality`, `test_dj_ready_stem_fission_humanizer`): **`54 passed, 0 failed`** (`+4` new Wave 40 tests in `tests/unit/test_wave40_boiler_room_rap_flip_xl_base_dora.py`)
+  - `git diff origin/main -- packages/contracts/`: `0` changes; Modal Docker pip layers: `0` changes.
+- **Next Queued Action:** Merge Wave 40 PR #97, warm up `ace_step_xl_base`, ear-test live Wave 38+39 GPU runs (`52839713323` UKG & `52839724262` Tech House) via `view_file`, then immediately build Waves 41 -> 42 -> 43!

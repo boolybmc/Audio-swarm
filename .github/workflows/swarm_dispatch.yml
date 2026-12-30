@@ -35,6 +35,7 @@ on:
           - symbolic_music_skill
           - ace_step_15_xl
           - ace_step_15_xl_sft
+          - ace_step_15_xl_base
           - humaneness_jukebox_12
           - dsp_master_only
           - stem_lab_roformer
@@ -242,7 +243,7 @@ jobs:
       - name: Commit and push updated SUMMARY.md, JSON telemetry, and sound palettes to main
         if: always()
         run: |
-          if [ -n "$(git status --porcelain SUMMARY.md docs/latest_status.json docs/run_history.json docs/sound_palettes.json docs/taste_profile_learned.json docs/crate_dna.json)" ]; then
+          if [ -n "$(git status --porcelain SUMMARY.md docs/latest_status.json docs/run_history.json docs/sound_palettes.json docs/taste_profile_learned.json docs/crate_dna.json docs/song_versions.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add SUMMARY.md docs/latest_status.json docs/run_history.json docs/sound_palettes.json docs/taste_profile_learned.json docs/crate_dna.json docs/song_versions.json

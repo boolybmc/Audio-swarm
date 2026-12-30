@@ -183,7 +183,8 @@ QUALITY_MODE_PRESETS: dict[str, tuple[int, int]] = {
 }
 
 _ENGINE_QUALITY_STEPS: dict[str, dict[str, int]] = {
-    "ace_step_15_xl_sft": {"fast": 36, "studio": 48, "master": 52},
+    "ace_step_15_xl_sft": {"fast": 40, "studio": 50, "master": 56},
+    "ace_step_15_xl_base": {"fast": 40, "studio": 50, "master": 56},
     "humaneness_jukebox_12": {"fast": 40, "studio": 52, "master": 56},
     "ace_step_15_xl": {"fast": 8, "studio": 10, "master": 12},
 }
@@ -199,7 +200,7 @@ def _resolve_quality_mode(raw: str | None) -> tuple[str, int, int]:
 
 
 def _resolve_engine_inference_steps(engine: str, quality_mode: str) -> int:
-    """Return engine-specific diffusion steps so XL-SFT & Jukebox never drop to Turbo 8-12."""
+    """Return engine-specific diffusion steps so XL/Jukebox never drop to Turbo 8-12."""
     norm_mode = (quality_mode or "fast").strip().lower()
     if norm_mode not in QUALITY_MODE_PRESETS:
         norm_mode = "fast"
@@ -244,6 +245,7 @@ SynthEngineChoice = Literal[
     "symbolic_music_skill",
     "ace_step_15_xl",
     "ace_step_15_xl_sft",
+    "ace_step_15_xl_base",
     "humaneness_jukebox_12",
     "dsp_master_only",
     "stem_lab_roformer",
@@ -258,6 +260,7 @@ SYNTH_ENGINE_CHOICES: tuple[SynthEngineChoice, ...] = (
     "symbolic_music_skill",
     "ace_step_15_xl",
     "ace_step_15_xl_sft",
+    "ace_step_15_xl_base",
     "humaneness_jukebox_12",
     "dsp_master_only",
     "stem_lab_roformer",
@@ -275,6 +278,7 @@ _ZERO_INPUT_CREATE_ENGINES: frozenset[str] = frozenset(
         "lyria_35",
         "ace_step_15_xl",
         "ace_step_15_xl_sft",
+        "ace_step_15_xl_base",
         "humaneness_jukebox_12",
         "symbolic_music_skill",
     }
@@ -283,6 +287,7 @@ _CLUB_HUMANIZER_DEFAULT_ENGINES: frozenset[str] = frozenset(
     {
         "ace_step_15_xl",
         "ace_step_15_xl_sft",
+        "ace_step_15_xl_base",
         "humaneness_jukebox_12",
         "ace_music_v1_flash",
         "lyria_4",
@@ -313,7 +318,11 @@ def _is_zero_input_create_request(
         return False
     cleaned_mode = (studio_mode or "").strip().lower()
     cleaned_name = (filename or "").strip()
-    return cleaned_mode == "create" or not cleaned_name
+    return (
+        cleaned_mode == "create"
+        or not cleaned_name
+        or cleaned_name.upper() == "__CREATE_ORIGINAL__"
+    )
 
 
 def _build_zero_input_dsp_report(genre: TargetGenre) -> DSPAnalysisReport:
@@ -605,7 +614,7 @@ def build_clap2_music_prompt(
 
 def resolve_contract_synthesis_engine(engine: SynthEngineChoice) -> SynthesisEngine:
     """Map CLI/UI engine selection to a frozen `packages/contracts` `SynthesisEngine`."""
-    if engine == "ace_music_v1_flash":
+    if engine in ("ace_music_v1_flash", "ace_step_15_xl_base"):
         return "ace_step_15_xl_base"
     return "ace_step_15_xl_sft"
 
@@ -2971,6 +2980,8 @@ def run_cli_orchestration(
         )
         if active_sculpt_plan.resolved_engine_override == "magenta_rt3_layer":
             engine = "magenta_rt3_layer"
+        elif active_sculpt_plan.resolved_engine_override == "ace_step_15_xl_base":
+            engine = "ace_step_15_xl_base"
         if active_sculpt_plan.resolved_mrt3_role:
             creative_prompt = (
                 f"{creative_prompt}. Overdub target role: {active_sculpt_plan.resolved_mrt3_role}"
@@ -3464,7 +3475,11 @@ def run_cli_orchestration(
                     default_create_dur = 32.0
                 elif engine in ("ace_music_v1_flash", "lyria_4", "lyria_35"):
                     default_create_dur = 120.0 if resolved_quality_mode == "fast" else 156.0
-                elif engine in ("ace_step_15_xl_sft", "humaneness_jukebox_12"):
+                elif engine in (
+                    "ace_step_15_xl_sft",
+                    "ace_step_15_xl_base",
+                    "humaneness_jukebox_12",
+                ):
                     # 136s (~76 bars at 134 BPM): full natural record arc well inside L4 560s budget
                     default_create_dur = 115.0 if resolved_quality_mode == "fast" else 136.0
                 else:
@@ -3873,6 +3888,7 @@ def run_cli_orchestration(
                     "ace_music_v1_flash",
                     "ace_step_15_xl",
                     "ace_step_15_xl_sft",
+                    "ace_step_15_xl_base",
                     "humaneness_jukebox_12",
                 )
                 and (modal_roformer_invoker is not None or readiness.modal_ready)
@@ -3989,6 +4005,7 @@ def run_cli_orchestration(
                     "magenta_rt3_layer",
                     "ace_step_15_xl",
                     "ace_step_15_xl_sft",
+                    "ace_step_15_xl_base",
                     "humaneness_jukebox_12",
                 )
                 and (modal_roformer_invoker is not None or readiness.modal_ready)
@@ -4042,6 +4059,7 @@ def run_cli_orchestration(
                     "magenta_rt3_layer",
                     "ace_step_15_xl",
                     "ace_step_15_xl_sft",
+                    "ace_step_15_xl_base",
                     "humaneness_jukebox_12",
                 )
                 and (modal_synth_invoker is not None or readiness.modal_ready)
@@ -4500,6 +4518,7 @@ def run_cli_orchestration(
                         and engine
                         in (
                             "ace_step_15_xl_sft",
+                            "ace_step_15_xl_base",
                             "ace_step_15_xl",
                             "humaneness_jukebox_12",
                             "ace_music_v1_flash",
@@ -4508,9 +4527,11 @@ def run_cli_orchestration(
                         if create_duration_sec is not None:
                             synth_duration_sec = max(20.0, min(240.0, float(create_duration_sec)))
                         else:
-                            if engine in ("ace_step_15_xl_sft", "humaneness_jukebox_12") and (
-                                scratch_remix_active or bool(cleaned_lora_adapter)
-                            ):
+                            if engine in (
+                                "ace_step_15_xl_sft",
+                                "ace_step_15_xl_base",
+                                "humaneness_jukebox_12",
+                            ) and (scratch_remix_active or bool(cleaned_lora_adapter)):
                                 remix_cap = 136.0
                             else:
                                 remix_cap = 150.0 if resolved_quality_mode == "master" else 135.0
@@ -4613,6 +4634,14 @@ def run_cli_orchestration(
                         "allow_noncommercial_private_prep": bool(allow_noncommercial_private_prep),
                         "taste_profile": learned_profile.to_dict(),
                     }
+                    if active_sculpt_plan is not None:
+                        if active_sculpt_plan.resolved_complete_from_vocal:
+                            conditioning_dict["complete_from_vocal"] = True
+                            conditioning_dict["task_type"] = "complete"
+                        if active_sculpt_plan.resolved_retake_variance is not None:
+                            conditioning_dict["retake_variance"] = (
+                                active_sculpt_plan.resolved_retake_variance
+                            )
                     if active_crate_dict is not None:
                         conditioning_dict["crate_dna"] = active_crate_dict
                     if active_crate_dna is not None and active_crate_dna.clap2_centroid:

@@ -478,26 +478,31 @@ def select_optimal_vocal_tempo_fold(
     source_bpm: float,
     target_bpm: float,
     *,
-    min_ratio: float = 0.80,
-    max_ratio: float = 1.24,
+    min_ratio: float = 0.78,
+    max_ratio: float = 1.28,
+    allow_triplet_fold: bool = False,
 ) -> TempoFoldPlan:
-    """Choose the rhythmic fold (`1x`, `2x`, `0.5x`, `1.5x`, `0.75x`) with minimal vocal stretch.
+    """Choose a bar-preserving binary rhythmic fold (`1x`, `2x`, `0.5x`) with minimal vocal stretch.
 
-    Examples:
-    - 70 BPM Trap/Rap -> 136 BPM Speed Garage: `double_time_2x` (eff=140, ratio=0.971x)
-    - 140 BPM Drill/Trap -> 136 BPM Speed Garage: `direct_1x` (eff=140, ratio=0.971x)
-    - 92 BPM Boom-Bap -> 136 BPM Speed Garage: `triplet_pocket_1_5x` (eff=138, ratio=0.986x)
+    Wave 40: Disables 1.5x/0.75x 3:4 polyrhythm folds by default so 4-bar rap phrases NEVER slip
+    across club barlines (e.g., 85-95 BPM rap folds cleanly without 3-against-4 trainwrecks).
     """
     src = max(50.0, min(220.0, float(source_bpm) if source_bpm > 0.0 else 130.0))
     tgt = max(85.0, min(185.0, float(target_bpm) if target_bpm > 0.0 else 135.0))
 
-    # Prefer straight binary folds (1x, 2x, 0.5x) slightly over 3:2/3:4 triplet folds when close
-    candidates: tuple[tuple[TempoFoldMode, float, float], ...] = (
+    binary_candidates: tuple[tuple[TempoFoldMode, float, float], ...] = (
         ("direct_1x", 1.0, 0.0),
         ("double_time_2x", 2.0, 0.008),
         ("half_time_0_5x", 0.5, 0.012),
-        ("triplet_pocket_1_5x", 1.5, 0.032),
-        ("slow_pocket_0_75x", 0.75, 0.038),
+    )
+    candidates: tuple[tuple[TempoFoldMode, float, float], ...] = (
+        (
+            *binary_candidates,
+            ("triplet_pocket_1_5x", 1.5, 0.032),
+            ("slow_pocket_0_75x", 0.75, 0.038),
+        )
+        if allow_triplet_fold
+        else binary_candidates
     )
 
     best_plan: TempoFoldPlan | None = None
@@ -1281,64 +1286,157 @@ def marry_acapella_to_scratch_instrumental(
             )
             vocal_track *= ride_gain[:, np.newaxis]
 
-    # Dynamic Vocal-Pocket Carving (280-3800 Hz): carves clean mid-presence space in instrumental
-    # ONLY when vocal is active, leaving <130 Hz sub & >4 kHz hi-hat shimmer completely untouched!
+    # Wave 40: Asymmetric 8ms/20ms/75ms Mid-Side Vocal-Pocket Carving (700-3500 Hz) +
+    # +1.2 dB Breath-Gap Swell — carves ONLY center Mid where the rapper sits, leaving stereo
+    # Side organ stabs & percussion wide and alive, and lets the beat punch up between rap bars!
     nyquist = 0.5 * float(sr)
     inst_carved = inst.copy()
     applied_carve_db = 0.0
     if pocket_carve_max_db > 0.0 and nyquist > 4200.0:
-        p_lo = max(0.006, min(0.84, 280.0 / nyquist))
-        p_hi = max(p_lo + 0.01, min(0.92, 3800.0 / nyquist))
+        p_lo = max(0.01, min(0.84, 700.0 / nyquist))
+        p_hi = max(p_lo + 0.01, min(0.92, 3500.0 / nyquist))
         sos_p = np.asarray(
             signal.butter(2, [p_lo, p_hi], btype="bandpass", output="sos"),
             dtype=np.float64,
         )
-        inst_mid_band = _safe_sos(sos_p, inst_carved)
         v_abs = 0.5 * (np.abs(vocal_track[:, 0]) + np.abs(vocal_track[:, 1]))
-        v_env = np.asarray(
-            ndimage.uniform_filter1d(v_abs, size=max(16, round(0.045 * float(sr)))),
-            dtype=np.float64,
+        # 20 ms hold + asymmetric 8 ms attack / 75 ms release control-rate envelope
+        hold_s = max(3, round(0.020 * float(sr)))
+        v_held = np.asarray(
+            ndimage.maximum_filter1d(v_abs, size=hold_s, mode="nearest"), dtype=np.float64
         )
-        v_ref = max(1e-5, float(np.percentile(v_env, 92)))
-        carve_frac = np.clip((v_env / v_ref - 0.12) / 0.88, 0.0, 1.0)
-        min_gain = 10.0 ** (-min(6.0, float(pocket_carve_max_db)) / 20.0)
-        band_gain = (1.0 - carve_frac * (1.0 - min_gain))[:, np.newaxis]
-        inst_carved = (inst_carved - inst_mid_band) + inst_mid_band * band_gain
-        applied_carve_db = round(
-            float(np.max(carve_frac)) * min(6.0, float(pocket_carve_max_db)), 2
-        )
+        hop_p = max(1, round(0.002 * float(sr)))
+        n_blk = max(1, (n_inst + hop_p - 1) // hop_p)
+        pad_n = n_blk * hop_p
+        v_pad = np.pad(v_held, (0, pad_n - n_inst), mode="edge") if pad_n > n_inst else v_held
+        blk_peak = np.max(v_pad.reshape(n_blk, hop_p), axis=1)
+        dt_p = hop_p / float(sr)
+        a_att = math.exp(-dt_p / 0.008)
+        a_rel = math.exp(-dt_p / 0.075)
+        env_blk = np.empty(n_blk, dtype=np.float64)
+        cur_v = float(blk_peak[0])
+        for idx_p in range(n_blk):
+            xv = float(blk_peak[idx_p])
+            c_p = a_att if xv > cur_v else a_rel
+            cur_v = c_p * cur_v + (1.0 - c_p) * xv
+            env_blk[idx_p] = cur_v
+        v_env = np.repeat(env_blk, hop_p)[:n_inst]
 
-    # Signature 1.5-Beat Vocal-Only Pre-Drop Cutout ("Drop-Stop"):
-    # Right before Drop 1 (bar 16) and Drop 2 (bar 48 / 50% mark), ducks the instrumental by -15 dB
-    # for 1.5 beats while leaving ONLY the real rapper/singer dry & huge before the slam!
+        v_ref = max(1e-5, float(np.percentile(v_env, 92)))
+        carve_frac = np.clip((v_env / v_ref - 0.10) / 0.90, 0.0, 1.0)
+        # Carve ONLY Mid channel in 700-3500 Hz; stereo Side remains 100% full & wide!
+        inst_mid = 0.5 * (inst_carved[:, 0] + inst_carved[:, 1])
+        inst_side = 0.5 * (inst_carved[:, 0] - inst_carved[:, 1])
+        mid_st = np.column_stack([inst_mid, inst_mid])
+        mid_pocket = _safe_sos(sos_p, mid_st)[:, 0]
+        max_carve = min(6.0, float(pocket_carve_max_db))
+        min_gain = 10.0 ** (-max_carve / 20.0)
+        mid_gain = 1.0 - carve_frac * (1.0 - min_gain)
+        # Subtle +1.2 dB beat swell in natural breath gaps between active vocal bars
+        gap_mask = (
+            (carve_frac < 0.08).astype(np.float64)
+            if active_cov_pct > 5.0
+            else np.zeros(n_inst, dtype=np.float64)
+        )
+        gap_smooth = ndimage.uniform_filter1d(gap_mask, size=max(16, round(0.060 * float(sr))))
+        swell_gain = np.power(10.0, (1.2 * gap_smooth) / 20.0)
+        # Apply breath-gap swell strictly inside vocal-active span (between entry and outro)
+        swell_window = np.ones(n_inst, dtype=np.float64)
+        if copy_len > 0:
+            swell_window[entry_sample : entry_sample + copy_len] = swell_gain[
+                entry_sample : entry_sample + copy_len
+            ]
+        new_mid = ((inst_mid - mid_pocket) + mid_pocket * mid_gain) * swell_window
+        new_side = inst_side * swell_window
+        inst_carved = np.column_stack([new_mid + new_side, new_mid - new_side])
+        applied_carve_db = round(float(np.max(carve_frac)) * max_carve, 2)
+
+    # Wave 40: Real Drop 1 / Drop 2 Sub-Energy Onset Detection (replaces hardcoded [16, 48]!)
+    # Scans 2-bar <140 Hz sub energy jumps so 1.5-beat vocal-only Drop-Stops land on REAL drops!
     drop_stops_applied = 0
-    if vocal_drop_stop and n_inst >= bar_samples * 18:
-        beat_samples = max(64, bar_samples // 4)
-        stop_len = round(1.5 * float(beat_samples))
-        fade_edge = max(16, round(0.015 * float(sr)))
-        # Pick 1 or 2 natural drop downbeats where vocal is present right beforehand
-        cand_bars = [16]
-        if n_inst >= bar_samples * 52:
-            cand_bars.append(48)
-        elif n_inst >= bar_samples * 36:
-            cand_bars.append(32)
-        for drop_bar in cand_bars:
-            d_idx = drop_bar * bar_samples
-            s_idx = d_idx - stop_len
-            if s_idx < bar_samples or d_idx + bar_samples > n_inst:
-                continue
-            pre_v_rms = float(np.sqrt(np.mean(np.square(vocal_track[s_idx:d_idx]))))
-            if pre_v_rms < 1e-4:
-                continue
-            duck_curve = np.ones(stop_len, dtype=np.float64)
-            duck_floor = 10.0 ** (-15.0 / 20.0)
-            duck_curve[:] = duck_floor
-            fe = min(fade_edge, stop_len // 4)
-            if fe > 2:
-                duck_curve[:fe] = np.linspace(1.0, duck_floor, fe)
-                duck_curve[-fe:] = np.linspace(duck_floor, 1.0, fe)
-            inst_carved[s_idx:d_idx] *= duck_curve[:, np.newaxis]
-            drop_stops_applied += 1
+    detected_drop2_bar: int | None = None
+    if n_inst >= bar_samples * 18:
+        total_bars_i = n_inst // bar_samples
+        bar_sub_rms = np.zeros(total_bars_i, dtype=np.float64)
+        if nyquist > 220.0:
+            sos_sub_d = np.asarray(
+                signal.butter(2, min(0.88, 140.0 / nyquist), btype="lowpass", output="sos"),
+                dtype=np.float64,
+            )
+            sub_sig = _safe_sos(sos_sub_d, inst_carved)
+            sub_m = 0.5 * (sub_sig[:, 0] + sub_sig[:, 1])
+            for b_i in range(total_bars_i):
+                sl = sub_m[b_i * bar_samples : (b_i + 1) * bar_samples]
+                bar_sub_rms[b_i] = float(np.sqrt(np.mean(np.square(sl))) + 1e-9)
+
+        def _find_best_drop_bar(min_b: int, max_b: int, fallback_b: int) -> int:
+            lo_b = max(4, min_b)
+            hi_b = min(total_bars_i - 2, max_b)
+            if hi_b <= lo_b:
+                return fallback_b
+            best_b = fallback_b
+            best_jump = 1.22  # Require genuine >=22% sub energy jump over prior 2 bars
+            for cand_b in range(lo_b, hi_b + 1):
+                pre_e = float(np.mean(bar_sub_rms[max(0, cand_b - 2) : cand_b]))
+                post_e = float(np.mean(bar_sub_rms[cand_b : min(total_bars_i, cand_b + 2)]))
+                jump = post_e / (pre_e + 1e-9)
+                if jump > best_jump:
+                    best_jump = jump
+                    best_b = cand_b
+            return best_b
+
+        cand_bars: list[int] = [_find_best_drop_bar(8, min(24, total_bars_i - 4), 16)]
+        if total_bars_i >= 40:
+            d2_lo = max(cand_bars[0] + 12, int(total_bars_i * 0.45))
+            d2_hi = min(total_bars_i - 6, int(total_bars_i * 0.78))
+            d2_fallback = 48 if total_bars_i >= 52 else 32
+            detected_drop2_bar = _find_best_drop_bar(d2_lo, d2_hi, d2_fallback)
+            cand_bars.append(detected_drop2_bar)
+
+        if vocal_drop_stop:
+            beat_samples = max(64, bar_samples // 4)
+            stop_len = round(1.5 * float(beat_samples))
+            fade_edge = max(16, round(0.015 * float(sr)))
+            for drop_bar in cand_bars:
+                d_idx = drop_bar * bar_samples
+                s_idx = d_idx - stop_len
+                if s_idx < bar_samples or d_idx + bar_samples > n_inst:
+                    continue
+                pre_v_rms = float(np.sqrt(np.mean(np.square(vocal_track[s_idx:d_idx]))))
+                if pre_v_rms < 1e-4:
+                    continue
+                duck_curve = np.ones(stop_len, dtype=np.float64)
+                duck_floor = 10.0 ** (-15.0 / 20.0)
+                duck_curve[:] = duck_floor
+                fe = min(fade_edge, stop_len // 4)
+                if fe > 2:
+                    duck_curve[:fe] = np.linspace(1.0, duck_floor, fe)
+                    duck_curve[-fe:] = np.linspace(duck_floor, 1.0, fe)
+                inst_carved[s_idx:d_idx] *= duck_curve[:, np.newaxis]
+                drop_stops_applied += 1
+
+        # Wave 40: Drop 2 Payoff Lift outside vocal Mid lane (+12% Side >500 Hz & +0.8 dB >6 kHz)
+        if detected_drop2_bar is not None and nyquist > 7000.0:
+            d2_start = detected_drop2_bar * bar_samples
+            d2_end = min(n_inst, n_inst - outro_guard_samples)
+            if d2_end > d2_start + bar_samples * 4:
+                seg_d2 = inst_carved[d2_start:d2_end]
+                sos_s500 = np.asarray(
+                    signal.butter(2, min(0.88, 500.0 / nyquist), btype="highpass", output="sos"),
+                    dtype=np.float64,
+                )
+                sos_a6k = np.asarray(
+                    signal.butter(2, min(0.92, 6000.0 / nyquist), btype="highpass", output="sos"),
+                    dtype=np.float64,
+                )
+                hi_d2 = _safe_sos(sos_s500, seg_d2)
+                lo_d2 = seg_d2 - hi_d2
+                m_d2 = 0.5 * (hi_d2[:, 0] + hi_d2[:, 1])
+                s_d2 = 0.5 * (hi_d2[:, 0] - hi_d2[:, 1]) * 1.12
+                lifted_d2 = np.column_stack([lo_d2[:, 0] + m_d2 + s_d2, lo_d2[:, 1] + m_d2 - s_d2])
+                air_d2 = _safe_sos(sos_a6k, lifted_d2)
+                lifted_d2 = lifted_d2 + air_d2 * (10.0 ** (0.8 / 20.0) - 1.0)
+                inst_carved[d2_start:d2_end] = lifted_d2
 
     mixed = inst_carved + vocal_track
     peak = float(np.max(np.abs(mixed))) if mixed.size else 0.0

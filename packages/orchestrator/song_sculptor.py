@@ -35,6 +35,8 @@ SculptAction = Literal[
     "evolve_identity",
     "redo_drop2_surgical",
     "keep_vocal_new_beat",
+    "keep_vocal_complete_xl",
+    "micro_variation_seed",
     "overdub_layer_mrt3",
 ]
 
@@ -43,6 +45,8 @@ VALID_SCULPT_ACTIONS: tuple[SculptAction, ...] = (
     "evolve_identity",
     "redo_drop2_surgical",
     "keep_vocal_new_beat",
+    "keep_vocal_complete_xl",
+    "micro_variation_seed",
     "overdub_layer_mrt3",
 )
 
@@ -69,6 +73,12 @@ def normalize_sculpt_action(raw: str | None) -> SculptAction | None:
         "keep_vocal_new_beat": "keep_vocal_new_beat",
         "keep_vocal": "keep_vocal_new_beat",
         "new_beat": "keep_vocal_new_beat",
+        "keep_vocal_complete_xl": "keep_vocal_complete_xl",
+        "complete_xl": "keep_vocal_complete_xl",
+        "vocal_complete": "keep_vocal_complete_xl",
+        "micro_variation_seed": "micro_variation_seed",
+        "micro_variation": "micro_variation_seed",
+        "same_hook_fresh_drop": "micro_variation_seed",
         "overdub_layer_mrt3": "overdub_layer_mrt3",
         "overdub": "overdub_layer_mrt3",
         "mrt3_overdub": "overdub_layer_mrt3",
@@ -124,6 +134,8 @@ class SongSculptPlan:
     resolved_engine_override: str | None = None
     resolved_mrt3_role: str | None = None
     resolved_melodic_density: str | None = None
+    resolved_retake_variance: float | None = None
+    resolved_complete_from_vocal: bool = False
     compiled_prompt_delta: str = ""
 
     def has_nonzero_stem_gains(self) -> bool:
@@ -146,6 +158,8 @@ class SongSculptPlan:
             "resolved_engine_override": self.resolved_engine_override,
             "resolved_mrt3_role": self.resolved_mrt3_role,
             "resolved_melodic_density": self.resolved_melodic_density,
+            "resolved_retake_variance": self.resolved_retake_variance,
+            "resolved_complete_from_vocal": bool(self.resolved_complete_from_vocal),
             "compiled_prompt_delta": self.compiled_prompt_delta,
         }
 
@@ -312,10 +326,12 @@ def compile_sculpt_plan(
 
     # Resolve action-specific execution parameters
     skip_synth = resolved_action == "stem_rebalance_only"
-    remix_from_scratch = resolved_action == "keep_vocal_new_beat"
+    remix_from_scratch = resolved_action in ("keep_vocal_new_beat", "keep_vocal_complete_xl")
+    complete_from_vocal = resolved_action == "keep_vocal_complete_xl"
     engine_override: str | None = None
     mrt3_role: str | None = None
     retake_sec: float | None = explicit_retake_sec
+    retake_variance: float | None = None
 
     if resolved_action == "stem_rebalance_only":
         remix_strength = 0.0
@@ -326,6 +342,17 @@ def compile_sculpt_plan(
             remix_strength = 0.34
         elif any(k in low for k in ("radical", "way different", "completely flip", "heavily")):
             remix_strength = 0.62
+    elif resolved_action == "micro_variation_seed":
+        remix_strength = 0.40
+        retake_variance = 0.28
+        if any(k in low for k in ("subtle", "tiny", "gentle")):
+            retake_variance = 0.18
+        elif any(k in low for k in ("bold", "fresh drop", "wild", "heavier")):
+            retake_variance = 0.38
+        prompt_fragments.append(
+            "seed-locked micro-variation preserving the winning hook and 4x4 pocket while "
+            "refreshing drum fills, bass bounce, and Drop 2 energy"
+        )
     elif resolved_action == "redo_drop2_surgical":
         remix_strength = 0.64
         if retake_sec is None:
@@ -336,14 +363,21 @@ def compile_sculpt_plan(
             else:
                 retake_sec = 60.0
         prompt_fragments.append(
-            "keep intro and drop 1 identity, rebuild drop 2 with a heavier octave-dropped bassline "
-            "switch-up and crisp 1-beat pre-drop silence cutout"
+            "keep intro and drop 1 identity, rebuild drop 2 with a heavier octave-jumping "
+            "4x4 bassline switch-up and crisp 1-beat pre-drop silence cutout"
+        )
+    elif resolved_action == "keep_vocal_complete_xl":
+        remix_strength = 0.72
+        engine_override = "ace_step_15_xl_base"
+        prompt_fragments.append(
+            "vocal-reactive 2026 4x4 speed garage accompaniment generated directly around the "
+            "isolated real acapella with open 700-3500 Hz midrange vocal pocket"
         )
     elif resolved_action == "keep_vocal_new_beat":
         remix_strength = 0.65
         prompt_fragments.append(
             "brand-new key-matched club instrumental built from scratch around the isolated vocal "
-            "with open 300-3500 Hz midrange pocket"
+            "with open 700-3500 Hz midrange pocket"
         )
     else:  # overdub_layer_mrt3
         remix_strength = 0.50
@@ -377,6 +411,8 @@ def compile_sculpt_plan(
         resolved_engine_override=engine_override,
         resolved_mrt3_role=mrt3_role,
         resolved_melodic_density=density_override,
+        resolved_retake_variance=retake_variance,
+        resolved_complete_from_vocal=complete_from_vocal,
         compiled_prompt_delta=compiled_delta,
     )
 
@@ -534,6 +570,50 @@ SCULPT_QUICK_PRESETS: dict[str, dict[str, Any]] = {
         "stem_gains_db": {"drums": 1.0, "bass": 2.0, "vocals": 0.0, "other": -2.0},
         "extra_bass_punch": True,
         "extra_dub_space": False,
+    },
+    "nu_ukg_4x4_bounce": {
+        "label": "2026 4x4 Nu-UKG Bounce (134)",
+        "sculpt_action": "evolve_identity",
+        "sculpt_note": (
+            "Lock punchy four-on-the-floor 909 kick and bright 2&4 clap with 58% swung hats, "
+            "bubbly FM organ bassline, and crisp zero-dubstep club clarity"
+        ),
+        "stem_gains_db": {"drums": 1.2, "bass": 2.4, "vocals": 0.4, "other": -1.5},
+        "extra_bass_punch": True,
+        "extra_dub_space": True,
+    },
+    "boiler_room_rap_flip": {
+        "label": "Boiler Room Rap -> Speed Garage",
+        "sculpt_action": "keep_vocal_complete_xl",
+        "sculpt_note": (
+            "Keep the real isolated rap acapella bar-locked on 136 BPM and generate a "
+            "vocal-reactive 2026 4x4 London Speed Garage beat with open 700-3500 Hz Mid pocket"
+        ),
+        "stem_gains_db": {"drums": 0.8, "bass": 2.0, "vocals": 1.0, "other": -1.8},
+        "extra_bass_punch": True,
+        "extra_dub_space": True,
+    },
+    "micro_variation_fresh_drop": {
+        "label": "Same Hook · Fresh Drop (Seed Lock)",
+        "sculpt_action": "micro_variation_seed",
+        "sculpt_note": (
+            "Preserve the winning hook and 4x4 pocket via seed-locked micro-variation while "
+            "refreshing drum fills, elastic sub bounce, and Drop 2 payoff"
+        ),
+        "stem_gains_db": {"drums": 0.6, "bass": 1.6, "vocals": 0.0, "other": -1.0},
+        "extra_bass_punch": True,
+        "extra_dub_space": False,
+    },
+    "silky_minimal_tech_pocket": {
+        "label": "Silky Minimal Deep Tech (129)",
+        "sculpt_action": "evolve_identity",
+        "sculpt_note": (
+            "Tighten into a silky 56% swung 909 minimal deep tech groove with dry rimshots, "
+            "walking warm SH-101 mono sub, dusty minor-9th dub stabs, and wide negative space"
+        ),
+        "stem_gains_db": {"drums": 1.0, "bass": 2.2, "vocals": -0.5, "other": -2.2},
+        "extra_bass_punch": True,
+        "extra_dub_space": True,
     },
 }
 
