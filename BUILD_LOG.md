@@ -1520,6 +1520,20 @@
   - `pytest` (Pass 6 Autopilot + Waves 29, 32, 33): **`14 passed, 0 failed`**; `HTML JS OK: 1`; `packages/contracts/`: `0` changes.
 - **Next Queued Action:** Merge Wave 33 PR #90, deploy `boolyaudio.com`, brutally ear-test Live Wave 30+31 Key-Locked `B.O.T.A.` Remix (`52821903237`) via `view_file`, and launch live `booly_club_v3` + Wave 31/33 Autopilot A/B proof!
 
+## 2026-12-30T19:48:00Z — Wave 34: Body-Relative Tail Hiss Trim & Musical Ending Dub-Fade Polish (`feat/wave34-clean-tail-silence-trim-and-outro-fade`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave34-clean-tail-silence-trim-and-outro-fade` (from `main` `54b60e4`)
+- **Ear-Test-Driven Mastering Upgrade (from Live Wave 31 UKG `1Mt26WMns9eVcDwoQkXSWuc93DKlrtXF5` `02:10–02:16` cliff/hiss ending):**
+  1. **Hiss-Proof Body-Relative Edge Silence Trim (`packages/club_midside_master/dj_extended_mix.py`):** Upgraded `_trim_main_edge_silence()` to combine the `-42 dBFS` absolute floor with a `-20 dB` body-relative P80 threshold so low-level neural tape hiss tails (`-30..-40 dBFS`) after loud club masters are trimmed cleanly.
+  2. **Cliff-Slope Musical Ending Dub-Fade Polish (`packages/club_midside_master/dj_extended_mix.py`):** Added `apply_musical_ending_polish()` wired into `natural_record` mode: leaves naturally fading endings 100% untouched, while smoothing abrupt cliff-stops (`>=20%` body RMS in final `150 ms` OR `>=40%` single-frame drop in final `0.60s`) with a half-cosine fade-out + 2-tap dotted-8th stereo dub-echo tail + `180 ms` EOF zero-crossing fade.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `144 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 73 source files`
+  - `pytest` (Waves 28, 34 & DJ Humanizer): **`17 passed, 0 failed`** (`+3` Wave 34 tests in `tests/unit/test_wave34_tail_silence_and_musical_ending.py`); `packages/contracts/`: `0` changes.
+- **Next Queued Action:** Merge Wave 34 PR #91, collect & brutally ear-test Live Wave 30+31+`booly_club_v3` Key-Locked `B.O.T.A.` Speed Garage Remix (`52825309653`) AND Live `booly_club_v3` + Wave 31/33 UKG Autopilot (`52825480572`) via `view_file`!
+
+
 
 
 
