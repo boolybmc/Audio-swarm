@@ -719,12 +719,46 @@ def analyze_sound_cluster(
     )
 
 
+def _blend_matchered_dry_wet(
+    target_wav: Path,
+    matched_wav: Path,
+    *,
+    dry_wet_blend: float,
+) -> bool:
+    """RMS-match and blend `(1 - blend) * target + blend * matched` in place on `matched_wav`."""
+    blend = max(0.0, min(1.0, float(dry_wet_blend)))
+    if blend >= 0.999:
+        return True
+    if blend <= 0.001:
+        shutil.copy2(target_wav, matched_wav)
+        return True
+    dry, dry_sr = load_stereo_audio(target_wav)
+    wet, wet_sr = load_stereo_audio(matched_wav)
+    if dry.size == 0 or wet.size == 0 or dry_sr != wet_sr:
+        return True
+    n = min(dry.shape[0], wet.shape[0])
+    dry_seg = dry[:n]
+    wet_seg = wet[:n]
+    dry_rms = float(np.sqrt(np.mean(np.square(dry_seg))) + 1e-12)
+    wet_rms = float(np.sqrt(np.mean(np.square(wet_seg))) + 1e-12)
+    wet_aligned = wet_seg * (dry_rms / wet_rms) if wet_rms > 1e-9 and dry_rms > 1e-9 else wet_seg
+    mixed = (1.0 - blend) * dry_seg + blend * wet_aligned
+    peak = float(np.max(np.abs(mixed))) if mixed.size else 0.0
+    ceiling = 10.0 ** (-0.8 / 20.0)
+    if peak > ceiling and peak > 1e-12:
+        mixed = mixed * (ceiling / peak)
+    sf.write(str(matched_wav), mixed, dry_sr, subtype="PCM_24", format="WAV")
+    return True
+
+
 def apply_cluster_matchering(
     target_wav: Path,
     ref_wavs: Sequence[Path],
     weights: Sequence[float],
     output_wav: Path,
     *,
+    dry_wet_blend: float = 1.0,
+    min_ref_lufs: float = -13.0,
     matchering_module: Any = None,
 ) -> MatcheringResult:
     """Apply Matchering 2.0 weighted EQ/RMS/stereo matching before `club_midside_master`.
@@ -733,9 +767,12 @@ def apply_cluster_matchering(
     cleanly while preserving `target_wav`. Supports both multi-reference `mg.process(...,
     reference=[...], reference_weights_levels=..., reference_weights_frequencies=...)` and
     standard PyPI `matchering==2.0.6` (weighted blend across per-reference passes inside a
-    `try/finally`-cleaned temp directory).
+    `try/finally`-cleaned temp directory). Filters quiet rip references (`< min_ref_lufs`)
+    whenever at least one louder commercial master reference is available, and supports an
+    RMS-matched `dry_wet_blend` (`0.0..1.0`) to preserve humanized drum punch.
     """
     output_wav.parent.mkdir(parents=True, exist_ok=True)
+    blend = max(0.0, min(1.0, float(dry_wet_blend)))
     valid_pairs = [
         (Path(p), float(w))
         for p, w in zip(ref_wavs, weights, strict=False)
@@ -750,9 +787,30 @@ def apply_cluster_matchering(
             note="Matchering 2.0 skipped (no readable reference WAVs).",
         )
 
+    # Filter out quiet YouTube rips (< -13.0 LUFS) whenever at least one clean master exists
+    quiet_filtered_count = 0
+    if len(valid_pairs) > 1:
+        loud_pairs: list[tuple[Path, float]] = []
+        for ref_p, ref_w in valid_pairs:
+            try:
+                ref_dsp = analyze_track(ref_p)
+                if float(ref_dsp.integrated_lufs) >= float(min_ref_lufs):
+                    loud_pairs.append((ref_p, ref_w))
+            except Exception:
+                loud_pairs.append((ref_p, ref_w))
+        if loud_pairs and len(loud_pairs) < len(valid_pairs):
+            quiet_filtered_count = len(valid_pairs) - len(loud_pairs)
+            valid_pairs = loud_pairs
+
     weight_sum = sum(w for _, w in valid_pairs)
     norm_refs = [p for p, _ in valid_pairs]
     norm_weights = [w / weight_sum for _, w in valid_pairs]
+    blend_suffix = f" (dry/wet={round(blend * 100)}%)" if blend < 0.999 else ""
+    rip_suffix = (
+        f" [filtered {quiet_filtered_count} quiet ref(s) < {min_ref_lufs:.0f} LUFS]"
+        if quiet_filtered_count > 0
+        else ""
+    )
 
     mg: Any = matchering_module
     if mg is None:
@@ -787,13 +845,15 @@ def apply_cluster_matchering(
                 results=[mg.pcm24(str(output_wav))],
             )
             if output_wav.is_file() and output_wav.stat().st_size > 0:
+                if blend < 0.999:
+                    _blend_matchered_dry_wet(target_wav, output_wav, dry_wet_blend=blend)
                 return MatcheringResult(
                     applied=True,
                     output_path=output_wav,
                     mode="matchering_2_0_weighted_native",
                     note=(
                         "Applied Matchering 2.0 weighted acoustic match across "
-                        f"{len(norm_refs)} ref(s)."
+                        f"{len(norm_refs)} ref(s){blend_suffix}{rip_suffix}."
                     ),
                 )
 
@@ -821,11 +881,16 @@ def apply_cluster_matchering(
                 call_kwargs["config"] = mg_config
             process_fn(**call_kwargs)
             if output_wav.is_file() and output_wav.stat().st_size > 0:
+                if blend < 0.999:
+                    _blend_matchered_dry_wet(target_wav, output_wav, dry_wet_blend=blend)
                 return MatcheringResult(
                     applied=True,
                     output_path=output_wav,
                     mode="matchering_2_0_single",
-                    note=f"Applied Matchering 2.0 acoustic match against '{norm_refs[0].name}'.",
+                    note=(
+                        f"Applied Matchering 2.0 acoustic match against '{norm_refs[0].name}'"
+                        f"{blend_suffix}{rip_suffix}."
+                    ),
                 )
         else:
             blended: np.ndarray | None = None
@@ -854,13 +919,15 @@ def apply_cluster_matchering(
                 if peak > ceiling and peak > 1e-12:
                     blended = blended * (ceiling / peak)
                 sf.write(str(output_wav), blended, out_sr, subtype="PCM_24", format="WAV")
+                if blend < 0.999:
+                    _blend_matchered_dry_wet(target_wav, output_wav, dry_wet_blend=blend)
                 return MatcheringResult(
                     applied=True,
                     output_path=output_wav,
                     mode="matchering_2_0_weighted_blend",
                     note=(
                         f"Applied Matchering 2.0 weighted EQ & dynamics match across "
-                        f"{len(norm_refs)} reference tracks."
+                        f"{len(norm_refs)} reference tracks{blend_suffix}{rip_suffix}."
                     ),
                 )
 

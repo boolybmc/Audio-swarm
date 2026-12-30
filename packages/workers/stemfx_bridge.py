@@ -83,6 +83,7 @@ class StemFXTransferResult:
     reference_style_embeddings: dict[str, list[float]] = field(default_factory=dict)
     predicted_fx_chains: dict[str, dict[str, Any]] = field(default_factory=dict)
     fx_chain_summary: list[str] = field(default_factory=list)
+    output_stem_paths: dict[str, str] = field(default_factory=dict)
     note: str = ""
 
     def to_dict(self) -> dict[str, Any]:
@@ -98,6 +99,7 @@ class StemFXTransferResult:
             },
             "predicted_fx_chains": dict(self.predicted_fx_chains),
             "fx_chain_summary": list(self.fx_chain_summary),
+            "output_stem_paths": dict(self.output_stem_paths),
             "note": self.note,
         }
 
@@ -339,11 +341,14 @@ def apply_stemfx_transfer(
     target_genre: str = "uk_garage",
     cache_dir: Path | None = None,
     passthrough: bool = False,
+    output_stems_dir: Path | None = None,
     gpu_extractor: Callable[[Sequence[Path], Sequence[float]], dict[str, list[float]]]
     | None = None,
 ) -> StemFXTransferResult:
     """Extract reference mixing embeddings and apply predicted FX chains across 4 stems."""
     output_mix_path.parent.mkdir(parents=True, exist_ok=True)
+    if output_stems_dir is not None:
+        output_stems_dir.mkdir(parents=True, exist_ok=True)
     embeddings, emb_mode = extract_reference_stemfx_embeddings(
         ref_wavs,
         weights,
@@ -373,12 +378,17 @@ def apply_stemfx_transfer(
     mixed: np.ndarray | None = None
     out_sr = 48000
     processed_roles: list[str] = []
+    saved_stem_paths: dict[str, str] = {}
 
     for role, path in available:
         stereo, sr = _read_stereo_float64(path)
         out_sr = sr
         shaped = stereo if passthrough else _apply_fx_chain_to_stereo(stereo, sr, chains[role])
         processed_roles.append(role)
+        if output_stems_dir is not None:
+            stem_out_path = output_stems_dir / f"{role}.wav"
+            sf.write(str(stem_out_path), shaped, sr, subtype="PCM_24", format="WAV")
+            saved_stem_paths[role] = str(stem_out_path)
         if mixed is None:
             mixed = shaped.copy()
         else:
@@ -402,9 +412,10 @@ def apply_stemfx_transfer(
         reference_style_embeddings=embeddings,
         predicted_fx_chains={r: chains[r].to_dict() for r in processed_roles},
         fx_chain_summary=[chains[r].describe() for r in processed_roles],
+        output_stem_paths=saved_stem_paths,
         note=(
             f"Applied StemFX + MultiAFx ({mode_label}) across {len(processed_roles)} stem(s) "
-            "prior to Matchering 2.0 master polish."
+            "prior to 4-stem Club Humanizer & Matchering 2.0 polish."
         ),
     )
 

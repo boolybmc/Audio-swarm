@@ -150,11 +150,67 @@ def _scrub_clean_boundary(raw: str, max_len: int = 520) -> str:
     return window.rstrip(" ,;.")
 
 
+def _normalize_ref_base_stem(filename: str) -> str:
+    """Normalize a reference filename to a dedupe key stripping rip/copy/master/ext suffixes."""
+    stem = Path(str(filename or "")).stem.lower()
+    stem = re.sub(r"\[[^\]]*\]", " ", stem)
+    stem = re.sub(r"\b(?:master|rip|copy|clean|dirty|extended|edit|flip|remix|demo)\b", " ", stem)
+    stem = re.sub(r"\b\d{1,2}[ab]\b|\b1\d{2}\b", " ", stem)
+    stem = re.sub(r"[^a-z0-9]+", " ", stem).strip()
+    return stem or Path(str(filename or "")).stem.lower()
+
+
+def _is_low_quality_ref_filename(filename: str) -> bool:
+    """Identify low-quality rips, copies, or synthetic test placeholders."""
+    low = str(filename or "").strip().lower()
+    if not low:
+        return True
+    if low.startswith("test_track"):
+        return True
+    return bool(
+        "[rip]" in low
+        or re.search(r"(?:^|[\s_.-])rip(?:$|[\s_.-])", low)
+        or re.search(r"(?:^|[\s_.-])copy(?:$|[\s_.-])", low)
+    )
+
+
+def _reference_quality_rank(filename: str) -> tuple[int, int, int, str]:
+    """Lower tuple sorts first: clean > rip/copy, lossless > lossy, MASTER tag prioritized."""
+    low = str(filename or "").strip().lower()
+    ext = Path(low).suffix
+    is_rip = 1 if _is_low_quality_ref_filename(low) else 0
+    is_lossy = 0 if ext in (".flac", ".wav", ".aiff", ".aif") else 1
+    is_master = 0 if "master" in low else 1
+    return (is_rip, is_master, is_lossy, low)
+
+
+def _dedupe_and_rank_references(candidates: Sequence[str], *, limit: int = 2) -> list[str]:
+    """Filter low-quality rips when clean refs exist, rank best quality, and dedupe base stems."""
+    cleaned = [str(f).strip() for f in candidates if str(f).strip()]
+    if not cleaned:
+        return []
+    non_rip = [f for f in cleaned if not _is_low_quality_ref_filename(f)]
+    pool = non_rip if non_rip else cleaned
+    ranked = sorted(pool, key=_reference_quality_rank)
+
+    picked: list[str] = []
+    seen_stems: set[str] = set()
+    for name in ranked:
+        base_key = _normalize_ref_base_stem(name)
+        if base_key in seen_stems:
+            continue
+        seen_stems.add(base_key)
+        picked.append(name)
+        if len(picked) >= limit:
+            break
+    return picked
+
+
 def _select_genre_matching_references(
     drive_reference_files: Sequence[str],
     genre: TargetGenre,
 ) -> list[str]:
-    """Select up to 2 Drive reference tracks whose genre matches the target brief."""
+    """Select up to 2 clean, deduplicated Drive reference masters matching the target genre."""
     files = [str(f).strip() for f in drive_reference_files if str(f).strip()]
     if not files:
         return []
@@ -187,7 +243,29 @@ def _select_genre_matching_references(
             if any(tok in f.lower() for tok in include_tokens)
             and not any(bad in f.lower() for bad in exclude_tokens)
         ]
-        return matched[:2]
+        return _dedupe_and_rank_references(matched, limit=2)
+
+    if genre in ("speed_garage", "bassline"):
+        high_energy_tokens = (
+            *genre.split("_"),
+            "whippet",
+            "damager",
+            "140",
+            "speed",
+            "bassline",
+            "notion",
+            "oppidan",
+            "silva",
+            "main phase",
+            "conducta",
+            "virji",
+            "ipc",
+            "hackney",
+            "garage",
+            "ukg",
+        )
+        matched_fast = [f for f in files if any(tok in f.lower() for tok in high_energy_tokens)]
+        return _dedupe_and_rank_references(matched_fast or files, limit=2)
 
     genre_tokens = (
         *genre.split("_"),
@@ -197,9 +275,9 @@ def _select_genre_matching_references(
         "ipc",
         "2step",
         "2-step",
-        "speed",
-        "bassline",
         "hackney",
+        "whippet",
+        "need it",
         "overmono",
         "oppidan",
         "conducta",
@@ -207,7 +285,7 @@ def _select_genre_matching_references(
         "burial",
     )
     matched = [f for f in files if any(tok in f.lower() for tok in genre_tokens)]
-    return (matched or files)[:2]
+    return _dedupe_and_rank_references(matched or files, limit=2)
 
 
 def _normalize_genre(raw: str) -> TargetGenre:
@@ -784,6 +862,7 @@ def plan_director_brief(
     custom_vibe_note: str = "",
     vocal_style: VocalStyle | None = None,
     preferred_engine: str = "auto",
+    quality_mode: str = "studio",
     seed_salt: str = "",
     use_gemini: bool = True,
     catalog: ArtistDNACatalog | None = None,
@@ -1038,7 +1117,11 @@ def plan_director_brief(
         engine=engine,
         engine_rationale=engine_rationale,
         remix_strength=remix_strength,
-        quality_mode="studio",
+        quality_mode=(
+            str(quality_mode).strip().lower()
+            if str(quality_mode or "").strip().lower() in ("fast", "studio", "master")
+            else "studio"
+        ),
         club_humanizer=True,
         club_humanize_stems=True,
         dj_extended_mix=True,
@@ -1064,6 +1147,7 @@ class DirectorRunConfig:
     source_filename: str = ""
     custom_vibe_note: str = ""
     preferred_engine: str = "auto"
+    quality_mode: str = "studio"
     target_tracks: int = 2
     max_attempts: int = 3
     pass_score_threshold: float = 8.5
@@ -1279,6 +1363,7 @@ def run_director_session(
             favorite_artists=config.favorite_artists,
             custom_vibe_note=config.custom_vibe_note,
             preferred_engine=config.preferred_engine,
+            quality_mode=config.quality_mode,
             seed_salt=f"{session_id}::{idx}",
             use_gemini=config.use_gemini_briefs,
             catalog=resolved_catalog,
@@ -1479,6 +1564,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     plan_p.add_argument("--vibe", default="")
     plan_p.add_argument("--vocal-style", default="")
     plan_p.add_argument("--engine", default="auto")
+    plan_p.add_argument("--quality-mode", choices=("fast", "studio", "master"), default="studio")
     plan_p.add_argument("--no-gemini", action="store_true")
 
     run_p = sub.add_parser("run", help="Run an end-to-end Autonomous Producer Director session")
@@ -1493,6 +1579,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     run_p.add_argument("--filename", default="")
     run_p.add_argument("--vibe", default="")
     run_p.add_argument("--engine", default="auto")
+    run_p.add_argument("--quality-mode", choices=("fast", "studio", "master"), default="studio")
     run_p.add_argument("--target-tracks", type=int, default=2)
     run_p.add_argument("--max-attempts", type=int, default=3)
     run_p.add_argument("--pass-score-threshold", type=float, default=8.5)
@@ -1544,6 +1631,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             custom_vibe_note=args.vibe,
             vocal_style=vocal_opt,
             preferred_engine=args.engine,
+            quality_mode=args.quality_mode,
             use_gemini=not args.no_gemini,
         )
         print(json.dumps(brief.to_dict(), indent=2))
@@ -1559,6 +1647,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         source_filename=str(args.filename or "").strip(),
         custom_vibe_note=str(args.vibe or "").strip(),
         preferred_engine=str(args.engine or "auto").strip(),
+        quality_mode=str(args.quality_mode or "studio").strip().lower(),
         target_tracks=int(args.target_tracks),
         max_attempts=int(args.max_attempts),
         pass_score_threshold=float(args.pass_score_threshold),

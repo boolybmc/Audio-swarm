@@ -240,10 +240,10 @@ jobs:
       - name: Commit and push autopilot digest, taste memory, and telemetry to main
         if: always()
         run: |
-          if [ -n "$(git status --porcelain docs/autopilot_digest.json docs/taste_memory.json docs/taste_profile_learned.json SUMMARY.md docs/latest_status.json docs/run_history.json)" ]; then
+          if [ -n "$(git status --porcelain docs/autopilot_digest.json docs/taste_memory.json docs/taste_profile_learned.json docs/crate_dna.json SUMMARY.md docs/latest_status.json docs/run_history.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add docs/autopilot_digest.json docs/taste_memory.json docs/taste_profile_learned.json SUMMARY.md docs/latest_status.json docs/run_history.json
+            git add docs/autopilot_digest.json docs/taste_memory.json docs/taste_profile_learned.json docs/crate_dna.json SUMMARY.md docs/latest_status.json docs/run_history.json
             git commit -m "chore(autopilot): update Morning A&R digest and taste memory [skip ci]"
             pushed=0
             for attempt in 1 2 3 4 5; do
@@ -294,6 +294,7 @@ jobs:
           DIR_FILENAME: ${{ github.event.client_payload.job.original_filename || '' }}
           DIR_VIBE: ${{ github.event.client_payload.job.custom_vibe_note || '' }}
           DIR_ENGINE: ${{ github.event.client_payload.job.preferred_engine || 'auto' }}
+          DIR_QUALITY_MODE: ${{ github.event.client_payload.job.quality_mode || 'studio' }}
           DIR_TARGET_TRACKS: ${{ format('{0}', github.event.client_payload.job.target_tracks) || '2' }}
           DIR_MAX_ATTEMPTS: ${{ format('{0}', github.event.client_payload.job.max_attempts) || '3' }}
           DIR_PASS_SCORE: ${{ format('{0}', github.event.client_payload.job.pass_score_threshold) || '8.5' }}
@@ -327,6 +328,7 @@ jobs:
             --filename "$DIR_FILENAME" \
             --vibe "$DIR_VIBE" \
             --engine "$DIR_ENGINE" \
+            --quality-mode "$DIR_QUALITY_MODE" \
             --target-tracks "$DIR_TARGET_TRACKS" \
             --max-attempts "$DIR_MAX_ATTEMPTS" \
             --pass-score-threshold "$DIR_PASS_SCORE" \
@@ -353,10 +355,10 @@ jobs:
       - name: Commit and push Director state, A&R digest, and telemetry to main
         if: always()
         run: |
-          if [ -n "$(git status --porcelain docs/director_state.json docs/autopilot_digest.json docs/taste_memory.json docs/taste_profile_learned.json SUMMARY.md docs/latest_status.json docs/run_history.json)" ]; then
+          if [ -n "$(git status --porcelain docs/director_state.json docs/autopilot_digest.json docs/taste_memory.json docs/taste_profile_learned.json docs/crate_dna.json SUMMARY.md docs/latest_status.json docs/run_history.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add docs/director_state.json docs/autopilot_digest.json docs/taste_memory.json docs/taste_profile_learned.json SUMMARY.md docs/latest_status.json docs/run_history.json
+            git add docs/director_state.json docs/autopilot_digest.json docs/taste_memory.json docs/taste_profile_learned.json docs/crate_dna.json SUMMARY.md docs/latest_status.json docs/run_history.json
             git commit -m "chore(director): update Autonomous Producer Director state and A&R digest [skip ci]"
             pushed=0
             for attempt in 1 2 3 4 5; do

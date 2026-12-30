@@ -544,3 +544,347 @@ def compute_clap2_metrics(
         source="deterministic_spectral_fallback",
         fallback_reason=open_clip_fallback_reason,
     )
+
+
+@dataclass(frozen=True)
+class CLAP2BatchItem:
+    """Single candidate neural ranking score produced by `score_clap2_candidate_batch`."""
+
+    index: int
+    text_sim: float | None = None
+    tunejury_score: float | None = None
+    crate_sim: float | None = None
+    kept_sim: float | None = None
+    killed_sim: float | None = None
+    taste_margin: float | None = None
+    source: str = "deterministic_spectral_fallback"
+    embedding: tuple[float, ...] = ()
+    fallback_reason: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "index": int(self.index),
+            "text_sim": round(float(self.text_sim), 4) if self.text_sim is not None else None,
+            "tunejury_score": (
+                round(float(self.tunejury_score), 2) if self.tunejury_score is not None else None
+            ),
+            "crate_sim": round(float(self.crate_sim), 4) if self.crate_sim is not None else None,
+            "kept_sim": round(float(self.kept_sim), 4) if self.kept_sim is not None else None,
+            "killed_sim": round(float(self.killed_sim), 4) if self.killed_sim is not None else None,
+            "taste_margin": (
+                round(float(self.taste_margin), 4) if self.taste_margin is not None else None
+            ),
+            "source": self.source,
+        }
+        if self.embedding:
+            payload["embedding"] = [round(float(v), 5) for v in self.embedding]
+        if self.fallback_reason:
+            payload["fallback_reason"] = self.fallback_reason
+        return payload
+
+
+def _normalize_optional_centroid(raw: Any) -> np.ndarray | None:
+    if raw is None or isinstance(raw, (str, bytes)):
+        return None
+    try:
+        arr = np.asarray([float(x) for x in raw], dtype=np.float64).reshape(-1)
+    except (TypeError, ValueError):
+        return None
+    if arr.size == 0 or not np.all(np.isfinite(arr)):
+        return None
+    norm = float(np.linalg.norm(arr))
+    if norm <= 1e-12:
+        return None
+    return arr / norm
+
+
+def _cosine_unit_01(vec_a: np.ndarray, vec_b: np.ndarray | None) -> float | None:
+    """Return cosine similarity clamped to `[0.0, 1.0]` when dimensions match."""
+    if vec_b is None or vec_a.shape != vec_b.shape or vec_a.size == 0:
+        return None
+    val = float(np.dot(vec_a, vec_b))
+    if not math.isfinite(val):
+        return None
+    return round(max(0.0, min(1.0, val)), 4)
+
+
+def _load_open_clip_model(
+    *,
+    cache_dir: Path | None = None,
+    open_clip_module: Any = None,
+    torch_module: Any = None,
+) -> tuple[Any, Any, Any, Any, str, str, str]:
+    """Load `laion/clap2-large-audioxl-s1B` once for batch inference or centroid extraction."""
+    open_clip_mod = (
+        open_clip_module if open_clip_module is not None else importlib.import_module("open_clip")
+    )
+    torch_mod = torch_module if torch_module is not None else importlib.import_module("torch")
+    cuda_mod = getattr(torch_mod, "cuda", None)
+    use_cuda = bool(
+        cuda_mod is not None
+        and callable(getattr(cuda_mod, "is_available", None))
+        and cuda_mod.is_available()
+    )
+    device = "cuda" if use_cuda else "cpu"
+
+    hub_id = f"hf-hub:{CLAP2_HF_REPO_ID}"
+    model_ref = hub_id
+    if cache_dir is not None:
+        local_dir = cache_dir / "clap2-l"
+        if local_dir.is_dir() and any(local_dir.iterdir()):
+            model_ref = f"local-dir:{local_dir}"
+
+    active_ref = model_ref
+    try:
+        model, preprocess = _unpack_pretrained_model(
+            open_clip_mod.create_model_from_pretrained(model_ref)
+        )
+    except Exception:
+        if model_ref != hub_id:
+            active_ref = hub_id
+            model, preprocess = _unpack_pretrained_model(
+                open_clip_mod.create_model_from_pretrained(hub_id)
+            )
+        else:
+            raise
+    if device != "cpu" and hasattr(model, "to") and callable(model.to):
+        with contextlib.suppress(Exception):
+            model = model.to(device)
+    if hasattr(model, "eval"):
+        model.eval()
+    return open_clip_mod, torch_mod, model, preprocess, active_ref, hub_id, device
+
+
+def score_clap2_candidate_batch(
+    candidate_paths: list[Path] | tuple[Path, ...],
+    *,
+    text_prompt: str = "",
+    crate_centroid: Any = None,
+    kept_centroid: Any = None,
+    killed_centroid: Any = None,
+    cache_dir: Path | None = None,
+    open_clip_module: Any = None,
+    torch_module: Any = None,
+    max_segment_sec: float = CLAP2_MAX_SEGMENT_SEC,
+    max_segments: int = 2,
+    return_embeddings: bool = False,
+) -> list[CLAP2BatchItem]:
+    """Score a batch of synthesis candidates with a single GPU CLAP2-L + TuneJury B1L load.
+
+    Falls back cleanly to deterministic spectral proxies when `open_clip` or cached weights
+    are unavailable (e.g. offline CPU unit tests).
+    """
+    paths = [Path(p) for p in candidate_paths]
+    if not paths:
+        return []
+
+    crate_vec = _normalize_optional_centroid(crate_centroid)
+    kept_vec = _normalize_optional_centroid(kept_centroid)
+    killed_vec = _normalize_optional_centroid(killed_centroid)
+
+    fallback_reason: str | None = None
+    can_try_open_clip = open_clip_module is not None or (
+        cache_dir is not None and (cache_dir / "clap2-l").is_dir()
+    )
+    if can_try_open_clip:
+        tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-clap2-batch-"))
+        try:
+            open_clip_mod, torch_mod, model, preprocess, active_ref, hub_id, device = (
+                _load_open_clip_model(
+                    cache_dir=cache_dir,
+                    open_clip_module=open_clip_module,
+                    torch_module=torch_module,
+                )
+            )
+            text_vec: np.ndarray | None = None
+            normalized_prompt = _normalize_clap2_text_prompt(text_prompt)
+            if normalized_prompt:
+                try:
+                    tokenizer = open_clip_mod.get_tokenizer(active_ref)
+                except Exception:
+                    if active_ref != hub_id:
+                        tokenizer = open_clip_mod.get_tokenizer(hub_id)
+                    else:
+                        raise
+                no_grad_ctx = (
+                    torch_mod.no_grad()
+                    if torch_mod is not None and hasattr(torch_mod, "no_grad")
+                    else contextlib.nullcontext()
+                )
+                with no_grad_ctx:
+                    tokens = _move_to_device(tokenizer([normalized_prompt]), device)
+                    text_emb = model.encode_text(tokens, normalize=True)
+                parsed_text_vec = _to_numpy_vector(text_emb)
+                if parsed_text_vec.size > 0 and float(np.linalg.norm(parsed_text_vec)) > 0.0:
+                    text_vec = parsed_text_vec
+
+            tj_ckpt = (cache_dir / "clap2-l" / TUNEJURY_B1L_FILENAME) if cache_dir else None
+            has_tj_ckpt = bool(tj_ckpt is not None and tj_ckpt.is_file())
+
+            results: list[CLAP2BatchItem] = []
+            for idx, cand_path in enumerate(paths):
+                cand_vec = _encode_clap2_audio_embedding(
+                    cand_path,
+                    model=model,
+                    preprocess=preprocess,
+                    torch_mod=torch_mod,
+                    tmp_dir=tmp_dir,
+                    max_segment_sec=max_segment_sec,
+                    device=device,
+                    max_segments=max_segments,
+                )
+                if cand_vec is None:
+                    results.append(
+                        CLAP2BatchItem(
+                            index=idx,
+                            source="clap2_l_open_clip",
+                            fallback_reason="empty_candidate_embedding",
+                        )
+                    )
+                    continue
+
+                t_sim = _cosine_unit_01(cand_vec, text_vec)
+                c_sim = _cosine_unit_01(cand_vec, crate_vec)
+                k_sim = _cosine_unit_01(cand_vec, kept_vec)
+                x_sim = _cosine_unit_01(cand_vec, killed_vec)
+                margin: float | None = None
+                if k_sim is not None and x_sim is not None:
+                    margin = round(k_sim - x_sim, 4)
+                elif k_sim is not None:
+                    margin = round(k_sim - 0.5, 4)
+                tj_score = (
+                    score_tunejury_clap2_head(cand_vec, tj_ckpt, torch_module=torch_mod)
+                    if has_tj_ckpt and tj_ckpt is not None
+                    else None
+                )
+                emb_tuple = tuple(round(float(v), 5) for v in cand_vec) if return_embeddings else ()
+                results.append(
+                    CLAP2BatchItem(
+                        index=idx,
+                        text_sim=t_sim,
+                        tunejury_score=tj_score,
+                        crate_sim=c_sim,
+                        kept_sim=k_sim,
+                        killed_sim=x_sim,
+                        taste_margin=margin,
+                        source="clap2_l_open_clip",
+                        embedding=emb_tuple,
+                    )
+                )
+            return results
+        except Exception as exc:
+            fallback_reason = _format_exception_with_location(exc)
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    # Deterministic spectral fallback (offline CPU / unit tests)
+    fallback_items: list[CLAP2BatchItem] = []
+    for idx, cand_path in enumerate(paths):
+        band = _band_profile_for_clap2(cand_path)
+        coverage = float(np.sum(band > 1e-3)) / float(band.size or 1)
+        t_sim = round(
+            max(0.0, min(1.0, 0.50 + 0.30 * coverage + (0.08 if text_prompt else 0.0))),
+            4,
+        )
+        fallback_items.append(
+            CLAP2BatchItem(
+                index=idx,
+                text_sim=t_sim,
+                source="deterministic_spectral_fallback",
+                fallback_reason=fallback_reason,
+            )
+        )
+    return fallback_items
+
+
+def extract_clap2_pooled_embeddings(
+    audio_paths: list[Path] | tuple[Path, ...],
+    *,
+    cache_dir: Path | None = None,
+    open_clip_module: Any = None,
+    torch_module: Any = None,
+    max_segment_sec: float = CLAP2_MAX_SEGMENT_SEC,
+    max_segments: int = 3,
+) -> dict[str, Any]:
+    """Compute a unit-normalized pooled CLAP2-L centroid across reference/winner audio files."""
+    paths = [Path(p) for p in audio_paths if Path(p).is_file() and Path(p).stat().st_size > 0]
+    if not paths:
+        return {
+            "centroid": [],
+            "track_count": 0,
+            "embedding_dim": 0,
+            "source": "empty_inputs",
+            "fallback_reason": "no_readable_audio_files",
+        }
+
+    can_try_open_clip = open_clip_module is not None or (
+        cache_dir is not None and (cache_dir / "clap2-l").is_dir()
+    )
+    if not can_try_open_clip:
+        return {
+            "centroid": [],
+            "track_count": 0,
+            "embedding_dim": 0,
+            "source": "unavailable_offline",
+            "fallback_reason": "clap2_weights_not_found",
+        }
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-clap2-embed-"))
+    try:
+        _open_clip_mod, torch_mod, model, preprocess, _active_ref, _hub_id, device = (
+            _load_open_clip_model(
+                cache_dir=cache_dir,
+                open_clip_module=open_clip_module,
+                torch_module=torch_module,
+            )
+        )
+        vecs: list[np.ndarray] = []
+        for path in paths:
+            vec = _encode_clap2_audio_embedding(
+                path,
+                model=model,
+                preprocess=preprocess,
+                torch_mod=torch_mod,
+                tmp_dir=tmp_dir,
+                max_segment_sec=max_segment_sec,
+                device=device,
+                max_segments=max_segments,
+            )
+            if vec is not None and vec.size > 0:
+                vecs.append(vec)
+        if not vecs:
+            return {
+                "centroid": [],
+                "track_count": 0,
+                "embedding_dim": 0,
+                "source": "clap2_l_open_clip",
+                "fallback_reason": "empty_embeddings",
+            }
+        mean_v = np.mean(np.vstack(vecs), axis=0)
+        norm = float(np.linalg.norm(mean_v))
+        if norm <= 1e-12 or not math.isfinite(norm):
+            return {
+                "centroid": [],
+                "track_count": len(vecs),
+                "embedding_dim": int(mean_v.size),
+                "source": "clap2_l_open_clip",
+                "fallback_reason": "zero_norm_centroid",
+            }
+        unit = mean_v / norm
+        return {
+            "centroid": [round(float(v), 5) for v in unit],
+            "track_count": len(vecs),
+            "embedding_dim": int(unit.size),
+            "source": "clap2_l_open_clip",
+            "fallback_reason": None,
+        }
+    except Exception as exc:
+        return {
+            "centroid": [],
+            "track_count": 0,
+            "embedding_dim": 0,
+            "source": "unavailable_error",
+            "fallback_reason": _format_exception_with_location(exc),
+        }
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)

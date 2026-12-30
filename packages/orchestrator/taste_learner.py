@@ -357,11 +357,13 @@ class GenreLearnedPriors:
     target_crest_db: float | None = None
     kept_centroid: list[float] = field(default_factory=list)
     killed_centroid: list[float] = field(default_factory=list)
+    clap2_kept_centroid: list[float] = field(default_factory=list)
+    clap2_killed_centroid: list[float] = field(default_factory=list)
     lora_ready: bool = False
     lora_progress_pct: int = 0
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "genre": self.genre,
             "kept_count": int(self.kept_count),
             "killed_count": int(self.killed_count),
@@ -388,6 +390,13 @@ class GenreLearnedPriors:
             "lora_ready": bool(self.lora_ready),
             "lora_progress_pct": int(self.lora_progress_pct),
         }
+        if self.clap2_kept_centroid:
+            payload["clap2_kept_centroid"] = [round(float(v), 5) for v in self.clap2_kept_centroid]
+        if self.clap2_killed_centroid:
+            payload["clap2_killed_centroid"] = [
+                round(float(v), 5) for v in self.clap2_killed_centroid
+            ]
+        return payload
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> GenreLearnedPriors:
@@ -415,6 +424,16 @@ class GenreLearnedPriors:
             killed_centroid=[
                 float(x) for x in (data.get("killed_centroid") or []) if _safe_float(x) is not None
             ],
+            clap2_kept_centroid=[
+                float(x)
+                for x in (data.get("clap2_kept_centroid") or [])
+                if _safe_float(x) is not None
+            ],
+            clap2_killed_centroid=[
+                float(x)
+                for x in (data.get("clap2_killed_centroid") or [])
+                if _safe_float(x) is not None
+            ],
             lora_ready=bool(data.get("lora_ready", kept_count >= LORA_MIN_KEPT_TRACKS)),
             lora_progress_pct=int(
                 data.get(
@@ -439,6 +458,8 @@ class LearnedProducerProfile:
     negative_avoidances: tuple[str, ...] = ()
     global_kept_centroid: tuple[float, ...] = ()
     global_killed_centroid: tuple[float, ...] = ()
+    global_clap2_kept_centroid: tuple[float, ...] = ()
+    global_clap2_killed_centroid: tuple[float, ...] = ()
     genres: dict[str, GenreLearnedPriors] = field(default_factory=dict)
 
     def for_genre(self, genre: str) -> GenreLearnedPriors | None:
@@ -446,7 +467,7 @@ class LearnedProducerProfile:
         return self.genres.get(key)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "schema_version": self.schema_version,
             "updated_utc": self.updated_utc,
             "total_ratings": int(self.total_ratings),
@@ -459,6 +480,15 @@ class LearnedProducerProfile:
             "global_killed_centroid": [round(float(v), 6) for v in self.global_killed_centroid],
             "genres": {k: v.to_dict() for k, v in sorted(self.genres.items())},
         }
+        if self.global_clap2_kept_centroid:
+            payload["global_clap2_kept_centroid"] = [
+                round(float(v), 5) for v in self.global_clap2_kept_centroid
+            ]
+        if self.global_clap2_killed_centroid:
+            payload["global_clap2_killed_centroid"] = [
+                round(float(v), 5) for v in self.global_clap2_killed_centroid
+            ]
+        return payload
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> LearnedProducerProfile:
@@ -492,6 +522,16 @@ class LearnedProducerProfile:
             global_killed_centroid=tuple(
                 float(v)
                 for v in (data.get("global_killed_centroid") or [])
+                if _safe_float(v) is not None
+            ),
+            global_clap2_kept_centroid=tuple(
+                float(v)
+                for v in (data.get("global_clap2_kept_centroid") or [])
+                if _safe_float(v) is not None
+            ),
+            global_clap2_killed_centroid=tuple(
+                float(v)
+                for v in (data.get("global_clap2_killed_centroid") or [])
                 if _safe_float(v) is not None
             ),
             genres=genres,

@@ -72,6 +72,8 @@ MODAL_STEMFX_FUNCTION_NAME = "apply_stemfx_transfer"
 MODAL_LAVASR_FUNCTION_NAME = "restore_vocal_stem_lavasr"
 MODAL_SHEETSAGE2_FUNCTION_NAME = "transcribe_audio_to_abc"
 MODAL_CLAP2_FUNCTION_NAME = "score_clap2_similarity"
+MODAL_CLAP2_BATCH_FUNCTION_NAME = "rank_candidates_clap2"
+MODAL_CLAP2_EMBED_FUNCTION_NAME = "extract_clap2_embeddings"
 MODAL_CLAP2_REPO = "laion/clap2-large-audioxl-s1B"
 MODAL_CLAP2_LICENSE = "Apache-2.0"
 MODAL_CLAP2_MAX_VRAM_GB = 2.8
@@ -962,14 +964,17 @@ def _run_acemusic_flash_cli(
     reference_wav_path: Path | None = None,
     ranking_out: dict[str, Any] | None = None,
     cache_dir: Path | None = None,
+    volume: Any = None,
+    neural_batch_scorer: Callable[..., list[dict[str, Any]]] | None = None,
     run_cmd: Callable[..., Any] | None = None,
 ) -> tuple[bool, str | None, str, str]:
     """Run upstream `acemusic` CLI (`service start` -> `run` or `upload/edit/encode/retake`).
 
     Passes concise producer captions (`<= 520` chars), `--lyrics-file`, explicit `--plan`
-    (locking BPM, musical key, timesignature, duration, language), `--seed`, `--whole-song`,
-    and Best-of-N multi-seed selection inside the SAME resident service. Always stops the
-    headless local service and removes the isolated temp library directory in `finally`.
+    (locking BPM, musical key, timesignature, duration, language), `--loop-depth` (`3` for
+    studio/master, `2` for fast), `--seed`, `--whole-song`, and Best-of-N (`<= 4`) multi-seed
+    selection inside the SAME resident service. Always stops the headless local service and
+    removes the isolated temp library directory in `finally`.
     Never invokes non-commercial `--sheetsage2` or `--audio-encoder` setup flags.
     """
     from packages.mcp_dsp_analyzer import audit_audio_integrity
@@ -995,9 +1000,24 @@ def _run_acemusic_flash_cli(
     clean_prompt = _condense_acestep_dit_caption(prompt, max_chars=520)
     raw_max_wall = cond.get("flash_max_wall_sec")
     try:
-        max_total_wall_sec = max(0.0, float(raw_max_wall)) if raw_max_wall is not None else 300.0
+        max_total_wall_sec = max(0.0, float(raw_max_wall)) if raw_max_wall is not None else 420.0
     except (TypeError, ValueError):
-        max_total_wall_sec = 300.0
+        max_total_wall_sec = 420.0
+
+    # Resolve Wave 8 Flash loop depth (`3` = 40 layers/token on studio/master, `2` on fast)
+    raw_loop_depth = cond.get("flash_loop_depth")
+    requested_loop_depth: int | None = None
+    if raw_loop_depth is not None:
+        with contextlib.suppress(TypeError, ValueError):
+            parsed_depth = int(raw_loop_depth)
+            if parsed_depth in (2, 3):
+                requested_loop_depth = parsed_depth
+    else:
+        q_mode_flash = str(cond.get("quality_mode") or "").strip().lower()
+        if q_mode_flash in ("studio", "master"):
+            requested_loop_depth = 3
+        elif q_mode_flash == "fast":
+            requested_loop_depth = 2
 
     def _read_service_log_tail(max_chars: int = 400) -> str:
         for candidate_log in (
@@ -1055,6 +1075,7 @@ def _run_acemusic_flash_cli(
         target_dir: Path | None = None,
         bits: int | None = None,
         staged: bool = False,
+        loop_depth: int | None = None,
     ) -> list[str]:
         cmd: list[str] = [
             acemusic_bin,
@@ -1077,6 +1098,8 @@ def _run_acemusic_flash_cli(
             cmd.extend(["--bits", str(int(bits))])
         if staged:
             cmd.append("--staged")
+        if loop_depth is not None:
+            cmd.extend(["--loop-depth", str(int(loop_depth))])
         if lora_path is not None:
             cmd.extend(["--lora", str(lora_path), "--lora-scale", f"{float(lora_scale):g}"])
         cmd.append("--json")
@@ -1098,21 +1121,46 @@ def _run_acemusic_flash_cli(
 
     lm_int8_dir = model_dir / "lm-int8"
     if (lm_int8_dir / "config.json").is_file():
-        primary_start_cmd = _build_start_cmd(lm_backend="nanovllm", target_dir=lm_int8_dir)
+        primary_kwargs: dict[str, Any] = {"lm_backend": "nanovllm", "target_dir": lm_int8_dir}
         primary_label = "nanovllm:lm-int8"
     else:
-        primary_start_cmd = _build_start_cmd(lm_backend="nanovllm", bits=8)
+        primary_kwargs = {"lm_backend": "nanovllm", "bits": 8}
         primary_label = "nanovllm:bits8"
-    fallback_start_cmd = _build_start_cmd(lm_backend="transformers", staged=True)
+    primary_start_cmd = _build_start_cmd(**primary_kwargs, loop_depth=requested_loop_depth)
+    fallback_start_cmd = _build_start_cmd(
+        lm_backend="transformers", staged=True, loop_depth=requested_loop_depth
+    )
 
     service_started = False
     active_lm_backend = primary_label
+    active_loop_depth: int | None = requested_loop_depth
     service_start_elapsed_sec = 0.0
-    _log_progress("model_cache", f"Invoking acemusic CLI with cached weights '{model_dir}'.")
+    _log_progress(
+        "model_cache",
+        f"Invoking acemusic CLI with cached weights '{model_dir}' "
+        f"(loop_depth={requested_loop_depth or 'default'}).",
+    )
     try:
         started_ok, start_rc, service_start_elapsed_sec, start_detail = _start_service(
-            primary_start_cmd, primary_label
+            primary_start_cmd,
+            f"{primary_label}:r{requested_loop_depth}" if requested_loop_depth else primary_label,
         )
+        if not started_ok and requested_loop_depth is not None:
+            low_err = start_detail.lower()
+            if any(tok in low_err for tok in ("loop-depth", "unrecognized", "unknown option")):
+                _log_progress(
+                    "synthesis",
+                    f"acemusic CLI rejected --loop-depth {requested_loop_depth}; "
+                    "retrying primary start with default loop depth.",
+                )
+                active_loop_depth = None
+                primary_no_loop = _build_start_cmd(**primary_kwargs, loop_depth=None)
+                fallback_start_cmd = _build_start_cmd(
+                    lm_backend="transformers", staged=True, loop_depth=None
+                )
+                started_ok, start_rc, service_start_elapsed_sec, start_detail = _start_service(
+                    primary_no_loop, primary_label
+                )
         if not started_ok:
             _log_progress(
                 "synthesis",
@@ -1337,7 +1385,7 @@ def _run_acemusic_flash_cli(
             return cmd
 
         try:
-            num_candidates = max(1, min(3, int(cond.get("num_candidates") or 1)))
+            num_candidates = max(1, min(4, int(cond.get("num_candidates") or 1)))
         except (TypeError, ValueError):
             num_candidates = 1
 
@@ -1406,6 +1454,7 @@ def _run_acemusic_flash_cli(
                         "num_candidates": 1,
                         "selected_index": 0,
                         "flash_lm_backend": active_lm_backend,
+                        "flash_loop_depth": active_loop_depth,
                         "flash_service_start_sec": round(service_start_elapsed_sec, 2),
                     }
                 )
@@ -1509,6 +1558,14 @@ def _run_acemusic_flash_cli(
             crate_dna_cfg = (
                 cond.get("crate_dna") if isinstance(cond.get("crate_dna"), Mapping) else None
             )
+            neural_scores = _score_candidates_via_modal_clap2_batch(
+                valid_wavs,
+                text_prompt=clean_prompt,
+                conditioning=cond,
+                cache_dir=cache_dir,
+                volume=volume,
+                neural_batch_scorer=neural_batch_scorer,
+            )
             best_idx, best_path, rank_report = rank_synthesis_candidates(
                 valid_wavs,
                 source_wav_path=(
@@ -1523,17 +1580,20 @@ def _run_acemusic_flash_cli(
                 crate_dna=crate_dna_cfg,
                 text_prompt=clean_prompt,
                 cache_dir=cache_dir,
+                neural_candidate_scores=neural_scores,
             )
             shutil.copy2(best_path, output_wav_path)
             if ranking_out is not None:
                 ranking_out.clear()
                 ranking_out.update(rank_report)
                 ranking_out["flash_lm_backend"] = active_lm_backend
+                ranking_out["flash_loop_depth"] = active_loop_depth
                 ranking_out["flash_service_start_sec"] = round(service_start_elapsed_sec, 2)
             _log_progress(
                 "synthesis",
-                f"ACE-Music Flash Best-of-{len(valid_wavs)} selected candidate "
-                f"#{best_idx + 1} (score={rank_report['selected_score']:.2f}/10).",
+                f"ACE-Music Flash Best-of-{len(valid_wavs)} ({rank_report.get('ranking_mode')}) "
+                f"selected candidate #{best_idx + 1} "
+                f"(score={rank_report['selected_score']:.2f}/10).",
             )
         else:
             shutil.copy2(valid_wavs[0], output_wav_path)
@@ -1544,6 +1604,7 @@ def _run_acemusic_flash_cli(
                         "num_candidates": len(valid_wavs),
                         "selected_index": 0,
                         "flash_lm_backend": active_lm_backend,
+                        "flash_loop_depth": active_loop_depth,
                         "flash_service_start_sec": round(service_start_elapsed_sec, 2),
                     }
                 )
@@ -1788,6 +1849,134 @@ def _compute_simple_spectral_cosine(path_a: Path, path_b: Path) -> float | None:
         return None
 
 
+def _stage_compact_clap2_excerpt(
+    src_wav: Path,
+    dst_wav: Path,
+    *,
+    max_sec: float = 45.0,
+    target_sr: int = 32000,
+) -> bool:
+    """Write a compact 32 kHz mono <=45s core excerpt (~2.8 MB) for fast Modal Volume transfer."""
+    try:
+        arr, sr = sf.read(str(src_wav), dtype="float32", always_2d=True)
+        if arr.size == 0 or sr <= 0:
+            return False
+        mono = np.mean(arr, axis=1, dtype=np.float32)
+        max_samples = max(sr, round(max_sec * float(sr)))
+        if mono.size > max_samples:
+            # Sample the center/peak core of the track (avoids quiet DJ intro/outro tails)
+            start = max(0, (mono.size - max_samples) // 2)
+            mono = mono[start : start + max_samples]
+        if int(sr) != target_sr:
+            from scipy import signal as scipy_signal
+
+            g = math.gcd(int(sr), target_sr)
+            mono = np.asarray(
+                scipy_signal.resample_poly(mono, target_sr // g, int(sr) // g),
+                dtype=np.float32,
+            )
+        dst_wav.parent.mkdir(parents=True, exist_ok=True)
+        sf.write(str(dst_wav), mono, target_sr, subtype="PCM_16", format="WAV")
+        return dst_wav.is_file() and dst_wav.stat().st_size > 0
+    except Exception:
+        return False
+
+
+def _score_candidates_via_modal_clap2_batch(
+    candidate_paths: Sequence[Path],
+    *,
+    text_prompt: str,
+    conditioning: Mapping[str, Any],
+    cache_dir: Path | None = None,
+    volume: Any = None,
+    neural_batch_scorer: Callable[..., list[dict[str, Any]]] | None = None,
+) -> list[dict[str, Any]] | None:
+    """Invoke deployed `rank_candidates_clap2` on `surgery_image` via Modal Volume staging.
+
+    Runs strictly fail-soft so synthesis never fails if the cross-function GPU call times out
+    or is unavailable offline. Stages compact 32 kHz mono excerpts into `/models_cache/staging`
+    and always deletes them in `finally`.
+    """
+    if len(candidate_paths) <= 1:
+        return None
+
+    crate_centroid = conditioning.get("clap2_crate_centroid")
+    if not crate_centroid and isinstance(conditioning.get("crate_dna"), Mapping):
+        crate_centroid = conditioning["crate_dna"].get("clap2_centroid")
+    kept_centroid = conditioning.get("clap2_kept_centroid")
+    killed_centroid = conditioning.get("clap2_killed_centroid")
+
+    if neural_batch_scorer is not None:
+        try:
+            res = neural_batch_scorer(
+                candidate_paths,
+                text_prompt=text_prompt,
+                crate_centroid=crate_centroid,
+                kept_centroid=kept_centroid,
+                killed_centroid=killed_centroid,
+            )
+            return list(res) if res else None
+        except Exception as exc:
+            _log_progress(
+                "synthesis",
+                f"Injected neural_batch_scorer failed ({type(exc).__name__}); using DSP fallback.",
+            )
+            return None
+
+    if modal is None or cache_dir is None or volume is None or not (cache_dir / "clap2-l").is_dir():
+        return None
+
+    stage_id = os.urandom(6).hex()
+    stage_dir = cache_dir / "staging" / f"clap2_bon_{stage_id}"
+    staged_paths: list[str] = []
+    try:
+        stage_dir.mkdir(parents=True, exist_ok=True)
+        for idx, cand_path in enumerate(candidate_paths):
+            dst = stage_dir / f"cand_{idx}.wav"
+            if not _stage_compact_clap2_excerpt(cand_path, dst):
+                return None
+            staged_paths.append(str(dst))
+        if hasattr(volume, "commit") and callable(volume.commit):
+            volume.commit()
+
+        t0 = time.monotonic()
+        direct_fn = globals().get("rank_candidates_clap2_modal")
+        if direct_fn is not None and hasattr(direct_fn, "remote"):
+            remote_fn = direct_fn
+        else:
+            remote_fn = modal.Function.from_name(MODAL_APP_NAME, MODAL_CLAP2_BATCH_FUNCTION_NAME)
+        payload = remote_fn.remote(
+            volume_candidate_paths=staged_paths,
+            text_prompt=text_prompt[:320],
+            crate_centroid=list(crate_centroid) if isinstance(crate_centroid, Sequence) else None,
+            kept_centroid=list(kept_centroid) if isinstance(kept_centroid, Sequence) else None,
+            killed_centroid=(
+                list(killed_centroid) if isinstance(killed_centroid, Sequence) else None
+            ),
+        )
+        items = payload.get("candidates") if isinstance(payload, Mapping) else None
+        if isinstance(items, list) and items:
+            _log_progress(
+                "synthesis",
+                f"GPU CLAP2-L + TuneJury B1L batch ranked {len(items)} candidates in "
+                f"{time.monotonic() - t0:.1f}s (mode={payload.get('model_mode')}).",
+            )
+            return [dict(item) for item in items if isinstance(item, Mapping)]
+        return None
+    except Exception as exc:
+        _log_progress(
+            "synthesis",
+            f"Modal rank_candidates_clap2 skipped ({type(exc).__name__}: {str(exc)[:140]}); "
+            "falling back to local DSP+Reward Best-of-N.",
+        )
+        return None
+    finally:
+        shutil.rmtree(stage_dir, ignore_errors=True)
+        if hasattr(volume, "commit") and callable(volume.commit):
+            with contextlib.suppress(Exception):
+                volume.commit()
+
+
 def rank_synthesis_candidates(
     candidate_paths: Sequence[Path],
     *,
@@ -1799,8 +1988,11 @@ def rank_synthesis_candidates(
     crate_dna: Mapping[str, Any] | None = None,
     text_prompt: str = "",
     cache_dir: Path | None = None,
+    neural_candidate_scores: Mapping[int, Mapping[str, Any]]
+    | Sequence[Mapping[str, Any]]
+    | None = None,
 ) -> tuple[int, Path, dict[str, Any]]:
-    """Score and rank Best-of-N synthesis candidates via DSP physics, Audiobox, and Taste Affinity.
+    """Score and rank Best-of-N synthesis candidates via Neural CLAP2/TuneJury + DSP + Drift.
 
     Returns `(best_index, best_path, ranking_report)`.
     """
@@ -1812,6 +2004,7 @@ def rank_synthesis_candidates(
     if not valid_candidates:
         raise FileNotFoundError("No readable candidate WAVs provided to rank_synthesis_candidates")
 
+    from packages.club_midside_master.club_finisher import measure_long_horizon_drift
     from packages.mcp_dsp_analyzer import analyze_track, audit_audio_integrity
     from packages.orchestrator.adversarial_critic import compute_audiobox_aesthetics
     from packages.orchestrator.cluster_analyzer import compute_spectral_band_profile
@@ -1822,6 +2015,21 @@ def rank_synthesis_candidates(
         score_candidate_taste_affinity,
     )
 
+    neural_by_idx: dict[int, Mapping[str, Any]] = {}
+    if isinstance(neural_candidate_scores, Mapping):
+        for k, v in neural_candidate_scores.items():
+            if isinstance(v, Mapping):
+                with contextlib.suppress(TypeError, ValueError):
+                    neural_by_idx[int(k)] = v
+    elif isinstance(neural_candidate_scores, Sequence):
+        for pos, item in enumerate(neural_candidate_scores):
+            if isinstance(item, Mapping):
+                raw_idx = item.get("index", pos)
+                try:
+                    neural_by_idx[int(raw_idx)] = item
+                except (TypeError, ValueError):
+                    neural_by_idx[pos] = item
+
     has_source = (
         source_wav_path is not None
         and source_wav_path.is_file()
@@ -1830,11 +2038,14 @@ def rank_synthesis_candidates(
 
     scored_rows: list[dict[str, Any]] = []
     best_tuple: tuple[float, int, Path] | None = None
+    any_neural_gpu = False
 
     for orig_idx, cand_path in valid_candidates:
         integrity = audit_audio_integrity(cand_path)
+        audio_arr = np.zeros((0, 2), dtype=np.float64)
+        cand_sr = 0
         try:
-            audio_arr, _sr = sf.read(str(cand_path), dtype="float64", always_2d=True)
+            audio_arr, cand_sr = sf.read(str(cand_path), dtype="float64", always_2d=True)
             peak_lin = float(np.max(np.abs(audio_arr))) if audio_arr.size else 0.0
             rms_lin = float(np.sqrt(np.mean(np.square(audio_arr)))) if audio_arr.size else 0.0
             rms_db = 20.0 * math.log10(max(rms_lin, 1e-9))
@@ -1860,6 +2071,21 @@ def rank_synthesis_candidates(
             if has_source and source_wav_path is not None
             else None
         )
+
+        # Measure Wave 8 Long-Horizon Drift (late HF dulling / stereo width collapse)
+        hf_drift_db = 0.0
+        width_drift_pct = 0.0
+        drift_penalty = 0.0
+        if audio_arr.size > 0 and cand_sr > 0:
+            with contextlib.suppress(Exception):
+                drift_rep = measure_long_horizon_drift(audio_arr, cand_sr, min_duration_sec=12.0)
+                hf_drift_db = float(drift_rep.hf_air_drift_db)
+                width_drift_pct = float(drift_rep.stereo_width_drift_pct)
+                if hf_drift_db < -2.0:
+                    drift_penalty += min(1.1, abs(hf_drift_db + 2.0) * 0.25)
+                if width_drift_pct < -22.0:
+                    drift_penalty += min(0.7, abs(width_drift_pct + 22.0) * 0.025)
+                drift_penalty = round(min(1.8, drift_penalty), 3)
 
         # 1. Club physics score (0-10)
         sub_mono_score = max(0.0, min(10.0, (float(report.sub_mono_correlation_120hz) + 0.1) * 9.2))
@@ -1900,7 +2126,7 @@ def rank_synthesis_candidates(
             else:
                 originality_score = min(10.0, 7.5 + (0.94 - anchor_sim) * 8.0)
 
-        # 4. Hard clipping / silence / Kurt6k HF crackle / Anti-static integrity penalties
+        # 4. Hard clipping / silence / Kurt6k HF crackle / Anti-static / Drift penalties
         penalty = 0.0
         penalties: list[str] = list(reward3.artifact_flags)
         if rms_db < -42.0 or peak_lin < 1e-4:
@@ -1918,6 +2144,38 @@ def rank_synthesis_candidates(
             penalty += min(2.5, (reward3.kurt6k - 180.0) / 160.0 + 0.8)
         if timid_penalized:
             penalties.append("timid_anchor_overlap")
+        if drift_penalty > 0.0:
+            penalties.append("long_horizon_drift")
+
+        # 5. Optional GPU Neural Best-of-N signals (TuneJury B1L + CLAP2-L Crate/Text/Taste)
+        neural_row = neural_by_idx.get(orig_idx)
+        neural_source = str(neural_row.get("source") or "") if neural_row else ""
+        has_neural_signal = bool(
+            neural_row is not None
+            and neural_source not in ("", "deterministic_spectral_fallback")
+            and (
+                neural_row.get("tunejury_score") is not None
+                or neural_row.get("crate_sim") is not None
+                or neural_row.get("text_sim") is not None
+            )
+        )
+        tj_val: float | None = None
+        c_text_sim: float | None = None
+        c_crate_sim: float | None = None
+        c_taste_margin: float | None = None
+        if neural_row is not None:
+            if neural_row.get("tunejury_score") is not None:
+                with contextlib.suppress(TypeError, ValueError):
+                    tj_val = float(neural_row["tunejury_score"])
+            if neural_row.get("text_sim") is not None:
+                with contextlib.suppress(TypeError, ValueError):
+                    c_text_sim = float(neural_row["text_sim"])
+            if neural_row.get("crate_sim") is not None:
+                with contextlib.suppress(TypeError, ValueError):
+                    c_crate_sim = float(neural_row["crate_sim"])
+            if neural_row.get("taste_margin") is not None:
+                with contextlib.suppress(TypeError, ValueError):
+                    c_taste_margin = float(neural_row["taste_margin"])
 
         if not integrity.passed:
             if integrity.is_static_or_noise and "static_or_white_noise" not in penalties:
@@ -1926,6 +2184,41 @@ def rank_synthesis_candidates(
                 if reason not in penalties:
                     penalties.append(reason)
             composite = 0.0
+        elif has_neural_signal:
+            any_neural_gpu = True
+            tunejury_10 = tj_val if tj_val is not None else float(audiobox.mean_score)
+            clap2_text_10 = (c_text_sim * 10.0) if c_text_sim is not None else 7.0
+            margin_10 = (
+                max(0.0, min(10.0, (0.5 + c_taste_margin) * 10.0))
+                if c_taste_margin is not None
+                else None
+            )
+            if c_crate_sim is not None and margin_10 is not None:
+                neural_crate_taste_10 = 0.65 * (c_crate_sim * 10.0) + 0.35 * margin_10
+            elif c_crate_sim is not None:
+                neural_crate_taste_10 = c_crate_sim * 10.0
+            elif margin_10 is not None:
+                neural_crate_taste_10 = margin_10
+            else:
+                neural_crate_taste_10 = taste_affinity * 10.0
+
+            composite = round(
+                max(
+                    0.0,
+                    min(
+                        10.0,
+                        0.30 * tunejury_10
+                        + 0.18 * neural_crate_taste_10
+                        + 0.12 * clap2_text_10
+                        + 0.18 * club_physics_score
+                        + 0.12 * float(reward3.composite_reward_score)
+                        + 0.10 * originality_score
+                        - penalty
+                        - drift_penalty,
+                    ),
+                ),
+                3,
+            )
         else:
             composite = round(
                 max(
@@ -1937,12 +2230,13 @@ def rank_synthesis_candidates(
                         + 0.10 * float(audiobox.mean_score)
                         + 0.22 * (taste_affinity * 10.0)
                         + 0.13 * originality_score
-                        - penalty,
+                        - penalty
+                        - drift_penalty,
                     ),
                 ),
                 3,
             )
-        row = {
+        row: dict[str, Any] = {
             "candidate_index": orig_idx,
             "composite_score": composite,
             "integrity_passed": integrity.passed,
@@ -1956,6 +2250,9 @@ def rank_synthesis_candidates(
             "taste_affinity": taste_affinity,
             "crate_eq_db": cand_eq,
             "originality_score": round(originality_score, 3),
+            "hf_drift_db": round(hf_drift_db, 2),
+            "width_drift_pct": round(width_drift_pct, 2),
+            "drift_penalty": drift_penalty,
             "rms_db": round(rms_db, 2),
             "clipped_ratio": round(clipped_ratio, 5),
             "penalties": penalties,
@@ -1963,6 +2260,16 @@ def rank_synthesis_candidates(
             "sub_mono_corr": round(float(report.sub_mono_correlation_120hz), 4),
             "crest_factor_db": round(crest_val, 2),
         }
+        if has_neural_signal:
+            row["neural_source"] = neural_source
+            if tj_val is not None:
+                row["tunejury_score"] = round(tj_val, 2)
+            if c_text_sim is not None:
+                row["clap2_text_sim"] = round(c_text_sim, 4)
+            if c_crate_sim is not None:
+                row["clap2_crate_sim"] = round(c_crate_sim, 4)
+            if c_taste_margin is not None:
+                row["clap2_taste_margin"] = round(c_taste_margin, 4)
         scored_rows.append(row)
         if best_tuple is None or composite > best_tuple[0]:
             best_tuple = (composite, orig_idx, cand_path)
@@ -1973,6 +2280,7 @@ def rank_synthesis_candidates(
         "num_candidates": len(scored_rows),
         "selected_index": best_idx,
         "selected_score": best_score,
+        "ranking_mode": "clap2_l_tunejury_gpu" if any_neural_gpu else "dsp_reward_offline",
         "target_genre": target_genre,
         "prompt_excerpt": text_prompt[:120],
         "candidates": scored_rows,
@@ -2387,13 +2695,14 @@ def _run_acestep_v15_handler(
     ranking_out: dict[str, Any] | None = None,
     effective_engine: str = "ace_step_15_xl",
     repaint_end_sec: float | None = None,
+    volume: Any = None,
 ) -> tuple[bool, str | None, str, str] | None:
     """Run official ACE-Step 1.5 (`acestep.handler.AceStepHandler` + `generate_music`).
 
     Supports sequential Phase-1 5Hz Composer LM (`acestep-5Hz-lm-1.7B` / Jukebox `lm_4b`),
     condensed captions preserving `# Metas` inside the 256-token budget, stable ODE+APG
-    diffusion (`use_adg=False`), Best-of-N (`batch_size` 1..3) taste reranking, and a hard
-    post-generation anti-static integrity gate with one automatic safe retry.
+    diffusion (`use_adg=False`), Best-of-N (`batch_size` 1..4) neural+taste reranking, and a
+    hard post-generation anti-static integrity gate with one automatic safe retry.
     """
     try:
         handler_mod: Any = importlib.import_module("acestep.handler")
@@ -2419,7 +2728,7 @@ def _run_acestep_v15_handler(
     is_sft_cfg_model = effective_engine == "ace_step_15_xl_sft"
 
     try:
-        num_candidates = max(1, min(3, int(cond.get("num_candidates") or 1)))
+        num_candidates = max(1, min(4, int(cond.get("num_candidates") or 1)))
     except (TypeError, ValueError):
         num_candidates = 1
     q_mode = str(cond.get("quality_mode") or "").strip().lower()
@@ -2829,6 +3138,13 @@ def _run_acestep_v15_handler(
                 crate_dna_cfg = (
                     cond.get("crate_dna") if isinstance(cond.get("crate_dna"), Mapping) else None
                 )
+                neural_scores = _score_candidates_via_modal_clap2_batch(
+                    candidate_wavs,
+                    text_prompt=dit_caption,
+                    conditioning=cond,
+                    cache_dir=cache_dir,
+                    volume=volume,
+                )
                 best_idx, best_path, rank_report = rank_synthesis_candidates(
                     candidate_wavs,
                     source_wav_path=effective_cover_source if has_source_audio else None,
@@ -2839,6 +3155,7 @@ def _run_acestep_v15_handler(
                     crate_dna=crate_dna_cfg,
                     text_prompt=dit_caption,
                     cache_dir=cache_dir,
+                    neural_candidate_scores=neural_scores,
                 )
                 output_wav_path.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(best_path, output_wav_path)
@@ -2847,8 +3164,9 @@ def _run_acestep_v15_handler(
                     ranking_out.update(rank_report)
                 _log_progress(
                     "synthesis",
-                    f"Best-of-{len(candidate_wavs)} Taste Reranker selected candidate "
-                    f"#{best_idx + 1} (score={rank_report['selected_score']:.2f}/10).",
+                    f"Best-of-{len(candidate_wavs)} ({rank_report.get('ranking_mode')}) "
+                    f"selected candidate #{best_idx + 1} "
+                    f"(score={rank_report['selected_score']:.2f}/10).",
                 )
             elif len(candidate_wavs) == 1:
                 output_wav_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2910,7 +3228,11 @@ def _run_acestep_v15_handler(
                 mode_label = "humaneness_jukebox_12_gpu"
                 out_ckpt = MODAL_HUMANENESS_JUKEBOX_12_REPO
             elif effective_engine == "ace_step_15_xl_sft":
-                mode_label = "ace_step_15_xl_sft_gpu"
+                mode_label = (
+                    "ace_step_15_xl_sft_a2a_routed"
+                    if routed_flash_to_xl_turbo
+                    else "ace_step_15_xl_sft_gpu"
+                )
                 out_ckpt = MODAL_ACE_STEP_XL_SFT_REPO
             elif routed_flash_to_xl_turbo:
                 mode_label = "ace_step_15_xl_turbo_a2a_routed"
@@ -2955,6 +3277,7 @@ def _try_run_ace_step_15_xl_gpu(
     lora_scale: float = 0.75,
     reference_wav_path: Path | None = None,
     ranking_out: dict[str, Any] | None = None,
+    volume: Any = None,
 ) -> tuple[bool, str | None, str, str]:
     """Run real ACE-Step 1.5 XL Turbo / XL-SFT / ACE-Music V1 Flash / Jukebox 1.2 GPU inference."""
     active_engine = resolved_engine or request.engine
@@ -2977,7 +3300,14 @@ def _try_run_ace_step_15_xl_gpu(
         and retake_at_sec is None
     )
 
-    effective_engine = "ace_step_15_xl" if routed_flash_to_xl_turbo else active_engine
+    if routed_flash_to_xl_turbo:
+        xl_sft_dir = _resolve_engine_cache_dir("ace_step_15_xl_sft", cache_dir)
+        if xl_sft_dir.is_dir() and any(xl_sft_dir.iterdir()):
+            effective_engine = "ace_step_15_xl_sft"
+        else:
+            effective_engine = "ace_step_15_xl"
+    else:
+        effective_engine = active_engine
     model_dir = _resolve_engine_cache_dir(effective_engine, cache_dir)
     if effective_engine == "ace_music_v1_flash":
         checkpoint_id = MODAL_ACE_MUSIC_FLASH_REPO
@@ -3043,6 +3373,7 @@ def _try_run_ace_step_15_xl_gpu(
             reference_wav_path=reference_wav_path,
             ranking_out=ranking_out,
             cache_dir=cache_dir,
+            volume=volume,
         )
 
     # 2. Official ACE-Step 1.5 handler (`acestep.handler.AceStepHandler` + `generate_music`)
@@ -3065,6 +3396,7 @@ def _try_run_ace_step_15_xl_gpu(
             reference_wav_path=reference_wav_path,
             ranking_out=ranking_out,
             effective_engine=effective_engine,
+            volume=volume,
         )
         if v15_outcome is not None:
             return v15_outcome
@@ -3526,6 +3858,7 @@ def execute_modal_synthesis(
                 lora_scale=resolved_lora_scale,
                 reference_wav_path=reference_wav_path,
                 ranking_out=candidate_ranking,
+                volume=volume,
             )
 
         used_neural, fallback_reason, neural_mode_hint, checkpoint_id = (
@@ -5506,6 +5839,170 @@ def execute_modal_clap2_score(
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
+def execute_modal_clap2_batch_rank(
+    *,
+    volume_candidate_paths: Sequence[str] | None = None,
+    b2_candidate_keys: Sequence[str] | None = None,
+    candidate_audio_paths: Sequence[Path] | None = None,
+    text_prompt: str = "",
+    crate_centroid: Sequence[float] | None = None,
+    kept_centroid: Sequence[float] | None = None,
+    killed_centroid: Sequence[float] | None = None,
+    b2_config: Mapping[str, str] | None = None,
+    cache_dir: Path | None = None,
+    volume: Any = None,
+    s3_client: Any = None,
+    open_clip_module: Any = None,
+    torch_module: Any = None,
+    return_embeddings: bool = False,
+) -> dict[str, Any]:
+    """Batch-score Best-of-N candidates with one GPU CLAP2-L + TuneJury B1L load.
+
+    Accepts Modal Volume paths (after `volume.reload()`), B2/volume staging keys, or local
+    paths for deterministic offline tests. Always cleans up temporary files in `try/finally`.
+    """
+    from packages.workers.clap2_scorer import score_clap2_candidate_batch
+
+    total_start = time.monotonic()
+    resolved_cache_dir = cache_dir if cache_dir is not None else Path(MODAL_MODELS_CACHE_MOUNT)
+    if volume is not None and hasattr(volume, "reload") and callable(volume.reload):
+        with contextlib.suppress(Exception):
+            volume.reload()
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-clap2-batch-worker-"))
+    try:
+        local_paths: list[Path] = []
+        if candidate_audio_paths:
+            for p in candidate_audio_paths:
+                cand_p = Path(p)
+                if cand_p.is_file():
+                    local_paths.append(cand_p)
+        elif volume_candidate_paths:
+            for raw_p in volume_candidate_paths:
+                cand_p = Path(str(raw_p))
+                if cand_p.is_file():
+                    local_paths.append(cand_p)
+        elif b2_candidate_keys:
+            resolved_b2_cfg = _resolve_b2_config_for_worker(b2_config)
+            b2_client = B2StagingClient(resolved_b2_cfg, s3_client=s3_client)
+            for idx, key in enumerate(b2_candidate_keys):
+                if not str(key).strip():
+                    continue
+                dst = tmp_dir / f"cand_{idx}_{Path(str(key)).name or 'audio.wav'}"
+                b2_client.download_file(str(key), dst)
+                if dst.is_file():
+                    local_paths.append(dst)
+
+        if not local_paths:
+            raise ValueError("No readable candidate audio inputs supplied for CLAP2 batch ranking")
+
+        items = score_clap2_candidate_batch(
+            local_paths,
+            text_prompt=text_prompt,
+            crate_centroid=crate_centroid,
+            kept_centroid=kept_centroid,
+            killed_centroid=killed_centroid,
+            cache_dir=resolved_cache_dir,
+            open_clip_module=open_clip_module,
+            torch_module=torch_module,
+            return_embeddings=return_embeddings,
+        )
+        sources = {it.source for it in items}
+        model_mode = (
+            "clap2_l_open_clip"
+            if "clap2_l_open_clip" in sources
+            else (items[0].source if items else "deterministic_spectral_fallback")
+        )
+        elapsed_sec = round(time.monotonic() - total_start, 3)
+        _log_progress(
+            "clap2",
+            f"Completed batch CLAP2-L ranking ({len(items)} candidates, mode={model_mode}) "
+            f"in {elapsed_sec:.2f}s.",
+        )
+        return {
+            "candidates": [it.to_dict() for it in items],
+            "num_candidates": len(items),
+            "model_mode": model_mode,
+            "is_fallback": model_mode == "deterministic_spectral_fallback",
+            "repo_id": MODAL_CLAP2_REPO,
+            "license": MODAL_CLAP2_LICENSE,
+            "elapsed_sec": elapsed_sec,
+        }
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def execute_modal_clap2_embeddings(
+    *,
+    b2_audio_keys: Sequence[str] | None = None,
+    volume_audio_paths: Sequence[str] | None = None,
+    audio_paths: Sequence[Path] | None = None,
+    b2_config: Mapping[str, str] | None = None,
+    cache_dir: Path | None = None,
+    volume: Any = None,
+    s3_client: Any = None,
+    open_clip_module: Any = None,
+    torch_module: Any = None,
+) -> dict[str, Any]:
+    """Extract a pooled unit-normalized CLAP2-L embedding centroid across reference/winner files."""
+    from packages.workers.clap2_scorer import extract_clap2_pooled_embeddings
+
+    total_start = time.monotonic()
+    resolved_cache_dir = cache_dir if cache_dir is not None else Path(MODAL_MODELS_CACHE_MOUNT)
+    if volume is not None and hasattr(volume, "reload") and callable(volume.reload):
+        with contextlib.suppress(Exception):
+            volume.reload()
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-clap2-embed-worker-"))
+    try:
+        local_paths: list[Path] = []
+        if audio_paths:
+            for p in audio_paths:
+                cand_p = Path(p)
+                if cand_p.is_file():
+                    local_paths.append(cand_p)
+        elif volume_audio_paths:
+            for raw_p in volume_audio_paths:
+                cand_p = Path(str(raw_p))
+                if cand_p.is_file():
+                    local_paths.append(cand_p)
+        elif b2_audio_keys:
+            resolved_b2_cfg = _resolve_b2_config_for_worker(b2_config)
+            b2_client = B2StagingClient(resolved_b2_cfg, s3_client=s3_client)
+            for idx, key in enumerate(b2_audio_keys):
+                if not str(key).strip():
+                    continue
+                dst = tmp_dir / f"ref_{idx}_{Path(str(key)).name or 'audio.wav'}"
+                b2_client.download_file(str(key), dst)
+                if dst.is_file():
+                    local_paths.append(dst)
+
+        if not local_paths:
+            raise ValueError("No readable audio inputs supplied for CLAP2 embedding extraction")
+
+        result = extract_clap2_pooled_embeddings(
+            local_paths,
+            cache_dir=resolved_cache_dir,
+            open_clip_module=open_clip_module,
+            torch_module=torch_module,
+        )
+        elapsed_sec = round(time.monotonic() - total_start, 3)
+        _log_progress(
+            "clap2",
+            f"Extracted CLAP2-L pooled centroid (tracks={result.get('track_count')}, "
+            f"dim={result.get('embedding_dim')}, source={result.get('source')}) in "
+            f"{elapsed_sec:.2f}s.",
+        )
+        return {
+            **result,
+            "repo_id": MODAL_CLAP2_REPO,
+            "license": MODAL_CLAP2_LICENSE,
+            "elapsed_sec": elapsed_sec,
+        }
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 _DEPLOY_SPEC = build_modal_deploy_spec()
 _SURGERY_DEPLOY_SPEC = build_modal_surgery_deploy_spec()
 
@@ -5829,6 +6326,46 @@ def _score_clap2_similarity_entrypoint(
     )
 
 
+def _rank_candidates_clap2_entrypoint(
+    volume_candidate_paths: list[str] | None = None,
+    b2_candidate_keys: list[str] | None = None,
+    text_prompt: str = "",
+    crate_centroid: list[float] | None = None,
+    kept_centroid: list[float] | None = None,
+    killed_centroid: list[float] | None = None,
+    b2_config: dict[str, str] | None = None,
+    return_embeddings: bool = False,
+) -> dict[str, Any]:
+    """Global-scope Modal GPU entrypoint for batch CLAP2-L + TuneJury B1L candidate reranking."""
+    return execute_modal_clap2_batch_rank(
+        volume_candidate_paths=volume_candidate_paths,
+        b2_candidate_keys=b2_candidate_keys,
+        text_prompt=text_prompt,
+        crate_centroid=crate_centroid,
+        kept_centroid=kept_centroid,
+        killed_centroid=killed_centroid,
+        b2_config=b2_config,
+        cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
+        volume=models_volume,
+        return_embeddings=return_embeddings,
+    )
+
+
+def _extract_clap2_embeddings_entrypoint(
+    b2_audio_keys: list[str] | None = None,
+    volume_audio_paths: list[str] | None = None,
+    b2_config: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Global-scope Modal GPU entrypoint for pooled CLAP2-L reference/winner centroid extraction."""
+    return execute_modal_clap2_embeddings(
+        b2_audio_keys=b2_audio_keys,
+        volume_audio_paths=volume_audio_paths,
+        b2_config=b2_config,
+        cache_dir=Path(MODAL_MODELS_CACHE_MOUNT),
+        volume=models_volume,
+    )
+
+
 synthesize_remix: Any
 separate_stems_roformer: Any
 inpaint_stable_audio: Any
@@ -5837,6 +6374,8 @@ apply_stemfx_transfer_modal: Any
 restore_vocal_stem_lavasr_modal: Any
 transcribe_audio_to_abc: Any
 score_clap2_similarity_modal: Any
+rank_candidates_clap2_modal: Any
+extract_clap2_embeddings_modal: Any
 AudioSurgeryWorker: Any
 
 app, models_volume, modal_image = _build_modal_runtime_objects()
@@ -5941,6 +6480,28 @@ if (
         startup_timeout=_SURGERY_DEPLOY_SPEC["startup_timeout"],
     )(_score_clap2_similarity_entrypoint)
 
+    rank_candidates_clap2_modal = app.function(
+        name=MODAL_CLAP2_BATCH_FUNCTION_NAME,
+        image=surgery_image,
+        gpu=_SURGERY_DEPLOY_SPEC["gpu"],
+        scaledown_window=_SURGERY_DEPLOY_SPEC["scaledown_window"],
+        max_containers=_SURGERY_DEPLOY_SPEC["max_containers"],
+        volumes={_SURGERY_DEPLOY_SPEC["volume_mount"]: models_volume},
+        timeout=_SURGERY_DEPLOY_SPEC["timeout"],
+        startup_timeout=_SURGERY_DEPLOY_SPEC["startup_timeout"],
+    )(_rank_candidates_clap2_entrypoint)
+
+    extract_clap2_embeddings_modal = app.function(
+        name=MODAL_CLAP2_EMBED_FUNCTION_NAME,
+        image=surgery_image,
+        gpu=_SURGERY_DEPLOY_SPEC["gpu"],
+        scaledown_window=_SURGERY_DEPLOY_SPEC["scaledown_window"],
+        max_containers=_SURGERY_DEPLOY_SPEC["max_containers"],
+        volumes={_SURGERY_DEPLOY_SPEC["volume_mount"]: models_volume},
+        timeout=_SURGERY_DEPLOY_SPEC["timeout"],
+        startup_timeout=_SURGERY_DEPLOY_SPEC["startup_timeout"],
+    )(_extract_clap2_embeddings_entrypoint)
+
     @app.cls(
         image=surgery_image,
         gpu=_SURGERY_DEPLOY_SPEC["gpu"],
@@ -6003,6 +6564,8 @@ else:  # pragma: no cover - CPU/hub fallback when `modal` SDK is absent
     restore_vocal_stem_lavasr_modal = _restore_vocal_stem_lavasr_entrypoint
     transcribe_audio_to_abc = _transcribe_audio_to_abc_entrypoint
     score_clap2_similarity_modal = _score_clap2_similarity_entrypoint
+    rank_candidates_clap2_modal = _rank_candidates_clap2_entrypoint
+    extract_clap2_embeddings_modal = _extract_clap2_embeddings_entrypoint
     AudioSurgeryWorker = _AudioSurgerySnapshotWorkerImpl
 
 

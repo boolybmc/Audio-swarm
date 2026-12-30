@@ -496,8 +496,8 @@ def test_runner_critic_and_autopilot_compounding_quality_wiring(
     """Verify quality_mode, StemFX routing, LavaSR guard, critic calibration & Autopilot."""
     # 1. Quality mode resolution
     assert runner_mod._resolve_quality_mode("fast") == ("fast", 1, 8)
-    assert runner_mod._resolve_quality_mode("studio") == ("studio", 2, 10)
-    assert runner_mod._resolve_quality_mode("master") == ("master", 3, 12)
+    assert runner_mod._resolve_quality_mode("studio") == ("studio", 3, 10)
+    assert runner_mod._resolve_quality_mode("master") == ("master", 4, 12)
     assert runner_mod._resolve_quality_mode("unknown") == ("fast", 1, 8)
 
     # 2. LavaSR vocal-only guard blocks full mixes
@@ -786,7 +786,7 @@ def test_runner_critic_and_autopilot_compounding_quality_wiring(
     assert result.ticket.status == "completed"
     assert len(seen_modal_calls) == 1
     modal_call = seen_modal_calls[0]
-    assert modal_call["conditioning"]["num_candidates"] == 2
+    assert modal_call["conditioning"]["num_candidates"] == 3
     assert modal_call["conditioning"]["inference_steps"] == 10
     assert modal_call["conditioning"]["b2_reference_audio_key"]
     assert "[GLOBAL_METADATA]" in modal_call["conditioning"]["scaps_prompt"]
@@ -795,7 +795,7 @@ def test_runner_critic_and_autopilot_compounding_quality_wiring(
 
     latest_doc = json.loads(latest_path.read_text(encoding="utf-8"))
     assert latest_doc["quality_mode"] == "studio"
-    assert latest_doc["candidate_ranking"]["num_candidates"] == 2
+    assert latest_doc["candidate_ranking"]["num_candidates"] == 3
     assert latest_doc["stemfx_telemetry"]["applied"] is True
     # Full-mix StemFX used club-safe drums bus (32 Hz HPF), NOT 95 Hz other + double vocals
     assert latest_doc["stemfx_telemetry"]["stems_processed"] == ["drums"]
