@@ -69,6 +69,26 @@ class LongHorizonDriftReport:
 
 
 @dataclass(frozen=True)
+class EarPleasureReport:
+    """Psychoacoustic ear-pleasure & arrangement-evolution metrics (Fletcher-Munson grounded)."""
+
+    ear_harshness_2p5_5khz: float = 0.0
+    chest_warmth_100_220hz: float = 0.0
+    loop_monotony_index: float = 0.0
+    drop_breath_contrast_db: float = 0.0
+    ear_pleasure_score: float = 7.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ear_harshness_2p5_5khz": round(self.ear_harshness_2p5_5khz, 4),
+            "chest_warmth_100_220hz": round(self.chest_warmth_100_220hz, 4),
+            "loop_monotony_index": round(self.loop_monotony_index, 4),
+            "drop_breath_contrast_db": round(self.drop_breath_contrast_db, 2),
+            "ear_pleasure_score": round(self.ear_pleasure_score, 2),
+        }
+
+
+@dataclass(frozen=True)
 class ClubHumanizerResult:
     """Telemetry and output path from `humanize_club_mix_2bus` or `humanize_club_stems_mixdown`."""
 
@@ -91,6 +111,8 @@ class ClubHumanizerResult:
     long_horizon_compensated: bool = False
     bass_harmonic_projected: bool = False
     console_bus_glue_gr_db: float = 0.0
+    ear_harshness_tamed_db: float = 0.0
+    ear_pleasure_score_after: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -113,6 +135,8 @@ class ClubHumanizerResult:
             "long_horizon_compensated": bool(self.long_horizon_compensated),
             "bass_harmonic_projected": bool(self.bass_harmonic_projected),
             "console_bus_glue_gr_db": round(self.console_bus_glue_gr_db, 3),
+            "ear_harshness_tamed_db": round(self.ear_harshness_tamed_db, 3),
+            "ear_pleasure_score_after": round(self.ear_pleasure_score_after, 2),
         }
 
 
@@ -1418,6 +1442,239 @@ def apply_console_bus_glue(
     return np.ascontiguousarray(glued), round(mean_gr_db, 3)
 
 
+def measure_psychoacoustic_ear_pleasure(
+    stereo: NDArray[np.float64],
+    sample_rate: int,
+    *,
+    bpm: float = 130.0,
+) -> EarPleasureReport:
+    """Measure Fletcher-Munson ear harshness, chest punch, loop monotony & drop breath."""
+    data = _ensure_stereo(stereo)
+    nyquist = 0.5 * float(sample_rate)
+    if sample_rate <= 0 or data.shape[0] < 512 or nyquist <= 5500.0:
+        return EarPleasureReport()
+    mono = 0.5 * (data[:, 0] + data[:, 1])
+    if float(np.max(np.abs(mono))) <= 1e-12:
+        return EarPleasureReport()
+
+    # Use active middle body (up to 45s) for spectral ear-pleasure profile
+    max_s = min(mono.size, int(sample_rate) * 45)
+    start_s = max(0, (mono.size - max_s) // 2)
+    seg = mono[start_s : start_s + max_s]
+    win = np.hanning(seg.size)
+    psd = np.square(np.abs(np.fft.rfft(seg * win)))
+    freqs = np.fft.rfftfreq(seg.size, d=1.0 / float(sample_rate))
+
+    def _band_rms(lo_hz: float, hi_hz: float) -> float:
+        mask = (freqs >= lo_hz) & (freqs <= min(hi_hz, 0.48 * float(sample_rate)))
+        if not np.any(mask):
+            return 0.0
+        return float(math.sqrt(max(0.0, float(np.sum(psd[mask])))))
+
+    warm_body = _band_rms(100.0, 250.0)
+    chest_punch = _band_rms(100.0, 220.0)
+    harsh_ear_canal = _band_rms(2400.0, 5000.0)
+    ref_full = _band_rms(55.0, 4500.0) + 1e-12
+
+    ear_harshness = harsh_ear_canal / (warm_body + 1e-12)
+    chest_warmth = chest_punch / ref_full
+
+    # Measure 8-bar-to-8-bar phrase monotony across the track body (catches dead copy-paste loops)
+    clamped_bpm = max(85.0, min(180.0, float(bpm) if bpm > 0.0 else 130.0))
+    phrase_sec = 8.0 * (4.0 * 60.0 / clamped_bpm)
+    phrase_samples = max(sample_rate * 4, round(phrase_sec * float(sample_rate)))
+    loop_monotony = 0.0
+    if mono.size >= phrase_samples * 3:
+        n_phrases = min(10, mono.size // phrase_samples)
+        vecs: list[NDArray[np.float64]] = []
+        band_edges = (40.0, 110.0, 250.0, 600.0, 1500.0, 3500.0, 7000.0, 14000.0)
+        for i in range(n_phrases):
+            chunk = mono[i * phrase_samples : (i + 1) * phrase_samples]
+            if float(np.sqrt(np.mean(np.square(chunk)))) < 1e-4:
+                continue
+            w = np.hanning(chunk.size)
+            c_psd = np.square(np.abs(np.fft.rfft(chunk * w)))
+            c_f = np.fft.rfftfreq(chunk.size, d=1.0 / float(sample_rate))
+            b_vals = [
+                float(np.sum(c_psd[(c_f >= band_edges[b]) & (c_f < band_edges[b + 1])]))
+                for b in range(len(band_edges) - 1)
+            ]
+            # Also split chunk into 8 sub-bars for envelope contour similarity
+            sub_len = chunk.size // 8
+            env_vals = [
+                float(np.sqrt(np.mean(np.square(chunk[j * sub_len : (j + 1) * sub_len]))))
+                for j in range(8)
+            ]
+            v = np.asarray([math.log1p(x * 1e6) for x in b_vals] + env_vals, dtype=np.float64)
+            norm = float(np.linalg.norm(v))
+            if norm > 1e-9:
+                vecs.append(v / norm)
+        if len(vecs) >= 2:
+            sims = [float(np.dot(vecs[i], vecs[i + 1])) for i in range(len(vecs) - 1)]
+            loop_monotony = max(0.0, min(1.0, float(np.percentile(sims, 75))))
+
+    # Measure drop tension-breath contrast (pre-peak 2s dip vs peak 4s energy)
+    drop_breath_db = 0.0
+    win_2s = max(sample_rate, int(sample_rate * 2))
+    if mono.size >= win_2s * 5:
+        n_w = mono.size // win_2s
+        rms_seq = np.asarray(
+            [
+                float(np.sqrt(np.mean(np.square(mono[k * win_2s : (k + 1) * win_2s])))) + 1e-9
+                for k in range(n_w)
+            ],
+            dtype=np.float64,
+        )
+        p80 = float(np.percentile(rms_seq, 80))
+        best_step = 0.0
+        for k in range(1, n_w - 1):
+            if rms_seq[k] >= p80 * 0.90:
+                step_db = 20.0 * math.log10(rms_seq[k] / rms_seq[k - 1])
+                if step_db > best_step:
+                    best_step = step_db
+        drop_breath_db = max(0.0, min(18.0, best_step))
+
+    # Composite Ear-Pleasure score (0.0-10.0)
+    harsh_pen = max(0.0, (ear_harshness - 0.42) * 5.2)
+    warmth_pts = min(2.4, max(0.4, chest_warmth * 7.5))
+    evolution_pts = max(0.5, 2.6 - max(0.0, (loop_monotony - 0.92) * 28.0))
+    breath_pts = min(2.2, 0.8 + drop_breath_db * 0.35)
+    score = max(0.0, min(10.0, 2.8 + warmth_pts + evolution_pts + breath_pts - harsh_pen))
+
+    return EarPleasureReport(
+        ear_harshness_2p5_5khz=round(ear_harshness, 4),
+        chest_warmth_100_220hz=round(chest_warmth, 4),
+        loop_monotony_index=round(loop_monotony, 4),
+        drop_breath_contrast_db=round(drop_breath_db, 2),
+        ear_pleasure_score=round(score, 2),
+    )
+
+
+def apply_psychoacoustic_ear_pleasure_contour(
+    stereo: NDArray[np.float64],
+    sample_rate: int,
+    *,
+    max_harsh_cut_db: float = 2.6,
+    pultec_chest_db: float = 0.85,
+    pultec_sub_db: float = 0.55,
+    mud_carve_db: float = 0.85,
+    room_depth_db: float = -26.0,
+) -> tuple[NDArray[np.float64], float, EarPleasureReport]:
+    """Apply Fletcher-Munson ear-canal harshness taming, Pultec chest punch & 3D stereo depth.
+
+    Pure NumPy/SciPy ($0 extra GPU):
+    1. Dynamic 2.4-5.0 kHz ear-canal glare dip ONLY when harshness exceeds warm-record ratio.
+    2. Pultec analog contour: tight mono <95 Hz weight + warm 105-205 Hz chest punch + clean
+       275-405 Hz boxy-mud dip.
+    3. Subtle 3D soundstage depth (>550 Hz side-only short micro-ambience) + silky 10.5-16 kHz
+       air sheen when shimmer is clean, preserving 100% mono sub correlation below 120 Hz.
+    """
+    data = _ensure_stereo(stereo)
+    nyquist = 0.5 * float(sample_rate)
+    if (
+        sample_rate <= 0
+        or data.shape[0] <= 128
+        or nyquist <= 6000.0
+        or float(np.max(np.abs(data))) <= 1e-12
+    ):
+        return data.copy(), 0.0, EarPleasureReport()
+
+    before = measure_psychoacoustic_ear_pleasure(data, sample_rate)
+    out = data.copy()
+    tamed_db = 0.0
+
+    # 1. Dynamic Fletcher-Munson 2.4-5.0 kHz ear-canal harshness tamer
+    if before.ear_harshness_2p5_5khz > 0.34 and max_harsh_cut_db > 0.0:
+        excess = min(1.0, (before.ear_harshness_2p5_5khz - 0.34) / 0.55)
+        cut_db = round(float(max_harsh_cut_db) * excess, 3)
+        if cut_db >= 0.15:
+            h_lo = min(0.86, 2400.0 / nyquist)
+            h_hi = min(0.93, 5000.0 / nyquist)
+            if h_hi > h_lo + 0.01:
+                sos_h = np.asarray(
+                    signal.butter(2, [h_lo, h_hi], btype="bandpass", output="sos"),
+                    dtype=np.float64,
+                )
+                harsh_band = _safe_sos_apply(sos_h, out)
+                gain_h = 10.0 ** (-cut_db / 20.0)
+                out = (out - harsh_band) + harsh_band * gain_h
+                tamed_db = cut_db
+
+    # 2. Pultec analog low-end weight (52-95 Hz mono) + tactile chest punch (105-205 Hz)
+    if pultec_sub_db > 0.0:
+        s_lo = max(0.001, min(0.80, 52.0 / nyquist))
+        s_hi = max(s_lo + 0.003, min(0.86, 95.0 / nyquist))
+        sos_s = np.asarray(
+            signal.butter(2, [s_lo, s_hi], btype="bandpass", output="sos"),
+            dtype=np.float64,
+        )
+        sub_b = _safe_sos_apply(sos_s, out)
+        sub_m = 0.5 * (sub_b[:, 0] + sub_b[:, 1])
+        sub_boost = 10.0 ** (float(pultec_sub_db) / 20.0) - 1.0
+        out = out + np.column_stack([sub_m, sub_m]) * sub_boost
+
+    if pultec_chest_db > 0.0 and before.chest_warmth_100_220hz < 0.36:
+        c_lo = max(0.003, min(0.82, 105.0 / nyquist))
+        c_hi = max(c_lo + 0.005, min(0.88, 205.0 / nyquist))
+        sos_c = np.asarray(
+            signal.butter(2, [c_lo, c_hi], btype="bandpass", output="sos"),
+            dtype=np.float64,
+        )
+        chest_b = _safe_sos_apply(sos_c, out)
+        chest_m = 0.5 * (chest_b[:, 0] + chest_b[:, 1])
+        chest_boost = 10.0 ** (float(pultec_chest_db) / 20.0) - 1.0
+        out = out + np.column_stack([chest_m, chest_m]) * chest_boost
+
+    if mud_carve_db > 0.0:
+        m_lo = max(0.008, min(0.84, 275.0 / nyquist))
+        m_hi = max(m_lo + 0.008, min(0.90, 405.0 / nyquist))
+        sos_m = np.asarray(
+            signal.butter(2, [m_lo, m_hi], btype="bandpass", output="sos"),
+            dtype=np.float64,
+        )
+        mud_b = _safe_sos_apply(sos_m, out)
+        mud_gain = 10.0 ** (-float(mud_carve_db) / 20.0)
+        out = (out - mud_b) + mud_b * mud_gain
+
+    # 3. 3D Soundstage Micro-Depth (side-only short room ambience >550 Hz; zero mono collapse)
+    d_l = round(0.011 * float(sample_rate))
+    d_r = round(0.017 * float(sample_rate))
+    if out.shape[0] > max(d_l, d_r) + 64 and nyquist > 4800.0:
+        r_lo = min(0.82, 550.0 / nyquist)
+        r_hi = min(0.92, 4200.0 / nyquist)
+        if r_hi > r_lo + 0.01:
+            sos_r = np.asarray(
+                signal.butter(2, [r_lo, r_hi], btype="bandpass", output="sos"),
+                dtype=np.float64,
+            )
+            mid_sig = 0.5 * (out[:, 0] + out[:, 1])
+            room_src = _safe_sos_apply(sos_r, np.column_stack([mid_sig, mid_sig]))[:, 0]
+            wet_room = np.zeros_like(out)
+            wet_room[d_l:, 0] = room_src[:-d_l]
+            wet_room[d_r:, 1] = -room_src[:-d_r]
+            # Keep strictly side-only so mono sum is mathematically unaffected
+            w_side = 0.5 * (wet_room[:, 0] - wet_room[:, 1])
+            room_gain = 10.0 ** (float(room_depth_db) / 20.0)
+            out = out + np.column_stack([w_side, -w_side]) * room_gain
+
+    # 4. Silky Console Air (+0.8 dB 10.5-16 kHz ONLY when shimmer is already clean)
+    shimmer_now, _ = measure_hf_shimmer_and_mud(out, sample_rate)
+    if shimmer_now < 0.032 and nyquist > 11500.0:
+        a_lo = min(0.90, 10500.0 / nyquist)
+        a_hi = min(0.96, min(16000.0, 0.46 * float(sample_rate)) / nyquist)
+        if a_hi > a_lo + 0.01:
+            sos_a = np.asarray(
+                signal.butter(2, [a_lo, a_hi], btype="bandpass", output="sos"),
+                dtype=np.float64,
+            )
+            air_b = _safe_sos_apply(sos_a, out)
+            air_boost = 10.0 ** (0.8 / 20.0) - 1.0
+            out = out + air_b * air_boost
+
+    after = measure_psychoacoustic_ear_pleasure(out, sample_rate)
+    return np.ascontiguousarray(out), round(tamed_db, 3), after
+
+
 def humanize_club_mix_2bus(
     input_path: Path,
     output_path: Path,
@@ -1450,6 +1707,7 @@ def humanize_club_mix_2bus(
         drive=cfg.analog_drive,
         stereo_width_above_250hz=cfg.stereo_width_above_250hz,
     )
+    stage, ear_tamed_db, ear_report = apply_psychoacoustic_ear_pleasure_contour(stage, sr)
     stage, bus_glue_gr_db = apply_console_bus_glue(stage, sr, ratio=2.0, max_gr_db=2.2)
     stage, drift_report = compensate_long_horizon_drift(stage, sr)
     crate_eq_applied = False
@@ -1483,6 +1741,8 @@ def humanize_club_mix_2bus(
         long_horizon_width_drift_pct=drift_report.stereo_width_drift_pct,
         long_horizon_compensated=drift_report.needs_compensation,
         console_bus_glue_gr_db=bus_glue_gr_db,
+        ear_harshness_tamed_db=ear_tamed_db,
+        ear_pleasure_score_after=ear_report.ear_pleasure_score,
     )
 
 
@@ -1640,6 +1900,9 @@ def humanize_club_stems_mixdown(
         drive=cfg.analog_drive * 0.5,
         stereo_width_above_250hz=1.04,
     )
+    summed, ear_tamed_db, ear_report = apply_psychoacoustic_ear_pleasure_contour(
+        summed, sample_rate
+    )
     summed, bus_glue_gr_db = apply_console_bus_glue(summed, sample_rate, ratio=2.2, max_gr_db=2.6)
     summed, drift_report = compensate_long_horizon_drift(summed, sample_rate)
     crate_eq_applied = False
@@ -1674,4 +1937,6 @@ def humanize_club_stems_mixdown(
         long_horizon_compensated=drift_report.needs_compensation,
         bass_harmonic_projected=bass_harmonic_projected,
         console_bus_glue_gr_db=bus_glue_gr_db,
+        ear_harshness_tamed_db=ear_tamed_db,
+        ear_pleasure_score_after=ear_report.ear_pleasure_score,
     )

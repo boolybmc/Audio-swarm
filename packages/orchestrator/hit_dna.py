@@ -571,21 +571,21 @@ def build_hit_lyrics_template(
 
     if melodic_density == "percussive_raw":
         breakdown_tag = "[Breakdown - Stripped Percussion, Filtered Sub Pulse, Tension Space]"
-        intro_tag = "[Intro - Instrumental 16-Bar Stripped Club Drums and Sub Pulse]"
+        intro_tag = "[Intro - 8-Bar Stripped Swung Club Drums and Filtered Sub Tease]"
         drop1_tag = "[Drop 1 - Raw Drum and Mono Sub-Bass Groove, Minimal Percussive Hits]"
         drop2_tag = "[Drop 2 - Heavy Bassline Switch-Up, Tight Swung Percussion]"
     elif melodic_density == "melodic_soul":
         breakdown_tag = "[Breakdown - Warm Minor-9th Rhodes Chords, Atmospheric Space]"
-        intro_tag = "[Intro - Instrumental 16-Bar Swung Drums, Filtered Warm Chords]"
+        intro_tag = "[Intro - 8-Bar Swung Drums, Filtered Warm Chord Hook Tease]"
         drop1_tag = "[Drop 1 - Swung Club Groove, Deep Sub-Bass, Warm Rhodes Chords]"
         drop2_tag = "[Drop 2 - Elevated Sub Switch-Up, Layered Warm Chords]"
     else:
         breakdown_tag = "[Breakdown - Filtered Dry Stabs, Minimal Percussion, Sub Hum]"
-        intro_tag = "[Intro - Instrumental 16-Bar Punchy Drums, Filtered Bass Tease]"
+        intro_tag = "[Intro - 8-Bar Punchy Drums, Magnetic Filtered Bass Hook Tease]"
         drop1_tag = "[Drop 1 - Bouncy Bassline Hook, Tight Drums, Dry Staccato Stabs]"
         drop2_tag = "[Drop 2 - Modulated Bass Switch-Up, Crisp Percussion Fills]"
 
-    outro_tag = "[Outro - Pure Instrumental 16-Bar Stripped Club Drums]"
+    outro_tag = "[Outro - Clean Musical 8-Bar Stripped Groove Taper]"
 
     if vocal_mode == "instrumental_dub":
         return (

@@ -2120,7 +2120,10 @@ def rank_synthesis_candidates(
     if not valid_candidates:
         raise FileNotFoundError("No readable candidate WAVs provided to rank_synthesis_candidates")
 
-    from packages.club_midside_master.club_finisher import measure_long_horizon_drift
+    from packages.club_midside_master.club_finisher import (
+        measure_long_horizon_drift,
+        measure_psychoacoustic_ear_pleasure,
+    )
     from packages.mcp_dsp_analyzer import analyze_track, audit_audio_integrity
     from packages.orchestrator.adversarial_critic import compute_audiobox_aesthetics
     from packages.orchestrator.cluster_analyzer import compute_spectral_band_profile
@@ -2189,10 +2192,14 @@ def rank_synthesis_candidates(
             else None
         )
 
-        # Measure Wave 8 Long-Horizon Drift (late HF dulling / stereo width collapse)
+        # Measure Wave 8 Long-Horizon Drift + Wave 23 Psychoacoustic Ear-Pleasure & Evolution
         hf_drift_db = 0.0
         width_drift_pct = 0.0
         drift_penalty = 0.0
+        ear_pleasure_score = 7.0
+        ear_harshness = 0.0
+        loop_monotony = 0.0
+        ear_penalty = 0.0
         if audio_arr.size > 0 and cand_sr > 0:
             with contextlib.suppress(Exception):
                 drift_rep = measure_long_horizon_drift(audio_arr, cand_sr, min_duration_sec=12.0)
@@ -2203,6 +2210,18 @@ def rank_synthesis_candidates(
                 if width_drift_pct < -22.0:
                     drift_penalty += min(0.7, abs(width_drift_pct + 22.0) * 0.025)
                 drift_penalty = round(min(1.8, drift_penalty), 3)
+            with contextlib.suppress(Exception):
+                ep_rep = measure_psychoacoustic_ear_pleasure(
+                    audio_arr, cand_sr, bpm=float(report.bpm)
+                )
+                ear_pleasure_score = float(ep_rep.ear_pleasure_score)
+                ear_harshness = float(ep_rep.ear_harshness_2p5_5khz)
+                loop_monotony = float(ep_rep.loop_monotony_index)
+                if ear_harshness > 0.65:
+                    ear_penalty += min(0.9, (ear_harshness - 0.65) * 2.2)
+                if loop_monotony > 0.96:
+                    ear_penalty += min(0.8, (loop_monotony - 0.96) * 18.0)
+                ear_penalty = round(min(1.5, ear_penalty), 3)
 
         # 1. Club physics score (0-10)
         sub_mono_score = max(0.0, min(10.0, (float(report.sub_mono_correlation_120hz) + 0.1) * 9.2))
@@ -2263,6 +2282,8 @@ def rank_synthesis_candidates(
             penalties.append("timid_anchor_overlap")
         if drift_penalty > 0.0:
             penalties.append("long_horizon_drift")
+        if ear_penalty > 0.0:
+            penalties.append("ear_fatigue_or_monotony")
 
         # 5. Optional GPU Neural Best-of-N signals (TuneJury B1L + LAION 497 + CLAP2-L Crate/Text)
         neural_row = neural_by_idx.get(orig_idx)
@@ -2331,26 +2352,30 @@ def rank_synthesis_candidates(
             if c_laion497 is not None:
                 any_laion497_gpu = True
                 raw_neural_score = (
-                    0.26 * tunejury_10
-                    + 0.16 * c_laion497
-                    + 0.16 * neural_crate_taste_10
-                    + 0.10 * clap2_text_10
-                    + 0.16 * club_physics_score
-                    + 0.08 * float(reward3.composite_reward_score)
-                    + 0.08 * originality_score
+                    0.24 * tunejury_10
+                    + 0.15 * c_laion497
+                    + 0.15 * neural_crate_taste_10
+                    + 0.09 * clap2_text_10
+                    + 0.15 * club_physics_score
+                    + 0.08 * ear_pleasure_score
+                    + 0.07 * float(reward3.composite_reward_score)
+                    + 0.07 * originality_score
                     - penalty
                     - drift_penalty
+                    - ear_penalty
                 )
             else:
                 raw_neural_score = (
-                    0.30 * tunejury_10
-                    + 0.18 * neural_crate_taste_10
-                    + 0.12 * clap2_text_10
-                    + 0.18 * club_physics_score
-                    + 0.12 * float(reward3.composite_reward_score)
-                    + 0.10 * originality_score
+                    0.28 * tunejury_10
+                    + 0.17 * neural_crate_taste_10
+                    + 0.11 * clap2_text_10
+                    + 0.16 * club_physics_score
+                    + 0.08 * ear_pleasure_score
+                    + 0.11 * float(reward3.composite_reward_score)
+                    + 0.09 * originality_score
                     - penalty
                     - drift_penalty
+                    - ear_penalty
                 )
             composite = round(max(0.0, min(10.0, raw_neural_score)), 3)
         else:
@@ -2359,13 +2384,15 @@ def rank_synthesis_candidates(
                     0.0,
                     min(
                         10.0,
-                        0.22 * club_physics_score
-                        + 0.33 * float(reward3.composite_reward_score)
-                        + 0.10 * float(audiobox.mean_score)
-                        + 0.22 * (taste_affinity * 10.0)
-                        + 0.13 * originality_score
+                        0.20 * club_physics_score
+                        + 0.10 * ear_pleasure_score
+                        + 0.30 * float(reward3.composite_reward_score)
+                        + 0.09 * float(audiobox.mean_score)
+                        + 0.20 * (taste_affinity * 10.0)
+                        + 0.11 * originality_score
                         - penalty
-                        - drift_penalty,
+                        - drift_penalty
+                        - ear_penalty,
                     ),
                 ),
                 3,
@@ -2376,6 +2403,9 @@ def rank_synthesis_candidates(
             "integrity_passed": integrity.passed,
             "integrity_failures": list(integrity.failure_reasons),
             "club_physics_score": club_physics_score,
+            "ear_pleasure_score": round(ear_pleasure_score, 2),
+            "ear_harshness_2p5_5khz": round(ear_harshness, 4),
+            "loop_monotony_index": round(loop_monotony, 4),
             "audiobox_mean": float(audiobox.mean_score),
             "subgenre_aesthetic_score": reward3.subgenre_aesthetic_score,
             "songeval_score": reward3.songeval_score,

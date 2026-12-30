@@ -33,6 +33,10 @@ from typing import Any
 
 import numpy as np
 
+from packages.club_midside_master import (
+    EarPleasureReport,
+    measure_psychoacoustic_ear_pleasure,
+)
 from packages.contracts import DSPAnalysisReport
 from packages.mcp_dsp_analyzer import analyze_track, load_stereo_audio, to_mono
 from packages.orchestrator.groove_analyzer import (
@@ -1376,6 +1380,11 @@ def evaluate_adversarial_critic(
         clap2_anchor_sim=effective_anchor_sim,
         reference_profile=reference_groove_profile,
     )
+    try:
+        ep_stereo, ep_sr = load_stereo_audio(candidate_audio_path)
+        ear_pleasure = measure_psychoacoustic_ear_pleasure(ep_stereo, ep_sr, bpm=resolved_dsp.bpm)
+    except Exception:
+        ear_pleasure = EarPleasureReport()
     source_env = env if env is not None else os.environ
 
     # Hard privacy wall: never send private unreleased audio to external Gemini APIs
@@ -1448,18 +1457,14 @@ def evaluate_adversarial_critic(
             )
 
     bpm_win = resolved_profile.bpm_window_for(target_genre)
-    affinity_line = (
-        f"Producer Acoustic Taste Affinity: {float(taste_affinity_score):.2f} / 1.00.\n"
-        if taste_affinity_score is not None
-        else ""
-    )
     rubric_note = (
         "Rubric Mode: instrumental_club (pure club instrumental — DO NOT penalize for missing "
-        "vocals and DO NOT emit vocal_bleed; focus ruthlessly on drum transient snap, 6-14 kHz "
-        "AI shimmer cleanliness, kick-bass sidechain pocket, and DJ mixability).\n"
+        "vocals and DO NOT emit vocal_bleed; judge ruthlessly on unforgettable rhythmic/bass "
+        "hook identity, human drum pocket, ear-pleasure warmth vs 2.5-5 kHz harshness, and "
+        "whether a touring headliner DJ would actually buy and drop this).\n"
         if ai_tell.rubric_mode == "instrumental_club"
-        else "Rubric Mode: vocal_club (audit vocal clarity, de-reverb cleanliness, and sibilance "
-        "alongside 6-14 kHz AI shimmer, kick-bass pocket, and DJ mixability).\n"
+        else "Rubric Mode: vocal_club (audit vocal hook memorability, human attitude, clarity, "
+        "de-reverb cleanliness, ear-pleasure warmth, kick-bass pocket, and headliner DJ appeal).\n"
     )
     dur_sec = float(dsp_audit.get("duration_sec", 0.0))
     late_rep_win = dsp_audit.get("late_repetition_window_sec")
@@ -1509,25 +1514,47 @@ def evaluate_adversarial_critic(
             else ""
         )
     )
-    groove_dna_line = (
-        "CLUB GROOVE DNA & BOOLY SIGNATURE UNIQUENESS AUDIT:\n"
-        f"- Automated Groove Diagnostic: {groove_diag.why_not_on_target_summary}\n"
+    detected_gaps_txt = (
+        "; ".join(f"{g.symptom}: {g.why_it_failed}" for g in groove_diag.diagnosed_gaps)
+        if groove_diag.diagnosed_gaps
+        else "none"
+    )
+    veteran_producer_bar = (
+        "VETERAN HIT-PRODUCER & HEADLINER DJ A&R CALIBRATION (STRICT ANTI-INFLATION RULE):\n"
+        "- DO NOT hand out easy 9.0+ scores! Assume every candidate starts at 5.5/10 until the "
+        "ACTUAL AUDIO proves a touring pro DJ (Sammy Virji, Chris Stussy, PAWSA, Chris Lake, "
+        "Interplanetary Criminal, Overmono) would genuinely drop it at 1 AM in front of 2,000 "
+        "people and get an instant crowd reaction.\n"
+        "- CALIBRATION ANCHORS:\n"
+        "  * 0.0-4.5: Broken, static, garbled, off-genre, or sung stage directions.\n"
+        "  * 5.0-6.8 (FAIL): Technically 'clean' AI background loop or Ableton template — drums "
+        "and sub sound fine, BUT there is ZERO unforgettable hook/centerpiece, flat repetitive "
+        "4-bar looping with no ear-candy, brittle 2.5-5 kHz digital plastic glare, or a sterile "
+        "robotic textbook intro/outro. YOU MUST FAIL THESE (< 7.5) so Autopilot fixes them!\n"
+        "  * 6.9-8.2 (FAIL - RETRY): Promising bedroom demo with decent pocket, but missing "
+        "either a memorable earworm hook, genuine tension-and-release silence before drops, "
+        "warm expensive analog low-mid weight, or a real Drop 2 switch-up.\n"
+        "  * 8.5-9.2 (PASS - PRO DJ RECORD): Unmistakable crowd-moment hook within 30s, "
+        "infectious human groove & 4-bar ear-candy, warm non-fatiguing ear-pleasure tone, "
+        "goosebump tension-breath drop payoff, and real Drop 2 evolution.\n"
+        "  * 9.3-10.0 (RARE ANTHEM): Certified chart-topping club classic.\n"
+        "- THREE MANDATORY PRODUCER RED FLAGS (emit in hard_red_flags whenever heard):\n"
+        "  1. 'generic_loop_no_hook' — clean drums/bass but forgettable background loop with "
+        "no memorable hook/riff/vocal centerpiece or lifeless copy-paste bars.\n"
+        "  2. 'fatiguing_digital_harshness' — harsh brittle 2.5-5 kHz AI glare, plastic synths, "
+        "or thin hollow chest-punch that hurts the ear on loud speakers.\n"
+        "  3. 'robotic_textbook_intro_or_outro' — artificial copy-pasted dead loop intro/outro "
+        "that kills momentum instead of grabbing the listener.\n"
+        "- MID-TRACK GENRE WHIPLASH CHECK: If the breakdown between Drop 1 and Drop 2 switches "
+        "into rock guitars, cheesy EDM chords, or tropical marimba plucks, emit "
+        "'mid_track_genre_whiplash', score arrangement_energy_arc <= 6.5, and set "
+        "retake_at_sec/retake_end_sec to replace ONLY that breakdown.\n"
         f"- Booly Unique Signature Target: {groove_diag.booly_signature_twist}\n"
-        "- Explicitly verify whether this track grooves like top-tier House/Tech House/UKG/Bass "
-        "House while sounding uniquely ours (not generic AI stock and not a carbon-copy clone). "
-        "If it misses the groove, state WHY in muse_critique_reasoning.groove_notes and emit "
-        "a concrete surgical fix in mutations.prompt_addendum.\n"
-        "- MID-TRACK GENRE WHIPLASH CHECK (CRITICAL): Listen closely to the breakdown between "
-        "Drop 1 and Drop 2! If the track abruptly switches genres into rock guitars, cheesy "
-        "stadium EDM chords, tropical marimba plucks, or pop ballad progressions that clash "
-        "with the dark underground club drops, emit 'mid_track_genre_whiplash' in "
-        "hard_red_flags, score arrangement_energy_arc <= 6.5, and set "
-        "weak_section_start_sec/weak_section_end_sec + mutations.retake_at_sec/retake_end_sec "
-        "to surgically replace ONLY that breakdown.\n"
+        f"- Automated DSP Defect Signals (factual only): {detected_gaps_txt}\n"
     )
     prompt = (
-        f"You are a ruthless London club A&R and mastering engineer auditing the FULL TRACK "
-        f"(up to {CRITIC_PREVIEW_MAX_SEC} seconds: Intro, Drop 1, Breakdown, Drop 2, Outro) of a "
+        f"You are a brutally honest veteran record producer and headliner London club A&R "
+        f"auditing the FULL TRACK (up to {CRITIC_PREVIEW_MAX_SEC} seconds) of a "
         f"'{target_genre.replace('_', ' ')}' club track (target BPM {bpm_win.min_bpm:.0f}-"
         f"{bpm_win.max_bpm:.0f}, sweet spot {bpm_win.sweet_spot_bpm:.0f}). "
         f"Pass threshold is {threshold:.1f}/10.0 AND zero hard_red_flags.\n"
@@ -1536,43 +1563,41 @@ def evaluate_adversarial_critic(
         "collapse into silence/unrelated noise. If static, white noise, or blowup is present, "
         "assign 0.0 across all 5 axes and include 'static_or_white_noise' in hard_red_flags.\n"
         "FULL-TRACK SECOND-HALF AUDIT (01:30-03:30): Listen all the way through Drop 2 and the "
-        "outro! Specifically inspect the second half for repetitive or stuck vocal chop loops, "
-        "phrase fatigue, or late-track energy collapse.\n"
+        "outro! Specifically inspect for stuck loops, phrase fatigue, or energy collapse.\n"
+        + veteran_producer_bar
         + hit_dna_audit_line
-        + groove_dna_line
         + rubric_note
-        + "MUSECRITIC PROTOCOL: Populate `muse_critique_reasoning` FIRST (diagnosing groove, "
-        "originality including lyric/vocal authenticity & melodic restraint, mix artifacts "
-        "including 6-14 kHz AI shimmer & low-mid mud, full-track arrangement arc including "
-        "second-half evolution, and DJ playability qualitatively) "
-        "BEFORE assigning the five numeric scores.\n"
-        f"DSP Telemetry: duration_sec={dur_sec:.1f}s, bpm={resolved_dsp.bpm:.2f}, "
+        + "MUSECRITIC PROTOCOL: Populate `muse_critique_reasoning` FIRST — brutally diagnosing "
+        "(1) groove & human micro-pocket, (2) hook memorability & originality (would a crowd "
+        "remember this 10s later?), (3) ear-pleasure frequency warmth vs 2.5-5 kHz harshness & "
+        "artifacts, (4) tension-breath-release & Drop 2 evolution, and (5) honest 'would I "
+        "actually play this at 1 AM?' verdict — BEFORE assigning the five numeric scores.\n"
+        f"Raw Factual DSP Telemetry (do NOT let clean numbers inflate musical scores!): "
+        f"duration_sec={dur_sec:.1f}s, bpm={resolved_dsp.bpm:.2f}, "
         f"key={resolved_dsp.key_camelot}, swing={resolved_dsp.swing_ratio_pct:.1f}%, "
         f"lufs={resolved_dsp.integrated_lufs:.2f}, "
         f"true_peak={resolved_dsp.true_peak_dbtp:.2f} dBTP, "
         f"crest={resolved_dsp.crest_factor_db:.2f} dB, "
-        f"sub_mono_120hz={resolved_dsp.sub_mono_correlation_120hz:.4f}.\n"
+        f"sub_mono_120hz={resolved_dsp.sub_mono_correlation_120hz:.4f}, "
+        f"ear_harshness_2p5_5khz={ear_pleasure.ear_harshness_2p5_5khz:.3f} (>0.55=harsh), "
+        f"chest_warmth_100_220hz={ear_pleasure.chest_warmth_100_220hz:.3f}, "
+        f"loop_monotony_index={ear_pleasure.loop_monotony_index:.3f} (>0.95=repetitive loop), "
+        f"drop_breath_contrast_db={ear_pleasure.drop_breath_contrast_db:.1f} dB, "
+        f"hf_shimmer_6_14khz={ai_tell.hf_shimmer_index:.3f}, "
+        f"low_mid_mud={ai_tell.low_mid_mud_ratio:.3f}.\n"
         + late_rep_line
-        + f"AI-Tell Audit: hf_shimmer_6_14khz={ai_tell.hf_shimmer_index:.3f}, "
-        f"low_mid_mud={ai_tell.low_mid_mud_ratio:.3f}, "
-        f"transient_punch={ai_tell.transient_punch_score:.1f}/10, "
-        f"human_authenticity={ai_tell.human_authenticity_score:.1f}/10.\n"
-        f"Audiobox Aesthetics (CC-BY 4.0): CE={audiobox.ce:.2f}, CU={audiobox.cu:.2f}, "
-        f"PC={audiobox.pc:.2f}, PQ={audiobox.pq:.2f}.\n"
-        f"CLAP2-L ({clap2.model_id}): anchor_sim={effective_anchor_sim}, "
-        f"text_sim={clap2.text_sim}, tunejury_b1l={clap2.tunejury_preference_score}, "
-        f"current_remix_strength={current_remix_strength:g}.\n"
-        f"Hard red flags to check strictly: {', '.join(resolved_profile.hard_red_flags)}. "
+        + f"CLAP2-L ({clap2.model_id}): anchor_sim={effective_anchor_sim}, "
+        f"text_sim={clap2.text_sim}, current_remix_strength={current_remix_strength:g}.\n"
+        f"Hard red flags to enforce strictly: {', '.join(resolved_profile.hard_red_flags)}, "
+        "generic_loop_no_hook, fatiguing_digital_harshness, robotic_textbook_intro_or_outro. "
         f"Flag 'timid_remix' if clap2_anchor_sim > "
         f"{resolved_profile.timid_remix_clap2_threshold:.2f} "
         "or the track barely transforms the original.\n"
-        + affinity_line
         + (f"Producer Taste Memory: {taste_context}\n" if taste_context.strip() else "")
-        + "Score all 5 axes strictly (0.0-10.0). Whenever a localized section loses energy or "
-        "gets stuck in a repetitive vocal chop loop, emit BOTH weak_section_start_sec AND "
-        "weak_section_end_sec (and matching mutations.retake_at_sec + mutations.retake_end_sec, "
-        "typically an 8-24s surgical replacement window) plus concrete next-attempt mutations "
-        "(remix_strength strictly 0.25-0.92). "
+        + "Score all 5 axes strictly (0.0-10.0) using the anti-inflation calibration above. "
+        "Whenever the track fails, emit concrete musical/psychoacoustic fixes in "
+        "mutations.prompt_addendum (and weak_section_start_sec/weak_section_end_sec + "
+        "mutations.retake_at_sec/retake_end_sec for localized 8-24s repairs). "
         "Return ONLY valid JSON matching the required schema."
     )
 
@@ -1618,6 +1643,18 @@ def evaluate_adversarial_critic(
             is_lossy_dsp_source=is_lossy_dsp_source,
             groove_diagnostic=groove_diag,
         )
+        # Wave 23 deterministic psychoacoustic & monotony backstops
+        if (
+            ear_pleasure.ear_harshness_2p5_5khz > 0.92
+            and "fatiguing_digital_harshness" not in merged_flags
+        ):
+            merged_flags.append("fatiguing_digital_harshness")
+        if (
+            dur_sec >= 75.0
+            and ear_pleasure.loop_monotony_index > 0.975
+            and "generic_loop_no_hook" not in merged_flags
+        ):
+            merged_flags.append("generic_loop_no_hook")
 
         raw_overall = compute_weighted_overall_score(
             groove_pocket=groove,
@@ -1690,6 +1727,7 @@ def evaluate_adversarial_critic(
             "dsp_source": dsp_source_label,
             "rubric_mode": ai_tell.rubric_mode,
             "ai_tell_audit": ai_tell.to_dict(),
+            "ear_pleasure": ear_pleasure.to_dict(),
             "groove_diagnostic": groove_diag.to_dict(),
             "clap2_anchor_sim": effective_anchor_sim,
             "clap2_text_sim": clap2.text_sim,
