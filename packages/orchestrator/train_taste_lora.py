@@ -47,18 +47,19 @@ _UUID_RE = re.compile(
 )
 _GENRE_DEFAULTS: dict[str, dict[str, Any]] = {
     "speed_garage": {
-        "bpm": 134,
+        "bpm": 136,
         "keyscale": "F minor",
         "caption": (
-            "Underground UK speed garage club weapon, 134 BPM, F minor, swung 909 drums, "
-            "warped analog sub-bass, tight dub chord stabs, punchy club low-end."
+            "Modern 2026 bouncy 4x4 UK speed garage club weapon, 136 BPM, F minor, driving "
+            "four-on-the-floor kick, crisp claps on 2 and 4, swung 16th hats, bubbly organ "
+            "and elastic mono sub-bass, tight dub chord stabs, punchy club low-end."
         ),
     },
     "bassline": {
-        "bpm": 136,
+        "bpm": 134,
         "keyscale": "C# minor",
         "caption": (
-            "Modern 2026 4x4 UK bassline club roller, 136 BPM, C# minor, punchy four-on-the-floor "
+            "Modern 2026 4x4 UK bassline club roller, 134 BPM, C# minor, punchy four-on-the-floor "
             "kick, bouncy melodic FM organ sub-bass, crisp swung hats, clean club negative space."
         ),
     },
@@ -66,8 +67,9 @@ _GENRE_DEFAULTS: dict[str, dict[str, Any]] = {
         "bpm": 129,
         "keyscale": "D minor",
         "caption": (
-            "Modern minimal tech house club roller, 129 BPM, D minor, tight four-on-the-floor "
-            "kick, rolling analog sub-bass, dry 909 claps on 2 and 4, swung 16th shakers."
+            "Silky 2026 minimal deep tech house club roller, 129 BPM, D minor, tight "
+            "four-on-the-floor kick, rolling rubbery analog sub-bass, dry 909 claps on 2 and 4, "
+            "swung 16th shakers, spacious clean club mix."
         ),
     },
     "uk_garage": {
@@ -126,12 +128,13 @@ def select_shortlist_master_entries(
     max_tracks: int = 12,
     exclude_job_ids: Sequence[str] | set[str] = (),
 ) -> list[DriveFileEntry]:
-    """Select Main (non-dub) lossless AIFF/WAV Shortlist masters, falling back to Main MP3.
+    """Select Main (non-dub) lossless AIFF/WAV Shortlist masters with genre-stratified balance.
 
     Preserves every unique Drive `file_id` for lossless masters (even when two winning runs
     share the same filename stem in Google Drive), excludes any job ID explicitly rated
-    `kill` in producer taste memory, and only falls back to Main `.mp3` files whose stem
-    has no lossless master present.
+    `kill` in producer taste memory, balances selection round-robin across genres so one genre
+    never starves others, and only falls back to Main `.mp3` files whose stem has no lossless
+    master present.
     """
     excluded = {str(x).strip().lower() for x in exclude_job_ids if str(x).strip()}
     seen_lossless_ids: set[str] = set()
@@ -165,14 +168,37 @@ def select_shortlist_master_entries(
             mp3_candidates.append((stem_key, entry))
 
     limit = max(1, int(max_tracks))
-    selected: list[DriveFileEntry] = list(lossless_entries[:limit])
-    if len(selected) < limit:
-        for stem_key, entry in mp3_candidates:
-            if stem_key in lossless_stems:
-                continue
-            selected.append(entry)
-            if len(selected) >= limit:
+
+    def _stratify_by_genre(items: Sequence[DriveFileEntry], cap: int) -> list[DriveFileEntry]:
+        if len(items) <= cap:
+            return list(items)
+        buckets: dict[str, list[DriveFileEntry]] = {}
+        order: list[str] = []
+        for it in items:
+            g = _infer_genre_from_name(it.name)
+            if g not in buckets:
+                buckets[g] = []
+                order.append(g)
+            buckets[g].append(it)
+        out: list[DriveFileEntry] = []
+        while len(out) < cap:
+            progressed = False
+            for g in order:
+                if buckets[g]:
+                    out.append(buckets[g].pop(0))
+                    progressed = True
+                    if len(out) >= cap:
+                        break
+            if not progressed:
                 break
+        return out
+
+    selected: list[DriveFileEntry] = _stratify_by_genre(lossless_entries, limit)
+    if len(selected) < limit:
+        eligible_mp3 = [
+            entry for stem_key, entry in mp3_candidates if stem_key not in lossless_stems
+        ]
+        selected.extend(_stratify_by_genre(eligible_mp3, limit - len(selected)))
     return selected
 
 
@@ -396,6 +422,7 @@ def run_train_taste_lora_pipeline(
             f"[train_taste_lora] Downloading {len(selected_entries)} Shortlist winners "
             f"from Audio-swarm/Shortlist (folder={shortlist_folder_id})..."
         )
+        seg_global_idx = 0
         for idx, entry in enumerate(selected_entries, start=1):
             safe_local_name = sanitize_b2_key_segment(entry.name, fallback=f"shortlist_{idx}.aiff")
             local_raw = raw_dir / f"{idx:02d}_{safe_local_name}"
@@ -404,7 +431,16 @@ def run_train_taste_lora_pipeline(
                 local_raw,
                 rights_attestation_confirmed=True,
             )
-            meta = track_meta_by_id[entry.file_id]
+            meta = dict(track_meta_by_id[entry.file_id])
+            # Wave 41: Measure real BPM & key from audio whenever Shortlist metadata fell back
+            with contextlib.suppress(Exception):
+                from packages.mcp_dsp_analyzer import analyze_track
+
+                dsp_probe = analyze_track(local_raw)
+                if 90.0 <= float(dsp_probe.bpm) <= 165.0 and float(dsp_probe.bpm_confidence) >= 0.4:
+                    meta["bpm"] = round(float(dsp_probe.bpm))
+                if str(dsp_probe.key_musical or "").strip():
+                    meta["keyscale"] = str(dsp_probe.key_musical).strip()
             seg_prefix = f"shortlist_{idx:02d}_{meta['genre']}"
             written = slice_club_training_segments(
                 local_raw,
@@ -415,7 +451,8 @@ def run_train_taste_lora_pipeline(
             )
             print(
                 f"[train_taste_lora] [{idx}/{len(selected_entries)}] {entry.name} -> "
-                f"{len(written)} segments (genre={meta['genre']}, bpm={meta['bpm']})"
+                f"{len(written)} segments (genre={meta['genre']}, bpm={meta['bpm']}, "
+                f"key={meta['keyscale']})"
             )
             for seg in written:
                 seg_path = Path(seg["path"])
@@ -423,13 +460,47 @@ def run_train_taste_lora_pipeline(
                 staging.upload_file(seg_path, b2_key, content_type="audio/wav")
                 uploaded_keys.append(b2_key)
                 audio_b2_keys.append(b2_key)
+                # Wave 41: Detect real vocal activity in 300-3400 Hz center Mid so vocal segments
+                # are NOT falsely labeled `[Instrumental]` (which suppresses vocal generation!).
+                seg_is_inst = bool(meta.get("is_instrumental", True))
+                seg_lyrics = str(meta.get("lyrics") or "[Instrumental]")
+                with contextlib.suppress(Exception):
+                    import numpy as np
+                    import scipy.signal as sp_sig  # type: ignore[import-untyped]
+                    import soundfile as sf  # type: ignore[import-untyped]
+
+                    s_arr, s_sr = sf.read(str(seg_path), always_2d=True)
+                    if s_arr.shape[0] > s_sr * 2 and s_sr >= 16000:
+                        mid_s = 0.5 * (s_arr[:, 0] + s_arr[:, 1])
+                        side_s = 0.5 * (s_arr[:, 0] - s_arr[:, 1])
+                        nyq = 0.5 * float(s_sr)
+                        sos_v = sp_sig.butter(
+                            2,
+                            [min(0.85, 320.0 / nyq), min(0.92, 3200.0 / nyq)],
+                            btype="bandpass",
+                            output="sos",
+                        )
+                        v_mid = sp_sig.sosfiltfilt(sos_v, mid_s)
+                        v_side = sp_sig.sosfiltfilt(sos_v, side_s)
+                        mid_e = float(np.sqrt(np.mean(np.square(v_mid))) + 1e-12)
+                        side_e = float(np.sqrt(np.mean(np.square(v_side))) + 1e-12)
+                        full_e = float(np.sqrt(np.mean(np.square(mid_s))) + 1e-12)
+                        # High center-focused 320-3200 Hz energy -> vocal hook/chop present
+                        if (mid_e / full_e) >= 0.42 and (mid_e / side_e) >= 1.65:
+                            seg_is_inst = False
+                            seg_lyrics = ""
+                # Wave 41: 70% custom_tag regularization (30% untagged preserves base promptability)
+                use_tag = (seg_global_idx % 10) < 7
+                seg_global_idx += 1
                 dataset_samples.append(
                     {
                         **meta,
+                        "is_instrumental": seg_is_inst,
+                        "lyrics": seg_lyrics,
                         "audio_path": seg_path.name,
                         "filename": seg_path.name,
                         "duration": seg["duration_sec"],
-                        "custom_tag": spec.custom_tag,
+                        "custom_tag": spec.custom_tag if use_tag else "",
                     }
                 )
 

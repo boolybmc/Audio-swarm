@@ -109,6 +109,9 @@ _CENTERPIECES_BY_GENRE: dict[str, tuple[str, ...]] = {
         "infectious funky jackin' bass hook locking tightly against a chest-thumping analog kick, "
         "velvety muted Juno chord whispers with stereo dub delay, and evolving crisp hat "
         "micro-grooves that open wider on Drop 2",
+        "silky 2026 minimal deep-tech rolling sub-bass pocket locked to a hypnotic swung 909 "
+        "kick-and-shaker groove, ghost-tom 4-bar turnarounds, dusty stereo-side dub stab "
+        "whispers, and a bone-dry deadpan 2-to-4 word build refrain with zero cheesy pads",
     ),
     "house_warm": (
         "warm analog Juno-60 chord stabs with subtle tape dub delay floating over an infectious "

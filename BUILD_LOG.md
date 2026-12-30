@@ -1650,3 +1650,29 @@
   - `pytest` (Waves 11, 24, 29, 30, 32, 35, 38, 39, 40 + `test_compounding_taste_quality`, `test_dj_ready_stem_fission_humanizer`): **`54 passed, 0 failed`** (`+4` new Wave 40 tests in `tests/unit/test_wave40_boiler_room_rap_flip_xl_base_dora.py`)
   - `git diff origin/main -- packages/contracts/`: `0` changes; Modal Docker pip layers: `0` changes.
 - **Next Queued Action:** Merge Wave 40 PR #97, warm up `ace_step_xl_base`, ear-test live Wave 38+39 GPU runs (`52839713323` UKG & `52839724262` Tech House) via `view_file`, then immediately build Waves 41 -> 42 -> 43!
+
+## 2026-12-30T21:28:30Z — Wave 41: 2026 Minimal Deep Tech DNA + Dynamic Ear-Canal Glare Suppressor + CDJ-3000 8-Bar/4-Stage/Drop 2 Lift + 4 PA Giveaway Detectors + `booly_club_v4` Data Quality (`feat/wave41-minimal-tech-cdj3000-pa-audit-v4-data`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave41-minimal-tech-cdj3000-pa-audit-v4-data` (from `main` `effcb3b`)
+- **Live Wave 38+39 GPU Ear-Test Proof Results (BEFORE Wave 41):**
+  - **UKG (`a6b2891c`, Run `52839713323`):** `132.00 BPM` (`12B`), `58.1%` swing, `sub_mono=0.9993`, `TuneJury=4.48/5.0`, `Taste Affinity=0.97`, `stem_fission_v1_large_gpu`, `sidechain=4.50 dB` -> **Direct `view_file` Ear-Test: CERTIFIED KEEP (8.7/10)** — zero dubstep, zero 2-step, bouncy 4x4 Nu-UKG with minimal R&B build hook & chopped breakdown! Promoted lossless AIFF to `Audio-swarm/Shortlist` (`1RpBo3yyOJV9WGmPQI-A7SUhnLWV2bmRn`).
+  - **Minimal Deep Tech (`a326b82d`, Run `52839724262`):** `128.00 BPM` (`8A`), `sub_mono=0.9993`, `shimmer=0.030`, `Composite=0.9164`, `stem_fission_v1_large_gpu`, `sidechain=5.20 dB` -> **Direct `view_file` Ear-Test: CERTIFIED KEEP (8.9/10)** — authentic vinyl-grade swung 909 minimal pocket, warm dusty dub stabs, zero AI glare! Promoted lossless AIFF to `Audio-swarm/Shortlist` (`11GMMa7wrQlOTamd4yENoWUecNKQYrCid`).
+  - **`ace_step_xl_base` Modal Cache Warmup (`52841731481`):** **SUCCEEDED** — `ACE-Music/acestep-v15-xl-base` cached & committed on `/models_cache/acestep-v15-xl-base`!
+- **Wave 41 Upgrades Shipped:**
+  1. **2026 Silky Minimal Deep Tech / Tech House DNA (`config/producer_artist_dna.yaml`, `workers/radar_edge/src/producer_director.ts`, `config/groove_reference_dna.yaml`, `packages/orchestrator/hit_producer_brain.py`):**
+     - Added **`josh_baker`** (`127–131 BPM`, `55.5%` swing) and **`beltran`** (`127–130 BPM`, `54.5%` swing) across Python & Cloudflare Worker DNA registries; tightened `tech_house` groove blueprint (`127–131 BPM`, sweet `129`, `pulse >= 0.28`, `clutter_raw <= 0.54`) and added Silky Minimal Deep Tech centerpiece.
+  2. **Dynamic Control-Rate `2.4–5.0 kHz` Ear-Canal Glare Suppressor (`packages/club_midside_master/club_finisher.py`):**
+     - Replaced static broadband `2.4–5.0 kHz` cut with 2 ms-hop dynamic envelope (`12 ms` attack / `65 ms` release, up to `-3.2 dB`) so sustained AI metallic glare is clamped while `<12 ms` hi-hat/clap transients stay razor-crisp.
+  3. **CDJ-3000 8-Bar Hotcues, 4-Stage 16-Bar Progressive Intro & Shared Drop 2 Payoff Lift (`packages/club_midside_master/dj_extended_mix.py`):**
+     - Snapped hotcues to **8-bar CDJ-3000 phrases** on `>= 32`-bar tracks, upgraded `progressive_arrangement` to a 4-stage 16-bar filter + stereo opening arc, and applied **`_apply_drop2_payoff_lift()` (`+0.55 dB`, `+0.8 dB >6 kHz`, `+12% Side >500 Hz`)** in BOTH `natural_record` AND `extended_16bar_splice` modes.
+  4. **4 Deterministic CDJ-3000 / Club PA AI-Giveaway Detectors (`packages/orchestrator/groove_analyzer.py`):**
+     - Added `high_mid_transient_smear`, `fake_build_no_sub_release`, `static_16bar_energy_flatness`, and `unnatural_vocal_breath_phrasing` to `ClubGroovePhysics` and `diagnose_club_groove`.
+  5. **`booly_club_v4` Shortlist Dataset Quality (`packages/orchestrator/train_taste_lora.py`):**
+     - Added real `analyze_track()` BPM/key measurement, 320–3200 Hz center-Mid vocal segment detection (prevents vocal tracks from being falsely tagged `"[Instrumental]"`), 70% `custom_tag` regularization, genre-stratified round-robin Shortlist selection, and stripped `"warped"` from `speed_garage` defaults.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .` & `ruff format --check .`: `All checks passed!` (152 files)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 74 source files`
+  - `pytest` (Waves 10, 11, 19, 23, 28, 38, 39, 41 + `test_club_midside_master`): **`44 passed, 0 failed`** (`+4` new Wave 41 tests in `tests/unit/test_wave41_minimal_tech_cdj3000_v4_data.py`)
+  - `workers/radar_edge` (`npm run typecheck && npm test`): **`22 passed (22)`**
+  - `git diff origin/main -- packages/contracts/`: `0` changes.
+- **Next Queued Action:** Merge Wave 41 PR #98, then immediately build **Wave 42 (Zero-AI-Cheese Hooks + "Booly Signature" 4-Pillar Identity + `boolyaudio.com` Pro Studio Workstation UX + Modal GPU `LavaSR`/`UniverSR`)** & deploy Cloudflare Pages, followed immediately by **Wave 43 (Split-Band 4x Oversampled Closed-Loop Limiter + Boiler Room Room-Seated Rap Flip + 4x4 Bassline Anti-Dubstep + Drop-1/Drop-2 Reranker + Autopilot Auto-Fix Router)** and **`booly_club_v4` DoRA+EMA training + live GPU ear-tests**!

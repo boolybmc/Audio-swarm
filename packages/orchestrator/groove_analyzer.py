@@ -71,6 +71,11 @@ class ClubGroovePhysics:
     backbeat_24_vs_beat3_ratio: float = 1.40
     spectral_centroid_hz: float = 1800.0
     sub_to_mid_db: float = 6.0
+    # Wave 41: 4 deterministic CDJ-3000 / Club PA AI-giveaway telemetry metrics
+    high_mid_transient_crest: float = 2.40
+    pre_drop_sub_release_ratio: float = 0.65
+    phrase_energy_std: float = 0.14
+    vocal_wall_density: float = 0.35
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -89,6 +94,10 @@ class ClubGroovePhysics:
             "backbeat_24_vs_beat3_ratio": round(self.backbeat_24_vs_beat3_ratio, 3),
             "spectral_centroid_hz": round(self.spectral_centroid_hz, 1),
             "sub_to_mid_db": round(self.sub_to_mid_db, 2),
+            "high_mid_transient_crest": round(self.high_mid_transient_crest, 3),
+            "pre_drop_sub_release_ratio": round(self.pre_drop_sub_release_ratio, 3),
+            "phrase_energy_std": round(self.phrase_energy_std, 3),
+            "vocal_wall_density": round(self.vocal_wall_density, 3),
         }
 
 
@@ -635,6 +644,92 @@ def measure_club_groove_physics(
                 np.clip(10.0 * math.log10(max(sub_e, 1e-12) / max(mid_e, 1e-12)), -18.0, 24.0)
             )
 
+    # Wave 41: 4 deterministic CDJ-3000 / Club PA AI-giveaway telemetry metrics
+    # 1. High-mid transient smear (2.5-6.0 kHz peak/median crest ratio; smeared AI hats < 1.65)
+    high_mid_crest = 2.40
+    if n_frames >= 32 and sr >= 14000:
+        hm_sig = _safe_band_filter(seg, sr, cutoff_hz=(2500.0, 6000.0), btype="bandpass")
+        hm_frames = hm_sig[: n_frames * hop].reshape(n_frames, hop)
+        hm_rms = np.sqrt(np.mean(np.square(hm_frames), axis=1) + 1e-18)
+        hm_med = float(np.percentile(hm_rms, 50.0))
+        hm_p95 = float(np.percentile(hm_rms, 95.0))
+        if hm_med > 1e-6:
+            high_mid_crest = float(np.clip(hm_p95 / hm_med, 1.0, 12.0))
+
+    # 2. Fake build / no sub release (sub energy ratio in 2 bars right before peak drop bar)
+    pre_drop_sub_release = 0.65
+    bar_s_full = max(256, round(4.0 * (60.0 / eff_bpm) * float(sr)))
+    total_bars_full = mono.size // bar_s_full
+    if total_bars_full >= 12:
+        sub_full = _safe_band_filter(mono, sr, cutoff_hz=140.0, btype="lowpass")
+        b_sub = np.asarray(
+            [
+                float(
+                    np.sqrt(
+                        np.mean(np.square(sub_full[b * bar_s_full : (b + 1) * bar_s_full])) + 1e-18
+                    )
+                )
+                for b in range(total_bars_full)
+            ],
+            dtype=np.float64,
+        )
+        # Scan opening 65% for peak drop bar after bar 4
+        scan_end = max(6, round(0.65 * total_bars_full))
+        peak_drop_b = 4 + int(np.argmax(b_sub[4:scan_end]))
+        pre_sub_e = float(np.mean(b_sub[max(0, peak_drop_b - 2) : peak_drop_b]))
+        drop_sub_e = float(np.mean(b_sub[peak_drop_b : min(total_bars_full, peak_drop_b + 2)]))
+        if drop_sub_e > 1e-6:
+            pre_drop_sub_release = float(np.clip(pre_sub_e / drop_sub_e, 0.0, 1.5))
+
+    # 3. Static 16-bar / 8-bar energy flatness across body
+    phrase_e_std = 0.14
+    if total_bars_full >= 24:
+        p_bars = 8
+        n_p = total_bars_full // p_bars
+        p_rms = np.asarray(
+            [
+                float(
+                    np.sqrt(
+                        np.mean(
+                            np.square(mono[p * p_bars * bar_s_full : (p + 1) * p_bars * bar_s_full])
+                        )
+                        + 1e-18
+                    )
+                )
+                for p in range(n_p)
+            ],
+            dtype=np.float64,
+        )
+        mean_p = float(np.mean(p_rms))
+        if mean_p > 1e-6 and p_rms.size >= 3:
+            phrase_e_std = float(np.clip(float(np.std(p_rms)) / mean_p, 0.0, 1.0))
+
+    # 4. Unnatural wall-of-vocal density (fraction of 0.5s frames with unbroken center Mid energy)
+    vocal_wall = 0.35
+    if arr.ndim == 2 and arr.shape[1] >= 2 and seg.size >= sr * 4:
+        seg_st = arr[start_idx : start_idx + max_win]
+        mid_st = 0.5 * (seg_st[:, 0] + seg_st[:, 1])
+        side_st = 0.5 * (seg_st[:, 0] - seg_st[:, 1])
+        v_mid_s = _safe_band_filter(mid_st, sr, cutoff_hz=(320.0, 3200.0), btype="bandpass")
+        v_side_s = _safe_band_filter(side_st, sr, cutoff_hz=(320.0, 3200.0), btype="bandpass")
+        h_half = max(256, sr // 2)
+        n_half = v_mid_s.size // h_half
+        if n_half >= 6:
+            vm_f = np.sqrt(
+                np.mean(np.square(v_mid_s[: n_half * h_half].reshape(n_half, h_half)), axis=1)
+                + 1e-18
+            )
+            vs_f = np.sqrt(
+                np.mean(np.square(v_side_s[: n_half * h_half].reshape(n_half, h_half)), axis=1)
+                + 1e-18
+            )
+            vf_f = np.sqrt(
+                np.mean(np.square(mid_st[: n_half * h_half].reshape(n_half, h_half)), axis=1)
+                + 1e-18
+            )
+            active_voc = ((vm_f / vf_f) >= 0.44) & ((vm_f / vs_f) >= 1.75)
+            vocal_wall = float(np.mean(active_voc.astype(np.float64)))
+
     return ClubGroovePhysics(
         bpm_used=round(eff_bpm, 2),
         offbeat_syncopation_ratio=round(offbeat_syncopation, 3),
@@ -651,6 +746,10 @@ def measure_club_groove_physics(
         backbeat_24_vs_beat3_ratio=round(backbeat_24_ratio, 3),
         spectral_centroid_hz=round(spec_centroid_hz, 1),
         sub_to_mid_db=round(sub_to_mid_db, 2),
+        high_mid_transient_crest=round(high_mid_crest, 3),
+        pre_drop_sub_release_ratio=round(pre_drop_sub_release, 3),
+        phrase_energy_std=round(phrase_e_std, 3),
+        vocal_wall_density=round(vocal_wall, 3),
     )
 
 
@@ -982,6 +1081,87 @@ def diagnose_club_groove(
                 "swung 16th hi-hats on top — ZERO broken 2-step or missing beat-3 kicks"
             )
             neg_fixes.append("2-step beat, two-step, broken beat, missing kicks")
+
+    # Checks 10-13 (Wave 41): 4 Deterministic CDJ-3000 / Club PA AI-Giveaway Detectors
+    if physics.measured_duration_sec >= 12.0 and physics.high_mid_transient_crest < 1.65:
+        groove_score -= 0.7
+        gaps.append(
+            GrooveGap(
+                symptom="high_mid_transient_smear",
+                severity="medium",
+                why_it_failed=(
+                    f"2.5-6 kHz transient crest is {physics.high_mid_transient_crest:.2f} "
+                    "(< 1.65) — hi-hats and claps sound smeared/phasey on club PA tweeters."
+                ),
+                auto_fix_action=(
+                    "Tighten 909 hi-hat and clap transient snap and suppress sustained metallic "
+                    "diffusion wash in 2.5-6 kHz."
+                ),
+            )
+        )
+        prompt_fixes.append("Razor-crisp dry 909 hi-hat and clap transients with zero smeared wash")
+        neg_fixes.append("smeared hi-hats, metallic cymbal wash, phasey percussion")
+
+    if physics.measured_duration_sec >= 32.0 and physics.pre_drop_sub_release_ratio >= 0.90:
+        groove_score -= 0.6
+        gaps.append(
+            GrooveGap(
+                symptom="fake_build_no_sub_release",
+                severity="medium",
+                why_it_failed=(
+                    f"Pre-drop 2-bar sub ratio is {physics.pre_drop_sub_release_ratio:.2f} "
+                    "(>= 0.90) — build kept sub blasting into Beat 1 with no tension release."
+                ),
+                auto_fix_action=(
+                    "High-pass the final 2 bars of the build and carve a crisp 1-beat silence "
+                    "before Drop 1 so Beat 1 slams cleanly on club rigs."
+                ),
+            )
+        )
+        prompt_fixes.append("Clean 2-bar sub-bass HPF lift and 1-beat breath before Beat 1 drop")
+
+    if physics.measured_duration_sec >= 48.0 and physics.phrase_energy_std < 0.045:
+        groove_score -= 0.7
+        gaps.append(
+            GrooveGap(
+                symptom="static_16bar_energy_flatness",
+                severity="medium",
+                why_it_failed=(
+                    f"8-bar phrase energy std is {physics.phrase_energy_std:.3f} (< 0.045) — "
+                    "arrangement stays flat like a copy-pasted loop with no DJ phrasing arc."
+                ),
+                auto_fix_action=(
+                    "Add 8-bar percussion lifts, a real stripped breakdown, and an energetic "
+                    "Drop 2 octave/hat switch-up."
+                ),
+            )
+        )
+        prompt_fixes.append(
+            "Dynamic 8-bar phrase evolution with a real stripped breakdown and lifted Drop 2"
+        )
+
+    if (
+        physics.measured_duration_sec >= 16.0
+        and str(vocal_mode or "").strip().lower() not in ("instrumental_dub", "short_vocal_hook")
+        and physics.vocal_wall_density >= 0.86
+    ):
+        groove_score -= 0.8
+        gaps.append(
+            GrooveGap(
+                symptom="unnatural_vocal_breath_phrasing",
+                severity="medium",
+                why_it_failed=(
+                    f"Center-Mid vocal wall density is {physics.vocal_wall_density:.2f} (>= 0.86) "
+                    "— continuous wall-of-vocal singing without natural club breath pockets."
+                ),
+                auto_fix_action=(
+                    "Switch to sparse 2-5 word build hooks or rhythmic micro-chops leaving "
+                    "Drop 1 & Drop 2 breathing cleanly."
+                ),
+            )
+        )
+        force_vocal = "build_hook_only"
+        prompt_fixes.append("Sparse minimal vocal hook with generous instrumental breath pockets")
 
     # Also ensure high-severity robotic/pad failures nudge vocal restraint cleanly
     high_gaps = [g for g in gaps if g.severity == "high"]

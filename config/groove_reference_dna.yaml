@@ -31,25 +31,25 @@ genres:
       octave-lift Drop 2 switchup (zero half-time dubstep or awkward broken 2-step).
 
   tech_house:
-    label: "Tech House (Minimal Solid Grooves & Peak-Time Rolling)"
-    bpm_range: [125.0, 131.0]
-    sweet_bpm: 128.0
-    swing_pct_range: [52.0, 58.0]
-    min_offbeat_syncopation: 0.24
-    min_low_band_pulse_depth: 0.26
-    max_harmonic_clutter_raw: 0.58
-    max_harmonic_clutter_balanced: 0.70
-    min_drop_energy_contrast: 1.14
-    min_bass_flux_100_500hz: 0.10
-    target_crest_db_range: [8.2, 12.2]
+    label: "Tech House & 2026 Silky Minimal Deep Tech (Solid Grooves / Rolling)"
+    bpm_range: [127.0, 131.0]
+    sweet_bpm: 129.0
+    swing_pct_range: [53.0, 57.5]
+    min_offbeat_syncopation: 0.25
+    min_low_band_pulse_depth: 0.28
+    max_harmonic_clutter_raw: 0.54
+    max_harmonic_clutter_balanced: 0.66
+    min_drop_energy_contrast: 1.15
+    min_bass_flux_100_500hz: 0.11
+    target_crest_db_range: [8.4, 12.2]
     core_groove_techniques:
-      - "Locked 4x4 kick anchor with tightly sidechained rolling offbeat rubbery sub-bass"
-      - "Crisp swung 909 open/closed hat interplay + dry woodblock/tom percussion ear-candy"
-      - "Strict melodic restraint — rhythm and bass groove carry the floor with zero ballad pads"
-      - "Bone-dry close-mic deadpan spoken build hooks with stereo dub delay throws"
+      - "Locked 4x4 kick anchor with tightly sidechained rolling offbeat rubbery sub-bass (zero muddy 250-380 Hz blur)"
+      - "Crisp swung 909 open/closed hat interplay (53-57.5% swing) + dry woodblock/rim/tom micro-percussion every 4 bars"
+      - "Strict melodic restraint — rolling sub-bass groove and negative space carry the floor with zero cheesy pads"
+      - "Bone-dry close-mic deadpan spoken build hooks or tiny dub-delayed vocal chops"
     booly_signature_twist: >
-      Blend minimal Solid Grooves drum swing and dry deadpan vocal attitude with bouncy
-      modern UK club bass hooks and crisp 8-bar percussion turnarounds.
+      Blend silky 2026 minimal deep-tech drum swing and dry deadpan vocal attitude with bouncy
+      modern UK club bass hooks, 8-bar percussion turnarounds, and subtle analog tape warmth.
 
   house:
     label: "House (Jackin' 909 & Modern UK Club House)"
