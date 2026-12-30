@@ -497,8 +497,9 @@ def build_dj_extended_club_mix(
     phrase_filter_sweeps: bool = True,
     pre_drop_sub_fakeout: bool = True,
     progressive_arrangement: bool = True,
+    arrangement_mode: str = "extended_16bar_splice",
 ) -> DJExtendedMixResult:
-    """Wrap `main_mix_path` with beat-locked DJ intro & outro and exact Serato hotcues."""
+    """Wrap `main_mix_path` with beat-locked DJ hotcues (natural record or extended splice)."""
     main_stereo, sr = load_stereo_audio(main_mix_path)
     main = _ensure_stereo(main_stereo)
     if main.shape[0] == 0:
@@ -508,11 +509,77 @@ def build_dj_extended_club_mix(
     bar_sec = 4.0 * (60.0 / clamped_bpm)
     bar_samples = max(256, round(bar_sec * float(sr)))
     # Wave 15b: Trim >0.25s leading/trailing dead silence on beat grid so early-ending neural
-    # renders never leave a silent pocket right before the DJ Outro overlap.
+    # renders never leave a silent pocket right before transitions.
     main, edge_silence_trimmed_sec = _trim_main_edge_silence(
         main, sample_rate=sr, bar_samples=bar_samples
     )
     total_main_bars = max(1, round(main.shape[0] / float(bar_samples)))
+
+    # Wave 23: `natural_record` preserves the neural composer's authentic musical intro/outro
+    # (zero copy-pasted robotic 16-bar loop bookends!), adds exact beat-locked Serato/Rekordbox
+    # hotcues, and applies only a subtle 1.5-beat pre-drop sub-breath if a drop lacked natural air.
+    if str(arrangement_mode or "").strip().lower() == "natural_record":
+        total_sec = float(main.shape[0]) / float(sr)
+        outro_bars_est = min(8, max(2, total_main_bars // 6))
+        outro_start_bar = max(2, total_main_bars - outro_bars_est)
+        outro_start_sec = max(bar_sec, total_sec - float(outro_bars_est) * bar_sec)
+        hotcues = _detect_energy_hotcues(
+            main,
+            sample_rate=sr,
+            bar_samples=bar_samples,
+            bar_sec=bar_sec,
+            main_start_sec=0.0,
+            main_start_bar=0,
+            outro_start_sec=outro_start_sec,
+            outro_start_bar=outro_start_bar,
+        )
+        nat_audio = main.copy()
+        fakeout_applied = False
+        if pre_drop_sub_fakeout:
+            for cue in hotcues:
+                if cue.name not in ("Drop 1", "Drop 2"):
+                    continue
+                d_idx = round((cue.position_ms / 1000.0) * float(sr))
+                if d_idx < bar_samples or d_idx + bar_samples > nat_audio.shape[0]:
+                    continue
+                prev_sub = _safe_butter_apply(
+                    nat_audio[d_idx - bar_samples : d_idx], sr, cutoff_hz=160.0, btype="lowpass"
+                )
+                drop_sub = _safe_butter_apply(
+                    nat_audio[d_idx : d_idx + bar_samples], sr, cutoff_hz=160.0, btype="lowpass"
+                )
+                prev_rms = float(np.sqrt(np.mean(np.square(prev_sub))) + 1e-12)
+                drop_rms = float(np.sqrt(np.mean(np.square(drop_sub))) + 1e-12)
+                # Only carve subtle sub-breath if the neural build didn't already release sub
+                if prev_rms / drop_rms >= 0.72:
+                    nat_audio, did_c = apply_pre_drop_sub_fakeout(
+                        nat_audio,
+                        sr,
+                        drop_sample_idx=d_idx,
+                        bpm=clamped_bpm,
+                        carve_beats=1.5,
+                        depth_db=9.5,
+                    )
+                    if did_c:
+                        fakeout_applied = True
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        sf.write(str(output_path), nat_audio, sr, subtype="PCM_24", format="WAV")
+        return DJExtendedMixResult(
+            output_path=output_path,
+            sample_rate=sr,
+            bpm=round(clamped_bpm, 2),
+            intro_bars=0,
+            outro_bars=0,
+            intro_sec=0.0,
+            outro_sec=0.0,
+            total_duration_sec=round(float(nat_audio.shape[0]) / float(sr), 3),
+            used_stems=False,
+            hotcues=hotcues,
+            phrase_sweeps_applied=False,
+            pre_drop_fakeout_applied=fakeout_applied,
+            edge_silence_trimmed_sec=edge_silence_trimmed_sec,
+            progressive_arrangement_applied=False,
+        )
 
     req_intro = max(2, min(32, int(intro_bars)))
     req_outro = max(2, min(32, int(outro_bars)))

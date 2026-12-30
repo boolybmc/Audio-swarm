@@ -1167,11 +1167,53 @@ def run_autopilot_session(
                     if applied_fix:
                         attempt_record["groove_auto_fix_applied"] = applied_fix
 
+            # Wave 23: Veteran Hit-Producer "Fix It Until It Hits" auto-mutations
+            producer_fix_notes: list[str] = []
+            flag_set = {str(f).strip().lower() for f in critique.hard_red_flags}
+            groove_forced_raw = (
+                isinstance(attempt_record.get("groove_auto_fix_applied"), Mapping)
+                and attempt_record["groove_auto_fix_applied"].get("melodic_density")
+                == "percussive_raw"
+            )
+            if "generic_loop_no_hook" in flag_set or critique.transformation_originality < 7.6:
+                if (
+                    "generic_loop_no_hook" in flag_set
+                    and active_melodic_density == "percussive_raw"
+                    and not groove_forced_raw
+                ):
+                    active_melodic_density = "bass_hook_stabs"
+                producer_fix_notes.append(
+                    "CRITICAL HOOK FIX: replace generic repetitive loop with ONE unforgettable "
+                    "signature earworm centerpiece hook (cheeky bass riff / pitch-bent organ or "
+                    "chopped vocal call-and-response), bold negative space, 4-bar human ear-candy "
+                    "fills, and a crisp 1-beat silence fakeout before Drop 1 and Drop 2"
+                )
+            if "fatiguing_digital_harshness" in flag_set:
+                producer_fix_notes.append(
+                    "PSYCHOACOUSTIC WARMTH FIX: eliminate brittle 2.5-5 kHz digital synth glare; "
+                    "use warm analog Neve 100-200 Hz chest punch, silky non-fatiguing highs, and "
+                    "3D stereo percussion room depth"
+                )
+            if "robotic_textbook_intro_or_outro" in flag_set:
+                producer_fix_notes.append(
+                    "ARRANGEMENT FLOW FIX: ditch sterile 16-bar beat-loop intro; open magnetically "
+                    "in 4-8 bars with filtered hook/bass tease and evolve naturally into Drop 1"
+                )
+            if producer_fix_notes:
+                joined_now = " | ".join(prompt_parts)
+                added_fixes = [n for n in producer_fix_notes if n not in joined_now]
+                if added_fixes:
+                    prompt_parts.extend(added_fixes)
+                    attempt_record["producer_auto_fix_applied"] = added_fixes
+
             blocking_surgical_flags = {
                 "static_or_white_noise",
                 "audio_integrity_failed",
                 "timid_remix",
                 "sub_phase_collapse",
+                "generic_loop_no_hook",
+                "fatiguing_digital_harshness",
+                "robotic_textbook_intro_or_outro",
             }
             if (
                 critique.overall_score >= 7.5

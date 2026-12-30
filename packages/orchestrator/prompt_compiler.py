@@ -27,6 +27,10 @@ from packages.orchestrator.hit_dna import (
     resolve_vocal_mode,
     strip_melodic_chords_from_caption,
 )
+from packages.orchestrator.hit_producer_brain import (
+    ArrangementStyle,
+    compose_hit_producer_blueprint,
+)
 from packages.orchestrator.taste_learner import LearnedProducerProfile
 from packages.orchestrator.taste_memory import (
     ProducerTasteProfile,
@@ -103,6 +107,8 @@ class CompiledPromptResult:
     taste_confidence_stage: str = "cold_start"
     vocal_mode: VocalMode = "build_hook_only"
     melodic_density: MelodicDensity = "bass_hook_stabs"
+    arrangement_style: ArrangementStyle = "hook_tease_club"
+    centerpiece_hook: str = ""
 
     def to_telemetry_dict(self) -> dict[str, Any]:
         return {
@@ -113,6 +119,8 @@ class CompiledPromptResult:
             "is_instrumental": bool(self.is_instrumental),
             "vocal_mode": self.vocal_mode,
             "melodic_density": self.melodic_density,
+            "arrangement_style": self.arrangement_style,
+            "centerpiece_hook": self.centerpiece_hook,
             "negative_avoidances": list(self.negative_avoidances),
             "negative_prompt": self.negative_prompt,
             "guidance_method": self.guidance_method,
@@ -153,6 +161,8 @@ def compile_taste_scaps_prompt(
     vocal_mode: str | None = None,
     melodic_density: str | None = None,
     explicit_target_bpm: float | None = None,
+    arrangement_style: str | None = None,
+    attempt_index: int = 0,
 ) -> CompiledPromptResult:
     """Compile a universal 3-block SCAPs prompt & safe taste-driven parameter recommendations."""
     genre_key = (target_genre or "uk_garage").strip().lower()
@@ -291,9 +301,20 @@ def compile_taste_scaps_prompt(
         f"{genre_label} club production with tight mono sub-bass and crisp transients",
     )
 
+    hit_blueprint = compose_hit_producer_blueprint(
+        target_genre=genre_key,
+        resolved_bpm=resolved_bpm,
+        melodic_density=resolved_density,
+        vocal_mode=resolved_vocal,
+        creative_prompt=user_clean,
+        explicit_arrangement_style=arrangement_style,
+        attempt_index=attempt_index,
+        seed_salt=f"{resolved_bpm}:{resolved_camelot}:{user_clean[:40]}",
+    )
+
     global_parts: list[str] = []
     if user_clean:
-        user_body = _strip_scaps_headers(user_clean)[:420]
+        user_body = _strip_scaps_headers(user_clean)[:360]
         if density_spec.strip_melodic_terms:
             user_body = strip_melodic_chords_from_caption(user_body) or user_body
         global_parts.append(user_body)
@@ -302,8 +323,9 @@ def compile_taste_scaps_prompt(
         f"({resolved_camelot}), {resolved_swing:.1f}% swing, strict mono sub <120 Hz, "
         f"club transient punch; {density_spec.caption_directive}"
     )
+    global_parts.append(hit_blueprint.to_global_fragment())
     if cluster_blueprint.strip():
-        cb_body = _strip_scaps_headers(cluster_blueprint)[:300]
+        cb_body = _strip_scaps_headers(cluster_blueprint)[:260]
         if density_spec.strip_melodic_terms:
             cb_body = strip_melodic_chords_from_caption(cb_body) or cb_body
         global_parts.append(f"Cluster Blueprint: {cb_body}")
@@ -353,13 +375,14 @@ def compile_taste_scaps_prompt(
         *base_avoids,
         *density_neg_tokens,
         *vocal_neg_tokens,
+        *hit_blueprint.negative_additions,
         *anti_cheese_tokens,
     ):
         low = item.strip().lower()
         if low and low not in merged_avoids:
             merged_avoids.append(low)
-    avoid_tuple = tuple(merged_avoids[:24])
-    # Route Kill avoidances, melodic exclusions & anti-cheese terms to Text-Slice Negative CFG
+    avoid_tuple = tuple(merged_avoids[:28])
+    # Route Kill avoidances, psychoacoustic ear-fatigue guards & anti-cheese to Negative CFG
     negative_prompt = ", ".join(avoid_tuple)
 
     if vocal_mode is not None and vocal_mode.strip().lower() != "auto":
@@ -381,11 +404,7 @@ def compile_taste_scaps_prompt(
     else:
         vocal_block = vocal_spec.vocal_block_directive
 
-    arrangement_block = (
-        "16-bar DJ mix-in intro -> 8-bar rising tension build with 1-bar pre-drop fakeout -> "
-        "high-impact Drop 1 with locked mono sub & crisp drum pocket -> 16-bar stripped "
-        "breakdown -> elevated Drop 2 switch-up -> clean 16-bar DJ mix-out outro."
-    )
+    arrangement_block = hit_blueprint.arrangement_arc
 
     global_text = ". ".join(part.rstrip(".") for part in global_parts if part.strip()) + "."
     compiled = format_scaps_blueprint(
@@ -418,4 +437,6 @@ def compile_taste_scaps_prompt(
         taste_confidence_stage=confidence_stage,
         vocal_mode=resolved_vocal,
         melodic_density=resolved_density,
+        arrangement_style=hit_blueprint.arrangement_style,
+        centerpiece_hook=hit_blueprint.centerpiece_hook,
     )

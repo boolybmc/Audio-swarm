@@ -3381,10 +3381,16 @@ def run_cli_orchestration(
                 sample_rate = 48000
                 if engine == "symbolic_music_skill":
                     default_create_dur = 32.0
-                elif engine in ("ace_music_v1_flash", "lyria_4", "lyria_35"):
-                    default_create_dur = 90.0 if resolved_quality_mode == "fast" else 120.0
+                elif engine in (
+                    "ace_music_v1_flash",
+                    "ace_step_15_xl_sft",
+                    "humaneness_jukebox_12",
+                    "lyria_4",
+                    "lyria_35",
+                ):
+                    default_create_dur = 120.0 if resolved_quality_mode == "fast" else 165.0
                 else:
-                    default_create_dur = 90.0
+                    default_create_dur = 120.0 if resolved_quality_mode == "fast" else 150.0
                 if create_duration_sec is not None:
                     duration_sec = max(20.0, min(300.0, float(create_duration_sec)))
                 else:
@@ -4886,8 +4892,11 @@ def run_cli_orchestration(
                     )[:240]
                 phase_timer.mark("club_humanizer")
 
-            # 8d. Optional 16+16 Bar DJ Extended Club Mix Builder
+            # 8d. Beat-Locked DJ Finishing (Wave 23: natural_record default on originals)
             extended_hotcues: list[Any] | None = None
+            resolved_dj_arr_mode = (
+                "natural_record" if zero_input_create else "extended_16bar_splice"
+            )
             if dj_extended_mix and master_input_wav.is_file():
                 try:
                     ext_wav = ws.path("output", f"{stem_name}_{genre}_dj_extended.wav")
@@ -4897,6 +4906,7 @@ def run_cli_orchestration(
                         ext_wav,
                         bpm=ext_bpm,
                         stem_paths=finisher_stems or None,
+                        arrangement_mode=resolved_dj_arr_mode,
                     )
                     if ext_res.output_path.is_file():
                         master_input_wav = ext_res.output_path
@@ -5261,6 +5271,7 @@ def run_cli_orchestration(
                             ws.path("output", f"{stem_name}_{genre}_dub_extended.wav"),
                             bpm=dub_ext_bpm,
                             stem_paths=dub_stems,
+                            arrangement_mode=resolved_dj_arr_mode,
                         )
                         if dub_ext_res.output_path.is_file():
                             dub_master_input = dub_ext_res.output_path
