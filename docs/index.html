@@ -3645,6 +3645,32 @@
         return `${mm}:${ss}`;
       }
 
+      function extractDriveFileId(url) {
+        const raw = String(url || "").trim();
+        if (!raw) return "";
+        const mPath = /\/file\/d\/([A-Za-z0-9_-]{8,128})/i.exec(raw);
+        if (mPath && mPath[1]) return mPath[1];
+        const mQuery = /[?&]id=([A-Za-z0-9_-]{8,128})/i.exec(raw);
+        if (mQuery && mQuery[1]) return mQuery[1];
+        return "";
+      }
+
+      function buildListenUrl(info) {
+        const params = new URLSearchParams();
+        if (info.fileId) params.set("fileId", info.fileId);
+        if (info.dubFileId) params.set("dubFileId", info.dubFileId);
+        if (info.acapellaFileId) params.set("acapellaFileId", info.acapellaFileId);
+        if (info.sourceFileId) params.set("sourceFileId", info.sourceFileId);
+        if (info.stemsPack) params.set("stemsPack", info.stemsPack);
+        if (info.name) params.set("name", info.name);
+        if (info.genre) params.set("genre", info.genre);
+        if (info.engine) params.set("engine", info.engine);
+        if (info.jobId) params.set("jobId", info.jobId);
+        if (info.score) params.set("score", info.score);
+        if (info.aiff) params.set("aiff", info.aiff);
+        return `./listen/?${params.toString()}`;
+      }
+
       function renderLatestStatus(doc) {
         if (!doc || typeof doc !== "object") return;
 
@@ -3953,31 +3979,6 @@
         }
 
         // Output Buttons + In-App Listen Link + Inline Keep/Kill
-        const extractDriveFileId = (url) => {
-          const raw = String(url || "").trim();
-          if (!raw) return "";
-          const mPath = /\/file\/d\/([A-Za-z0-9_-]{8,128})/i.exec(raw);
-          if (mPath && mPath[1]) return mPath[1];
-          const mQuery = /[?&]id=([A-Za-z0-9_-]{8,128})/i.exec(raw);
-          if (mQuery && mQuery[1]) return mQuery[1];
-          return "";
-        };
-        const buildListenUrl = (info) => {
-          const params = new URLSearchParams();
-          if (info.fileId) params.set("fileId", info.fileId);
-          if (info.dubFileId) params.set("dubFileId", info.dubFileId);
-          if (info.acapellaFileId) params.set("acapellaFileId", info.acapellaFileId);
-          if (info.sourceFileId) params.set("sourceFileId", info.sourceFileId);
-          if (info.stemsPack) params.set("stemsPack", info.stemsPack);
-          if (info.name) params.set("name", info.name);
-          if (info.genre) params.set("genre", info.genre);
-          if (info.engine) params.set("engine", info.engine);
-          if (info.jobId) params.set("jobId", info.jobId);
-          if (info.score) params.set("score", info.score);
-          if (info.aiff) params.set("aiff", info.aiff);
-          return `./listen/?${params.toString()}`;
-        };
-
         const links = resolveArtifactLinks(doc);
         const setLinkBtn = (id, url) => {
           const el = $(id);
@@ -4870,17 +4871,21 @@
           const dubMp3 = w.shortlist_dub_mp3_link || w.drive_dub_mp3_link || "";
           const acapellaMp3 = w.drive_acapella_mp3_link || "";
           const mainAiff = w.shortlist_aiff_link || w.drive_aiff_link || "";
-          if (mainMp3) {
+          const boothFileId =
+            w.shortlist_mp3_file_id || extractDriveFileId(mainMp3) || extractDriveFileId(mainAiff);
+          if (boothFileId) {
             const booth = document.createElement("a");
             booth.href = buildListenUrl({
-              title: w.track_filename || w.filename || "Shortlist Winner",
+              fileId: boothFileId,
+              dubFileId: w.shortlist_dub_mp3_file_id || extractDriveFileId(dubMp3),
+              acapellaFileId: extractDriveFileId(acapellaMp3),
+              stemsPack: w.drive_stems_pack_link || "",
+              name: w.track_filename || w.filename || "Shortlist Winner",
               genre: w.target_genre || doc.target_genre || "uk_garage",
               engine: w.engine || doc.engine || "ace_music_v1_flash",
-              mp3: mainMp3,
-              dub: dubMp3,
-              acapella: acapellaMp3,
+              jobId: w.job_id || "",
+              score: w.overall_score != null ? Number(w.overall_score).toFixed(2) : "",
               aiff: mainAiff,
-              stems: w.drive_stems_pack_link || "",
             });
             booth.target = "_blank";
             booth.rel = "noopener noreferrer";

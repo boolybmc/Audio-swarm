@@ -91,6 +91,13 @@ def test_studio_html_supports_live_studio_query_prefill_and_shortlist_dub_links(
     assert "Shortlist Club Dub ↗" in html
     assert "DJ Booth ↗" in html
 
+    # Wave 7b: hoisted top-level DJ Booth URL helpers (no ReferenceError in digest)
+    assert "function extractDriveFileId(url)" in html
+    assert "function buildListenUrl(info)" in html
+    assert "const buildListenUrl =" not in html
+    assert "fileId: boothFileId" in html
+    assert "dubFileId: w.shortlist_dub_mp3_file_id || extractDriveFileId(dubMp3)" in html
+
     # Modern Web Guidance mobile clearance & anti-overflow rules
     assert "scroll-padding-bottom:" in css
     assert "min-inline-size: 0;" in css
