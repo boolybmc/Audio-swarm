@@ -1,19 +1,19 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-30T17:29:38Z",
-  "total_ratings": 16,
-  "total_keeps": 15,
+  "updated_utc": "2026-12-30T17:36:17Z",
+  "total_ratings": 18,
+  "total_keeps": 17,
   "total_kills": 1,
   "confidence_stage": "personalized",
   "positive_traits": [
     "clean mono sub",
+    "swung 909 drums",
     "tight 2-step pocket",
     "minimal club groove",
     "rolling groove",
-    "swung 909 drums",
+    "outro",
     "punchy drums",
-    "uk garage",
-    "tech house"
+    "uk garage"
   ],
   "negative_avoidances": [
     "cheesy breakdown / genre whiplash"
@@ -34,23 +34,23 @@
       "genre": "bassline",
       "kept_count": 2,
       "killed_count": 1,
-      "optimal_remix_strength": 0.657,
+      "optimal_remix_strength": 0.656,
       "preferred_engine": "ace_step_15_xl_sft",
       "preferred_lora": null,
       "recommended_pre_clean_vocals": false,
       "recommended_stemfx_transfer": true,
       "target_bpm": 133.93,
-      "target_swing_pct": 54.0,
-      "target_crest_db": 8.93,
+      "target_swing_pct": 60.7,
+      "target_crest_db": 8.9,
       "kept_centroid": [
-        0.203536,
-        -0.006431,
-        0.126763,
-        0.087909,
-        0.683526,
-        0.680246,
-        0.068271,
-        0.01144
+        0.190097,
+        0.356565,
+        0.114825,
+        0.088662,
+        0.638624,
+        0.634888,
+        0.068531,
+        0.007702
       ],
       "killed_centroid": [],
       "lora_ready": false,
@@ -84,7 +84,7 @@
     },
     "tech_house": {
       "genre": "tech_house",
-      "kept_count": 6,
+      "kept_count": 7,
       "killed_count": 0,
       "optimal_remix_strength": 0.658,
       "preferred_engine": "ace_music_v1_flash",
@@ -106,7 +106,7 @@
       ],
       "killed_centroid": [],
       "lora_ready": true,
-      "lora_progress_pct": 75
+      "lora_progress_pct": 88
     },
     "uk_garage": {
       "genre": "uk_garage",

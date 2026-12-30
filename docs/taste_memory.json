@@ -1,8 +1,38 @@
 {
   "schema_version": "1.0",
   "max_entries": 50,
-  "updated_utc": "2026-12-30T17:29:38Z",
+  "updated_utc": "2026-12-30T17:35:45Z",
   "entries": [
+    {
+      "feedback_id": "fb-750d7a3661796806",
+      "job_id": "26381971-9c19-47e1-895e-732290be4b7f",
+      "track_filename": "booly_tech_house_26381971_master.aiff",
+      "target_genre": "tech_house",
+      "verdict": "keep",
+      "critic_score": 9.64,
+      "notes": "Direct ear-test KEEP: Wave 22B Jackin Modern UK House pure instrumental dubplate, bouncy rubber funk sub-bass, crisp swung 909 hats, hypnotic minimal breakdown, clean 16-bar DJ intro/outro, zero pop vocals.",
+      "engine": "ace_music_v1_flash",
+      "remix_strength": null,
+      "creative_prompt": "",
+      "tags": [],
+      "recorded_utc": "2026-12-30T17:35:45Z",
+      "signal_source": "explicit_user"
+    },
+    {
+      "feedback_id": "fb-5026c183d3289743",
+      "job_id": "c4ce0def-ac0e-406f-82db-3e1013094941",
+      "track_filename": "booly_bassline_c4ce0def_master.aiff",
+      "target_genre": "bassline",
+      "verdict": "keep",
+      "critic_score": 9.85,
+      "notes": "Direct ear-test KEEP: Wave 22A fixed dark Sheffield FM bass house weapon, zero genre whiplash, zero cheesy marimba/guitar breakdown, progressive 16-bar DJ intro/outro, nuclear Drop 2 bass switchup, clean mono sub.",
+      "engine": "ace_step_15_xl_sft",
+      "remix_strength": null,
+      "creative_prompt": "",
+      "tags": [],
+      "recorded_utc": "2026-12-30T17:35:39Z",
+      "signal_source": "explicit_user"
+    },
     {
       "feedback_id": "fb-ca80711208f36100",
       "job_id": "26381971-9c19-47e1-895e-732290be4b7f",

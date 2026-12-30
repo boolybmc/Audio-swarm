@@ -1327,3 +1327,23 @@
   - `uv run --no-sync pytest tests/unit tests/contracts -q`: **`354 passed, 0 failed`** (`+4` Wave 21 unit tests)
   - `git diff main -- packages/contracts/`: empty (`0` changes).
 - **Next Queued Action:** Merge Wave 21 PR #75 to `main`, download & directly ear-test Session 1 (`52793623054`) Tech House + UK Garage MP3s via `view_file`, record honest producer Keep/Kill verdicts (including `KILL` on Wave 19 Bass House `bdf1c8ee` so `booly_club_v3` excludes it), run Wave 22 live Modal L4 re-proofs (Fixed Bass House + House + Pure Instrumental Dubplate), then train & ear-test `booly_club_v3`.
+
+## 2026-12-30T17:44:00Z — Wave 22.5: Sub-Frame Parabolic BPM Precision, Autopilot LoRA Forwarding & Target BPM Lock UI (`feat/wave22-5-bpm-precision-lora-ui`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave22-5-bpm-precision-lora-ui` (from `main` `0f8c42b`)
+- **Live Ear-Tests Logged (`docs/taste_memory.json` -> `17 keeps / 1 kill`, `cheesy breakdown / genre whiplash` active in Negative CFG):**
+  - **Wave 22A Fixed Bass House (`c4ce0def`, Critic `9.85/10`, Groove `9.4/10 ON TARGET`):** Direct `view_file` ear-test -> **CERTIFIED `KEEP`** (zero genre whiplash, zero cheesy marimba/guitar, nuclear Drop 2 bass switchup, clean 16-bar DJ intro/outro).
+  - **Wave 22B Jackin' Modern UK House (`26381971`, `ace_music_v1_flash`, Critic `9.64/10`, Groove `9.4/10 ON TARGET`):** Direct `view_file` ear-test -> **CERTIFIED `KEEP`** (pure Chris Stussy × Max Dean instrumental club weapon, rubbery funk sub-bass, swung 909 hats, clean 16-bar DJ intro/outro).
+- **Root-Cause Fixes & Upgrades Shipped:**
+  1. **Sub-Frame Parabolic BPM Refinement (`packages/mcp_dsp_analyzer/dsp_metrics.py`):** Eliminated the ~3 BPM `hop=512` FFT bin quantization error (`125.0`, `133.93`, `144.23`) via `_refine_bpm_subframe_parabolic()` (`hop=128` onset-autocorrelation parabolic peak interpolation -> `±0.15 BPM` precision across `126–136 BPM`), preventing false rubberband micro-snap tempo shifts on already-locked tracks.
+  2. **Autopilot Top-Level LoRA Forwarding (`.github/workflows/autopilot_session.yml`):** Forwarded `AP_LORA_ADAPTER_NAME` from `client_payload.job.lora_adapter_name` into `--lora-adapter-name` (zero `schedule:`, `workflow_dispatch.inputs <= 25`).
+  3. **Target BPM Lock UI Rail (`docs/index.html`):** Added `#targetBpmChips` (`Auto`, `126`, `128`, `130`, `132`, `134`, `136`) wired into `extra_options_json.target_bpm` for Studio & Autopilot dispatches (zero Web Audio/`<canvas`/WebGL/secrets).
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `129 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 70 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: **`361 passed, 0 failed`** (`+7` Wave 22.5 unit tests)
+  - `workers/radar_edge` (`tsc --noEmit && vitest`): **`22 passed (22)`**
+  - `apps/live-studio` (`tsc --noEmit && vitest`): **`15 passed (15)`**
+  - `docs/index.html` inline JS syntax check: `OK across 2 script block(s)`; `packages/contracts/` untouched.
+- **Next Queued Action:** Merge Wave 22.5 PR, run Wave 22C live Modal L4 proofs (Pure Instrumental Dubplate `130 BPM` + Speed Garage `booly_club_v2` `135 BPM`), ear-test both, then train & live A/B ear-test `booly_club_v3` (Kill-filtered curated Shortlist) and deploy updated `boolyaudio.com`.

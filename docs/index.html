@@ -453,6 +453,19 @@
               <button type="button" class="chip" data-melodic-density="melodic_soul" aria-pressed="false">Melodic Soul</button>
               <button type="button" class="chip active" data-melodic-density="auto" aria-pressed="true">Auto Rotate</button>
             </div>
+            <div class="field-label" style="margin-top:10px;">
+              <span>Target BPM Lock</span>
+              <span id="targetBpmBadge" class="micro-badge cyan">Auto · Genre DNA Window</span>
+            </div>
+            <div class="chip-row rail-scroll" id="targetBpmChips" role="group" aria-label="Target BPM Lock">
+              <button type="button" class="chip active" data-target-bpm="" aria-pressed="true">Auto</button>
+              <button type="button" class="chip" data-target-bpm="126" aria-pressed="false">126</button>
+              <button type="button" class="chip" data-target-bpm="128" aria-pressed="false">128</button>
+              <button type="button" class="chip" data-target-bpm="130" aria-pressed="false">130</button>
+              <button type="button" class="chip" data-target-bpm="132" aria-pressed="false">132</button>
+              <button type="button" class="chip" data-target-bpm="134" aria-pressed="false">134</button>
+              <button type="button" class="chip" data-target-bpm="136" aria-pressed="false">136</button>
+            </div>
           </div>
 
           <div class="composer-block">
@@ -2334,6 +2347,7 @@
         qualityMode: "studio",
         vocalMode: "build_hook_only",
         melodicDensity: "auto",
+        targetBpm: "",
         loraScale: 0.75,
         batchQueue: [],
         batchRunning: false,
@@ -3559,6 +3573,21 @@
           };
           badge.textContent = labels[clean] || "Auto Rotate · Balanced";
           badge.className = `micro-badge ${clean === "percussive_raw" ? "ok" : "cyan"}`;
+        }
+      }
+
+      function setTargetBpm(bpmVal) {
+        const clean = bpmVal && /^\d{3}$/.test(String(bpmVal)) ? String(bpmVal) : "";
+        state.targetBpm = clean;
+        document.querySelectorAll("#targetBpmChips .chip").forEach((chip) => {
+          const active = (chip.dataset.targetBpm || "") === clean;
+          chip.classList.toggle("active", active);
+          chip.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+        const badge = $("targetBpmBadge");
+        if (badge) {
+          badge.textContent = clean ? `Locked · ${clean} BPM Exact` : "Auto · Genre DNA Window";
+          badge.className = `micro-badge ${clean ? "ok" : "cyan"}`;
         }
       }
 
@@ -4849,7 +4878,8 @@
           studio_mode: state.mode,
           extra_options_json: JSON.stringify({
             vocal_mode: state.vocalMode || "build_hook_only",
-            melodic_density: state.melodicDensity || "auto"
+            melodic_density: state.melodicDensity || "auto",
+            ...(state.targetBpm ? { target_bpm: Number(state.targetBpm) } : {})
           }),
           source: "audio_swarm_studio"
         };
@@ -5479,6 +5509,7 @@
             quality_mode: state.qualityMode || "studio",
             vocal_mode: state.vocalMode || "build_hook_only",
             melodic_density: state.melodicDensity || "auto",
+            ...(state.targetBpm ? { target_bpm: Number(state.targetBpm) } : {}),
             auto_apply_taste: Boolean($("autoApplyTasteCheck") ? $("autoApplyTasteCheck").checked : true),
             pre_clean_vocals: Boolean($("preCleanVocalsCheck").checked),
             stemfx_transfer: Boolean($("stemfxTransferCheck").checked),
@@ -6283,6 +6314,9 @@
         });
         document.querySelectorAll("#melodicDensityChips .chip").forEach((chip) => {
           chip.addEventListener("click", () => setMelodicDensity(chip.dataset.melodicDensity));
+        });
+        document.querySelectorAll("#targetBpmChips .chip").forEach((chip) => {
+          chip.addEventListener("click", () => setTargetBpm(chip.dataset.targetBpm));
         });
         $("mrt3MirrorSlider").addEventListener("input", (e) => {
           state.mrt3Mirror = Number(e.target.value);
