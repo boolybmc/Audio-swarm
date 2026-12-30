@@ -562,6 +562,35 @@ def build_dj_extended_club_mix(
                     )
                     if did_c:
                         fakeout_applied = True
+        # Wave 28: Veteran Hit-Producer Drop 2 Master Payoff Lift (+0.55 dB)
+        # If Drop 2 came out equal or softer than Drop 1, automate +0.55 dB cleanly onto Drop 2
+        # (tapering back down before the outro) so the second drop always hits harder on the floor.
+        d1_cue = next((c for c in hotcues if c.name == "Drop 1"), None)
+        d2_cue = next((c for c in hotcues if c.name == "Drop 2"), None)
+        if d1_cue is not None and d2_cue is not None:
+            d1_i = round((d1_cue.position_ms / 1000.0) * float(sr))
+            d2_i = round((d2_cue.position_ms / 1000.0) * float(sr))
+            span = min(bar_samples * 8, max(bar_samples * 2, (nat_audio.shape[0] - d2_i) // 2))
+            if d1_i + span <= d2_i and d2_i + span <= nat_audio.shape[0] and span > 256:
+                r1 = float(np.sqrt(np.mean(np.square(nat_audio[d1_i : d1_i + span]))) + 1e-12)
+                r2 = float(np.sqrt(np.mean(np.square(nat_audio[d2_i : d2_i + span]))) + 1e-12)
+                if r2 <= r1 * 1.02:
+                    lift_gain = 10.0 ** (0.55 / 20.0)
+                    outro_i = min(nat_audio.shape[0], round(outro_start_sec * float(sr)))
+                    lift_end = max(d2_i + span, outro_i)
+                    lift_len = min(nat_audio.shape[0] - d2_i, lift_end - d2_i)
+                    if lift_len > 64:
+                        env = np.full(lift_len, lift_gain, dtype=np.float64)
+                        ramp_in = min(round(0.08 * float(sr)), lift_len // 4)
+                        ramp_out = min(bar_samples * 2, lift_len // 3)
+                        if ramp_in > 2:
+                            env[:ramp_in] = np.linspace(1.0, lift_gain, ramp_in)
+                        if ramp_out > 2:
+                            env[-ramp_out:] = np.linspace(lift_gain, 1.0, ramp_out)
+                        nat_audio[d2_i : d2_i + lift_len] *= env[:, np.newaxis]
+                        peak_nat = float(np.max(np.abs(nat_audio)))
+                        if peak_nat > 0.96:
+                            nat_audio *= 0.96 / peak_nat
         output_path.parent.mkdir(parents=True, exist_ok=True)
         sf.write(str(output_path), nat_audio, sr, subtype="PCM_24", format="WAV")
         return DJExtendedMixResult(

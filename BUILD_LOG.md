@@ -1431,3 +1431,17 @@
   - `uv run --no-sync mypy packages/`: `Success: no issues found in 72 source files`
   - `pytest` (Wave 1 + Waves 23–27): **`21 passed, 0 failed`**; `packages/contracts/`: `0` changes.
 - **Next Queued Action:** Merge Wave 27 PR #82, deploy updated `docs/` (`taste_memory.json` + `taste_profile_learned.json`) to `boolyaudio.com`, launch Live Proof 27A (real-vocal From-Scratch Speed Garage Club Rebuild on `B.O.T.A. (Baddest Of Them All) copy.mp3`), and ear-test Wave 25A (`52812003130`) as soon as it lands!
+
+## 2026-12-30T18:39:00Z — Wave 28: Parallel NY Drum Smash Bus, Drop 2 `+0.55 dB` Payoff Lift & 1-Click From-Scratch Remix Presets (`feat/wave28-parallel-ny-drums-drop2-lift-remix-presets`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave28-parallel-ny-drums-drop2-lift-remix-presets` (from `main` `f018372`)
+- **Veteran Mix-Engineer & Studio UX Upgrades Shipped:**
+  1. **Parallel New York Drum Smash Bus (`packages/club_midside_master/club_finisher.py`, `__init__.py`):** Implemented `apply_parallel_ny_drum_crush()` (`65–6000 Hz` fast-compressed + warm odd-harmonic saturated parallel bus blended `-11.5 dB` under untouched crisp dry drums) inside `rebalance_club_stems_like_pro_engineer()` for dense, physically alive club kicks/rimshots/hats without losing transient snap.
+  2. **Drop 2 Master Automation Payoff Lift (`packages/club_midside_master/dj_extended_mix.py`):** In `natural_record` mode, compares Drop 1 vs Drop 2 RMS and applies a smooth cosine-ramped `+0.55 dB` payoff lift onto Drop 2 (tapering back before the outro) whenever Drop 2 came out equal/quieter than Drop 1.
+  3. **1-Click From-Scratch Club Rebuild Presets (`docs/index.html` — zero Web Audio/`<canvas`/WebGL/secrets):** Added `#scratchRemixPresetChips` (`Rap -> Speed Garage (136)`, `Any Genre -> UKG 2-Step (132)`, `Any Genre -> Tech House (128)`) inside Remix Controls to configure From-Scratch Rebuild, 1.5-Beat Drop-Stop, Target BPM Lock, Engine, Melodic Density, and musical club prompt in one tap.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `137 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 72 source files`
+  - `pytest` (Waves 23, 25, 28): **`11 passed, 0 failed`** (`+3` Wave 28 tests); `HTML JS OK: 2`; `packages/contracts/`: `0` changes.
+- **Next Queued Action:** Merge PR #83, deploy `boolyaudio.com`, collect & brutally ear-test Wave 25A (`52812003130` Veteran Hit-Producer UKG Autopilot) and Wave 27A (`52814180910` Real-Vocal From-Scratch Speed Garage Rebuild) via `view_file`, then train Kill-Filtered `booly_club_v3` LoRA!

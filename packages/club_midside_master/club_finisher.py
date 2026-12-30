@@ -1817,6 +1817,50 @@ def _apply_tempo_synced_dub_micro_echo(
     return np.ascontiguousarray(data + wet * gain), True
 
 
+def apply_parallel_ny_drum_crush(
+    drums_stereo: NDArray[np.float64],
+    sample_rate: int,
+    *,
+    blend_db: float = -11.5,
+    drive: float = 1.75,
+) -> tuple[NDArray[np.float64], bool]:
+    """Blend a classic New York parallel drum-smash bus (`65-6000 Hz`) beneath dry crisp drums.
+
+    Adds dense analog club weight and rimshot/snare body without flattening dry transient snap.
+    """
+    data = _ensure_stereo(drums_stereo)
+    nyquist = 0.5 * float(sample_rate)
+    if (
+        sample_rate <= 0
+        or data.shape[0] <= 128
+        or nyquist <= 6500.0
+        or float(np.max(np.abs(data))) <= 1e-6
+    ):
+        return data.copy(), False
+    lo = max(0.002, min(0.80, 65.0 / nyquist))
+    hi = max(lo + 0.01, min(0.92, 6000.0 / nyquist))
+    sos = np.asarray(signal.butter(2, [lo, hi], btype="bandpass", output="sos"), dtype=np.float64)
+    body = _safe_sos_apply(sos, data)
+    env = np.asarray(
+        ndimage.uniform_filter1d(
+            0.5 * (np.abs(body[:, 0]) + np.abs(body[:, 1])),
+            size=max(8, round(0.014 * float(sample_rate))),
+        ),
+        dtype=np.float64,
+    )
+    ref_rms = float(np.sqrt(np.mean(np.square(body))) + 1e-9)
+    excess = np.maximum(0.0, env / max(ref_rms * 0.75, 1e-6) - 1.0)
+    comp_gain = (1.0 / np.power(1.0 + excess, 0.55))[:, np.newaxis]
+    crushed = np.tanh(body * comp_gain * float(drive)) / math.tanh(float(drive))
+    wet_gain = 10.0 ** (float(blend_db) / 20.0)
+    out = data + crushed * wet_gain
+    in_peak = float(np.max(np.abs(data)))
+    out_peak = float(np.max(np.abs(out)))
+    if out_peak > max(in_peak * 1.04, 1e-6):
+        out = out * ((in_peak * 1.04) / out_peak)
+    return np.ascontiguousarray(out), True
+
+
 def rebalance_club_stems_like_pro_engineer(
     stems: dict[str, NDArray[np.float64]],
     sample_rate: int,
@@ -1827,7 +1871,8 @@ def rebalance_club_stems_like_pro_engineer(
     """Re-mix isolated 4 stems to pro club balance (punchy drums/sub front, tucked wide synths).
 
     Fixes the #1 AI music mix tell where `other` synths/pads sit too loud and dry in the center
-    while `drums` sit recessed. Strictly preserves `<120 Hz` mono sub and drum transients.
+    while `drums` sit recessed. Strictly preserves `<120 Hz` mono sub and drum transients,
+    and layers a subtle New York parallel drum-crush bus for expensive club kit density.
     """
     out = {k: v.copy() for k, v in stems.items()}
     drums = out.get("drums")
@@ -1877,15 +1922,18 @@ def rebalance_club_stems_like_pro_engineer(
         dub_space_applied = dub_space_applied or did_dub_o
         out["other"] = other
 
-    # 2. Bring recessed drums subtly forward (+0.6 to +1.8 dB) if buried under bass/other
-    if drums is not None and d_rms > 1e-5 and (b_rms > 1e-5 or o_rms > 1e-5):
-        body_ref = max(b_rms, _rms(out.get("other")))
-        if body_ref > d_rms * 1.10:
-            deficit_db = 20.0 * math.log10(body_ref / (d_rms * 1.05))
-            boost_db = min(1.8, round(deficit_db * 0.65, 2))
-            if boost_db >= 0.2:
-                out["drums"] = drums * (10.0 ** (boost_db / 20.0))
-                drums_db_applied = boost_db
+    # 2. Layer NY parallel drum-smash bus + lift recessed drums forward (+0.6..+1.8 dB)
+    if drums is not None and d_rms > 1e-5:
+        drums, _ = apply_parallel_ny_drum_crush(drums, sample_rate, blend_db=-11.5, drive=1.75)
+        if b_rms > 1e-5 or o_rms > 1e-5:
+            body_ref = max(b_rms, _rms(out.get("other")))
+            if body_ref > d_rms * 1.10:
+                deficit_db = 20.0 * math.log10(body_ref / (d_rms * 1.05))
+                boost_db = min(1.8, round(deficit_db * 0.65, 2))
+                if boost_db >= 0.2:
+                    drums = drums * (10.0 ** (boost_db / 20.0))
+                    drums_db_applied = boost_db
+        out["drums"] = drums
 
     # 3. Subtle tempo-synced dub throw on vocals only (zero drum/bass smear)
     if vocals is not None and _rms(vocals) > 1e-5:
