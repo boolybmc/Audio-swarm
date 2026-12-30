@@ -381,11 +381,19 @@ def _detect_mid_track_genre_whiplash(
     drop_mid_sub_med = float(np.median([sections[i]["mid_to_sub"] for i in drop_indices]))
 
     sustain_threshold = max(0.24, drop_sustain_med * 2.6)
+    mid_sub_threshold = max(0.24, drop_mid_sub_med * 1.20)
     flagged_indices: list[int] = []
     peak_ratio = 0.0
     for idx in range(first_drop + 1, last_drop):
         s = sections[idx]
-        if s["mid_sustain"] >= sustain_threshold and s["mid_rms"] >= 0.70 * drop_mid_med:
+        # Only inspect true interior breakdowns (strictly before the pre-outro tail < 70% dur)
+        # where bright tonal mid-band energy rises relative to sub (not dark sub-drones).
+        if (
+            s["t0"] < 0.70 * duration_sec
+            and s["mid_sustain"] >= sustain_threshold
+            and s["mid_rms"] >= 0.70 * drop_mid_med
+            and s["mid_to_sub"] >= mid_sub_threshold
+        ):
             flagged_indices.append(idx)
             ratio = s["mid_sustain"] / max(drop_sustain_med, 0.05)
             peak_ratio = max(peak_ratio, ratio)
