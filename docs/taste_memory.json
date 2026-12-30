@@ -1,8 +1,43 @@
 {
   "schema_version": "1.0",
   "max_entries": 50,
-  "updated_utc": "2026-12-30T16:05:43Z",
+  "updated_utc": "2026-12-30T16:51:11Z",
   "entries": [
+    {
+      "feedback_id": "fb-018a00146d580800",
+      "job_id": "bdf1c8ee-3da1-4a94-bbf9-85900e821a46",
+      "track_filename": "original_bassline_1.wav",
+      "target_genre": "bassline",
+      "verdict": "keep",
+      "critic_score": 9.87,
+      "notes": "Autopilot shortlist winner (9.87/10)",
+      "engine": "ace_step_15_xl_sft",
+      "remix_strength": 0.659,
+      "creative_prompt": "High-impact UK Bass House and Sheffield Bassline club weapon at 136 BPM in G minor, snapping 909 clap and punchy 4x4 kick cutting through gritty modulated FM wobble bass and warped Reese bassline, subtle 2-step swung hi-hat fills, zero ballad chords or pop verses, one crisp 3-word hype vocal build",
+      "tags": [
+        "autopilot_shortlist",
+        "bassline"
+      ],
+      "recorded_utc": "2026-12-30T16:51:11Z",
+      "signal_source": "autopilot_shortlist",
+      "dsp_signature": {
+        "bpm": 137.2,
+        "swing_ratio_pct": 58.52,
+        "crest_factor_db": 7.134,
+        "integrated_lufs": -8.031,
+        "sub_mono_corr": 1.0,
+        "spec_low": 0.99548,
+        "spec_mid": 0.09286,
+        "spec_high": 0.01982,
+        "audiobox_pq": 9.41,
+        "audiobox_ce": 8.94,
+        "clap2_anchor_sim": 0.85
+      },
+      "lora_adapter_name": "booly_club_v2",
+      "pre_clean_vocals": false,
+      "stemfx_transfer": true,
+      "quality_mode": "master"
+    },
     {
       "feedback_id": "fb-86d1d1d6dd36b520",
       "job_id": "7de8e29c-3d4a-4c8a-a645-8d2690602c1d",
