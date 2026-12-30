@@ -20,6 +20,8 @@ import {
 import {
   BOUNCE_SAMPLE_RATE,
   MIDI_PPQ,
+  buildStudioBridgeUrl,
+  buildStudioCloudPrompt,
   encodeWavStereo16,
   exportLoopToMidiBytes,
   generateScapsBlueprint,
@@ -483,5 +485,29 @@ describe("Secret hygiene across Live Studio source & built output", () => {
         expect(content, `Secret-like pattern matched in ${file}`).not.toMatch(pattern);
       }
     }
+  });
+});
+
+describe("Wave 7 Live Studio -> Booly Audio Studio 1-click bridge", () => {
+  it("builds a clean deep-link URL and producer prompt preserving genre, BPM, key, and swing", () => {
+    const ukg = createPresetGroove("ukg_2step");
+    const prompt = buildStudioCloudPrompt(ukg);
+    expect(prompt).toContain("uk garage");
+    expect(prompt).toContain(`${ukg.bpm} BPM`);
+    expect(prompt).toContain(ukg.key);
+
+    const url = buildStudioBridgeUrl(ukg, "https://boolyaudio.com/");
+    expect(url.startsWith("https://boolyaudio.com/?")).toBe(true);
+    expect(url.endsWith("#studio")).toBe(true);
+    const parsed = new URL(url);
+    expect(parsed.searchParams.get("mode")).toBe("create");
+    expect(parsed.searchParams.get("genre")).toBe("uk_garage");
+    expect(parsed.searchParams.get("source")).toBe("live_studio");
+    expect(parsed.searchParams.get("bpm")).toBe(String(Math.round(ukg.bpm)));
+    expect(parsed.searchParams.get("prompt")).toBe(prompt);
+
+    const house = createPresetGroove("tech_house");
+    const houseUrl = new URL(buildStudioBridgeUrl(house, "https://boolyaudio.com/"));
+    expect(houseUrl.searchParams.get("genre")).toBe("tech_house");
   });
 });

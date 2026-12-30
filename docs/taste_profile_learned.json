@@ -1,14 +1,17 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-30T00:00:37Z",
+  "updated_utc": "2026-12-30T00:11:05Z",
   "total_ratings": 1,
   "total_keeps": 1,
   "total_kills": 0,
   "confidence_stage": "cold_start",
   "positive_traits": [
-    "autopilot shortlist",
-    "autopilot shortlist winner (8.60",
+    "analog bassline",
+    "dub chord stabs",
+    "minimal club groove",
     "rolling groove",
+    "sparse vocal chops",
+    "swung 909 drums",
     "tech house"
   ],
   "negative_avoidances": [],

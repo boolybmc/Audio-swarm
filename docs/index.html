@@ -19,7 +19,7 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./studio.css?v=20261229" />
+  <link rel="stylesheet" href="./studio.css?v=20261229w7" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -4866,12 +4866,41 @@
 
           const linksRow = document.createElement("div");
           linksRow.className = "history-links";
+          const mainMp3 = w.shortlist_mp3_link || w.drive_mp3_link || "";
+          const dubMp3 = w.shortlist_dub_mp3_link || w.drive_dub_mp3_link || "";
+          const acapellaMp3 = w.drive_acapella_mp3_link || "";
+          const mainAiff = w.shortlist_aiff_link || w.drive_aiff_link || "";
+          if (mainMp3) {
+            const booth = document.createElement("a");
+            booth.href = buildListenUrl({
+              title: w.track_filename || w.filename || "Shortlist Winner",
+              genre: w.target_genre || doc.target_genre || "uk_garage",
+              engine: w.engine || doc.engine || "ace_music_v1_flash",
+              mp3: mainMp3,
+              dub: dubMp3,
+              acapella: acapellaMp3,
+              aiff: mainAiff,
+              stems: w.drive_stems_pack_link || "",
+            });
+            booth.target = "_blank";
+            booth.rel = "noopener noreferrer";
+            booth.textContent = "DJ Booth ↗";
+            linksRow.appendChild(booth);
+          }
           if (w.shortlist_mp3_link) {
             const a = document.createElement("a");
             a.href = w.shortlist_mp3_link;
             a.target = "_blank";
             a.rel = "noopener noreferrer";
             a.textContent = "Shortlist MP3 ↗";
+            linksRow.appendChild(a);
+          }
+          if (w.shortlist_dub_mp3_link) {
+            const a = document.createElement("a");
+            a.href = w.shortlist_dub_mp3_link;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.textContent = "Shortlist Club Dub ↗";
             linksRow.appendChild(a);
           }
           if (w.shortlist_aiff_link) {
@@ -5553,6 +5582,40 @@
         setMode("create");
         setGenre("uk_garage");
         setupResponsiveNavbar();
+
+        // Wave 7: 1-click Live Studio -> Booly Audio Studio deep-link prefill
+        try {
+          const qs = new URLSearchParams(window.location.search || "");
+          const qMode = (qs.get("mode") || "").trim().toLowerCase();
+          const qGenre = (qs.get("genre") || "").trim().toLowerCase();
+          const qPrompt = (qs.get("prompt") || "").trim();
+          const qSource = (qs.get("source") || "").trim().toLowerCase();
+          if (qMode && ["create", "remix", "stems", "inpaint"].includes(qMode)) {
+            setMode(qMode);
+          }
+          if (qGenre && ["uk_garage", "speed_garage", "bassline", "tech_house"].includes(qGenre)) {
+            setGenre(qGenre);
+          }
+          if (qPrompt) {
+            if ($("creativePromptInput")) {
+              $("creativePromptInput").value = qPrompt.slice(0, 1200);
+            }
+            if ($("autopilotPromptInput")) {
+              $("autopilotPromptInput").value = qPrompt.slice(0, 1200);
+            }
+            const label =
+              qSource === "live_studio"
+                ? "Loaded groove blueprint from Live Studio — click Generate Track to cloud-master!"
+                : "Loaded pre-filled Studio prompt — ready to generate!";
+            showToast(label, "ok");
+          }
+          if (qMode || qGenre || qPrompt || qSource) {
+            const cleanHash = window.location.hash || "#studio";
+            window.history.replaceState(null, "", `${window.location.pathname}${cleanHash}`);
+          }
+        } catch {
+          // Ignore malformed query strings
+        }
 
         document.querySelectorAll(".starter-pill[data-prompt-starter]").forEach((btn) => {
           btn.addEventListener("click", () => {

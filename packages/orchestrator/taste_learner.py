@@ -98,6 +98,64 @@ _POSITIVE_PHRASE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "bold transformation",
         re.compile(r"\b(?:bold|fresh[\s_-]*flip|original[\s_-]*drop|hard[\s_-]*switch)\b", re.I),
     ),
+    (
+        "analog bassline",
+        re.compile(
+            r"\b(?:analog[\s_-]*bass(?:line)?|warm[\s_-]*bassline|sh-101|moog[\s_-]*bass)\b",
+            re.I,
+        ),
+    ),
+    (
+        "dub chord stabs",
+        re.compile(
+            r"\b(?:dub[\s_-]*(?:chord|stab)s?|minor-?9th[\s_-]*(?:chord|stab)s?"
+            r"|tape-?echoed[\s_-]*dub)\b",
+            re.I,
+        ),
+    ),
+    (
+        "swung 909 drums",
+        re.compile(
+            r"\b(?:swung[\s_-]*909|909[\s_-]*kit|crisp[\s_-]*off-?beat[\s_-]*hats?)\b",
+            re.I,
+        ),
+    ),
+    (
+        "sparse vocal chops",
+        re.compile(
+            r"\b(?:sparse[\s_-]*vocal|minimal[\s_-]*spoken|vocal[\s_-]*chop"
+            r"|call-and-response[\s_-]*vocal)\b",
+            re.I,
+        ),
+    ),
+    (
+        "organ bass",
+        re.compile(r"\b(?:m1[\s_-]*organ|organ[\s_-]*bass|ukg[\s_-]*organ)\b", re.I),
+    ),
+    (
+        "minimal club groove",
+        re.compile(
+            r"\b(?:minimal[\s_-]*(?:club|tech|groove)|white-?label|deep[\s_-]*rolling)\b",
+            re.I,
+        ),
+    ),
+)
+
+_SYNTHETIC_SYSTEM_TAGS: frozenset[str] = frozenset(
+    {
+        "autopilot shortlist",
+        "autopilot kill",
+        "autopilot session",
+        "shortlist",
+        "shortlist winner",
+        "director",
+        "autonomous director",
+    }
+)
+
+_SYNTHETIC_NOTE_RE = re.compile(
+    r"^\s*autopilot\s+(?:shortlist|kill|session|attempt)\b.*",
+    re.IGNORECASE,
 )
 
 _STOPWORDS: frozenset[str] = frozenset(
@@ -146,6 +204,18 @@ def _scrub_trait(raw: str, max_len: int = 80) -> str:
     for pat in _SECRET_PATTERNS:
         cleaned = pat.sub("<redacted>", cleaned)
     return cleaned[:max_len].strip()
+
+
+def _is_clean_musical_clause(clause: str) -> bool:
+    """Reject synthetic autopilot score fragments, unbalanced parens, and pure numbers."""
+    text = clause.strip()
+    if not text or text in _SYNTHETIC_SYSTEM_TAGS:
+        return False
+    if _SYNTHETIC_NOTE_RE.match(text):
+        return False
+    if text.count("(") != text.count(")") or text.count("[") != text.count("]"):
+        return False
+    return re.fullmatch(r"[\d.\s/()%+-]+", text) is None
 
 
 def _safe_float(value: Any) -> float | None:
@@ -466,7 +536,15 @@ def _extract_tokens_and_phrases(
     creative_prompt: str,
 ) -> tuple[list[str], list[str]]:
     """Return `(matched_red_flags, descriptive_phrases)` from a feedback entry."""
-    combined = " ".join(part for part in (notes, " ".join(tags), creative_prompt) if part).strip()
+    clean_notes = "" if _SYNTHETIC_NOTE_RE.match((notes or "").strip()) else (notes or "")
+    filtered_tags = [
+        t
+        for t in tags
+        if _scrub_trait(t.replace("_", " ").lower(), max_len=40) not in _SYNTHETIC_SYSTEM_TAGS
+    ]
+    combined = " ".join(
+        part for part in (clean_notes, " ".join(filtered_tags), creative_prompt) if part
+    ).strip()
     red_flags: list[str] = []
     for label, pattern in _RED_FLAG_PATTERNS:
         if pattern.search(combined):
@@ -477,14 +555,21 @@ def _extract_tokens_and_phrases(
         if pattern.search(combined):
             phrases.append(label)
 
-    for tag in tags:
+    for tag in filtered_tags:
         clean_tag = _scrub_trait(tag.replace("_", " ").lower(), max_len=40)
-        if len(clean_tag) >= 3 and clean_tag not in _STOPWORDS and clean_tag not in phrases:
+        if (
+            len(clean_tag) >= 3
+            and clean_tag not in _STOPWORDS
+            and _is_clean_musical_clause(clean_tag)
+            and clean_tag not in phrases
+        ):
             phrases.append(clean_tag)
 
     # Also harvest concise comma/semicolon clauses from explicit producer notes
-    for clause in re.split(r"[,;|/]+", notes or ""):
+    for clause in re.split(r"[,;|/]+", clean_notes):
         clean = _scrub_trait(clause.lower(), max_len=42)
+        if not _is_clean_musical_clause(clean):
+            continue
         words = [w for w in re.findall(r"[a-z0-9-]+", clean) if len(w) >= 3 and w not in _STOPWORDS]
         if 1 <= len(words) <= 4 and clean not in phrases and clean not in red_flags:
             phrases.append(clean)

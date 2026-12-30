@@ -378,6 +378,64 @@ export function generateScapsBlueprint(state: SymbolicLoopState): string {
   );
 }
 
+const VALID_STUDIO_GENRES = new Set(["uk_garage", "speed_garage", "bassline", "tech_house"]);
+
+/**
+ * Generates a concise, natural producer prompt from the active Live Studio groove
+ * ready to drop straight into Booly Audio Studio's Describe Your Track field.
+ */
+export function buildStudioCloudPrompt(state: SymbolicLoopState): string {
+  const camelot = keyToCamelot(state.key);
+  const genreLabel = state.genre.replace(/_/g, " ");
+  const parts: string[] = [];
+  if (isTrackAudible(state, "drums")) {
+    const swingFeel =
+      state.swing >= 58
+        ? `shuffled ${state.swing}% UK 2-step swing`
+        : state.swing >= 53
+          ? `micro-swung ${state.swing}% pocket`
+          : "tight straight 4x4 club grid";
+    parts.push(`punchy 909/UKG drums with ${swingFeel}`);
+  }
+  if (isTrackAudible(state, "bass")) {
+    const bassTone =
+      state.tracks.bass.synth.drive >= 0.45
+        ? "warped Reese/sub bass"
+        : "warm mono-locked sub bass";
+    parts.push(`${bassTone} (LPF ${Math.round(state.tracks.bass.synth.cutoffHz)} Hz)`);
+  }
+  if (isTrackAudible(state, "chords")) {
+    parts.push(`${state.tracks.chords.synth.voice.replace(/_/g, " ")} chord stabs`);
+  }
+  if (isTrackAudible(state, "lead")) {
+    parts.push(`expressive ${state.tracks.lead.synth.waveform} synth hook`);
+  }
+  const elements = parts.length > 0 ? parts.join(", ") : "punchy club drums and mono sub bass";
+  return (
+    `Underground ${genreLabel} club record (${state.bpm} BPM, ${state.key} / ${camelot}) inspired by Live Studio sketch "${state.name}". ` +
+    `Features ${elements}, sparse dry underground vocal chops, clean 16-bar DJ beat-match intro and outro, tight mono sub below 120 Hz.`
+  );
+}
+
+/**
+ * Builds a zero-backend deep-link URL into Booly Audio Studio that pre-fills Create Original mode,
+ * matching genre, and the sketched producer prompt.
+ */
+export function buildStudioBridgeUrl(state: SymbolicLoopState, studioBaseUrl = "../"): string {
+  const safeGenre = VALID_STUDIO_GENRES.has(state.genre) ? state.genre : "uk_garage";
+  const prompt = buildStudioCloudPrompt(state);
+  const params = new URLSearchParams({
+    mode: "create",
+    genre: safeGenre,
+    bpm: String(Math.round(state.bpm)),
+    source: "live_studio",
+    prompt,
+  });
+  const base = studioBaseUrl.split("#")[0] || "../";
+  const joiner = base.includes("?") ? "&" : "?";
+  return `${base}${joiner}${params.toString()}#studio`;
+}
+
 export function buildSuggestedFilename(
   state: SymbolicLoopState,
   ext: "wav" | "mid",
