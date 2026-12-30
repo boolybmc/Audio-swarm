@@ -674,7 +674,6 @@ def run_acestep_lora_training_on_gpu(
     configs_mod: Any = importlib.import_module("acestep.training_v2.configs")
     fixed_mod: Any = importlib.import_module("acestep.training_v2.fixed_lora_module")
     helpers_mod: Any = importlib.import_module("acestep.training_v2.trainer_helpers")
-    ckpt_mod: Any = importlib.import_module("acestep.training.lora_checkpoint")
 
     device_str = "cuda" if torch_mod.cuda.is_available() else "cpu"
     precision = "bf16" if device_str == "cuda" else "fp32"
@@ -870,14 +869,16 @@ def run_acestep_lora_training_on_gpu(
         if completed_steps == 0:
             raise RuntimeError("LoRA training completed 0 optimizer steps.")
 
-        saved_adapter_path_str = ckpt_mod.save_lora_weights(module.model, str(staging_save_dir))
-        saved_adapter_path = Path(saved_adapter_path_str)
-        if not saved_adapter_path.exists():
-            raise RuntimeError(f"save_lora_weights did not create '{saved_adapter_path}'.")
+        decoder_obj = getattr(module.model, "decoder", None)
+        save_pretrained = getattr(decoder_obj, "save_pretrained", None)
+        if not callable(save_pretrained):
+            raise RuntimeError(
+                "PEFT decoder does not expose save_pretrained(); cannot save LoRA adapter."
+            )
+        staging_save_dir.mkdir(parents=True, exist_ok=True)
+        save_pretrained(str(staging_save_dir))
 
-        source_dir = (
-            saved_adapter_path if saved_adapter_path.is_dir() else saved_adapter_path.parent
-        )
+        source_dir = staging_save_dir
         adapter_files = [p for p in source_dir.iterdir() if p.is_file()]
         if not any(p.name == "adapter_config.json" for p in adapter_files) or not any(
             p.suffix.lower() == ".safetensors" for p in adapter_files
@@ -951,7 +952,7 @@ def run_acestep_lora_training_on_gpu(
             "loss_history": loss_history,
             "stopped_early_wall": stopped_early_wall,
             "segment_count": len(batches),
-            "source_shortlist_count": len(source_track_names),
+            "source_shortlist_count": len(source_track_ids) or len(source_track_names),
             "source_drive_file_ids": source_track_ids,
             "source_track_names": source_track_names,
             "copyright_clean": True,
@@ -967,7 +968,10 @@ def run_acestep_lora_training_on_gpu(
 
         if final_adapter_dir.exists():
             shutil.rmtree(final_adapter_dir, ignore_errors=True)
-        temp_target_dir.rename(final_adapter_dir)
+        try:
+            temp_target_dir.rename(final_adapter_dir)
+        except OSError:
+            shutil.move(str(temp_target_dir), str(final_adapter_dir))
 
         if volume is not None and hasattr(volume, "commit"):
             volume.commit()

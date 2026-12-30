@@ -1196,3 +1196,8 @@
   - `uv run --no-sync pytest tests/unit tests/contracts -q`: `326 passed` (0 failed, 0 skipped)
   - `git diff origin/main -- packages/contracts/`: empty (`0` changes)
 - **Next Queued Action:** Merge Wave 11b PR, watch ~16s Modal auto-deploy, execute LIVE `booly_club_v1` LoRA training on 6/6 Shortlist Winners, then run LIVE A/B ear-test proof (`ace_step_15_xl_sft` + `ScragVAE` + `booly_club_v1`).
+
+## 2026-12-30T05:06:30Z — Wave 11c Hotfix: Direct PEFT `decoder.save_pretrained` & FUSE-Safe Move (`feat/wave11c-peft-save-pretrained`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Root-Cause Fix (from live Run `52683061144`):** Live Modal L4 training preprocessed all 6/6 Shortlist winners (18 segments) and completed all 120 optimizer steps cleanly (~5m30s, zero OOM/NaN), then `save_lora_weights` raised `ValueError: Path escapes safe root` on `/tmp/...` vs `/root`. Replaced with direct `module.model.decoder.save_pretrained(str(staging_save_dir))`, FUSE-safe `shutil.move` fallback on `/models_cache/loras/`, and `len(source_track_ids)` for `source_shortlist_count`. ZERO Docker pip rebuilds.
+- **Files Modified:** `packages/workers/lora_trainer.py`, `BUILD_LOG.md`.
