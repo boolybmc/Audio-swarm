@@ -801,6 +801,12 @@ def _collect_deterministic_red_flags(
         and "mid_track_genre_whiplash" not in flags
     ):
         flags.append("mid_track_genre_whiplash")
+    if (
+        groove_diagnostic is not None
+        and any(g.symptom == "halftime_dubstep_drift" for g in groove_diagnostic.diagnosed_gaps)
+        and "dubstep_or_broken_2step_drift" not in flags
+    ):
+        flags.append("dubstep_or_broken_2step_drift")
     return flags
 
 
@@ -1556,6 +1562,10 @@ def evaluate_adversarial_critic(
         "or thin hollow chest-punch that hurts the ear on loud speakers.\n"
         "  3. 'robotic_textbook_intro_or_outro' — artificial copy-pasted dead loop intro/outro "
         "that kills momentum instead of grabbing the listener.\n"
+        "  4. 'dubstep_or_broken_2step_drift' — for uk_garage / speed_garage, FAIL immediately "
+        "(groove_pocket <= 5.5) if the track sounds like half-time dubstep (snare slamming on "
+        "beat 3), dark 140 bass/brostep wobble/growl, or an awkward broken 2-step beat with "
+        "missing kicks instead of today's bouncy 4-on-the-floor (4x4) modern UKG / Speed Garage.\n"
         "- MID-TRACK GENRE WHIPLASH CHECK: If the breakdown between Drop 1 and Drop 2 switches "
         "into rock guitars, cheesy EDM chords, or tropical marimba plucks, emit "
         "'mid_track_genre_whiplash', score arrangement_energy_arc <= 6.5, and set "

@@ -535,20 +535,20 @@ def _merge_cluster_into_prompt(
 
 _GENRE_CLAP2_DESCRIPTORS: dict[str, str] = {
     "uk_garage": (
-        "UK garage electronic club track with swung 2-step drums, crisp hi-hats, "
-        "deep rolling sub bass, warm Rhodes chords, and rhythmic vocal chops"
+        "Upbeat modern 4x4 UK garage nu-garage club track with punchy four-on-the-floor kick, "
+        "crisp claps on 2 and 4, swung offbeat hi-hats, bubbly FM organ bass, and vocal chops"
     ),
     "speed_garage": (
-        "Speed garage electronic dance track with punchy 4x4 kick, swung shuffly hats, "
-        "warped dark Reese bassline, vocal chops, and UK club energy"
+        "Modern bouncy 4x4 speed garage club dance track with driving four-on-the-floor kick, "
+        "swung shuffly hats, elastic bouncy organ-and-sub bassline, and bright vocal chops"
     ),
     "bassline": (
-        "UK bassline club track with driving 4x4 drums, heavy distorted wobble bass, "
-        "crisp percussion, and high-energy dancefloor drops"
+        "Modern musical 4x4 UK bassline club track with driving four-on-the-floor drums, bouncy "
+        "rhythmic FM bass hook, crisp percussion, and high-energy dancefloor drops"
     ),
     "tech_house": (
-        "Underground tech house club track with tight four-on-the-floor kick, crisp claps, "
-        "groovy rolling sub bassline, minimal synth stabs, and rhythmic vocal refrain"
+        "Modern minimal tech house club track with tight four-on-the-floor kick, dry claps, "
+        "groovy rolling sub bassline, minimal dub stabs, and rhythmic vocal refrain"
     ),
 }
 

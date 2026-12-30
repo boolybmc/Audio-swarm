@@ -119,8 +119,8 @@ def generate_three_spark_directions(
     dir_a = SparkDirection(
         slot="A",
         archetype="peak_club_roller",
-        title="Peak-Time Club Roller",
-        subtitle=f"{bpm_a} BPM · Elastic Bass Centerpiece · Sparse Vocal Chops",
+        title="Peak-Time 4x4 Club Roller",
+        subtitle=f"{bpm_a} BPM · Locked 4x4 Kick · Bubbly Bass & Sparse Chops",
         target_genre=genre,
         target_bpm=bpm_a,
         vocal_mode="minimal_chops",
@@ -129,11 +129,12 @@ def generate_three_spark_directions(
         lora_adapter_name=lora,
         seed_lyric_hook=hook_phrase,
         creative_prompt=(
-            f"Peak-time {genre.replace('_', ' ')} club roller at {bpm_a} BPM with a cheeky elastic "
-            "sub-bass riff as the unforgettable centerpiece hook, crisp swung 909 hats and ghost "
-            f"rimshots, sparse pitched vocal chops teasing '{hook_phrase}', bold negative space "
-            "with a 1-beat dead-stop fakeout before Drop 1 and Drop 2, warm non-fatiguing analog "
-            f"midrange, zero cheesy pop verses.{mood_clause}{trait_hint}"
+            f"Upbeat 2026 peak-time 4x4 {genre.replace('_', ' ')} club roller at {bpm_a} BPM "
+            "with a tight punchy four-on-the-floor kick on every beat, crisp clap on 2 and 4, "
+            "cheeky bubbly FM organ and elastic sub-bass riff as the centerpiece hook, bright "
+            f"swung 909 hats, sparse pitched vocal chops teasing '{hook_phrase}', 1-beat dead-stop "
+            "fakeout before Drop 1 and Drop 2, warm vibrant club mix (zero dubstep wobble, zero "
+            f"broken 2-step).{mood_clause}{trait_hint}"
         ),
     )
 
@@ -141,7 +142,7 @@ def generate_three_spark_directions(
         slot="B",
         archetype="anthemic_hook_weapon",
         title="Anthemic Organ & Hook Weapon",
-        subtitle=f"{bpm_b} BPM · M1 Organ Stabs · Dry '{hook_phrase}' Build Hook",
+        subtitle=f"{bpm_b} BPM · 4x4 Bounce · M1 Organ Stabs & Dry '{hook_phrase}' Hook",
         target_genre=genre,
         target_bpm=bpm_b,
         vocal_mode="hook_on_build",
@@ -150,19 +151,20 @@ def generate_three_spark_directions(
         lora_adapter_name=lora,
         seed_lyric_hook=hook_phrase,
         creative_prompt=(
-            f"High-impact {genre.replace('_', ' ')} festival weapon at {bpm_b} BPM anchored by "
-            "vintage percussive M1 organ stabs and a bouncy warm sub-bass melody, bone-dry spoken "
-            f"build hook '{hook_phrase}' sitting right in a 1-beat silence drop-stop, dark "
-            "percussive spinback breakdown, explosive Drop 2 bassline switch-up, warm Neve chest "
-            f"punch.{mood_clause}{trait_hint}"
+            f"Vibrant 2026 4x4 {genre.replace('_', ' ')} festival weapon at {bpm_b} BPM with a "
+            "driving four-on-the-floor kick, snappy claps on 2 and 4, bright percussive Korg M1 "
+            f"organ stabs and bouncy warm sub-bass melody, dry spoken build hook '{hook_phrase}' "
+            "sitting right in a 1-beat silence drop-stop, clean percussive spinback breakdown, "
+            "octave-lifted Drop 2 bassline switch-up, crisp modern London club punch (zero dubstep "
+            f"or broken 2-step).{mood_clause}{trait_hint}"
         ),
     )
 
     dir_c = SparkDirection(
         slot="C",
         archetype="warehouse_dubplate",
-        title="Warehouse Dubplate (Pure Groove)",
-        subtitle=f"{bpm_c} BPM · Pure Instrumental · Swung 909s & Gritty Drop 2",
+        title="Peak-Time Club Dubplate (Pure Groove)",
+        subtitle=f"{bpm_c} BPM · Pure Instrumental 4x4 · Swung 909s & Elastic Sub",
         target_genre=genre,
         target_bpm=bpm_c,
         vocal_mode="instrumental_dub",
@@ -171,11 +173,12 @@ def generate_three_spark_directions(
         lora_adapter_name=lora,
         seed_lyric_hook="",
         creative_prompt=(
-            f"Underground late-night {genre.replace('_', ' ')} pure instrumental dubplate at "
-            f"{bpm_c} BPM, hypnotic swung 909 hi-hats and snappy claps, heavy mono-locked analog "
-            "rubber sub-bass groove, subtle 3D stereo dub chord throws, raw percussive breakdown, "
-            f"and a dirtier Drop 2 bass switch-up — zero vocals, pure 1 AM DJ weapon."
-            f"{mood_clause}{trait_hint}"
+            f"Modern 2026 4x4 {genre.replace('_', ' ')} pure instrumental club dubplate at "
+            f"{bpm_c} BPM, locked punchy four-on-the-floor kick on every beat, crisp claps on "
+            "beats 2 and 4, hypnotic swung 16th 909 hi-hats, bouncy mono-locked analog rubber "
+            "sub-bass groove, subtle stereo dub chord throws, clean percussive breakdown, and "
+            "an octave-lifted Drop 2 bass switch-up — zero vocals, zero dubstep wobble, pure 1 AM "
+            f"DJ weapon.{mood_clause}{trait_hint}"
         ),
     )
 

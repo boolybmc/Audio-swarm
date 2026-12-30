@@ -9,26 +9,26 @@ schema_version: "1.0"
 
 genres:
   uk_garage:
-    label: "UK Garage (2-Step & Modern London Club)"
-    bpm_range: [129.0, 138.0]
+    label: "Modern 4x4 Nu-UKG (2026 Bouncy London Club)"
+    bpm_range: [130.0, 138.0]
     sweet_bpm: 134.0
-    swing_pct_range: [55.0, 63.0]
-    min_offbeat_syncopation: 0.30
-    min_low_band_pulse_depth: 0.22
+    swing_pct_range: [54.0, 61.0]
+    min_offbeat_syncopation: 0.28
+    min_low_band_pulse_depth: 0.24
     max_harmonic_clutter_raw: 0.66
     max_harmonic_clutter_balanced: 0.78
     min_drop_energy_contrast: 1.15
     min_bass_flux_100_500hz: 0.13
     target_crest_db_range: [8.8, 13.0]
     core_groove_techniques:
-      - "Skipped 2-step kick/snare pocket with ghost rimshots on the 16th offbeats"
-      - "Tight <90ms closed hi-hat swing (57-61%) leaving open negative space between hits"
-      - "Warped LFO mid-bass and rubbery mono sub answering the snare pocket"
-      - "Sparse 2-5 word build hooks or pitched micro-chops instead of full pop verses"
+      - "Locked punchy 4x4 four-on-the-floor club kick with crisp clap/snare on beats 2 and 4 (NO broken 2-step, NO half-time dubstep)"
+      - "Tight <90ms swung 16th closed hi-hats (55-59% swing) + bright offbeat open hat lift and ghost rimshots"
+      - "Bouncy bubbly M1 organ bass or warm rubbery elastic sub-bass melody with clean negative space (zero dubstep wobble/growl)"
+      - "Sparse 2-5 word build hooks or bright pitched R&B vocal chops instead of full pop verses"
     booly_signature_twist: >
-      Keep the authentic London 2-step skip swing and crisp rimshot pocket, but push
-      slightly dirtier even-order analog bass grit, surgical sub-cut drop fakeouts, and
-      an unexpected Drop 2 bassline switchup so it hits harder and sounds uniquely ours.
+      Lock a driving 2026 4x4 modern UKG club bounce with crisp swung offbeat hats, bubbly
+      warm analog bass hooks, surgical 1-beat pre-drop silence fakeouts, and an energetic
+      octave-lift Drop 2 switchup (zero half-time dubstep or awkward broken 2-step).
 
   tech_house:
     label: "Tech House (Minimal Solid Grooves & Peak-Time Rolling)"
@@ -48,8 +48,8 @@ genres:
       - "Strict melodic restraint — rhythm and bass groove carry the floor with zero ballad pads"
       - "Bone-dry close-mic deadpan spoken build hooks with stereo dub delay throws"
     booly_signature_twist: >
-      Blend minimal Solid Grooves drum swing and dry deadpan vocal attitude with darker
-      UK-influenced syncopated bass bounce and crisp 8-bar percussion turnarounds.
+      Blend minimal Solid Grooves drum swing and dry deadpan vocal attitude with bouncy
+      modern UK club bass hooks and crisp 8-bar percussion turnarounds.
 
   house:
     label: "House (Jackin' 909 & Modern UK Club House)"
@@ -73,25 +73,25 @@ genres:
       tight low-mid clarity, and raw underground drum grit with zero commercial pop cheese.
 
   speed_garage:
-    label: "Speed Garage (Warehouse 4x4 & Warped Sub)"
-    bpm_range: [132.0, 142.0]
+    label: "Modern Speed Garage (Bouncy 4x4 & Musical Organ/Sub)"
+    bpm_range: [132.0, 140.0]
     sweet_bpm: 136.0
-    swing_pct_range: [53.0, 61.0]
+    swing_pct_range: [54.0, 60.0]
     min_offbeat_syncopation: 0.28
-    min_low_band_pulse_depth: 0.25
+    min_low_band_pulse_depth: 0.26
     max_harmonic_clutter_raw: 0.62
     max_harmonic_clutter_balanced: 0.74
     min_drop_energy_contrast: 1.18
     min_bass_flux_100_500hz: 0.16
     target_crest_db_range: [9.0, 13.5]
     core_groove_techniques:
-      - "Heavy driving 4x4 warehouse kick colliding with snapping 909 clap and shuffled hats"
-      - "Aggressive warped organ/Reese bass modulation sweeping through 100-500 Hz"
-      - "Dramatic 2-beat sub-cut fakeouts before heavy bassline drops"
-      - "Rare pirate-radio style 1-line vocal hook or chopped diva stab on drop turnarounds"
+      - "Driving punchy 4x4 four-on-the-floor kick locking with snapping 909 claps on 2 & 4 and swung offbeat hats"
+      - "Bouncy musical organ-bass and warm elastic sub-bass riff sweeping cleanly through 100-450 Hz (zero dubstep brostep wobble)"
+      - "Dramatic 1-beat silence fakeouts before heavy bouncy club drops"
+      - "Rare bright chopped diva stab or 1-line vocal hook on builds and drop turnarounds"
     booly_signature_twist: >
-      Pair massive warehouse speed-garage bass weight with nimble 2-step hi-hat fills,
-      surgical low-mid separation, and crisp upper-harmonic bass projection.
+      Pair big bouncy modern 4x4 speed-garage bass hooks with crisp swung offbeat hi-hat
+      fills, surgical low-mid separation, and warm upper-harmonic club bass projection.
 
   bassline:
     label: "Bass House & UK Bassline (High-Impact Club Growl)"

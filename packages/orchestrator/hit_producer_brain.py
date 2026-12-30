@@ -28,7 +28,7 @@ VALID_ARRANGEMENT_STYLES: tuple[ArrangementStyle, ...] = (
     "hypnotic_roller",
 )
 
-# Psychoacoustic ear-pleasure & anti-AI-loop negative tokens routed to APG Negative CFG
+# Psychoacoustic ear-pleasure & anti-AI / anti-dubstep negative tokens for APG Negative CFG
 HIT_PRODUCER_NEGATIVES: tuple[str, ...] = (
     "generic stock loop",
     "monotonous unchanged bars",
@@ -36,7 +36,12 @@ HIT_PRODUCER_NEGATIVES: tuple[str, ...] = (
     "brittle plastic synths",
     "grating squelchy acid buzzsaw",
     "monotone 1-note distorted siren bass",
+    "dubstep",
+    "brostep",
+    "riddim",
+    "half-time dubstep snare",
     "harsh screeching dubstep growl",
+    "broken 2-step beat",
     "thin hollow mid-bass",
     "lifeless robotic drum machine",
     "flat 2d mono wash",
@@ -84,14 +89,15 @@ class HitProducerBlueprint:
 
 _CENTERPIECES_BY_GENRE: dict[str, tuple[str, ...]] = {
     "uk_garage": (
-        "infectious pitch-bent 2-step organ hook playing cheeky call-and-response with a bouncy "
-        "warped mono Reese sub, crisp live-room rimshots, and a chopped R&B vocal phrase that "
-        "cuts to dead silence for 1 beat before slamming into the drop",
-        "haunting chopped UK soul vocal melody dancing in open negative space over swung 909 "
-        "skippy hats, deep elastic rubber sub-bass slides, and warm tape-delayed dub chord "
-        "stabs answering every 4th bar",
-        "cheeky syncopated Rhodes-and-pluck riff with off-grid MPC swing, punchy snappy ghost "
-        "snares, and a playful rhythmic bass hook that drops an octave lower on Drop 2",
+        "infectious bouncy 4x4 nu-UK garage M1 organ bass hook playing cheeky call-and-response "
+        "with a tight four-on-the-floor punchy kick, crisp swung offbeat 909 hats, bright clap "
+        "on 2 and 4, and a soulful chopped R&B vocal phrase hitting a 1-beat dead-stop before drop",
+        "uplifting modern 4x4 London club groove with a bubbly rubbery FM bassline melody dancing "
+        "in clean negative space over a driving four-on-the-floor kick, crisp shuffled 16th hats, "
+        "glossy chopped vocal stabs, and warm stereo-delayed Rhodes chord answers every 4th bar",
+        "cheeky syncopated modern UKG organ-and-pluck hook over a rock-solid 4x4 club kick and "
+        "swung shaker pocket, playful elastic sub-bass slides with zero dubstep distortion, and "
+        "an energetic octave-bounce bassline lift on Drop 2",
     ),
     "tech_house": (
         "swaggering rubber-elastic offbeat sub-bass riff surrounded by bold negative space, "
@@ -113,19 +119,19 @@ _CENTERPIECES_BY_GENRE: dict[str, tuple[str, ...]] = {
         "filtered Rhodes/organ hook that breathes in and out of negative space",
     ),
     "speed_garage": (
-        "bouncy musical 90s UK speed garage warped organ-and-sub bassline playing a catchy "
-        "syncopated 4-bar riff, skippy swung hi-hat triplets, soulful chopped vocal stab with "
-        "warm dub-delay throw, and a tight chest-hitting 4x4 club kick",
-        "infectious syncopated UK garage rubber bassline melody sliding smoothly between warm "
-        "45-85 Hz sub weight and round analog mid-bass bounce, punctuated by crisp live breakbeat "
-        "snare fills and a razor-sharp 1-beat pre-drop silence stop",
+        "bouncy musical modern 4x4 UK speed garage organ-and-sub bassline playing an infectious "
+        "syncopated 4-bar club melody, crisp swung offbeat hi-hats, bright soulful chopped vocal "
+        "stab with dub-delay throw, and a punchy four-on-the-floor club kick (zero dubstep wobble)",
+        "high-energy modern 4x4 speed garage rubber bassline melody bouncing cleanly between warm "
+        "round sub weight and punchy analog mid-bass stabs, driven by a locked four-on-the-floor "
+        "kick, snappy 909 claps on 2 and 4, and a razor-sharp 1-beat pre-drop silence stop",
     ),
     "bassline": (
-        "catchy rhythmic musical UK bassline hook with bouncy pitch-bent sub slides and warm "
+        "catchy rhythmic musical 4x4 UK bassline hook with bouncy pitch-bent sub slides and warm "
         "analog organ stabs over punchy chest-thumping 4x4 kicks, cheeky 1-beat snare-and-vocal "
         "fakeout stops, and a deeper groovy Drop 2 bassline melody switch-up",
-        "infectious Sheffield club sub-bass hook with tight negative-space pauses between bouncy "
-        "notes (so every bass groove slams cleanly without harsh screeching), razor swung 909 "
+        "infectious club 4x4 sub-bass hook with tight negative-space pauses between bouncy "
+        "notes (so every bass groove slams cleanly without dubstep screeching), razor swung 909 "
         "hats, and hypnotic stripped percussive breakdown tension",
     ),
 }

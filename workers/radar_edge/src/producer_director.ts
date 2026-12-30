@@ -105,7 +105,7 @@ export const ORIGINALITY_TWISTS: readonly OriginalityTwistEntry[] = [
     id: "drop2_bass_switch",
     label: "Drop 2 Bass Topology Switch",
     directive:
-      "Drop 1 locks a tight percussive bassline while Drop 2 switches into a darker pitch-bent Reese/sub glide with half-time snare turnaround",
+      "Drop 1 locks a bouncy percussive FM organ bassline while Drop 2 opens the low-pass filter wider with an octave-jumping syncopated sub counter-riff and lifted 909 open-hat energy (maintaining tight 4x4 kick and beats 2 & 4 clap)",
   },
   {
     id: "fakeout_bar_stop",

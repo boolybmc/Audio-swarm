@@ -1134,13 +1134,17 @@ def plan_director_brief(
 
     bpm_int = round(bpm)
     swing_feel = (
-        "deep shuffled 2-step pocket"
-        if swing_pct >= 56.0
-        else ("subtle swung club pocket" if swing_pct >= 52.0 else "tight locked club pocket")
+        "bouncy 4x4 four-on-the-floor kick with swung 16th-note top percussion pocket"
+        if swing_pct >= 55.5
+        else (
+            "tight 4x4 club kick with subtly swung offbeat hats"
+            if swing_pct >= 52.0
+            else "tight locked 4x4 club pocket"
+        )
     )
     prompt_segments: list[str] = [
         (
-            f"Authentic club {genre.replace('_', ' ')} white-label record around "
+            f"Modern 2026 upbeat 4x4 {genre.replace('_', ' ')} club record around "
             f"{bpm_int} BPM in {key_musical} with a {swing_feel}."
         ),
         f"Drums: {drum_layer}.",
@@ -1211,10 +1215,10 @@ def plan_director_brief(
     )
     scaps_clean = _strip_artist_names(compiled.scaps_prompt, banned_names)
 
-    # Combine global anti-AI negative prompt with melodic/vocal exclusions & learned avoidances
+    # Combine anti-dubstep/anti-2-step genre exclusions FIRST so they never truncate at 480 chars
     neg_parts = [
         p.strip()
-        for p in (resolved_catalog.global_negative_prompt, compiled.negative_prompt)
+        for p in (compiled.negative_prompt, resolved_catalog.global_negative_prompt)
         if p and p.strip()
     ]
     negative_prompt = _scrub(", ".join(dict.fromkeys(neg_parts)), max_len=480)

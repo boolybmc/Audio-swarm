@@ -66,6 +66,11 @@ class ClubGroovePhysics:
     whiplash_start_sec: float | None = None
     whiplash_end_sec: float | None = None
     whiplash_sustain_ratio: float = 0.0
+    four_on_floor_kick_regularity: float = 0.65
+    kick_min_beat_ratio: float = 0.55
+    backbeat_24_vs_beat3_ratio: float = 1.40
+    spectral_centroid_hz: float = 1800.0
+    sub_to_mid_db: float = 6.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -79,6 +84,11 @@ class ClubGroovePhysics:
             "whiplash_start_sec": self.whiplash_start_sec,
             "whiplash_end_sec": self.whiplash_end_sec,
             "whiplash_sustain_ratio": round(self.whiplash_sustain_ratio, 3),
+            "four_on_floor_kick_regularity": round(self.four_on_floor_kick_regularity, 3),
+            "kick_min_beat_ratio": round(self.kick_min_beat_ratio, 3),
+            "backbeat_24_vs_beat3_ratio": round(self.backbeat_24_vs_beat3_ratio, 3),
+            "spectral_centroid_hz": round(self.spectral_centroid_hz, 1),
+            "sub_to_mid_db": round(self.sub_to_mid_db, 2),
         }
 
 
@@ -548,6 +558,83 @@ def measure_club_groove_physics(
     # 6. Section-by-section mid-track genre whiplash scan (between Drop 1 and Drop 2)
     whip_start, whip_end, whip_ratio = _detect_mid_track_genre_whiplash(mono, sr)
 
+    # 7. Wave 38: 4-on-the-floor kick regularity, beats 2&4 vs beat-3 half-time snare ratio,
+    #    spectral centroid, and sub-to-mid ratio (catches dubstep / broken 2-step drift)
+    four_on_floor_reg = 0.65
+    kick_min_beat = 0.55
+    backbeat_24_ratio = 1.40
+    spec_centroid_hz = 1800.0
+    sub_to_mid_db = 6.0
+    if n_frames >= 32 and sr >= 8000:
+        step_sec_w = (60.0 / eff_bpm) / 4.0
+        step_fr_w = max(1.0, step_sec_w / (hop / float(sr)))
+        bar_fr_w = 16.0 * step_fr_w
+
+        low_onset = np.maximum(0.0, np.diff(low_rms, prepend=low_rms[0]))
+        low_grid = np.zeros(16, dtype=np.float64)
+        low_cnt = np.zeros(16, dtype=np.float64)
+        snare_band = _safe_band_filter(seg, sr, cutoff_hz=(1000.0, 5000.0), btype="bandpass")
+        sn_frames = snare_band[: n_frames * hop].reshape(n_frames, hop)
+        sn_rms = np.sqrt(np.mean(np.square(sn_frames), axis=1) + 1e-18)
+        sn_onset = np.maximum(0.0, np.diff(sn_rms, prepend=sn_rms[0]))
+        sn_grid = np.zeros(16, dtype=np.float64)
+
+        for idx in range(low_onset.size):
+            slot = math.floor((idx % bar_fr_w) / step_fr_w) % 16
+            low_grid[slot] += float(low_onset[idx])
+            sn_grid[slot] += float(sn_onset[idx])
+            low_cnt[slot] += 1.0
+        low_grid = low_grid / np.maximum(low_cnt, 1.0)
+        sn_grid = sn_grid / np.maximum(low_cnt, 1.0)
+
+        # Anchor quarter-note grid on strongest quarter-note pulse phase (0..3)
+        kick_phase = int(np.argmax(low_grid)) % 4
+        low_rot = np.roll(low_grid, -kick_phase)
+        sn_rot = np.roll(sn_grid, -kick_phase)
+        q_vals = np.array([low_rot[0], low_rot[4], low_rot[8], low_rot[12]], dtype=np.float64)
+        tot_low_g = float(np.sum(low_rot))
+        max_q = float(np.max(q_vals))
+        if tot_low_g > 1e-9 and max_q > 1e-9:
+            four_on_floor_reg = float(np.clip(float(np.sum(q_vals)) / tot_low_g, 0.0, 1.0))
+            kick_min_beat = float(np.clip(float(np.min(q_vals)) / max_q, 0.0, 1.0))
+
+        # Bar-phase-invariant 2&4 backbeat vs half-time beat-3 snare detector:
+        # 4x4 UKG/House claps hit TWICE per bar (2 beats apart: pair (0,2) or pair (1,3)), so
+        # the weaker beat of the active clap pair is strong (>= 55% of max snare) and beats the
+        # off-pair beats. Half-time dubstep slams ONCE per bar (beat 3 only), so even the best
+        # opposing pair has min(pair) << max(pair) (~0.05-0.30).
+        sn_q = np.array([sn_rot[0], sn_rot[4], sn_rot[8], sn_rot[12]], dtype=np.float64)
+        if float(np.max(sn_q)) > 1e-9:
+            pair_a_min = min(float(sn_q[0]), float(sn_q[2]))
+            pair_b_min = min(float(sn_q[1]), float(sn_q[3]))
+            if pair_b_min >= pair_a_min:
+                active_min = pair_b_min
+                active_pair_sum = float(sn_q[1] + sn_q[3])
+                other_max = max(float(sn_q[0]), float(sn_q[2]))
+            else:
+                active_min = pair_a_min
+                active_pair_sum = float(sn_q[0] + sn_q[2])
+                other_max = max(float(sn_q[1]), float(sn_q[3]))
+            # Ratio combines paired symmetry (2 hits/bar vs 1 hit/bar) and pair dominance
+            pair_symmetry = active_min / max(float(np.max(sn_q)), 1e-9)
+            pair_dominance = (0.5 * active_pair_sum) / max(other_max, 1e-9)
+            backbeat_24_ratio = float(np.clip(pair_symmetry * min(pair_dominance, 2.5), 0.0, 5.0))
+
+        # Spectral centroid & sub-to-mid ratio (30-110 Hz vs 250-2000 Hz)
+        fft_len = min(seg.size, sr * 8)
+        fft_seg = seg[:fft_len] * np.hanning(fft_len)
+        mag = np.abs(np.fft.rfft(fft_seg))
+        psd = np.square(mag)
+        freqs = np.fft.rfftfreq(fft_len, d=1.0 / float(sr))
+        psd_sum = float(np.sum(psd))
+        if psd_sum > 1e-12:
+            spec_centroid_hz = float(np.sum(freqs * psd) / psd_sum)
+            sub_e = float(np.sum(psd[(freqs >= 30.0) & (freqs <= 110.0)]))
+            mid_e = float(np.sum(psd[(freqs >= 250.0) & (freqs <= 2000.0)]))
+            sub_to_mid_db = float(
+                np.clip(10.0 * math.log10(max(sub_e, 1e-12) / max(mid_e, 1e-12)), -18.0, 24.0)
+            )
+
     return ClubGroovePhysics(
         bpm_used=round(eff_bpm, 2),
         offbeat_syncopation_ratio=round(offbeat_syncopation, 3),
@@ -559,6 +646,11 @@ def measure_club_groove_physics(
         whiplash_start_sec=whip_start,
         whiplash_end_sec=whip_end,
         whiplash_sustain_ratio=whip_ratio,
+        four_on_floor_kick_regularity=round(four_on_floor_reg, 3),
+        kick_min_beat_ratio=round(kick_min_beat, 3),
+        backbeat_24_vs_beat3_ratio=round(backbeat_24_ratio, 3),
+        spectral_centroid_hz=round(spec_centroid_hz, 1),
+        sub_to_mid_db=round(sub_to_mid_db, 2),
     )
 
 
@@ -831,10 +923,65 @@ def diagnose_club_groove(
             )
         )
         prompt_fixes.append(
-            f"Keep breakdown {retake_start:g}s-{retake_end:g}s strictly dark, minimal, and "
-            f"percussive in the same underground {bp.label} palette (no genre switch)"
+            f"Keep breakdown {retake_start:g}s-{retake_end:g}s strictly percussive and "
+            f"cohesive in the same {bp.label} palette (no genre switch)"
         )
         neg_fixes.append("rock guitar, stadium EDM chords, tropical marimba, cheesy pop breakdown")
+
+    # Check 8 & 9 (Wave 38): Half-time Dubstep / Broken 2-Step Drift Detector for 4x4 club genres
+    canon_genre = normalize_groove_genre(target_genre)
+    if canon_genre in ("uk_garage", "speed_garage") and physics.measured_duration_sec >= 12.0:
+        is_halftime_snare = (
+            physics.backbeat_24_vs_beat3_ratio < 0.72 and physics.offbeat_syncopation_ratio >= 0.05
+        )
+        is_dark_sub_rumble = physics.sub_to_mid_db > 12.5 and physics.spectral_centroid_hz < 1050.0
+        if is_halftime_snare or is_dark_sub_rumble:
+            groove_score -= 2.6
+            gaps.append(
+                GrooveGap(
+                    symptom="halftime_dubstep_drift",
+                    severity="high",
+                    why_it_failed=(
+                        f"Backbeat 2&4/beat-3 ratio is {physics.backbeat_24_vs_beat3_ratio:.2f}"
+                        f" (sub/mid={physics.sub_to_mid_db:.1f} dB, centroid="
+                        f"{physics.spectral_centroid_hz:.0f} Hz) — drifted into half-time dubstep "
+                        "or dark 140 bass music instead of upbeat 2026 4x4 Nu-UKG."
+                    ),
+                    auto_fix_action=(
+                        "Force relentless 4-on-the-floor kick on beats 1, 2, 3, and 4 with crisp "
+                        "clap strictly on beats 2 & 4, bubbly FM organ bass, and anti-dubstep CFG."
+                    ),
+                )
+            )
+            prompt_fixes.append(
+                "Strictly upbeat 2026 4x4 four-on-the-floor club kick on every beat with crisp "
+                "clap on beats 2 and 4, bubbly rubbery FM organ bass — ZERO half-time dubstep"
+            )
+            neg_fixes.append(
+                "dubstep, brostep, riddim, half-time snare, snare on beat 3, wobble bass, 2-step"
+            )
+        elif physics.kick_min_beat_ratio < 0.25 and physics.low_band_pulse_depth >= 0.25:
+            groove_score -= 1.6
+            gaps.append(
+                GrooveGap(
+                    symptom="broken_2step_missing_kick",
+                    severity="medium",
+                    why_it_failed=(
+                        f"Minimum quarter-note kick ratio is {physics.kick_min_beat_ratio:.2f} "
+                        "(< 0.25) — kick dropped out into a broken 2-step pattern instead of a "
+                        "driving 4-on-the-floor modern UKG bounce."
+                    ),
+                    auto_fix_action=(
+                        "Lock punchy 4-on-the-floor kick on beats 1, 2, 3, and 4 while keeping "
+                        "UKG swing strictly on 16th hi-hats and shakers."
+                    ),
+                )
+            )
+            prompt_fixes.append(
+                "Lock steady four-on-the-floor punchy club kick on beats 1, 2, 3, and 4 with "
+                "swung 16th hi-hats on top — ZERO broken 2-step or missing beat-3 kicks"
+            )
+            neg_fixes.append("2-step beat, two-step, broken beat, missing kicks")
 
     # Also ensure high-severity robotic/pad failures nudge vocal restraint cleanly
     high_gaps = [g for g in gaps if g.severity == "high"]
