@@ -1,47 +1,47 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-30T01:56:38.053636Z",
+  "updated_utc": "2026-12-30T02:39:14.740681Z",
   "last_session": {
-    "director_session_id": "director-20261230T014343Z",
+    "director_session_id": "director-20261230T022213Z",
     "status": "completed",
     "halt_reason": null,
     "mode": "originals_only",
     "genres": [
-      "uk_garage"
+      "bassline"
     ],
     "target_tracks": 1,
     "total_session_spend_usd": 0.08,
-    "session_budget_cap_usd": 1.5,
+    "session_budget_cap_usd": 0.4,
     "planned_briefs": [
       {
-        "brief_id": "dir-e88701e33383",
-        "created_utc": "2026-12-30T01:43:45.087130Z",
+        "brief_id": "dir-b716f22e5d83",
+        "created_utc": "2026-12-30T02:22:15.182259Z",
         "mode": "create_original",
-        "target_genre": "uk_garage",
+        "target_genre": "bassline",
         "source_filename": "",
-        "title_concept": "Uk Garage \u00b7 Conducta x Oppidan DNA (6A \u00b7 133 BPM)",
+        "title_concept": "Bassline \u00b7 Chris Lorenzo x Zero (UK) DNA (12A \u00b7 136 BPM)",
         "artist_inspirations": [
-          "Conducta",
-          "Oppidan"
+          "Chris Lorenzo",
+          "Zero (UK)"
         ],
         "artist_ids": [
-          "conducta",
-          "oppidan"
+          "chris_lorenzo",
+          "zero_uk"
         ],
-        "artist_combo_key": "conducta+oppidan",
+        "artist_combo_key": "chris_lorenzo+zero_uk",
         "custom_influences": [],
-        "originality_twist_id": "dub_chord_echo",
-        "originality_twist_label": "Tape-Delayed Dub Chord Pocket",
-        "originality_twist_directive": "Weave sparse tape-echoed minor-9th dub stabs with spring-reverb tails tucked behind the percussion pocket",
-        "bpm": 133.0,
-        "key_camelot": "6A",
-        "key_musical": "G minor",
-        "swing_pct": 58.5,
+        "originality_twist_id": "fakeout_bar_stop",
+        "originality_twist_label": "1-Bar Club Fakeout Stop",
+        "originality_twist_directive": "Insert a dramatic 1-bar dry vocal/drum-fill fakeout right before Drop 1 lands so the sub hits with maximum club contrast",
+        "bpm": 136.0,
+        "key_camelot": "12A",
+        "key_musical": "Db minor",
+        "swing_pct": 54.0,
         "vocal_style": "chopped_ukg",
-        "engine": "ace_music_v1_flash",
-        "engine_rationale": "ACE-Music V1 Flash (#1 open-weight full-song & vocal model, 48 kHz) selected for modern club structure, authentic vocal hooks, and zero retro-stock bleed.",
-        "remix_strength": 0.66,
-        "quality_mode": "master",
+        "engine": "humaneness_jukebox_12",
+        "engine_rationale": "Explicitly requested `humaneness_jukebox_12` (verified ready).",
+        "remix_strength": 0.68,
+        "quality_mode": "studio",
         "club_humanizer": true,
         "club_humanize_stems": true,
         "dj_extended_mix": true,
@@ -57,62 +57,84 @@
             "weight": 0.5
           }
         ],
-        "describe_your_track_prompt": "Raw UKG white-label. 133 BPM, G minor, 58.5% swing. Shuffled 2-step kit, dry snappy snare, micro-timed shaker groove, tight wood percs. Pumping analog sub-bass with analog grit. Sparse tape-echoed Gmin9 dub stabs and spring-reverb tails tucked behind the pocket. Call-and-response vocal chop hook working with negative space. Drop 1 hits with deep skippy 2-step; breakdown strips to raw percussion and space; Drop 2 switch-up drops a heavy rolling 4x4 kick pattern. Unmistakably human-made vinyl cut.",
-        "scaps_prompt": "[GLOBAL_METADATA] Raw UKG white-label. 133 BPM, G minor, 58.5% swing. Shuffled 2-step kit, dry snappy snare, micro-timed shaker groove, tight wood percs. Pumping analog sub-bass with analog grit. Sparse tape-echoed Gmin9 dub stabs and spring-reverb tails tucked behind the pocket. Call-and-response vocal chop hook working with negative space. Drop 1 hits with deep skippy 2-step; breakdown strips to raw percussion and space; Drop 2 swit. uk garage (shuffled 2-step UK garage club groove, crisp rimshots, skippy hats, warm mono Reese sub); 133.0 BPM, G minor (6A), 58.5% swing, strict mono sub <120 Hz, club transient punch. Cluster Blueprint: Arrangement: 16-bar skippy hat & rimshot intro -> Rhodes chord bloom -> ultra-tight 2-step Drop 1 -> soulful vocal-chop breakdown -> elevated percussive Drop 2 -> 16-bar clean DJ outro. Weave sparse tape-echoed minor-9th dub stabs with spring-reverb tails tucked behind the percussion pocket. Prioritize: minimal club groove, sparse vocal chops, tight 2-step pocket, uk garage, analog bassline.\n[VOCAL_DETAILS] Crisp, dry lead vocal performance locked tightly to the groove pocket above 220 Hz; clear articulation, smooth de-essed highs, studio-clean vocal imaging.\n[SECTION_ARRANGEMENT_EVOLUTION] 16-bar DJ mix-in intro -> 8-bar rising tension build -> high-impact Drop 1 with locked mono sub & crisp drum pocket -> 16-bar stripped breakdown -> elevated Drop 2 switch-up -> clean 16-bar DJ mix-out outro.",
+        "describe_your_track_prompt": "136 BPM Db-minor bassline white-label (54% swing). Drums: Concrete 4x4 kick, razor-sharp clap, swung closed hats, micro-timed human push-pull. Bass: Squelchy analog FM growl over a heavy sine sub. Warm rhodes chord stabs answer a dry vocal hook with deliberate negative space. 1-bar dry vocal/drum-fill fakeout crashes silence right before Drop 1, slamming the sub back with lethal club contrast. Breakdown strips to filtered sub and delay trails before Drop 2 unleashes a distorted counter-melody switch-up.",
+        "scaps_prompt": "[GLOBAL_METADATA] 136 BPM Db-minor bassline white-label (54% swing). Drums: Concrete 4x4 kick, razor-sharp clap, swung closed hats, micro-timed human push-pull. Bass: Squelchy analog FM growl over a heavy sine sub. Warm rhodes chord stabs answer a dry vocal hook with deliberate negative space. 1-bar dry vocal/drum-fill fakeout crashes silence right before Drop 1, slamming the sub back with lethal club contrast. Breakdown strips to fil. bassline (high-energy Sheffield bassline, modulated wobble sub-bass, punchy 4x4 kick, razor percussion); 136.0 BPM, Db minor (12A), 54.0% swing, strict mono sub <120 Hz, club transient punch. Cluster Blueprint: Arrangement: 16-bar tight club intro -> dry vocal hook build -> massive sculpted bass Drop 1 -> tension percussion breakdown -> filthier modulated Drop 2 -> 16-bar DJ mix-out. Insert a dramatic 1-bar dry vocal/drum-fill fakeout right before Drop 1 lands so the sub hits with maximum club contrast. Prioritize: minimal club groove, sparse vocal chops, tight 2-step pocket, uk garage, dub chord stabs.\n[VOCAL_DETAILS] Crisp, dry lead vocal performance locked tightly to the groove pocket above 220 Hz; clear articulation, smooth de-essed highs, studio-clean vocal imaging.\n[SECTION_ARRANGEMENT_EVOLUTION] 16-bar DJ mix-in intro -> 8-bar rising tension build -> high-impact Drop 1 with locked mono sub & crisp drum pocket -> 16-bar stripped breakdown -> elevated Drop 2 switch-up -> clean 16-bar DJ mix-out outro.",
         "negative_prompt": "metallic hi-hat sheen, sterile quantized robot drums, plastic diffusion fizz, vocoder smear, generic EDM pop supersaw riser, flat brickwalled dynamics, muddy 300Hz low-mid buildup, phasey stereo sub-bass, vocal bleed, cheesy lyric cliches, vocal bleed, metallic artifacts, muddy sub, harsh 6khz crackle, dull low-pass wash, brass horns, saxophone, trumpet, horn section, 80s disco, cheesy funk guitar, slap bass, country",
         "human_authenticity_notes": [
-          "Engine: ace_music_v1_flash - ACE-Music V1 Flash (#1 open-weight full-song & vocal model, 48 kHz) selected for modern club structure, authentic vocal hooks, and zero retro-stock bleed.",
+          "Engine: humaneness_jukebox_12 - Explicitly requested `humaneness_jukebox_12` (verified ready).",
           "4-Stem Meta Stem Fission Club Humanizer ON: real kick-triggered sidechain ducking, 6-14 kHz shimmer tame, 210-420 Hz mud carve, analog warmth >130 Hz.",
           "16-Bar Beat-Locked DJ Extended Club Mix ON: clean intro/outro phrasing + 5 Serato hotcues (Intro, Drop 1, Breakdown, Drop 2, Outro).",
-          "Originality Guard: Tape-Delayed Dub Chord Pocket - zero artist names injected into synthesis prompt."
+          "Originality Guard: 1-Bar Club Fakeout Stop - zero artist names injected into synthesis prompt."
         ],
         "llm_elevated": true
       }
     ],
     "shortlist_winners": [
       {
-        "job_id": "a9b9a291-0519-4a69-922c-c37093813285",
-        "filename": "original_uk_garage_1.wav",
-        "target_genre": "uk_garage",
-        "engine": "ace_music_v1_flash",
+        "job_id": "bd6cb0bb-a492-4b43-b6ae-b1c1bb1e8b2e",
+        "filename": "original_bassline_1.wav",
+        "target_genre": "bassline",
+        "engine": "humaneness_jukebox_12",
         "attempt": 1,
-        "overall_score": 8.71,
+        "overall_score": 9.33,
         "axes": {
-          "groove_pocket": 8.5,
-          "transformation_originality": 7.5,
-          "mix_artifact_audit": 8.8,
-          "arrangement_energy_arc": 8.0,
+          "groove_pocket": 9.2,
+          "transformation_originality": 8.8,
+          "mix_artifact_audit": 9.5,
+          "arrangement_energy_arc": 7.9,
           "dj_playability": 9.0
         },
-        "harsh_verdict": "Solid UK garage instrumental with tight transient snap and a sturdy groove. Passes the club standard comfortably.",
-        "remix_strength": 0.66,
+        "harsh_verdict": "Solid club weapon with incredible mix fidelity and punchy transients, but the second-half vocal loop outstays its welcome and needs a surgical structural trim to pass the club threshold cleanly.",
+        "remix_strength": 0.68,
         "clap2_scorer_mode": "clap2_l_open_clip",
-        "clap2_tunejury_score": 9.65,
-        "drive_aiff_link": "https://drive.google.com/file/d/19ZS9LHw7CgW69QGK9QVqmsYiXzCQAbQk/view?usp=drivesdk",
-        "drive_mp3_link": "https://drive.google.com/file/d/1qed7LPIcWxhzbJFh-ev9iEQTqzEkhPvU/view?usp=drivesdk",
-        "drive_dub_mp3_link": "https://drive.google.com/file/d/1dlWBPv_LYq7g_Y_DpdbOBSD2TLtpogBd/view?usp=drivesdk",
-        "drive_acapella_mp3_link": "https://drive.google.com/file/d/1WDsFPiSjhTN1h3Ld12OVImyccVtmmRsM/view?usp=drivesdk",
-        "drive_stems_pack_link": "https://drive.google.com/file/d/1igOJehZd6PqfjNe9hobw_OhphZjyvtYo/view?usp=drivesdk",
+        "clap2_tunejury_score": 6.48,
+        "drive_aiff_link": "https://drive.google.com/file/d/1-PYpokC2YCeR16ZIgPnoxr18_zy_wWuD/view?usp=drivesdk",
+        "drive_mp3_link": "https://drive.google.com/file/d/1FvusUxvR7DaLwWJALcXc2U5c7K-o_lUM/view?usp=drivesdk",
+        "drive_dub_mp3_link": "https://drive.google.com/file/d/1Xy1Z5dKirGSEAiT8YJnO8mArEeYxy0lz/view?usp=drivesdk",
+        "drive_acapella_mp3_link": "https://drive.google.com/file/d/1EQM02V5K3YaDxHuOzYb6IuaRgbgqHSVm/view?usp=drivesdk",
+        "drive_stems_pack_link": "https://drive.google.com/file/d/1T9AJAjUt9t3ywTax3WcZWjneMAJld9He/view?usp=drivesdk",
         "shortlist_folder_id": "12JnGcFgo0sF9CvAEe5V8b_uNEzSsJeW6",
-        "shortlist_aiff_file_id": "1-_shMVFu5YXg5FPM-gI9uvqW6nfvmF7x",
-        "shortlist_aiff_link": "https://drive.google.com/file/d/1-_shMVFu5YXg5FPM-gI9uvqW6nfvmF7x/view?usp=drivesdk",
-        "shortlist_mp3_file_id": "1r5wwqDW8hF0iBu6K_ywHDSydOMPDVN2b",
-        "shortlist_mp3_link": "https://drive.google.com/file/d/1r5wwqDW8hF0iBu6K_ywHDSydOMPDVN2b/view?usp=drivesdk",
-        "shortlist_dub_mp3_file_id": "1DYpu3wkcNTH178WUosAUfQqf8g_5Muww",
-        "shortlist_dub_mp3_link": "https://drive.google.com/file/d/1DYpu3wkcNTH178WUosAUfQqf8g_5Muww/view?usp=drivesdk",
-        "director_brief_id": "dir-e88701e33383",
-        "title_concept": "Uk Garage \u00b7 Conducta x Oppidan DNA (6A \u00b7 133 BPM)",
+        "shortlist_aiff_file_id": "1RhQ_J3g28yXXaKsGiUuGNRC5h69gDDd_",
+        "shortlist_aiff_link": "https://drive.google.com/file/d/1RhQ_J3g28yXXaKsGiUuGNRC5h69gDDd_/view?usp=drivesdk",
+        "shortlist_mp3_file_id": "1mCmVDL2_cxCA67zVpW9h1-7C0yUf5Ds-",
+        "shortlist_mp3_link": "https://drive.google.com/file/d/1mCmVDL2_cxCA67zVpW9h1-7C0yUf5Ds-/view?usp=drivesdk",
+        "shortlist_dub_mp3_file_id": "1rzuGd5q-WNAPBg_mzNz441r8gAzEHZ_-",
+        "shortlist_dub_mp3_link": "https://drive.google.com/file/d/1rzuGd5q-WNAPBg_mzNz441r8gAzEHZ_-/view?usp=drivesdk",
+        "director_brief_id": "dir-b716f22e5d83",
+        "title_concept": "Bassline \u00b7 Chris Lorenzo x Zero (UK) DNA (12A \u00b7 136 BPM)",
         "artist_inspirations": [
-          "Conducta",
-          "Oppidan"
+          "Chris Lorenzo",
+          "Zero (UK)"
         ],
-        "originality_twist": "Tape-Delayed Dub Chord Pocket"
+        "originality_twist": "1-Bar Club Fakeout Stop"
       }
     ]
   },
-  "total_sessions_run": 4,
-  "total_winners_shortlisted": 3,
+  "total_sessions_run": 5,
+  "total_winners_shortlisted": 4,
   "history": [
+    {
+      "brief_id": "dir-b716f22e5d83",
+      "created_utc": "2026-12-30T02:22:15.182259Z",
+      "mode": "create_original",
+      "target_genre": "bassline",
+      "title_concept": "Bassline \u00b7 Chris Lorenzo x Zero (UK) DNA (12A \u00b7 136 BPM)",
+      "artist_inspirations": [
+        "Chris Lorenzo",
+        "Zero (UK)"
+      ],
+      "artist_combo_key": "chris_lorenzo+zero_uk",
+      "originality_twist_id": "fakeout_bar_stop",
+      "originality_twist_label": "1-Bar Club Fakeout Stop",
+      "bpm": 136.0,
+      "key_camelot": "12A",
+      "engine_used": "humaneness_jukebox_12",
+      "status": "completed",
+      "best_score": 9.33,
+      "shortlisted": true,
+      "spend_usd": 0.08,
+      "describe_your_track_prompt": "136 BPM Db-minor bassline white-label (54% swing). Drums: Concrete 4x4 kick, razor-sharp clap, swung closed hats, micro-timed human push-pull. Bass: Squelchy analog FM growl over a heavy sine sub. Warm rhodes chord stabs answer a dry vocal hook with deliberate negative space. 1-bar dry vocal/drum-fill fakeout crashes silence right before Drop 1, slamming the sub back with lethal club contrast. Breakdown strips to filtered sub and delay trails before Drop 2 unleashes a distorted counter-melody switch-up."
+    },
     {
       "brief_id": "dir-e88701e33383",
       "created_utc": "2026-12-30T01:43:45.087130Z",

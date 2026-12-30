@@ -1,8 +1,42 @@
 {
   "schema_version": "1.0",
   "max_entries": 50,
-  "updated_utc": "2026-12-30T01:56:37Z",
+  "updated_utc": "2026-12-30T02:39:14Z",
   "entries": [
+    {
+      "feedback_id": "fb-90806456ddc9e94b",
+      "job_id": "bd6cb0bb-a492-4b43-b6ae-b1c1bb1e8b2e",
+      "track_filename": "original_bassline_1.wav",
+      "target_genre": "bassline",
+      "verdict": "keep",
+      "critic_score": 9.33,
+      "notes": "Autopilot shortlist winner (9.33/10)",
+      "engine": "humaneness_jukebox_12",
+      "remix_strength": 0.68,
+      "creative_prompt": "136 BPM Db-minor bassline white-label (54% swing). Drums: Concrete 4x4 kick, razor-sharp clap, swung closed hats, micro-timed human push-pull. Bass: Squelchy analog FM growl over a heavy sine sub. Warm rhodes chord stabs answer a dry vocal hook with deliberate negative space. 1-bar dry",
+      "tags": [
+        "autopilot_shortlist",
+        "bassline"
+      ],
+      "recorded_utc": "2026-12-30T02:39:14Z",
+      "signal_source": "autopilot_shortlist",
+      "dsp_signature": {
+        "bpm": 133.93,
+        "swing_ratio_pct": 60.7,
+        "crest_factor_db": 8.899,
+        "integrated_lufs": -8.167,
+        "sub_mono_corr": 1.0,
+        "spec_low": 0.99415,
+        "spec_mid": 0.10731,
+        "spec_high": 0.01206,
+        "audiobox_pq": 9.47,
+        "audiobox_ce": 8.98,
+        "clap2_anchor_sim": 0.85
+      },
+      "pre_clean_vocals": false,
+      "stemfx_transfer": true,
+      "quality_mode": "studio"
+    },
     {
       "feedback_id": "fb-118a52aa2d1cc3a9",
       "job_id": "a9b9a291-0519-4a69-922c-c37093813285",
