@@ -668,6 +668,11 @@
                       <span>1.5-Beat Vocal Drop-Stop</span>
                     </label>
                   </div>
+                  <div class="chip-row rail-scroll" id="scratchRemixPresetChips" style="margin-top:8px;" role="group" aria-label="1-Click From-Scratch Remix Presets">
+                    <button type="button" class="chip" data-scratch-preset="rap_speed_garage">Rap -&gt; Speed Garage (136)</button>
+                    <button type="button" class="chip" data-scratch-preset="any_ukg_2step">Any Genre -&gt; UKG 2-Step (132)</button>
+                    <button type="button" class="chip" data-scratch-preset="any_tech_house">Any Genre -&gt; Tech House (128)</button>
+                  </div>
                 </div>
               </div>
 
@@ -6342,6 +6347,53 @@
         });
         document.querySelectorAll("#targetBpmChips .chip").forEach((chip) => {
           chip.addEventListener("click", () => setTargetBpm(chip.dataset.targetBpm));
+        });
+        const SCRATCH_REMIX_PRESETS = {
+          rap_speed_garage: {
+            genre: "speed_garage",
+            bpm: "136",
+            engine: "ace_music_v1_flash",
+            density: "bass_hook_stabs",
+            vocalMode: "full_acapella",
+            prompt:
+              "Bouncy musical 136 BPM UK Speed Garage club weapon built from scratch, infectious pitch-bent organ and warped sub-bass melody with warm analog low-end weight, crisp swung 909 skippy hi-hat triplets, open midrange pocket for rap vocal, 1-beat pre-drop silence breath, harder Drop 2 bassline switch-up",
+          },
+          any_ukg_2step: {
+            genre: "uk_garage",
+            bpm: "132",
+            engine: "ace_music_v1_flash",
+            density: "bass_hook_stabs",
+            vocalMode: "full_acapella",
+            prompt:
+              "Peak-time London underground 132 BPM UK Garage 2-step club instrumental built from scratch, bouncy pitch-bent Rhodes and rubber mono sub-bass hook, crisp live-room rimshots and swung 909 hi-hats, clean open midrange pocket for lead vocal, 1-beat silence cutout before Drop 2",
+          },
+          any_tech_house: {
+            genre: "tech_house",
+            bpm: "128",
+            engine: "ace_music_v1_flash",
+            density: "percussive_raw",
+            vocalMode: "hook_and_chops",
+            prompt:
+              "Rolling 128 BPM underground Tech House club weapon built from scratch, swaggering rubber sub-bass bounce with generous negative space, crisp swung 909 hi-hats and warm analog conga percussion, clean midrange pocket for vocal chops, dramatic 2-beat drop-stop before Drop 2",
+          },
+        };
+        document.querySelectorAll("#scratchRemixPresetChips .chip").forEach((chip) => {
+          chip.addEventListener("click", () => {
+            const preset = SCRATCH_REMIX_PRESETS[chip.dataset.scratchPreset];
+            if (!preset) return;
+            document.querySelectorAll("#scratchRemixPresetChips .chip").forEach((c) => {
+              c.classList.toggle("active", c === chip);
+            });
+            setGenre(preset.genre);
+            setTargetBpm(preset.bpm);
+            setEngine(preset.engine);
+            setMelodicDensity(preset.density);
+            if ($("remixFromScratchCheck")) $("remixFromScratchCheck").checked = true;
+            if ($("remixVocalDropStopCheck")) $("remixVocalDropStopCheck").checked = true;
+            if ($("remixVocalModeSelect")) $("remixVocalModeSelect").value = preset.vocalMode;
+            if ($("creativePromptInput")) $("creativePromptInput").value = preset.prompt;
+            showToast(`Loaded ${chip.textContent} From-Scratch Rebuild preset`);
+          });
         });
         $("mrt3MirrorSlider").addEventListener("input", (e) => {
           state.mrt3Mirror = Number(e.target.value);
