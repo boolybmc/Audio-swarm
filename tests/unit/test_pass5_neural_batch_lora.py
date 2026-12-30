@@ -308,6 +308,7 @@ def test_pass5_workflows_notebook_and_studio_html_guardrails() -> None:
         "laion_497_aesthetics",
         "universr_48k",
         "dettato_midi",
+        "lavasr_v2",
         "all_core",
     ]
     warmup_job = warmup_parsed["jobs"]["warmup-modal-weights"]

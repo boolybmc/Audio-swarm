@@ -167,6 +167,16 @@ MODAL_HUMANENESS_JUKEBOX_12_LICENSE_NOTICE = (
 MODAL_LAION_497_AESTHETICS_REPO = "laion/clap2m-497-subgenre-aesthetics"
 MODAL_UNIVERSR_REPO = "woongzip1/universr-audio"
 MODAL_DETTATO_REPO = "kobimusic/dettato"
+MODAL_LAVASR_REPO = "YatharthS/LavaSR"
+MODAL_LAVASR_LICENSE = "Apache-2.0"
+MODAL_LAVASR_GIT_REF = "33ac040892519c1bb4aed7eb32e79af51cc29e2a"
+MODAL_LAVASR_VOCOS_GIT_REF = "451e522f7a11c3652c9522f63ea6780736d93de0"
+MODAL_LAVASR_MAX_VRAM_GB = 0.5
+MODAL_LAVASR_LICENSE_NOTICE = (
+    "YatharthS/LavaSR (Interspeech 2026, Apache-2.0 weights/code; MIT Vocos & UL-UNAS denoiser). "
+    "~50 MB checkpoint / <500 MB VRAM, 8-48 kHz -> 48 kHz. Trained on VCTK speech (50k steps) — "
+    "strictly restricted to isolated vocal stems via enforce_lavasr_vocal_stem_only()."
+)
 MODAL_WARMUP_TARGETS: tuple[str, ...] = (
     "roformer",
     "subroformer",
@@ -182,6 +192,7 @@ MODAL_WARMUP_TARGETS: tuple[str, ...] = (
     "laion_497_aesthetics",
     "universr_48k",
     "dettato_midi",
+    "lavasr_v2",
     "all_core",
 )
 NONCOMMERCIAL_PRIVATE_PREP_STAMP = "NON_COMMERCIAL_PRIVATE_PREP_ONLY"
@@ -4902,6 +4913,12 @@ def inspect_model_cache_inventory(
             "path": root / "dettato",
             "repo_id": MODAL_DETTATO_REPO,
         },
+        "lavasr_v2": {
+            "label": "LavaSR v2 Isolated Vocal Restore 48kHz (Apache-2.0)",
+            "path": root / "lavasr-v2",
+            "repo_id": MODAL_LAVASR_REPO,
+            "license_notice": MODAL_LAVASR_LICENSE_NOTICE,
+        },
     }
 
     models_inventory: dict[str, Any] = {}
@@ -5103,6 +5120,11 @@ def execute_modal_warmup_weights(
             _log_progress("warmup_hf", f"Downloading {MODAL_DETTATO_REPO} -> {dest}")
             dl_fn(MODAL_DETTATO_REPO, dest, token)
             results["dettato_midi"] = "cached"
+        elif item == "lavasr_v2":
+            dest = resolved_cache_dir / "lavasr-v2"
+            _log_progress("warmup_hf", f"Downloading {MODAL_LAVASR_REPO} -> {dest}")
+            dl_fn(MODAL_LAVASR_REPO, dest, token)
+            results["lavasr_v2"] = "cached"
 
     commit_fn = getattr(volume, "commit", None)
     volume_committed = False
@@ -5231,6 +5253,9 @@ def execute_modal_lavasr_vocal_restore(
     b2_vocal_key: str,
     b2_output_key: str,
     stem_role: str = "vocals",
+    input_sr: int | None = None,
+    denoise: bool = False,
+    batch: bool = True,
     b2_config: Mapping[str, str] | None = None,
     cache_dir: Path | None = None,
     s3_client: Any = None,
@@ -5256,6 +5281,9 @@ def execute_modal_lavasr_vocal_restore(
             out_wav,
             stem_role=verified_role,
             cache_dir=resolved_cache_dir,
+            input_sr=input_sr,
+            denoise=denoise,
+            batch=batch,
         )
         uploaded_key = b2_client.upload_file(
             out_wav,
@@ -5549,6 +5577,12 @@ def _build_modal_surgery_image() -> Any:
             f"'git+https://github.com/facebookresearch/stem-fission.git@{MODAL_STEM_FISSION_GIT_REF}'",
             "python -c 'from stem_fission import StemSeparator, load_audio, save_wav; "
             "print(StemSeparator, load_audio, save_wav)'",
+        )
+        .run_commands(
+            "pip install --no-deps 'encodec==0.1.1' "
+            f"'git+https://github.com/langtech-bsc/vocos.git@{MODAL_LAVASR_VOCOS_GIT_REF}' "
+            f"'git+https://github.com/ysharma3501/LavaSR.git@{MODAL_LAVASR_GIT_REF}'",
+            "python -c 'from LavaSR.model import LavaEnhance2; print(LavaEnhance2)'",
         )
         .add_local_python_source("packages")
     )

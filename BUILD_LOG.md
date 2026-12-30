@@ -1090,3 +1090,28 @@
   - Inline JS `node --check`: `JS syntax OK`
   - `git diff main -- packages/contracts/`: empty (`0` changes)
 - **Next Queued Action:** Merge Wave 7b PR #59 into `main`, verify live `#autopilot` Morning A&R Digest winner card on `https://boolyaudio.com/` after Cloudflare Pages auto-deploy, and deliver the comprehensive 5:00 PM PST producer recap.
+
+## 2026-12-30T01:17:00Z — Radar Audit & Verified Commercial Upgrade: LavaSR v2 (`YatharthS/LavaSR`, Apache-2.0) (`feat/radar-upgrade-lavasr-v2`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/radar-upgrade-lavasr-v2` (from `main` `b0d0794`)
+- **Radar Audit Highlights (read-only D1 `audio-swarm-radar-hot`; `0` Neon wakeups):**
+  - Queried D1 directly via Cloudflare MCP (`audio-swarm-radar-edge.boolybmc.workers.dev` / `radar.boolyaudio.com` DNS blocked in sandbox VM). Daily spend `$0.00 / $2.00`, `deferred_count=0`, `deep_dive_count=0`, `28` leaderboard models, `191` diff events (`S0_SIGNAL`), `341` seen entities (`170` in last 24h: `4 P0_BREAKTHROUGH`, `33 P1_NOTABLE`, `58 P2_WATCHLIST`, `75 NOISE`, `16 HF_SILENT_WEIGHT`).
+  - Verified Modal MTD spend: `$0.8412 / $28.00` (`docs/autopilot_digest.json`, `ap-224a32f5295b`); `$0.8129 / $28.00` (`docs/latest_status.json`).
+  - Verified `YatharthS/LavaSR` (`Inpaint / Edit #1`, `UPGRADE_TRIGGER`, composite `93.7`, `+7.10` vs incumbent, Apache-2.0, ~50 MB / <500 MB VRAM, Interspeech 2026: LSD 0.85/0.72/0.63 at 8/16/24->48 kHz, 5000x RT) had 3 integration bugs blocking real neural execution (wrong HF repo slug `ysharma3501/LavaSR`, v1 `LavaEnhance` call signature bug, missing `lavasr_v2` warmup target & `surgery_image` runtime layer).
+  - Flagged non-commercial/pending/suspicious backlog items (`goldhub/Ruach-FTW-6.3B` weights pending Feb 2027 + CC-BY-NC-SA-4.0; `goldhub/YuE2-RS-FTW-4.6B` CC-BY-NC-SA-4.0; `arraypress/stems-deformer` CC-BY-NC-4.0; `MiniMaxAI/MiniMax-Music3` 32 kHz / ~22 GB VRAM; `barry-mir/stemfx` pins `numpy<2.0` + 44.1 kHz output + HF repo `barry-mir/stemfx-bsfilm`; `joaquinbrown4440/izotope-cascadia` suspicious NOASSERTION commercial brand repo; `Abdullah-cooper/izotope-ozone-11-elements` 404).
+- **Files Created / Modified:**
+  - `packages/workers/stemfx_bridge.py` — fixed `LAVASR_REPO_ID = "YatharthS/LavaSR"` (retaining `LAVASR_GITHUB_URL`), added `LAVASR_CACHE_SUBDIR = "lavasr-v2"`, upgraded `restore_vocal_stem_lavasr()` to `LavaEnhance2` (`load_audio` + `enhance(..., enhance=True, denoise=False, batch=True)` + `1.28s` batch-padding trim + `v1` fallback compatibility + strict `enforce_lavasr_vocal_stem_only()` guard for VCTK speech-trained weights), and added honest `is_fallback`/`fallback_reason` telemetry on `LavaSRRestoreResult`.
+  - `packages/workers/modal_worker.py` — added `MODAL_LAVASR_*` constants (pinned `LavaSR@33ac0408` + `vocos@451e522f` + `encodec==0.1.1`), registered `lavasr_v2` in `MODAL_WARMUP_TARGETS` / `inspect_model_cache_inventory()` / `execute_modal_warmup_weights()`, forwarded `input_sr`/`denoise`/`batch` in `execute_modal_lavasr_vocal_restore()`, and chained a trailing additive `--no-deps` `.run_commands(...)` layer on `surgery_image` strictly after `stem-fission` and before `add_local_python_source("packages")`.
+  - `.github/workflows/warmup_modal_weights.yml` — added manual `lavasr_v2` choice (zero `schedule:`).
+  - `.github/workflows/deploy_modal.yml` — added `packages/workers/stemfx_bridge.py` to `push.paths` (zero `schedule:`).
+  - `tests/unit/test_pass5_neural_batch_lora.py` — added `lavasr_v2` to expected warmup options list.
+  - `tests/unit/test_radar_upgrade_lavasr_v2.py` — deterministic offline unit test suite (mocked `LavaEnhance2`, synthetic WAV fixture, vocal-only guard, `1.28s` trim, honest fallback reasons, additive layer ordering, `try/finally` scratch cleanup).
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `ruff check .`: `All checks passed!` (exit 0)
+  - `ruff format --check .`: `114 files already formatted` (exit 0)
+  - `mypy --python-version 3.12 --ignore-missing-imports --disallow-untyped-defs --warn-return-any --no-implicit-optional --follow-imports=silent packages/workers/stemfx_bridge.py packages/workers/modal_worker.py tests/unit/test_radar_upgrade_lavasr_v2.py`: `Success: no issues found in 3 source files` (exit 0)
+  - `python3 -m py_compile ...`: `PY_COMPILE_OK` (exit 0)
+  - `uv sync --frozen --group dev --group hub` & `uv run pytest`: **blocked in devbox sandbox** (`files.pythonhosted.org` DNS disabled; no cached `scipy`/`numpy`/`pydantic` wheels locally) — full `uv run ruff`/`mypy`/`pytest` must pass on GitHub Actions `ubuntu-24.04` CI before merging Draft PR.
+  - `git diff main -- packages/contracts/`: empty (`0` lines); `schedule:` triggers: `0`; banned packages added: `0`.
+- **Next Queued Action:** Open Draft PR from `feat/radar-upgrade-lavasr-v2` targeting `main`, confirm GitHub Actions CI green (`ruff`, `mypy`, `pytest`), then merge -> auto-deploy Modal -> manually dispatch `Warmup Modal Model Weights` (`target=lavasr_v2`).
+

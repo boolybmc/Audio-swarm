@@ -24,6 +24,7 @@ on:
           - laion_497_aesthetics
           - universr_48k
           - dettato_midi
+          - lavasr_v2
           - all_core
 
 permissions:
