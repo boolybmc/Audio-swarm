@@ -1201,3 +1201,16 @@
 - **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
 - **Root-Cause Fix (from live Run `52683061144`):** Live Modal L4 training preprocessed all 6/6 Shortlist winners (18 segments) and completed all 120 optimizer steps cleanly (~5m30s, zero OOM/NaN), then `save_lora_weights` raised `ValueError: Path escapes safe root` on `/tmp/...` vs `/root`. Replaced with direct `module.model.decoder.save_pretrained(str(staging_save_dir))`, FUSE-safe `shutil.move` fallback on `/models_cache/loras/`, and `len(source_track_ids)` for `source_shortlist_count`. ZERO Docker pip rebuilds.
 - **Files Modified:** `packages/workers/lora_trainer.py`, `BUILD_LOG.md`.
+
+## 2026-12-30T05:37:00Z — Wave 12: Studio UI Sync for Personal LoRA (`booly_club_v1`), 14-Bundle Cache & Wave 8–11 Telemetry (`feat/wave12-studio-lora-telemetry-ui`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave12-studio-lora-telemetry-ui` (from `main`)
+- **Wave 11 Live Proof Summary (Trained on Modal L4 & Directly Ear-Tested via `view_file`):**
+  - LIVE LoRA Training (`Run 52684820504`, `9m37s`, `success`): Trained `booly_club_v1` (`ACE-Music/acestep-v15-xl-sft`, PEFT LoRA rank 16, `80.071 MB`, `copyright_clean: true`, `provenance: AI_GENERATED_SHORTLIST_ONLY`) on all 6/6 AI-generated Shortlist winners (18 × 45s 48 kHz segments); 120/120 steps converged cleanly (`0.95148 -> 0.71018`, `-25.4%`).
+  - LIVE A/B Synthesis Proof (`Run 52686182382`, `9m3s`, `success`, `ace_step_15_xl_sft` + `ScragVAE` + `booly_club_v1` at `scale=0.70`, Shortlist #7): verified `lora_loaded_ok: true`, passed on Attempt 1 with 210s Gemini Critic `8.98/10` (`dj_playability: 9.2`, `mix_artifact_audit: 8.9`, `groove_pocket: 8.8`), measured MP3 DSP `90.0s`, `133.93 BPM`, `-9.09 LUFS`, `-0.81 dBTP`, `crest=10.14 dB`, `sub_mono=0.9995`, `integrity_ok=True`; `docs/taste_profile_learned.json` auto-learned `uk_garage.preferred_lora = "booly_club_v1"`.
+- **Wave 12 Upgrades Shipped (`docs/index.html` — ZERO `AudioContext`/`<audio`/`<canvas`/`webgl`/secrets):**
+  1. One-click cached Personal LoRA chips (`#cachedLorasRow`) displaying variant, loss delta, Shortlist count, and `Copyright-Clean` badge, setting `#loraAdapterInput` + `scale=0.70` on click, plus `Train on Modal L4 (Shortlist) ↗` (`#trainLoraModalLink` -> `train_taste_lora.yml`).
+  2. Taste Brain live `#trainedLorasSummaryNote` + companion Modal L4 workflow link.
+  3. Full 14-bundle Modal Volume v2 cache pills (`ScragVAE Air` + `CLAP2-L + TuneJury` + cached personal LoRAs) in `renderModelCacheStatus`.
+  4. `LAION 497`, `TuneJury`, and `LoRA` telemetry badges in `renderLatestStatus`, `renderRunHistory`, and `renderAutopilotDigest`.
+- **Files Modified / Created:** `docs/index.html`, `tests/unit/test_wave12_studio_lora_ui.py`, `BUILD_LOG.md`.
