@@ -2760,6 +2760,8 @@ def run_cli_orchestration(
     reference_cluster_json: str = "[]",
     cluster_matchering_enabled: bool = True,
     retake_at_sec: float | str | None = None,
+    retake_end_sec: float | str | None = None,
+    surgical_source_b2_key: str = "",
     creative_prompt: str = "",
     pre_clean_vocals: bool = False,
     separation_mode: str = "four_stem",
@@ -2874,6 +2876,17 @@ def run_cli_orchestration(
         b2_client.provider if b2_client is not None else readiness.staging_provider
     )
     parsed_retake_sec = _parse_optional_retake_sec(retake_at_sec)
+    raw_retake_end_sec = _parse_optional_nonneg_sec(retake_end_sec, field_name="retake_end_sec")
+    parsed_retake_end_sec: float | None = (
+        round(raw_retake_end_sec, 2)
+        if (
+            parsed_retake_sec is not None
+            and raw_retake_end_sec is not None
+            and raw_retake_end_sec > parsed_retake_sec + 1.0
+        )
+        else None
+    )
+    cleaned_surgical_source_b2_key = str(surgical_source_b2_key or "").strip()
     parsed_inpaint_start = _parse_optional_nonneg_sec(
         inpaint_start_sec, field_name="inpaint_start_sec"
     )
@@ -4348,6 +4361,17 @@ def run_cli_orchestration(
                                     conditioning_dict["b2_reference_audio_key"] = b2_ref_key
                     if parsed_retake_sec is not None:
                         conditioning_dict["retake_at_sec"] = parsed_retake_sec
+                    if parsed_retake_end_sec is not None:
+                        conditioning_dict["retake_end_sec"] = parsed_retake_end_sec
+                    if (
+                        cleaned_surgical_source_b2_key
+                        and parsed_retake_sec is not None
+                        and not active_b2_source_key
+                    ):
+                        active_b2_source_key = cleaned_surgical_source_b2_key
+                        synth_artifacts["surgical_repair_source_b2_key"] = (
+                            cleaned_surgical_source_b2_key
+                        )
                     b2_synth_output_key = f"synth/{track_id}/{safe_b2_stem}_{genre}_synth.wav"
                     try:
                         if modal_synth_invoker is not None:
@@ -4452,6 +4476,8 @@ def run_cli_orchestration(
                         )
                         if parsed_retake_sec is not None:
                             synth_artifacts["retake_at_sec"] = f"{parsed_retake_sec:g}"
+                        if parsed_retake_end_sec is not None:
+                            synth_artifacts["retake_end_sec"] = f"{parsed_retake_end_sec:g}"
                         if abc_remix_result is not None:
                             synth_artifacts["abc_remix_strategy"] = abc_remix_result.strategy
                             synth_artifacts["abc_recommended_max_duration"] = (

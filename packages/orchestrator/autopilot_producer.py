@@ -109,6 +109,7 @@ class AttemptRunOutcome:
     clap2_scorer_mode: str | None = None
     clap2_tunejury_score: float | None = None
     dsp_report: DSPAnalysisReport | None = None
+    synth_b2_key: str | None = None
 
 
 AttemptExecutor = Callable[[dict[str, Any]], AttemptRunOutcome]
@@ -540,6 +541,8 @@ def run_autopilot_session(
             creative_prompt=str(params["creative_prompt"]),
             pre_clean_vocals=bool(params["pre_clean_vocals"]),
             retake_at_sec=params.get("retake_at_sec"),
+            retake_end_sec=params.get("retake_end_sec"),
+            surgical_source_b2_key=str(params.get("surgical_source_b2_key") or ""),
             reference_cluster_json=str(params["reference_cluster_json"]),
             load_palette_id=str(params["load_palette_id"]),
             auto_serato_hotcues=bool(params["auto_serato_hotcues"]),
@@ -661,6 +664,7 @@ def run_autopilot_session(
             engine_used=str(artifacts.get("engine_used") or params["engine"]),
             model_mode=model_mode,
             dsp_report=res_dsp_report,
+            synth_b2_key=str(artifacts.get("synth_b2_key") or "").strip() or None,
         )
 
     def _default_critic_evaluator(
@@ -738,6 +742,8 @@ def run_autopilot_session(
             )
         )
         retake_at_sec: float | None = None
+        retake_end_sec: float | None = None
+        surgical_source_b2_key: str = ""
         chain_mrt3_role: str | None = None
         base_abc = config.abc_score.strip()
         abc_seed = int(config.abc_seed)
@@ -801,6 +807,8 @@ def run_autopilot_session(
                 "stemfx_transfer": stemfx_enabled,
                 "quality_mode": config.quality_mode,
                 "retake_at_sec": retake_at_sec,
+                "retake_end_sec": retake_end_sec,
+                "surgical_source_b2_key": surgical_source_b2_key,
                 "chain_mrt3_role": chain_mrt3_role,
                 "creative_prompt": " | ".join(p for p in prompt_parts if p),
                 "reference_cluster_json": config.reference_cluster_json,
@@ -836,6 +844,7 @@ def run_autopilot_session(
                         "remix_strength": remix_strength,
                         "pre_clean_vocals": pre_clean,
                         "retake_at_sec": retake_at_sec,
+                        "retake_end_sec": retake_end_sec,
                         "error": err_txt,
                     }
                 )
@@ -881,6 +890,7 @@ def run_autopilot_session(
                     "remix_strength": remix_strength,
                     "pre_clean_vocals": pre_clean,
                     "retake_at_sec": retake_at_sec,
+                    "retake_end_sec": retake_end_sec,
                     "chain_mrt3_role": chain_mrt3_role,
                     "estimated_cost_usd": round(max(0.0, float(outcome.estimated_cost_usd)), 4),
                     "overall_score": critique.overall_score,
@@ -895,6 +905,7 @@ def run_autopilot_session(
                         "dj_playability": critique.dj_playability,
                     },
                     "weak_section_start_sec": critique.weak_section_start_sec,
+                    "weak_section_end_sec": critique.weak_section_end_sec,
                     "mutations_next": critique.mutations.to_dict(),
                     "scorer_source": critique.scorer_source,
                     "taste_affinity_score": critique.taste_affinity_score,
@@ -1016,9 +1027,32 @@ def run_autopilot_session(
             pre_clean = pre_clean or mut.pre_clean_vocals
             remix_strength = clamp_remix_strength(mut.remix_strength)
             retake_at_sec = mut.retake_at_sec
+            retake_end_sec = mut.retake_end_sec
             chain_mrt3_role = mut.chain_mrt3_role
             if mut.prompt_addendum.strip():
                 prompt_parts.append(mut.prompt_addendum.strip())
+
+            blocking_surgical_flags = {
+                "static_or_white_noise",
+                "audio_integrity_failed",
+                "timid_remix",
+                "sub_phase_collapse",
+            }
+            if (
+                critique.overall_score >= 7.5
+                and mut.retake_at_sec is not None
+                and mut.retake_end_sec is not None
+                and mut.retake_end_sec > mut.retake_at_sec + 1.0
+                and outcome.synth_b2_key
+                and not any(f in blocking_surgical_flags for f in critique.hard_red_flags)
+            ):
+                surgical_source_b2_key = str(outcome.synth_b2_key).strip()
+                attempt_record["surgical_repair_next"] = {
+                    "from_sec": mut.retake_at_sec,
+                    "to_sec": mut.retake_end_sec,
+                }
+            else:
+                surgical_source_b2_key = ""
 
             # $0-GPU ABC mutation when Critic flags timid_remix (clap2_anchor_sim > 0.94)
             if base_abc and "timid_remix" in critique.hard_red_flags:
