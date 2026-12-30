@@ -1,15 +1,15 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-30T21:19:05Z",
+  "updated_utc": "2026-12-30T21:19:21Z",
   "versions": [
     {
-      "job_id": "a326b82d-03c9-444f-8b8c-b0a4b866c3bf",
-      "song_root_id": "a326b82d-03c9-444f-8b8c-b0a4b866c3bf",
+      "job_id": "a6b2891c-4a13-4c46-9694-a910cae306bd",
+      "song_root_id": "a6b2891c-4a13-4c46-9694-a910cae306bd",
       "parent_job_id": null,
       "version_number": 1,
       "version_label": "v1",
-      "filename": "__CREATE_ORIGINAL___tech_house_master.mp3",
-      "target_genre": "tech_house",
+      "filename": "__CREATE_ORIGINAL___uk_garage_master.mp3",
+      "target_genre": "uk_garage",
       "engine": "ace_step_15_xl_sft",
       "sculpt_action": "origin",
       "sculpt_note": "",
@@ -19,14 +19,14 @@
         "vocals": 0.0,
         "other": 0.0
       },
-      "drive_file_id": "1REVcdTAUt8X8BFtRQCF_BASGcQN4d-Nh",
-      "drive_mp3_file_id": "1JuITABimo6u2zURl9JDvj3chCE7k4Jav",
-      "drive_mp3_link": "https://drive.google.com/file/d/1JuITABimo6u2zURl9JDvj3chCE7k4Jav/view?usp=drivesdk",
-      "bpm": 127.99,
-      "key_camelot": "8A",
-      "drop2_sec": 105.0,
+      "drive_file_id": "1hbBmxPE1_A5GNw3rbOnGjed6rv929EQg",
+      "drive_mp3_file_id": "1VFTogI_RMAh5AcmNXIjcTv5hstm9Fiqj",
+      "drive_mp3_link": "https://drive.google.com/file/d/1VFTogI_RMAh5AcmNXIjcTv5hstm9Fiqj/view?usp=drivesdk",
+      "bpm": 132.09,
+      "key_camelot": "12B",
+      "drop2_sec": 118.99,
       "duration_sec": 136.0,
-      "created_utc": "2026-12-30T21:19:05Z"
+      "created_utc": "2026-12-30T21:19:21Z"
     },
     {
       "job_id": "74469f80-8faa-47c9-a964-e1d96b44b0f0",
