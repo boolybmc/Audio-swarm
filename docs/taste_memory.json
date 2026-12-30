@@ -1,8 +1,43 @@
 {
   "schema_version": "1.0",
   "max_entries": 50,
-  "updated_utc": "2026-12-30T04:17:18Z",
+  "updated_utc": "2026-12-30T05:31:20Z",
   "entries": [
+    {
+      "feedback_id": "fb-7df1b22397fe4eb9",
+      "job_id": "23b9ac9f-a026-4603-8a8c-f744122f921a",
+      "track_filename": "original_uk_garage_1.wav",
+      "target_genre": "uk_garage",
+      "verdict": "keep",
+      "critic_score": 8.98,
+      "notes": "Autopilot shortlist winner (8.98/10)",
+      "engine": "ace_step_15_xl_sft",
+      "remix_strength": 0.66,
+      "creative_prompt": "",
+      "tags": [
+        "autopilot_shortlist",
+        "uk_garage"
+      ],
+      "recorded_utc": "2026-12-30T05:31:20Z",
+      "signal_source": "autopilot_shortlist",
+      "dsp_signature": {
+        "bpm": 133.93,
+        "swing_ratio_pct": 48.82,
+        "crest_factor_db": 9.452,
+        "integrated_lufs": -8.592,
+        "sub_mono_corr": 0.9995,
+        "spec_low": 0.96899,
+        "spec_mid": 0.2427,
+        "spec_high": 0.04648,
+        "audiobox_pq": 9.1,
+        "audiobox_ce": 8.73,
+        "clap2_anchor_sim": 0.85
+      },
+      "lora_adapter_name": "booly_club_v1",
+      "pre_clean_vocals": false,
+      "stemfx_transfer": true,
+      "quality_mode": "studio"
+    },
     {
       "feedback_id": "fb-5f48d69d9aca8436",
       "job_id": "e01e31bb-687f-4e78-a142-0e790870a347",

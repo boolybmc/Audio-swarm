@@ -1,30 +1,30 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-30T04:17:18Z",
-  "total_ratings": 6,
-  "total_keeps": 6,
+  "updated_utc": "2026-12-30T05:31:21Z",
+  "total_ratings": 7,
+  "total_keeps": 7,
   "total_kills": 0,
   "confidence_stage": "calibrating",
   "positive_traits": [
     "minimal club groove",
     "rolling groove",
+    "uk garage",
     "dub chord stabs",
     "sparse vocal chops",
     "punchy drums",
     "tech house",
-    "swung 909 drums",
-    "tight 2-step pocket"
+    "swung 909 drums"
   ],
   "negative_avoidances": [],
   "global_kept_centroid": [
-    0.147867,
-    0.323922,
-    0.140473,
-    0.037619,
-    0.652751,
-    0.649601,
-    0.061724,
-    0.013678
+    0.160636,
+    0.221743,
+    0.153519,
+    0.03994,
+    0.671348,
+    0.665023,
+    0.081279,
+    0.017134
   ],
   "global_killed_centroid": [],
   "genres": {
@@ -32,7 +32,7 @@
       "genre": "bassline",
       "kept_count": 1,
       "killed_count": 0,
-      "optimal_remix_strength": 0.662,
+      "optimal_remix_strength": 0.661,
       "preferred_engine": "humaneness_jukebox_12",
       "preferred_lora": null,
       "recommended_pre_clean_vocals": false,
@@ -108,29 +108,29 @@
     },
     "uk_garage": {
       "genre": "uk_garage",
-      "kept_count": 2,
+      "kept_count": 3,
       "killed_count": 0,
       "optimal_remix_strength": 0.66,
       "preferred_engine": "ace_music_v1_flash",
-      "preferred_lora": null,
+      "preferred_lora": "booly_club_v1",
       "recommended_pre_clean_vocals": false,
       "recommended_stemfx_transfer": true,
       "target_bpm": 133.93,
-      "target_swing_pct": 63.85,
-      "target_crest_db": 9.6,
+      "target_swing_pct": 57.7,
+      "target_crest_db": 9.54,
       "kept_centroid": [
-        0.175996,
-        0.483611,
-        0.18945,
-        0.010607,
-        0.591251,
-        0.587511,
-        0.064214,
-        0.0165
+        0.198168,
+        0.184367,
+        0.204664,
+        0.026372,
+        0.665594,
+        0.654413,
+        0.110953,
+        0.023932
       ],
       "killed_centroid": [],
       "lora_ready": false,
-      "lora_progress_pct": 25
+      "lora_progress_pct": 38
     }
   }
 }

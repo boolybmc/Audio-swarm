@@ -1,16 +1,15 @@
-# Booly Audio — Autonomous Producer Director Report
+# Audio-Swarm Autopilot — Morning A&R Digest
 
-- **Director Session ID:** `director-20261230T034624Z`
+- **Session ID:** `ap-29d395c16faf`
 - **Status:** `completed`
-- **Tracks Planned:** `2` · **Shortlist Winners:** `2`
-- **Session Spend:** `$0.16 / $0.70`
-
-## Engineered Track Briefs
-1. **Speed Garage · Main Phase x Bushbaby DNA (4A · 136 BPM)** - `create_original` · Engine `ace_music_v1_flash` · Twist: *Tape-Delayed Dub Chord Pocket* (`club_humanizer=ON`, `4-stem_sidechain=True`, `16bar_dj_mix=True`)
-   > Unmarked 136 BPM F-minor white-label press. 57.2% vinyl swing. Drums lock a punchy 4x4 kick and crisp off-beat hats with dusty breakbeat ghost percussion and rolling 16th shuffles. Weighty analog sub-bass anchors a gritty warped bottom-end. Sparse tape-echoed minor-9th dub stabs with spring-reverb tails tuck deep behind the pocket, trading blows with a pitched vocal grunt.
-2. **Tech House · Cloonee x Mochakk DNA (10A · 128 BPM)** - `create_original` · Engine `ace_music_v1_flash` · Twist: *Hypnotic Space-First Minimal Pocket* (`club_humanizer=ON`, `4-stem_sidechain=True`, `16bar_dj_mix=True`)
-   > Authentic 128 BPM tech house white-label in B minor, 54.8% swing. 4x4 organic kick, gritty analog sub-bass, and swung hats drive Drop 1. Chord stabs trade call-and-response hooks with rhythmic vocal chops over vast negative space. Breakdown strips to a filtered bass pulse and ticking rims. Drop 2 switches to a syncopated Latin percussion groove and rolling sub-bass.
+- **Genre / Engine:** `uk_garage` / `ace_step_15_xl_sft`
+- **Pass Bar:** `8.5 / 10.0` (zero hard red flags)
+- **Winners Shortlisted:** `1 / 1`
+- **Session Budget Used:** `$0.08 / $1.50` (Modal MTD `$1.02 / $28.00`)
+- **Updated UTC:** `2026-12-30T05:31:21Z`
 
 ## Shortlist Winners (`Audio-swarm/Shortlist`)
-- **original_speed_garage_1.wav** - Score `9.43/10` (Attempt #1)
-- **original_tech_house_1.wav** - Score `8.96/10` (Attempt #1)
+- **original_uk_garage_1.wav** (Attempt #1) — **8.98/10** | Groove `8.8`, Orig `8.6`, Mix `8.9`, Arc `7.9`, DJ `9.2` — Solid club-ready UKG track with pristine low-end control and strong DJ playability, though the arrangement dips slightly in energy before the outro.
+
+## Track Attempt Ledger
+- `original_uk_garage_1.wav`: status=`shortlisted`, attempts=`1`, best_score=`8.98`
