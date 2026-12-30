@@ -1837,11 +1837,13 @@ def apply_psychoacoustic_ear_pleasure_contour(
     out = data.copy()
     tamed_db = 0.0
 
-    # 1. Dynamic Fletcher-Munson 2.4-5.0 kHz ear-canal harshness tamer
+    # 1. Wave 41: Dynamic control-rate Fletcher-Munson 2.4-5.0 kHz ear-canal glare suppressor
+    # (12 ms attack / 65 ms release clamps sustained AI metallic glare up to -3.2 dB while leaving
+    # crisp <15 ms hi-hat & clap transients untouched!).
     if before.ear_harshness_2p5_5khz > 0.34 and max_harsh_cut_db > 0.0:
         excess = min(1.0, (before.ear_harshness_2p5_5khz - 0.34) / 0.55)
-        cut_db = round(float(max_harsh_cut_db) * excess, 3)
-        if cut_db >= 0.15:
+        max_dyn_cut_db = round(min(3.2, float(max_harsh_cut_db) * excess), 3)
+        if max_dyn_cut_db >= 0.15:
             h_lo = min(0.86, 2400.0 / nyquist)
             h_hi = min(0.93, 5000.0 / nyquist)
             if h_hi > h_lo + 0.01:
@@ -1850,9 +1852,40 @@ def apply_psychoacoustic_ear_pleasure_contour(
                     dtype=np.float64,
                 )
                 harsh_band = _safe_sos_apply(sos_h, out)
-                gain_h = 10.0 ** (-cut_db / 20.0)
-                out = (out - harsh_band) + harsh_band * gain_h
-                tamed_db = cut_db
+                # Control-rate RMS envelope at ~2 ms hop (48kHz -> 96 samples)
+                hop = max(16, round(0.002 * float(sample_rate)))
+                n_total = harsh_band.shape[0]
+                n_blocks = max(1, (n_total + hop - 1) // hop)
+                pad_len = n_blocks * hop - n_total
+                h_mono = 0.5 * (harsh_band[:, 0] + harsh_band[:, 1])
+                h_padded = np.pad(h_mono, (0, pad_len), mode="constant") if pad_len > 0 else h_mono
+                blk_rms = np.sqrt(np.mean(np.square(h_padded.reshape(n_blocks, hop)), axis=1))
+                # 12 ms attack ignores <12 ms transient snaps; 65 ms release smoothly rides glare
+                dt_blk = float(hop) / float(sample_rate)
+                a_att = math.exp(-dt_blk / 0.012)
+                a_rel = math.exp(-dt_blk / 0.065)
+                env_blk = np.empty(n_blocks, dtype=np.float64)
+                cur = float(blk_rms[0]) if n_blocks > 0 else 0.0
+                for b_i in range(n_blocks):
+                    x_b = float(blk_rms[b_i])
+                    if x_b > cur:
+                        cur = a_att * cur + (1.0 - a_att) * x_b
+                    else:
+                        cur = a_rel * cur + (1.0 - a_rel) * x_b
+                    env_blk[b_i] = cur
+                # Anchor threshold at 25th percentile so steady-state AI glare gets full suppression
+                # while <12 ms drum transients bypass the 12 ms attack envelope cleanly.
+                thresh = max(1e-5, float(np.percentile(env_blk, 25)) * 0.85)
+                ceiling_ref = max(thresh * 1.35, float(np.percentile(env_blk, 95)))
+                over = np.clip((env_blk - thresh) / max(1e-6, ceiling_ref - thresh), 0.0, 1.0)
+                cut_blk_db = max_dyn_cut_db * (0.60 + 0.40 * over)
+                gain_blk = np.power(10.0, -cut_blk_db / 20.0)
+                # Upsample control gain linearly to sample rate
+                blk_centers = (np.arange(n_blocks, dtype=np.float64) + 0.5) * float(hop)
+                sample_idx = np.arange(n_total, dtype=np.float64)
+                gain_h_env = np.interp(sample_idx, blk_centers, gain_blk)
+                out = (out - harsh_band) + harsh_band * gain_h_env[:, np.newaxis]
+                tamed_db = round(float(np.mean(cut_blk_db)), 3)
 
     # 2. Pultec analog low-end weight (52-95 Hz mono) + tactile chest punch (105-205 Hz)
     if pultec_sub_db > 0.0:

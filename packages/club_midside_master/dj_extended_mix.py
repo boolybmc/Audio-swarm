@@ -511,12 +511,16 @@ def _detect_energy_hotcues(
     energy = 0.55 * (full_rms / max_full) + 0.45 * (sub_rms / max_sub)
     peak_e = float(np.max(energy)) if energy.size else 1.0
 
+    # Wave 41: Snap to 8-bar CDJ-3000 phrases when track >= 32 bars (4-bar on shorter edits)
+    phrase_bars = 8 if n_bars >= 32 else 4
     # Drop 1: first bar in opening 65% reaching >= 75% peak energy
     d1_limit = max(1, round(0.65 * n_bars))
     d1_candidates = [i for i in range(d1_limit) if energy[i] >= 0.75 * peak_e]
     drop1_bar = d1_candidates[0] if d1_candidates else int(np.argmax(energy[:d1_limit]))
     if n_bars >= 16:
-        drop1_bar = _snap_to_phrase(drop1_bar, min_bar=0, max_bar=max(0, d1_limit - 1))
+        drop1_bar = _snap_to_phrase(
+            drop1_bar, min_bar=0, max_bar=max(0, d1_limit - 1), phrase=phrase_bars
+        )
 
     # Breakdown: lowest-energy bar strictly after Drop 1 and before 85%
     bd_min = min(max(drop1_bar + 1, drop1_bar + max(1, n_bars // 6)), max(1, n_bars - 2))
@@ -530,6 +534,7 @@ def _detect_energy_hotcues(
             breakdown_bar,
             min_bar=drop1_bar + 1,
             max_bar=max(drop1_bar + 1, n_bars - 2),
+            phrase=phrase_bars,
         )
 
     # Drop 2: highest-energy bar strictly after Breakdown
@@ -543,6 +548,7 @@ def _detect_energy_hotcues(
             drop2_bar,
             min_bar=breakdown_bar + 1,
             max_bar=max(breakdown_bar + 1, n_bars - 1),
+            phrase=phrase_bars,
         )
 
     outro_ms = max(400, round(outro_start_sec * 1000.0))
@@ -583,6 +589,65 @@ def _detect_energy_hotcues(
             color_hex=HOTCUE_COLORS["Outro"],
         ),
     )
+
+
+def _apply_drop2_payoff_lift(
+    audio: NDArray[np.float64],
+    *,
+    sr: int,
+    hotcues: tuple[DJHotCue, ...],
+    bar_samples: int,
+    outro_start_sec: float,
+) -> NDArray[np.float64]:
+    """Apply Wave 41 Drop 2 Payoff Lift (+0.55 dB, +0.8 dB >6 kHz, +12% Side >500 Hz)."""
+    d1_cue = next((c for c in hotcues if c.name == "Drop 1"), None)
+    d2_cue = next((c for c in hotcues if c.name == "Drop 2"), None)
+    if d1_cue is None or d2_cue is None:
+        return audio
+    d1_i = round((d1_cue.position_ms / 1000.0) * float(sr))
+    d2_i = round((d2_cue.position_ms / 1000.0) * float(sr))
+    span = min(bar_samples * 8, max(bar_samples * 2, (audio.shape[0] - d2_i) // 2))
+    if not (d1_i + span <= d2_i and d2_i + span <= audio.shape[0] and span > 256):
+        return audio
+    r1 = float(np.sqrt(np.mean(np.square(audio[d1_i : d1_i + span]))) + 1e-12)
+    r2 = float(np.sqrt(np.mean(np.square(audio[d2_i : d2_i + span]))) + 1e-12)
+    if r2 > r1 * 1.04:
+        return audio
+    outro_i = min(audio.shape[0], round(outro_start_sec * float(sr)))
+    lift_end = max(d2_i + span, outro_i)
+    lift_len = min(audio.shape[0] - d2_i, lift_end - d2_i)
+    if lift_len <= 64:
+        return audio
+
+    out = audio.copy()
+    seg = out[d2_i : d2_i + lift_len]
+    w_env = np.ones(lift_len, dtype=np.float64)
+    ramp_in = min(round(0.08 * float(sr)), lift_len // 4)
+    ramp_out = min(bar_samples * 2, lift_len // 3)
+    if ramp_in > 2:
+        w_env[:ramp_in] = np.linspace(0.0, 1.0, ramp_in)
+    if ramp_out > 2:
+        w_env[-ramp_out:] = np.linspace(1.0, 0.0, ramp_out)
+
+    gain_env = 1.0 + w_env * (10.0 ** (0.55 / 20.0) - 1.0)
+    lifted = seg * gain_env[:, np.newaxis]
+
+    nyquist = 0.5 * float(sr)
+    if nyquist > 7000.0:
+        hi_500 = _safe_butter_apply(lifted, sr, cutoff_hz=500.0, btype="highpass")
+        lo_500 = lifted - hi_500
+        mid_hi = 0.5 * (hi_500[:, 0] + hi_500[:, 1])
+        side_hi = 0.5 * (hi_500[:, 0] - hi_500[:, 1]) * (1.0 + 0.12 * w_env)
+        lifted = np.column_stack([lo_500[:, 0] + mid_hi + side_hi, lo_500[:, 1] + mid_hi - side_hi])
+        air_6k = _safe_butter_apply(lifted, sr, cutoff_hz=6000.0, btype="highpass")
+        air_boost = (10.0 ** (0.8 / 20.0) - 1.0) * w_env[:, np.newaxis]
+        lifted = lifted + air_6k * air_boost
+
+    out[d2_i : d2_i + lift_len] = lifted
+    peak_out = float(np.max(np.abs(out)))
+    if peak_out > 0.96:
+        out *= 0.96 / peak_out
+    return out
 
 
 def build_dj_extended_club_mix(
@@ -662,35 +727,14 @@ def build_dj_extended_club_mix(
                     )
                     if did_c:
                         fakeout_applied = True
-        # Wave 28: Veteran Hit-Producer Drop 2 Master Payoff Lift (+0.55 dB)
-        # If Drop 2 came out equal or softer than Drop 1, automate +0.55 dB cleanly onto Drop 2
-        # (tapering back down before the outro) so the second drop always hits harder on the floor.
-        d1_cue = next((c for c in hotcues if c.name == "Drop 1"), None)
-        d2_cue = next((c for c in hotcues if c.name == "Drop 2"), None)
-        if d1_cue is not None and d2_cue is not None:
-            d1_i = round((d1_cue.position_ms / 1000.0) * float(sr))
-            d2_i = round((d2_cue.position_ms / 1000.0) * float(sr))
-            span = min(bar_samples * 8, max(bar_samples * 2, (nat_audio.shape[0] - d2_i) // 2))
-            if d1_i + span <= d2_i and d2_i + span <= nat_audio.shape[0] and span > 256:
-                r1 = float(np.sqrt(np.mean(np.square(nat_audio[d1_i : d1_i + span]))) + 1e-12)
-                r2 = float(np.sqrt(np.mean(np.square(nat_audio[d2_i : d2_i + span]))) + 1e-12)
-                if r2 <= r1 * 1.02:
-                    lift_gain = 10.0 ** (0.55 / 20.0)
-                    outro_i = min(nat_audio.shape[0], round(outro_start_sec * float(sr)))
-                    lift_end = max(d2_i + span, outro_i)
-                    lift_len = min(nat_audio.shape[0] - d2_i, lift_end - d2_i)
-                    if lift_len > 64:
-                        env = np.full(lift_len, lift_gain, dtype=np.float64)
-                        ramp_in = min(round(0.08 * float(sr)), lift_len // 4)
-                        ramp_out = min(bar_samples * 2, lift_len // 3)
-                        if ramp_in > 2:
-                            env[:ramp_in] = np.linspace(1.0, lift_gain, ramp_in)
-                        if ramp_out > 2:
-                            env[-ramp_out:] = np.linspace(lift_gain, 1.0, ramp_out)
-                        nat_audio[d2_i : d2_i + lift_len] *= env[:, np.newaxis]
-                        peak_nat = float(np.max(np.abs(nat_audio)))
-                        if peak_nat > 0.96:
-                            nat_audio *= 0.96 / peak_nat
+        # Wave 41: Drop 2 Payoff Lift (+0.55 dB, +0.8 dB >6 kHz, +12% Side >500 Hz)
+        nat_audio = _apply_drop2_payoff_lift(
+            nat_audio,
+            sr=sr,
+            hotcues=hotcues,
+            bar_samples=bar_samples,
+            outro_start_sec=outro_start_sec,
+        )
         # Wave 34: Smooth any abrupt mid-phrase cliff-ending with a musical dub-echo fade-out
         nat_audio, _ = apply_musical_ending_polish(nat_audio, sr, bpm=clamped_bpm)
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -833,18 +877,31 @@ def build_dj_extended_club_mix(
         close_ramp = np.linspace(0.95, 0.10, outro_samples, dtype=np.float64)[:, np.newaxis]
         outro_mix = outro_lp * (1.0 - close_ramp) + outro_raw * close_ramp
 
-    # Wave 18: Progressive 2-stage Beatport Extended DJ Intro/Outro evolution (eliminates flat
-    # static 16-bar loop feel by opening hi-hat brightness across Bars 1-8 + marking Bar 8 phrase
-    # turnarounds with a crisp 1-beat <150 Hz sub-cut cue).
+    # Wave 41: 4-Stage Progressive 16-Bar Beatport Extended DJ Intro/Outro evolution
+    # (Bars 1-4: 1.8 kHz tight kick/hat entry -> Bars 5-8: 4.2 kHz bright hat open + Bar 8
+    # 1-beat <150 Hz cue -> Bars 9-12: stereo side opening -> Bars 13-16: full peak drive).
     progressive_applied = False
     if progressive_arrangement:
         half_in = intro_samples // 2
         if eff_intro_bars >= 8 and half_in > 128:
+            q1 = intro_samples // 4
             intro_first = intro_mix[:half_in]
-            intro_first_lp = _safe_butter_apply(intro_first, sr, cutoff_hz=2800.0, btype="lowpass")
+            intro_lp_dark = _safe_butter_apply(intro_first, sr, cutoff_hz=1800.0, btype="lowpass")
+            intro_lp_mid = _safe_butter_apply(intro_first, sr, cutoff_hz=4200.0, btype="lowpass")
             t_open = np.linspace(0.0, 1.0, half_in, dtype=np.float64)
-            wet_lp = (0.48 * (1.0 - t_open) ** 1.4)[:, np.newaxis]
-            intro_mix[:half_in] = intro_first * (1.0 - wet_lp) + intro_first_lp * wet_lp
+            w_dark = (0.52 * np.clip(1.0 - 1.8 * t_open, 0.0, 1.0) ** 1.3)[:, np.newaxis]
+            w_mid = (0.34 * np.clip(1.0 - t_open, 0.0, 1.0) ** 1.1)[:, np.newaxis]
+            w_dry = np.clip(1.0 - w_dark - w_mid, 0.25, 1.0)
+            intro_mix[:half_in] = (
+                intro_first * w_dry + intro_lp_dark * w_dark + intro_lp_mid * w_mid
+            )
+            if intro_samples > half_in + 128 and q1 > 64:
+                seg_hi = intro_mix[half_in:]
+                t_st = np.linspace(0.0, 1.0, seg_hi.shape[0], dtype=np.float64)
+                side_ramp = 0.78 + 0.22 * t_st
+                m_seg = 0.5 * (seg_hi[:, 0] + seg_hi[:, 1])
+                s_seg = 0.5 * (seg_hi[:, 0] - seg_hi[:, 1]) * side_ramp
+                intro_mix[half_in:] = np.column_stack([m_seg + s_seg, m_seg - s_seg])
             intro_mix, _ = apply_pre_drop_sub_fakeout(
                 intro_mix,
                 sr,
@@ -973,6 +1030,15 @@ def build_dj_extended_club_mix(
                 if did_drop:
                     fakeout_applied = True
                     carved_indices.append(d_idx)
+
+    # Wave 41: Drop 2 Payoff Lift (+0.55 dB, +0.8 dB >6 kHz, +12% Side >500 Hz) in extended mode too
+    extended = _apply_drop2_payoff_lift(
+        extended,
+        sr=sr,
+        hotcues=hotcues,
+        bar_samples=bar_samples,
+        outro_start_sec=outro_start_samples / float(sr),
+    )
 
     # Safe -1.5 dBFS headroom normalization for downstream master_for_club()
     peak = float(np.max(np.abs(extended))) if extended.size else 0.0

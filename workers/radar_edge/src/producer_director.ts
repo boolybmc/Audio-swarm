@@ -597,6 +597,47 @@ export const ARTIST_DNA_CATALOG: readonly ArtistDnaEntry[] = [
       "16-bar funky percussive intro -> playful stab tease -> infectious groovy Drop 1 -> live-percussion breakdown -> high-energy switch Drop 2 -> 16-bar DJ outro",
   },
   {
+    id: "josh_baker",
+    name: "Josh Baker",
+    genre: "tech_house",
+    substyle: "Silky 2026 UK Minimal Deep Tech",
+    sweet_bpm: 129,
+    swing_pct: 55.5,
+    preferred_keys: ["5A", "6A", "7A", "8A"],
+    reference_vibes: ["Something To Me", "Back It Up", "Leave A Message"],
+    drum_dna:
+      "Silky deeply swung minimal 909 kick-and-hat pocket, crisp off-beat open hats, dry rimshots, playful ghost-tom percussion fills",
+    bass_dna:
+      "Warm rolling rubbery analog sub-bass locking tightly against the 4x4 kick with generous negative space",
+    chord_synth_dna:
+      "Ultra-sparse dusty minor dub chord whispers and warm tape-delayed synth stabs tucked cleanly in the stereo sides",
+    vocal_dna: "Hypnotic 1-to-3 word chopped vocal whispers with crisp stereo dub echoes",
+    mix_texture: "Velvety late-night club sheen, warm round mono sub, zero harsh 3-5 kHz glare",
+    arrangement_arc:
+      "16-bar stripped swung 909 DJ intro -> subtle dub stab tease -> silky rolling Drop 1 -> percussive tension breakdown -> lifted swung-hat Drop 2 -> 16-bar DJ mix-out",
+  },
+  {
+    id: "beltran",
+    name: "Beltran",
+    genre: "tech_house",
+    substyle: "Raw Hypnotic Groove-First Tech House",
+    sweet_bpm: 128,
+    swing_pct: 54.5,
+    preferred_keys: ["4A", "5A", "8A", "9A"],
+    reference_vibes: ["Smack Yo'", "Wind 1998", "Bossy"],
+    drum_dna:
+      "Heavy punchy 4x4 club kick, bone-dry snapping clap on 2 & 4, hypnotic minimal swung 16th hat groove, 2-beat kick drop-outs",
+    bass_dna:
+      "Elastic bouncy pitch-bent analog sub-bass riff with unmistakable rhythmic swagger and airtight sidechain pump",
+    chord_synth_dna:
+      "Ultra-minimal dry analog bleeps and quirky 1-note rhythmic synth accents with zero ballad pads",
+    vocal_dna:
+      "Bone-dry close-mic deadpan 2-to-4 word spoken attitude refrain landing right before a 1-bar silence cutout",
+    mix_texture: "Raw loud club-weapon clarity, punchy chest-thumping low end, zero low-mid mud",
+    arrangement_arc:
+      "16-bar minimal kick-hat DJ intro -> deadpan spoken hook tease -> 1-bar silence cutout -> swaggering Drop 1 -> stripped percussive breakdown -> heavier Drop 2 -> 16-bar DJ outro",
+  },
+  {
     id: "prospa",
     name: "Prospa",
     genre: "tech_house",
