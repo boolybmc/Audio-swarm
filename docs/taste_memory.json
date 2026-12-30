@@ -1,8 +1,76 @@
 {
   "schema_version": "1.0",
   "max_entries": 50,
-  "updated_utc": "2026-12-30T02:39:14Z",
+  "updated_utc": "2026-12-30T04:17:18Z",
   "entries": [
+    {
+      "feedback_id": "fb-5f48d69d9aca8436",
+      "job_id": "e01e31bb-687f-4e78-a142-0e790870a347",
+      "track_filename": "original_tech_house_1.wav",
+      "target_genre": "tech_house",
+      "verdict": "keep",
+      "critic_score": 8.96,
+      "notes": "Autopilot shortlist winner (8.96/10)",
+      "engine": "ace_music_v1_flash",
+      "remix_strength": 0.66,
+      "creative_prompt": "Authentic 128 BPM tech house white-label in B minor, 54.8% swing. 4x4 organic kick, gritty analog sub-bass, and swung hats drive Drop 1. Chord stabs trade call-and-response hooks with rhythmic vocal chops over vast negative space. Breakdown strips to a filtered bass pulse and ticking rims. Drop 2",
+      "tags": [
+        "autopilot_shortlist",
+        "tech_house"
+      ],
+      "recorded_utc": "2026-12-30T04:17:18Z",
+      "signal_source": "autopilot_shortlist",
+      "dsp_signature": {
+        "bpm": 127.84,
+        "swing_ratio_pct": 53.49,
+        "crest_factor_db": 8.86,
+        "integrated_lufs": -8.956,
+        "sub_mono_corr": 0.9999,
+        "spec_low": 0.99766,
+        "spec_mid": 0.0663,
+        "spec_high": 0.01681,
+        "audiobox_pq": 9.43,
+        "audiobox_ce": 8.96,
+        "clap2_anchor_sim": 0.85
+      },
+      "pre_clean_vocals": false,
+      "stemfx_transfer": true,
+      "quality_mode": "master"
+    },
+    {
+      "feedback_id": "fb-21cbe3a6d3c9dbbd",
+      "job_id": "655337dd-54a7-47b7-8e76-ee49f56ce4b2",
+      "track_filename": "original_speed_garage_1.wav",
+      "target_genre": "speed_garage",
+      "verdict": "keep",
+      "critic_score": 9.43,
+      "notes": "Autopilot shortlist winner (9.43/10)",
+      "engine": "ace_music_v1_flash",
+      "remix_strength": 0.68,
+      "creative_prompt": "Unmarked 136 BPM F-minor white-label press. 57.2% vinyl swing. Drums lock a punchy 4x4 kick and crisp off-beat hats with dusty breakbeat ghost percussion and rolling 16th shuffles. Weighty analog sub-bass anchors a gritty warped bottom-end. Sparse tape-echoed minor-9th dub stabs with spring-reverb",
+      "tags": [
+        "autopilot_shortlist",
+        "speed_garage"
+      ],
+      "recorded_utc": "2026-12-30T04:02:04Z",
+      "signal_source": "autopilot_shortlist",
+      "dsp_signature": {
+        "bpm": 133.93,
+        "swing_ratio_pct": 58.35,
+        "crest_factor_db": 8.965,
+        "integrated_lufs": -8.325,
+        "sub_mono_corr": 1.0,
+        "spec_low": 0.99577,
+        "spec_mid": 0.08996,
+        "spec_high": 0.01875,
+        "audiobox_pq": 9.44,
+        "audiobox_ce": 7.66,
+        "clap2_anchor_sim": 0.85
+      },
+      "pre_clean_vocals": false,
+      "stemfx_transfer": true,
+      "quality_mode": "master"
+    },
     {
       "feedback_id": "fb-90806456ddc9e94b",
       "job_id": "bd6cb0bb-a492-4b43-b6ae-b1c1bb1e8b2e",
