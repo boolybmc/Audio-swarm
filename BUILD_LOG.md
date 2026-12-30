@@ -1181,3 +1181,18 @@
   - `uv run --no-sync pytest tests/unit tests/contracts -q`: `324 passed` (0 failed, 0 skipped)
   - `git diff origin/main -- packages/contracts/`: empty (`0` changes); Modal image pip layers untouched.
 - **Next Queued Action:** Merge Wave 11 PR to `main`, confirm fast `Deploy Modal GPU Worker` auto-deploy (~13–25s), execute LIVE `train_taste_lora.yml` (`booly_club_v1`, 6/6 Shortlist Winners, 120 steps, `xl_sft`), run LIVE A/B ear-test proof (`ace_step_15_xl_sft` + `ScragVAE` + `booly_club_v1` at `lora_scale=0.70`), then launch Wave 12 (Studio UI Sync + Live Browser Audit + 10:00 PM PST Executive Recap).
+
+## 2026-12-30T04:58:00Z — Wave 11b Hotfix: Soundfile Preprocessor Patch & Full 6/6 Shortlist Selection (`feat/wave11b-lora-soundfile-and-all6-shortlist`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave11b-lora-soundfile-and-all6-shortlist` (from `main`)
+- **Root-Cause Fixes (from live Run `52681855823`):**
+  1. **Soundfile Audio Loader Patch (`packages/workers/lora_trainer.py`):** Added `_patch_acestep_soundfile_audio_loader` replacing upstream `acestep...preprocess_audio.load_audio_stereo` (`torchaudio.load`, broken on torchaudio 2.10 without `torchcodec`) with our soundfile-backed 48 kHz stereo loader returning `(tensor[2, N], sr)`, plus `_capture_acestep_logs` to surface upstream warnings/errors directly in worker output. ZERO Modal Docker pip rebuilds.
+  2. **All 6/6 Unique Shortlist Winners (`packages/orchestrator/train_taste_lora.py`):** Updated `select_shortlist_master_entries` to deduplicate lossless AIFF/WAV masters by unique Drive `file_id` instead of filename stem (keeping all 6/6 Shortlist winners = 18 segments while still excluding matching `.mp3` and `_dub.mp3`).
+- **Files Modified:** `packages/workers/lora_trainer.py`, `packages/orchestrator/train_taste_lora.py`, `tests/unit/test_wave11_booly_club_lora.py`, `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `119 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 68 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `326 passed` (0 failed, 0 skipped)
+  - `git diff origin/main -- packages/contracts/`: empty (`0` changes)
+- **Next Queued Action:** Merge Wave 11b PR, watch ~16s Modal auto-deploy, execute LIVE `booly_club_v1` LoRA training on 6/6 Shortlist Winners, then run LIVE A/B ear-test proof (`ace_step_15_xl_sft` + `ScragVAE` + `booly_club_v1`).

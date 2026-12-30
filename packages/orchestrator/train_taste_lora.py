@@ -99,10 +99,17 @@ def select_shortlist_master_entries(
     *,
     max_tracks: int = 12,
 ) -> list[DriveFileEntry]:
-    """Select Main (non-dub) lossless AIFF/WAV Shortlist masters, falling back to Main MP3."""
-    by_stem_lossless: dict[str, DriveFileEntry] = {}
-    by_stem_mp3: dict[str, DriveFileEntry] = {}
-    ordered_stems: list[str] = []
+    """Select Main (non-dub) lossless AIFF/WAV Shortlist masters, falling back to Main MP3.
+
+    Preserves every unique Drive `file_id` for lossless masters (even when two winning runs
+    share the same filename stem in Google Drive) while only falling back to Main `.mp3`
+    files whose stem has no lossless master present.
+    """
+    seen_lossless_ids: set[str] = set()
+    seen_mp3_ids: set[str] = set()
+    lossless_stems: set[str] = set()
+    lossless_entries: list[DriveFileEntry] = []
+    mp3_candidates: list[tuple[str, DriveFileEntry]] = []
 
     for entry in entries:
         name = (entry.name or "").strip()
@@ -111,24 +118,25 @@ def select_shortlist_master_entries(
         p = Path(name)
         ext = p.suffix.lower()
         stem_key = p.stem.lower()
+        fid = (entry.file_id or "").strip() or name
         if ext in _LOSSLESS_EXTS:
-            if stem_key not in by_stem_lossless:
-                by_stem_lossless[stem_key] = entry
-                if stem_key not in ordered_stems:
-                    ordered_stems.append(stem_key)
-        elif ext in _FALLBACK_EXTS and stem_key not in by_stem_mp3:
-            by_stem_mp3[stem_key] = entry
-            if stem_key not in ordered_stems:
-                ordered_stems.append(stem_key)
+            if fid not in seen_lossless_ids:
+                seen_lossless_ids.add(fid)
+                lossless_stems.add(stem_key)
+                lossless_entries.append(entry)
+        elif ext in _FALLBACK_EXTS and fid not in seen_mp3_ids:
+            seen_mp3_ids.add(fid)
+            mp3_candidates.append((stem_key, entry))
 
-    selected: list[DriveFileEntry] = []
-    for stem_key in ordered_stems:
-        if stem_key in by_stem_lossless:
-            selected.append(by_stem_lossless[stem_key])
-        elif stem_key in by_stem_mp3:
-            selected.append(by_stem_mp3[stem_key])
-        if len(selected) >= max(1, int(max_tracks)):
-            break
+    limit = max(1, int(max_tracks))
+    selected: list[DriveFileEntry] = list(lossless_entries[:limit])
+    if len(selected) < limit:
+        for stem_key, entry in mp3_candidates:
+            if stem_key in lossless_stems:
+                continue
+            selected.append(entry)
+            if len(selected) >= limit:
+                break
     return selected
 
 
