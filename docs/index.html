@@ -492,6 +492,7 @@
                   <option value="instrumental_dub">Instrumental Dubplate</option>
                 </select>
                 <button type="button" class="btn btn-sm" id="btnCraftDirectorPrompt">✨ Craft Human Banger Prompt</button>
+                <button type="button" class="btn btn-sm btn-emerald" id="btnSpark3Directions">⚡ Spark 3 Directions (A/B/C)</button>
               </div>
               <div id="directorBriefMetaLine" class="director-brief-meta hidden" role="status" aria-live="polite"></div>
             </div>
@@ -503,6 +504,17 @@
               <button type="button" class="starter-pill" data-prompt-starter="Dark 2-step UK Garage roller at 132 BPM, crisp swung hats, warm FM organ chords, chopped vocal hooks, and heavy mono Reese sub bass.">2-Step UKG Roller</button>
               <button type="button" class="starter-pill" data-prompt-starter="Punchy 128 BPM Tech House groove, tight 909 kick, hypnotic rolling sub-bass pocket, dry spoken vocal hook, and crisp minimal percussion.">128 Tech House Groove</button>
               <button type="button" class="starter-pill" data-prompt-starter="High-energy 138 BPM UK Bassline club drop, tight 4x4 kick, aggressive FM wobble bass with pitch bends, and energetic rave vocal chops.">138 Bassline Drop</button>
+            </div>
+            <!-- Wave 36: Seed-to-Direction Spark Engine (3 Contrasting A/B/C Blueprints) -->
+            <div id="sparkDirectionsWrap" class="sub-box hidden" style="margin-top:10px;">
+              <div class="sub-box-title" style="flex-wrap:wrap;gap:6px;">
+                <span>⚡ 3 Contrasting Hit Directions (Pick One or Audition All 3)</span>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm btn-emerald" id="btnQueueAll3Sparks">Queue All 3 (A/B/C Batch)</button>
+                  <button type="button" class="btn btn-sm" id="btnCloseSparkDirections">Hide</button>
+                </div>
+              </div>
+              <div id="sparkDirectionsGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;margin-top:8px;"></div>
             </div>
           </div>
 
@@ -7485,6 +7497,178 @@
 
         if ($("btnCraftDirectorPrompt")) {
           $("btnCraftDirectorPrompt").addEventListener("click", craftDirectorPromptInStudio);
+        }
+        // Wave 36: Seed-to-Direction Spark Engine (3 contrasting A/B/C hit blueprints)
+        let latestSparkDirections = [];
+        function extractSparkHookPhrase(seed, genre) {
+          const clean = String(seed || "").replace(/[\r\n]+/g, " ").trim();
+          const defaults = {
+            uk_garage: "Don't tell me twice",
+            speed_garage: "Hold tight, run it back",
+            bassline: "Lock the room",
+            tech_house: "Read the room",
+          };
+          if (!clean) return defaults[genre] || "Hold tight";
+          const qm = clean.match(/["']([^"']{3,48})["']/);
+          if (qm && qm[1]) return qm[1].trim();
+          const words = clean.split(/\s+/).filter(Boolean);
+          const lower = clean.toLowerCase();
+          if (
+            words.length >= 1 &&
+            words.length <= 6 &&
+            !/(bpm|garage|house|bassline|organ|909|sub|reese|dark)/.test(lower)
+          ) {
+            return words.join(" ");
+          }
+          return defaults[genre] || "Hold tight";
+        }
+        function buildThreeSparkDirections(seedText, genre) {
+          const g = ["uk_garage", "speed_garage", "bassline", "tech_house"].includes(genre)
+            ? genre
+            : "uk_garage";
+          const bpmMap = {
+            uk_garage: [134, 135, 132],
+            speed_garage: [136, 135, 134],
+            bassline: [136, 138, 134],
+            tech_house: [128, 129, 127],
+          };
+          const [bpmA, bpmB, bpmC] = bpmMap[g];
+          const cleanSeed = String(seedText || "").replace(/\s+/g, " ").trim();
+          const hook = extractSparkHookPhrase(cleanSeed, g);
+          const gLabel = g.replace(/_/g, " ");
+          const lora = ($("loraAdapterInput") && $("loraAdapterInput").value.trim()) || "booly_club_v3";
+          const moodClause =
+            cleanSeed && cleanSeed.toLowerCase() !== hook.toLowerCase()
+              ? ` Inspired by rough seed: ${cleanSeed.slice(0, 120)}.`
+              : "";
+          return [
+            {
+              slot: "A",
+              title: "Peak-Time Club Roller",
+              subtitle: `${bpmA} BPM · Elastic Bass Hook · Sparse Chops`,
+              genre: g,
+              bpm: String(bpmA),
+              vocalMode: "minimal_chops",
+              melodicDensity: "bass_hook_stabs",
+              engine: "ace_step_15_xl_sft",
+              lora,
+              prompt: `Peak-time ${gLabel} club roller at ${bpmA} BPM with a cheeky elastic sub-bass riff as the centerpiece hook, crisp swung 909 hats and ghost rimshots, sparse pitched vocal chops teasing '${hook}', bold negative space with a 1-beat dead-stop fakeout before Drop 1 and Drop 2, warm non-fatiguing analog midrange, zero cheesy pop verses.${moodClause}`,
+            },
+            {
+              slot: "B",
+              title: "Anthemic Organ & Hook",
+              subtitle: `${bpmB} BPM · M1 Organ Stabs · Dry '${hook}' Build`,
+              genre: g,
+              bpm: String(bpmB),
+              vocalMode: "hook_on_build",
+              melodicDensity: "melodic_chords",
+              engine: "ace_step_15_xl_sft",
+              lora,
+              prompt: `High-impact ${gLabel} festival weapon at ${bpmB} BPM anchored by vintage percussive M1 organ stabs and a bouncy warm sub-bass melody, bone-dry spoken build hook '${hook}' sitting right in a 1-beat silence drop-stop, dark percussive spinback breakdown, explosive Drop 2 bassline switch-up, warm Neve chest punch.${moodClause}`,
+            },
+            {
+              slot: "C",
+              title: "Warehouse Dubplate",
+              subtitle: `${bpmC} BPM · Pure Instrumental · Gritty Drop 2`,
+              genre: g,
+              bpm: String(bpmC),
+              vocalMode: "instrumental_dub",
+              melodicDensity: "percussive_raw",
+              engine: "ace_step_15_xl_sft",
+              lora,
+              prompt: `Underground late-night ${gLabel} pure instrumental dubplate at ${bpmC} BPM, hypnotic swung 909 hi-hats and snappy claps, heavy mono-locked analog rubber sub-bass groove, subtle 3D stereo dub chord throws, raw percussive breakdown, and a dirtier Drop 2 bass switch-up — zero vocals, pure 1 AM DJ weapon.${moodClause}`,
+            },
+          ];
+        }
+        function applySparkDirection(dir) {
+          if (!dir) return;
+          setGenre(dir.genre);
+          setEngine(dir.engine);
+          if (typeof setTargetBpm === "function") setTargetBpm(dir.bpm);
+          if (typeof setVocalMode === "function") setVocalMode(dir.vocalMode);
+          if (typeof setMelodicDensity === "function") setMelodicDensity(dir.melodicDensity);
+          if ($("loraAdapterInput")) $("loraAdapterInput").value = dir.lora;
+          if ($("creativePromptInput")) $("creativePromptInput").value = dir.prompt;
+          showToast(`Loaded Direction ${dir.slot}: ${dir.title} (${dir.bpm} BPM)`);
+        }
+        function renderSpark3Directions() {
+          const wrap = $("sparkDirectionsWrap");
+          const grid = $("sparkDirectionsGrid");
+          if (!wrap || !grid) return;
+          const seed = ($("creativePromptInput") && $("creativePromptInput").value) || "";
+          latestSparkDirections = buildThreeSparkDirections(seed, state.genre || "uk_garage");
+          grid.innerHTML = "";
+          latestSparkDirections.forEach((dir) => {
+            const card = document.createElement("div");
+            card.className = "sub-box";
+            card.style.margin = "0";
+            card.style.padding = "9px 10px";
+            const head = document.createElement("div");
+            head.style.display = "flex";
+            head.style.justifyContent = "space-between";
+            head.style.alignItems = "center";
+            head.style.gap = "6px";
+            const pill = document.createElement("span");
+            pill.className = "micro-badge " + (dir.slot === "A" ? "emerald" : "cyan");
+            pill.textContent = `Direction ${dir.slot} · ${dir.title}`;
+            head.appendChild(pill);
+            card.appendChild(head);
+
+            const sub = document.createElement("div");
+            sub.className = "metric-sub";
+            sub.style.margin = "5px 0 4px";
+            sub.style.whiteSpace = "normal";
+            sub.style.fontWeight = "600";
+            sub.textContent = dir.subtitle;
+            card.appendChild(sub);
+
+            const body = document.createElement("div");
+            body.className = "metric-sub";
+            body.style.margin = "0 0 8px";
+            body.style.fontSize = "11px";
+            body.style.whiteSpace = "normal";
+            body.textContent = dir.prompt.slice(0, 145) + "…";
+            card.appendChild(body);
+
+            const useBtn = document.createElement("button");
+            useBtn.type = "button";
+            useBtn.className = "btn btn-sm btn-emerald";
+            useBtn.textContent = `Use Direction ${dir.slot}`;
+            useBtn.addEventListener("click", () => applySparkDirection(dir));
+            card.appendChild(useBtn);
+            grid.appendChild(card);
+          });
+          wrap.classList.remove("hidden");
+        }
+        if ($("btnSpark3Directions")) {
+          $("btnSpark3Directions").addEventListener("click", renderSpark3Directions);
+        }
+        if ($("btnCloseSparkDirections")) {
+          $("btnCloseSparkDirections").addEventListener("click", () => {
+            if ($("sparkDirectionsWrap")) $("sparkDirectionsWrap").classList.add("hidden");
+          });
+        }
+        if ($("btnQueueAll3Sparks")) {
+          $("btnQueueAll3Sparks").addEventListener("click", () => {
+            if (!latestSparkDirections.length) renderSpark3Directions();
+            if (!Array.isArray(state.batchQueue)) state.batchQueue = [];
+            let added = 0;
+            latestSparkDirections.forEach((dir) => {
+              if (state.batchQueue.length >= 10) return;
+              applySparkDirection(dir);
+              const job = buildJobPayload();
+              job.creative_prompt = dir.prompt;
+              state.batchQueue.push({
+                label: `Spark ${dir.slot}: ${dir.title} (${dir.bpm} BPM)`,
+                job,
+              });
+              added += 1;
+            });
+            if (typeof renderBatchQueue === "function") renderBatchQueue();
+            const batchDrawer = $("batchRackDrawer");
+            if (batchDrawer) batchDrawer.open = true;
+            showToast(`Queued ${added} contrasting A/B/C directions in Batch Queue!`);
+          });
         }
         if ($("btnSaveDirectorConfig")) {
           $("btnSaveDirectorConfig").addEventListener("click", saveDirectorSettings);
