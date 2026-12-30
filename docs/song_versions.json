@@ -1,7 +1,33 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-30T21:19:21Z",
+  "updated_utc": "2026-12-30T22:09:19Z",
   "versions": [
+    {
+      "job_id": "7be69bf0-ef37-4525-ac14-d0106567c70f",
+      "song_root_id": "7be69bf0-ef37-4525-ac14-d0106567c70f",
+      "parent_job_id": null,
+      "version_number": 1,
+      "version_label": "v1",
+      "filename": "__CREATE_ORIGINAL___tech_house_master.mp3",
+      "target_genre": "tech_house",
+      "engine": "ace_music_v1_flash",
+      "sculpt_action": "origin",
+      "sculpt_note": "",
+      "stem_gains_db": {
+        "drums": 0.0,
+        "bass": 0.0,
+        "vocals": 0.0,
+        "other": 0.0
+      },
+      "drive_file_id": "1yQGbyanBZVrX-6q9EKCPc2fk5jvUjVb9",
+      "drive_mp3_file_id": "1QuNLLfQAHOoTDlfZ3yvqEj90S8og490m",
+      "drive_mp3_link": "https://drive.google.com/file/d/1QuNLLfQAHOoTDlfZ3yvqEj90S8og490m/view?usp=drivesdk",
+      "bpm": 127.98,
+      "key_camelot": "12B",
+      "drop2_sec": 136.78,
+      "duration_sec": 156.0,
+      "created_utc": "2026-12-30T22:09:19Z"
+    },
     {
       "job_id": "a6b2891c-4a13-4c46-9694-a910cae306bd",
       "song_root_id": "a6b2891c-4a13-4c46-9694-a910cae306bd",
