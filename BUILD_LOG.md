@@ -1073,3 +1073,20 @@
   - `npm --prefix workers/radar_edge run typecheck && test`: `22 passed (22)`
   - `git diff main -- packages/contracts/`: empty (`0` changes); `packages/workers/modal_worker.py` untouched.
 - **Next Queued Action:** Merge Wave 7 PR into `main`, dispatch final live Wave 7 UK Garage (`Sammy Virji x Interplanetary Criminal`) Autonomous Producer Director Shortlist run to verify 2nd genre Shortlist Winner + compounding Taste Brain (`total_keeps: 2`, `confidence_stage: "calibrating"`), ear-test via `view_file`, run final Desktop/Mobile browser audit, and deliver the 5:00 PM PST producer recap.
+
+## 2026-12-30T00:42:50Z — Wave 7b Hotfix: Hoist `buildListenUrl` & Fix Morning A&R Digest Winner Cards (`feat/wave7b-digest-dj-booth-scope-fix`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave7b-digest-dj-booth-scope-fix` (from `main` `53c9785`)
+- **Fixes Shipped:**
+  1. **Digest Winner Card Scope Fix (`docs/index.html`):** Hoisted `extractDriveFileId(url)` and `buildListenUrl(info)` out of `renderLatestStatus(doc)` to top-level function declarations so `renderAutopilotDigest(doc)` no longer throws a `ReferenceError` when rendering Morning A&R Digest shortlist winner cards.
+  2. **Exact DJ Booth Params (`docs/index.html`):** Updated `renderAutopilotDigest(doc)` to pass exact Drive file IDs (`fileId`, `dubFileId`, `acapellaFileId`, `stemsPack`, `name`, `genre`, `engine`, `jobId`, `score`, `aiff`) so clicking `DJ Booth ↗` on any shortlisted track opens `/listen/` pre-loaded with Main Master, Club Dub, Studio Acapella, and 4-Stem FLAC Pack.
+  3. **Regression Test (`tests/unit/test_wave7_bridge_taste_hygiene.py`):** Added static checks verifying top-level `function extractDriveFileId(url)` / `function buildListenUrl(info)` and exact `fileId` / `dubFileId` digest arguments.
+- **Files Modified:** `docs/index.html`, `tests/unit/test_wave7_bridge_taste_hygiene.py`, `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `113 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 66 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `297 passed` (0 failed, 0 skipped)
+  - Inline JS `node --check`: `JS syntax OK`
+  - `git diff main -- packages/contracts/`: empty (`0` changes)
+- **Next Queued Action:** Merge Wave 7b PR #59 into `main`, verify live `#autopilot` Morning A&R Digest winner card on `https://boolyaudio.com/` after Cloudflare Pages auto-deploy, and deliver the comprehensive 5:00 PM PST producer recap.
