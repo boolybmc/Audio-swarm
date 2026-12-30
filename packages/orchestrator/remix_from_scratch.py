@@ -784,8 +784,19 @@ def _find_breath_gap_cut_sample(
     tail_rms = float(np.mean(env[-win:]))
     if tail_rms <= active_ref * 0.18:
         return end_idx, True
-    # Prefer the latest natural breath valley (< 22% of active vocal RMS) inside the search window
-    quiet_idxs = np.flatnonzero(env <= active_ref * 0.22)
+    # Wave 37: First prefer a sustained >= 240 ms phrase-end gap (so we finish cleanly on a
+    # completed bar/line instead of letting a 1-2 word stub like "Ooh, I can..." start right
+    # before the DJ outro).
+    quiet_mask = (env <= active_ref * 0.22).astype(np.float64)
+    phrase_gap_samples = max(win * 2, round(0.24 * float(sr)))
+    if seg.size > phrase_gap_samples * 2:
+        gap_frac = ndimage.uniform_filter1d(quiet_mask, size=phrase_gap_samples)
+        sustained_gaps = np.flatnonzero(gap_frac >= 0.80)
+        if sustained_gaps.size > 0:
+            best_rel = int(sustained_gaps[-1])
+            return lo + best_rel, True
+    # Next prefer the latest natural breath valley (< 22% of active vocal RMS) inside the window
+    quiet_idxs = np.flatnonzero(quiet_mask > 0.5)
     if quiet_idxs.size > 0:
         best_rel = int(quiet_idxs[-1])
         return lo + best_rel, True

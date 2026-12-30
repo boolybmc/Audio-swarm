@@ -265,28 +265,30 @@ def _trim_main_edge_silence(
     framed = data[: n_frames * frame_len].reshape(n_frames, frame_len, 2)
     frame_rms = np.sqrt(np.mean(np.square(framed), axis=(1, 2)) + 1e-18)
     abs_threshold_rms = 10.0 ** (float(threshold_dbfs) / 20.0)
-    # Wave 34: Body-relative (-20 dB below P80 body RMS) threshold catches low-level neural tape
-    # hiss (-30..-40 dBFS) after a loud club master stops playing, trimming dead tail air cleanly.
+    # Wave 34/37: Keep leading trim strictly on the absolute silence floor (-42 dBFS) so soft
+    # melodic intros are NEVER clipped, while using a body-relative (-20 dB below P80 body RMS)
+    # threshold strictly for trailing dead-air / low-level neural tape hiss (-30..-40 dBFS).
     body_p80_rms = float(np.percentile(frame_rms, 80)) if frame_rms.size else 0.0
     rel_threshold_rms = body_p80_rms * (10.0 ** (-20.0 / 20.0))
-    threshold_rms = max(abs_threshold_rms, rel_threshold_rms)
-    active = np.flatnonzero(frame_rms >= threshold_rms)
-    if active.size == 0:
+    trail_threshold_rms = max(abs_threshold_rms, rel_threshold_rms)
+    lead_active = np.flatnonzero(frame_rms >= abs_threshold_rms)
+    trail_active = np.flatnonzero(frame_rms >= trail_threshold_rms)
+    if lead_active.size == 0 or trail_active.size == 0:
         return data, 0.0
 
     beat_samples = max(64, bar_samples // 4)
     min_silence_samples = round(max(0.05, float(min_silence_sec)) * float(sample_rate))
 
-    first_sample = int(active[0]) * frame_len
+    first_sample = int(lead_active[0]) * frame_len
     if first_sample > min_silence_samples:
         pre_roll = round(0.02 * float(sample_rate))
         trim_start = (max(0, first_sample - pre_roll) // beat_samples) * beat_samples
     else:
         trim_start = 0
 
-    last_sample = min(n, (int(active[-1]) + 1) * frame_len)
+    last_sample = min(n, (int(trail_active[-1]) + 1) * frame_len)
     rem = data[n_frames * frame_len :]
-    if rem.shape[0] > 0 and float(np.sqrt(np.mean(np.square(rem)) + 1e-18)) >= threshold_rms:
+    if rem.shape[0] > 0 and float(np.sqrt(np.mean(np.square(rem)) + 1e-18)) >= trail_threshold_rms:
         last_sample = n
 
     trail_silence = n - last_sample

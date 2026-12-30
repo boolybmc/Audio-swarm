@@ -763,17 +763,21 @@ def _collect_deterministic_red_flags(
     rubric_mode: str = "vocal_club",
     is_lossy_dsp_source: bool = False,
     groove_diagnostic: GrooveDiagnosticReport | None = None,
+    is_self_sculpt_polish: bool = False,
 ) -> list[str]:
     flags = list(dict.fromkeys(str(f).strip() for f in (existing_flags or []) if str(f).strip()))
     if rubric_mode == "instrumental_club":
         flags = [f for f in flags if f != "vocal_bleed"]
+    if is_self_sculpt_polish:
+        flags = [f for f in flags if f != "timid_remix"]
     if dsp_audit.get("audio_integrity_passed") is False:
         if dsp_audit.get("audio_integrity_static") and "static_or_white_noise" not in flags:
             flags.append("static_or_white_noise")
         if "audio_integrity_failed" not in flags:
             flags.append("audio_integrity_failed")
     if (
-        clap2_anchor_sim is not None
+        not is_self_sculpt_polish
+        and clap2_anchor_sim is not None
         and clap2_anchor_sim > profile.timid_remix_clap2_threshold
         and "timid_remix" not in flags
     ):
@@ -893,10 +897,11 @@ def _evaluate_deterministic_offline(
     is_lossy_dsp_source: bool = False,
     dsp_source: str | None = None,
     fallback_note: str | None = None,
+    is_self_sculpt_polish: bool = False,
 ) -> AdversarialCritique:
     """Deterministic offline DSP + Audiobox + CLAP2-L MuseCritic scorer (zero external calls)."""
     bpm_win = profile.bpm_window_for(target_genre)
-    clap2_anchor_sim = clap2_metrics.anchor_sim
+    clap2_anchor_sim = None if is_self_sculpt_polish else clap2_metrics.anchor_sim
     ai_tell = (
         ai_tell_audit
         if ai_tell_audit is not None
@@ -1005,6 +1010,7 @@ def _evaluate_deterministic_offline(
         rubric_mode=ai_tell.rubric_mode,
         is_lossy_dsp_source=is_lossy_dsp_source,
         groove_diagnostic=groove_diagnostic,
+        is_self_sculpt_polish=is_self_sculpt_polish,
     )
 
     # Disentangle vocal vs instrumental rubric weights (instrumentals weight groove & clean mix)
@@ -1329,6 +1335,7 @@ def evaluate_adversarial_critic(
     vocal_mode: str | None = None,
     melodic_density: str | None = None,
     reference_groove_profile: ReferenceGrooveProfile | None = None,
+    is_self_sculpt_polish: bool = False,
 ) -> AdversarialCritique:
     """Evaluate candidate audio across 5 harsh A&R axes with MuseCritic + Audiobox + CLAP2-L.
 
@@ -1364,13 +1371,13 @@ def evaluate_adversarial_critic(
     )
     clap2 = compute_clap2_metrics(
         candidate_audio_path,
-        anchor_audio_path=anchor_audio_path,
+        anchor_audio_path=None if is_self_sculpt_polish else anchor_audio_path,
         text_prompt=text_prompt,
-        explicit_anchor_sim=clap2_anchor_sim,
+        explicit_anchor_sim=None if is_self_sculpt_polish else clap2_anchor_sim,
         cache_dir=clap2_cache_dir,
         scorer=clap2_scorer,
     )
-    effective_anchor_sim = clap2.anchor_sim
+    effective_anchor_sim = None if is_self_sculpt_polish else clap2.anchor_sim
     groove_diag = diagnose_club_groove(
         candidate_audio_path,
         target_genre=target_genre,
@@ -1379,6 +1386,7 @@ def evaluate_adversarial_critic(
         dsp_report=resolved_dsp,
         clap2_anchor_sim=effective_anchor_sim,
         reference_profile=reference_groove_profile,
+        is_self_sculpt_polish=is_self_sculpt_polish,
     )
     try:
         ep_stereo, ep_sr = load_stereo_audio(candidate_audio_path)
@@ -1405,6 +1413,7 @@ def evaluate_adversarial_critic(
             is_lossy_dsp_source=is_lossy_dsp_source,
             dsp_source=dsp_source_label,
             fallback_note="private_unreleased_local_only",
+            is_self_sculpt_polish=is_self_sculpt_polish,
         )
 
     from packages.agents.critic import resolve_gemini_audio_critic_model
@@ -1432,6 +1441,7 @@ def evaluate_adversarial_critic(
                 is_lossy_dsp_source=is_lossy_dsp_source,
                 dsp_source=dsp_source_label,
                 fallback_note="gemini_api_key_missing",
+                is_self_sculpt_polish=is_self_sculpt_polish,
             )
         try:
             from google import genai
@@ -1454,6 +1464,7 @@ def evaluate_adversarial_critic(
                 is_lossy_dsp_source=is_lossy_dsp_source,
                 dsp_source=dsp_source_label,
                 fallback_note=f"gemini_client_init_error:{type(exc).__name__}",
+                is_self_sculpt_polish=is_self_sculpt_polish,
             )
 
     bpm_win = resolved_profile.bpm_window_for(target_genre)
@@ -1588,11 +1599,26 @@ def evaluate_adversarial_critic(
         + late_rep_line
         + f"CLAP2-L ({clap2.model_id}): anchor_sim={effective_anchor_sim}, "
         f"text_sim={clap2.text_sim}, current_remix_strength={current_remix_strength:g}.\n"
-        f"Hard red flags to enforce strictly: {', '.join(resolved_profile.hard_red_flags)}, "
-        "generic_loop_no_hook, fatiguing_digital_harshness, robotic_textbook_intro_or_outro. "
-        f"Flag 'timid_remix' if clap2_anchor_sim > "
-        f"{resolved_profile.timid_remix_clap2_threshold:.2f} "
-        "or the track barely transforms the original.\n"
+        + (
+            "SELF-SCULPT MIXDOWN POLISH MODE: This track is a non-destructive v1->v2 stem mix "
+            "polish of our own original track. NEVER emit 'timid_remix' — judge purely on club "
+            "groove, hook memorability, warm bass punch, and DJ playability.\n"
+            if is_self_sculpt_polish
+            else (
+                f"Hard red flags to enforce strictly: "
+                f"{', '.join(resolved_profile.hard_red_flags)}, "
+                "generic_loop_no_hook, fatiguing_digital_harshness, "
+                "robotic_textbook_intro_or_outro. "
+                f"Flag 'timid_remix' if clap2_anchor_sim > "
+                f"{resolved_profile.timid_remix_clap2_threshold:.2f} "
+                "or the track barely transforms the original.\n"
+            )
+        )
+        + "MINIMAL-VOCAL CLUB HOOK RULE: Authentic UKG / Speed Garage / Bassline / Tech House "
+        "club weapons intentionally use sparse pitched vocal chops, rave shouts, or an elastic "
+        "bassline riff as the centerpiece hook instead of full pop verses. Do NOT emit "
+        "'generic_loop_no_hook' solely because lyrics are minimal if the bassline/vocal-chop "
+        "hook and arrangement breakdowns genuinely evolve.\n"
         + (f"Producer Taste Memory: {taste_context}\n" if taste_context.strip() else "")
         + "Score all 5 axes strictly (0.0-10.0) using the anti-inflation calibration above. "
         "Whenever the track fails, emit concrete musical/psychoacoustic fixes in "
@@ -1642,6 +1668,7 @@ def evaluate_adversarial_critic(
             rubric_mode=ai_tell.rubric_mode,
             is_lossy_dsp_source=is_lossy_dsp_source,
             groove_diagnostic=groove_diag,
+            is_self_sculpt_polish=is_self_sculpt_polish,
         )
         # Wave 23 deterministic psychoacoustic & monotony backstops
         if (
@@ -1667,6 +1694,17 @@ def evaluate_adversarial_critic(
         overall, affinity_nudge = _apply_taste_affinity_calibration(
             raw_overall, taste_affinity_score
         )
+        # Wave 37: Prevent spurious `generic_loop_no_hook` hard-kills on genuinely evolving
+        # minimal-vocal club rollers (verified high groove + low monotony + strong arrangement).
+        if (
+            "generic_loop_no_hook" in merged_flags
+            and overall >= threshold
+            and groove_diag.groove_match_score >= 9.0
+            and ear_pleasure.loop_monotony_index < 0.85
+            and arc >= 7.8
+            and orig >= 7.5
+        ):
+            merged_flags = [f for f in merged_flags if f != "generic_loop_no_hook"]
         passed = overall >= threshold and len(merged_flags) == 0
 
         raw_mut_val = parsed.get("mutations")

@@ -961,7 +961,11 @@
                   list="loraAdapterList"
                   placeholder="Optional — select a trained personal LoRA adapter (e.g. booly_club_v3)"
                 />
-                <datalist id="loraAdapterList"></datalist>
+                <datalist id="loraAdapterList">
+                  <option value="booly_club_v3"></option>
+                  <option value="booly_club_v2"></option>
+                  <option value="booly_club_v1"></option>
+                </datalist>
                 <div id="cachedLorasRow" class="trait-pill-row" style="margin-top:8px;">
                   <span class="metric-sub" style="margin:0;">Loading trained personal LoRAs…</span>
                 </div>
@@ -7587,7 +7591,13 @@
           if (typeof setTargetBpm === "function") setTargetBpm(dir.bpm);
           if (typeof setVocalMode === "function") setVocalMode(dir.vocalMode);
           if (typeof setMelodicDensity === "function") setMelodicDensity(dir.melodicDensity);
-          if ($("loraAdapterInput")) $("loraAdapterInput").value = dir.lora;
+          if ($("loraAdapterInput")) {
+            $("loraAdapterInput").value = dir.lora;
+            $("loraAdapterInput").dispatchEvent(new Event("input", { bubbles: true }));
+          }
+          document.querySelectorAll("#cachedLorasRow [data-lora-chip]").forEach((btn) => {
+            btn.classList.toggle("active", btn.dataset.loraChip === dir.lora);
+          });
           if ($("creativePromptInput")) $("creativePromptInput").value = dir.prompt;
           showToast(`Loaded Direction ${dir.slot}: ${dir.title} (${dir.bpm} BPM)`);
         }
@@ -7605,13 +7615,20 @@
             card.style.padding = "9px 10px";
             const head = document.createElement("div");
             head.style.display = "flex";
-            head.style.justifyContent = "space-between";
+            head.style.flexWrap = "wrap";
             head.style.alignItems = "center";
             head.style.gap = "6px";
             const pill = document.createElement("span");
             pill.className = "micro-badge " + (dir.slot === "A" ? "emerald" : "cyan");
-            pill.textContent = `Direction ${dir.slot} · ${dir.title}`;
+            pill.textContent = `Slot ${dir.slot}`;
+            const titleEl = document.createElement("span");
+            titleEl.style.fontSize = "12px";
+            titleEl.style.fontWeight = "700";
+            titleEl.style.color = "var(--text)";
+            titleEl.style.lineHeight = "1.25";
+            titleEl.textContent = dir.title;
             head.appendChild(pill);
+            head.appendChild(titleEl);
             card.appendChild(head);
 
             const sub = document.createElement("div");

@@ -301,7 +301,13 @@ class CalibratedThreeGateCritic:
                 f"< {p.min_sub_mono_corr_120hz:.2f}"
             )
 
-        bpm_drift = abs(analysis.bpm - target_bpm) / max(target_bpm, 1e-6)
+        # Wave 37: Guard against classic beat-tracker harmonic aliases (half/double-time and
+        # 2/3x / 3/2x triplet-swing ratios common on 134-138 BPM Speed Garage / UKG tracks).
+        safe_target = max(target_bpm, 1e-6)
+        bpm_drift = min(
+            abs((analysis.bpm * mult) - target_bpm) / safe_target
+            for mult in (1.0, 2.0, 0.5, 1.5, 2.0 / 3.0)
+        )
         if bpm_drift > p.max_bpm_drift:
             dsp_failures.append(
                 f"bpm_drift ({bpm_drift:.4f}, got {analysis.bpm:.2f} vs {target_bpm:.2f}) "

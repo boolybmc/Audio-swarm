@@ -5739,6 +5739,52 @@ def run_cli_orchestration(
                     synth_artifacts["club_dub_export_error"] = dub_err
                     output_artifacts["club_dub_export_error"] = dub_err
                 phase_timer.mark("club_dub_export")
+            elif (
+                scratch_remix_active
+                and scratch_carved_inst_wav is not None
+                and scratch_carved_inst_wav.is_file()
+            ):
+                # Wave 37: Zero-GPU pure ghost-free Club Dub MP3 from pre-vocal scratch beat
+                try:
+                    dub_master_aiff = ws.path("output", f"{stem_name}_{genre}_dub_master.aiff")
+                    dub_master_res = master_for_club(
+                        scratch_carved_inst_wav,
+                        dub_master_aiff,
+                        target_lufs=master_target_lufs,
+                        ceiling_dbtp=_DSP_MASTER_ONLY_CEILING_DBTP,
+                    )
+                    dub_mp3_remote_name = f"{stem_name}_{genre}_dub.mp3"
+                    dub_mp3_path = _encode_tagged_mp3(
+                        dub_master_res.output_path,
+                        ws.path("output", dub_mp3_remote_name),
+                        metadata_plan,
+                        dub_master_res.dsp_report,
+                        hotcues_summary=hotcues_for_summary,
+                    )
+                    if dub_mp3_path is not None and dub_mp3_path.is_file():
+                        published_dub_mp3 = gdrive_server.publish_output_to_drive(
+                            manifest,
+                            dub_mp3_path,
+                            remote_name=dub_mp3_remote_name,
+                        )
+                        dub_mp3_file_id = str(published_dub_mp3["file_id"])
+                        dub_mp3_link = str(
+                            published_dub_mp3.get("web_view_link")
+                            or f"https://drive.google.com/file/d/{dub_mp3_file_id}/view"
+                        )
+                        dub_mp3_name = str(published_dub_mp3.get("name", dub_mp3_remote_name))
+                        synth_artifacts["drive_output_dub_mp3_filename"] = dub_mp3_name
+                        synth_artifacts["drive_output_dub_mp3_file_id"] = dub_mp3_file_id
+                        synth_artifacts["drive_output_dub_mp3_link"] = dub_mp3_link
+                        output_artifacts["drive_output_dub_mp3_filename"] = dub_mp3_name
+                        output_artifacts["drive_output_dub_mp3_file_id"] = dub_mp3_file_id
+                        output_artifacts["drive_output_dub_mp3_link"] = dub_mp3_link
+                        output_artifacts["club_dub_source"] = "scratch_pre_vocal_instrumental"
+                except Exception as dub_exc:
+                    dub_err = sanitize_error_message(dub_exc, source_env)[:240]
+                    synth_artifacts["club_dub_export_error"] = dub_err
+                    output_artifacts["club_dub_export_error"] = dub_err
+                phase_timer.mark("club_dub_export")
 
             # 10c. Zero-extra-GPU DJ Vocal Acapella MP3 + Lossless 4-Stem FLAC & Rekordbox XML Pack
             if finisher_stems:
@@ -5762,6 +5808,44 @@ def run_cli_orchestration(
                     dj_pack_err = sanitize_error_message(dj_pack_exc, source_env)[:240]
                     synth_artifacts["dj_stems_pack_error"] = dj_pack_err
                     output_artifacts["dj_stems_pack_error"] = dj_pack_err
+                phase_timer.mark("dj_stems_and_acapella")
+            elif (
+                scratch_remix_active
+                and scratch_aligned_vocal_wav is not None
+                and scratch_aligned_vocal_wav.is_file()
+            ):
+                # Wave 37: Zero-extra-GPU BPM-locked Studio Acapella MP3 from scratch vocal lane
+                try:
+                    acapella_remote_name = f"{stem_name}_{genre}_acapella.mp3"
+                    acapella_mp3_path = _encode_tagged_mp3(
+                        scratch_aligned_vocal_wav,
+                        ws.path("output", acapella_remote_name),
+                        metadata_plan,
+                        master_result.dsp_report,
+                        hotcues_summary=hotcues_for_summary,
+                    )
+                    if acapella_mp3_path is not None and acapella_mp3_path.is_file():
+                        published_aca = gdrive_server.publish_output_to_drive(
+                            manifest,
+                            acapella_mp3_path,
+                            remote_name=acapella_remote_name,
+                        )
+                        aca_id = str(published_aca["file_id"])
+                        aca_link = str(
+                            published_aca.get("web_view_link")
+                            or f"https://drive.google.com/file/d/{aca_id}/view"
+                        )
+                        aca_name = str(published_aca.get("name", acapella_remote_name))
+                        synth_artifacts["drive_output_acapella_mp3_filename"] = aca_name
+                        synth_artifacts["drive_output_acapella_mp3_file_id"] = aca_id
+                        synth_artifacts["drive_output_acapella_mp3_link"] = aca_link
+                        output_artifacts["drive_output_acapella_mp3_filename"] = aca_name
+                        output_artifacts["drive_output_acapella_mp3_file_id"] = aca_id
+                        output_artifacts["drive_output_acapella_mp3_link"] = aca_link
+                except Exception as aca_exc:
+                    aca_err = sanitize_error_message(aca_exc, source_env)[:240]
+                    synth_artifacts["dj_stems_pack_error"] = aca_err
+                    output_artifacts["dj_stems_pack_error"] = aca_err
                 phase_timer.mark("dj_stems_and_acapella")
 
             if export_dettato_midi and symbolic_midi_path is None:

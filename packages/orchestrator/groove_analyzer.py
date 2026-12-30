@@ -604,6 +604,7 @@ def diagnose_club_groove(
     clap2_anchor_sim: float | None = None,
     reference_profile: ReferenceGrooveProfile | None = None,
     dna_path: Path = DEFAULT_GROOVE_DNA_PATH,
+    is_self_sculpt_polish: bool = False,
 ) -> GrooveDiagnosticReport:
     """Audit candidate audio against Genre Groove DNA + Booly Uniqueness with auto-fixes."""
     bp = get_groove_blueprint(target_genre, dna_path=dna_path)
@@ -777,7 +778,7 @@ def diagnose_club_groove(
         )
 
     # Check 6: Booly Uniqueness / Anti-Clone Guard ("our sound, slightly different & unique")
-    if clap2_anchor_sim is not None and clap2_anchor_sim > 0.93:
+    if not is_self_sculpt_polish and clap2_anchor_sim is not None and clap2_anchor_sim > 0.93:
         uniqueness_score = round(max(3.5, 9.0 - (clap2_anchor_sim - 0.90) * 45.0), 2)
         gaps.append(
             GrooveGap(
