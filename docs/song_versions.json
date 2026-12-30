@@ -1,7 +1,33 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-30T19:16:33Z",
+  "updated_utc": "2026-12-30T19:26:57Z",
   "versions": [
+    {
+      "job_id": "959c672c-b0eb-41c8-a545-c5fa794b1132",
+      "song_root_id": "959c672c-b0eb-41c8-a545-c5fa794b1132",
+      "parent_job_id": null,
+      "version_number": 1,
+      "version_label": "v1",
+      "filename": "original_uk_garage_uk_garage_master.mp3",
+      "target_genre": "uk_garage",
+      "engine": "ace_step_15_xl_sft",
+      "sculpt_action": "origin",
+      "sculpt_note": "",
+      "stem_gains_db": {
+        "drums": 0.0,
+        "bass": 0.0,
+        "vocals": 0.0,
+        "other": 0.0
+      },
+      "drive_file_id": "1VVexNEZAiyfI6zyfntMAmB8L-PKWiFIm",
+      "drive_mp3_file_id": "1Mt26WMns9eVcDwoQkXSWuc93DKlrtXF5",
+      "drive_mp3_link": "https://drive.google.com/file/d/1Mt26WMns9eVcDwoQkXSWuc93DKlrtXF5/view?usp=drivesdk",
+      "bpm": 132.05,
+      "key_camelot": "9B",
+      "drop2_sec": 117.45,
+      "duration_sec": 136.0,
+      "created_utc": "2026-12-30T19:26:57Z"
+    },
     {
       "job_id": "be2ea47a-f3e2-4115-a8df-e13d9a68de31",
       "song_root_id": "wave25a-ukg-v1",
