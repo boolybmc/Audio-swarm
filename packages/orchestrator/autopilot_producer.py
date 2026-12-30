@@ -751,6 +751,9 @@ def run_autopilot_session(
         retake_end_sec: float | None = None
         surgical_source_b2_key: str = ""
         chain_mrt3_role: str | None = None
+        active_vocal_mode = str(config.vocal_mode or "auto").strip().lower()
+        active_melodic_density = str(config.melodic_density or "auto").strip().lower()
+        active_lora_scale = float(config.lora_scale)
         base_abc = config.abc_score.strip()
         abc_seed = int(config.abc_seed)
         abc_core_similarity = max(0.0, min(1.0, float(config.abc_core_similarity)))
@@ -820,13 +823,13 @@ def run_autopilot_session(
                 "reference_cluster_json": config.reference_cluster_json,
                 "load_palette_id": config.load_palette_id,
                 "lora_adapter_name": config.lora_adapter_name,
-                "lora_scale": config.lora_scale,
+                "lora_scale": round(active_lora_scale, 3),
                 "auto_serato_hotcues": config.auto_serato_hotcues,
                 "club_humanizer": config.club_humanizer,
                 "club_humanize_stems": config.club_humanize_stems,
                 "dj_extended_mix": config.dj_extended_mix,
-                "vocal_mode": config.vocal_mode,
-                "melodic_density": config.melodic_density,
+                "vocal_mode": active_vocal_mode,
+                "melodic_density": active_melodic_density,
             }
             if active_abc_res is not None:
                 attempt_params["abc_score"] = active_abc_res.to_wrapped_abc()
@@ -958,6 +961,27 @@ def run_autopilot_session(
                         "recommended_max_duration": active_abc_res.recommended_max_duration,
                         "similarity_report": active_abc_res.similarity_report.to_dict(),
                     }
+                raw_groove_diag = (
+                    critique.diagnostics.get("groove_diagnostic")
+                    if isinstance(critique.diagnostics, Mapping)
+                    else None
+                )
+                if isinstance(raw_groove_diag, Mapping):
+                    attempt_record["groove_diagnostic"] = {
+                        "is_on_target": bool(raw_groove_diag.get("is_on_target", True)),
+                        "groove_match_score": raw_groove_diag.get("groove_match_score"),
+                        "uniqueness_signature_score": raw_groove_diag.get(
+                            "uniqueness_signature_score"
+                        ),
+                        "why_not_on_target_summary": str(
+                            raw_groove_diag.get("why_not_on_target_summary") or ""
+                        )[:320],
+                        "diagnosed_symptoms": [
+                            str(g.get("symptom") or "")
+                            for g in (raw_groove_diag.get("diagnosed_gaps") or [])
+                            if isinstance(g, Mapping) and str(g.get("symptom") or "").strip()
+                        ],
+                    }
                 attempts_log.append(attempt_record)
 
                 if critique.passed:
@@ -1064,6 +1088,41 @@ def run_autopilot_session(
             chain_mrt3_role = mut.chain_mrt3_role
             if mut.prompt_addendum.strip():
                 prompt_parts.append(mut.prompt_addendum.strip())
+
+            # Wave 19: Self-diagnosing Groove DNA auto-fix mutations ("why -> fix")
+            raw_gd = (
+                critique.diagnostics.get("groove_diagnostic")
+                if isinstance(critique.diagnostics, Mapping)
+                else None
+            )
+            if isinstance(raw_gd, Mapping) and not bool(raw_gd.get("is_on_target", True)):
+                raw_fix = raw_gd.get("recommended_auto_fix")
+                if isinstance(raw_fix, Mapping):
+                    applied_fix: dict[str, Any] = {}
+                    f_dens = str(raw_fix.get("force_melodic_density") or "").strip().lower()
+                    if f_dens and f_dens != active_melodic_density:
+                        active_melodic_density = f_dens
+                        applied_fix["melodic_density"] = f_dens
+                    f_voc = str(raw_fix.get("force_vocal_mode") or "").strip().lower()
+                    if f_voc and f_voc != active_vocal_mode:
+                        active_vocal_mode = f_voc
+                        applied_fix["vocal_mode"] = f_voc
+                    rs_delta = float(raw_fix.get("remix_strength_delta") or 0.0)
+                    if abs(rs_delta) > 1e-4:
+                        remix_strength = clamp_remix_strength(remix_strength + rs_delta)
+                        applied_fix["remix_strength"] = remix_strength
+                    ls_delta = float(raw_fix.get("lora_scale_delta") or 0.0)
+                    if abs(ls_delta) > 1e-4 and config.lora_adapter_name:
+                        active_lora_scale = round(
+                            max(0.35, min(0.90, active_lora_scale + ls_delta)), 3
+                        )
+                        applied_fix["lora_scale"] = active_lora_scale
+                    fix_prompt = str(raw_fix.get("prompt_addendum") or "").strip()
+                    if fix_prompt and fix_prompt not in " | ".join(prompt_parts):
+                        prompt_parts.append(fix_prompt)
+                        applied_fix["prompt_fix_appended"] = True
+                    if applied_fix:
+                        attempt_record["groove_auto_fix_applied"] = applied_fix
 
             blocking_surgical_flags = {
                 "static_or_white_noise",
@@ -1246,7 +1305,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             extra.get("reference_cluster_json", args.reference_cluster_json)
         ),
         load_palette_id=str(extra.get("load_palette_id", args.load_palette_id)),
-        lora_adapter_name=str(extra.get("lora_adapter_name", args.lora_adapter_name)),
+        lora_adapter_name=str(
+            extra.get("lora_adapter_name")
+            or extra.get("lora_adapter")
+            or args.lora_adapter_name
+            or ""
+        ).strip(),
         lora_scale=float(extra.get("lora_scale", args.lora_scale)),
         pre_clean_vocals=_parse_bool(extra.get("pre_clean_vocals", False)),
         quality_mode=str(extra.get("quality_mode", "studio")),
@@ -1264,7 +1328,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             if "dj_extended_mix" in extra
             and extra["dj_extended_mix"] is not None
             and str(extra["dj_extended_mix"]).strip() != ""
-            else bool(str(extra.get("lora_adapter_name", args.lora_adapter_name)).strip())
+            else bool(
+                str(
+                    extra.get("lora_adapter_name")
+                    or extra.get("lora_adapter")
+                    or args.lora_adapter_name
+                    or ""
+                ).strip()
+            )
         ),
         vocal_mode=str(extra.get("vocal_mode", "auto") or "auto").strip().lower(),
         melodic_density=str(extra.get("melodic_density", "auto") or "auto").strip().lower(),

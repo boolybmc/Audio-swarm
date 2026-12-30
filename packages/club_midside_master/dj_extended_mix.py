@@ -41,6 +41,7 @@ class DJExtendedMixResult:
     phrase_sweeps_applied: bool = False
     pre_drop_fakeout_applied: bool = False
     edge_silence_trimmed_sec: float = 0.0
+    progressive_arrangement_applied: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -56,6 +57,7 @@ class DJExtendedMixResult:
             "phrase_sweeps_applied": bool(self.phrase_sweeps_applied),
             "pre_drop_fakeout_applied": bool(self.pre_drop_fakeout_applied),
             "edge_silence_trimmed_sec": round(self.edge_silence_trimmed_sec, 3),
+            "progressive_arrangement_applied": bool(self.progressive_arrangement_applied),
             "hotcues": [cue.to_dict() for cue in self.hotcues],
         }
 
@@ -494,6 +496,7 @@ def build_dj_extended_club_mix(
     outro_bars: int = 16,
     phrase_filter_sweeps: bool = True,
     pre_drop_sub_fakeout: bool = True,
+    progressive_arrangement: bool = True,
 ) -> DJExtendedMixResult:
     """Wrap `main_mix_path` with beat-locked DJ intro & outro and exact Serato hotcues."""
     main_stereo, sr = load_stereo_audio(main_mix_path)
@@ -632,6 +635,42 @@ def build_dj_extended_club_mix(
         close_ramp = np.linspace(0.95, 0.10, outro_samples, dtype=np.float64)[:, np.newaxis]
         outro_mix = outro_lp * (1.0 - close_ramp) + outro_raw * close_ramp
 
+    # Wave 18: Progressive 2-stage Beatport Extended DJ Intro/Outro evolution (eliminates flat
+    # static 16-bar loop feel by opening hi-hat brightness across Bars 1-8 + marking Bar 8 phrase
+    # turnarounds with a crisp 1-beat <150 Hz sub-cut cue).
+    progressive_applied = False
+    if progressive_arrangement:
+        half_in = intro_samples // 2
+        if eff_intro_bars >= 8 and half_in > 128:
+            intro_first = intro_mix[:half_in]
+            intro_first_lp = _safe_butter_apply(intro_first, sr, cutoff_hz=2800.0, btype="lowpass")
+            t_open = np.linspace(0.0, 1.0, half_in, dtype=np.float64)
+            wet_lp = (0.48 * (1.0 - t_open) ** 1.4)[:, np.newaxis]
+            intro_mix[:half_in] = intro_first * (1.0 - wet_lp) + intro_first_lp * wet_lp
+            intro_mix, _ = apply_pre_drop_sub_fakeout(
+                intro_mix,
+                sr,
+                drop_sample_idx=half_in,
+                bpm=clamped_bpm,
+                carve_beats=1.0,
+                cutoff_hz=150.0,
+                depth_db=9.0,
+            )
+            progressive_applied = True
+        half_out = outro_samples // 2
+        if eff_outro_bars >= 8 and half_out > 128:
+            outro_mix, did_out_cue = apply_pre_drop_sub_fakeout(
+                outro_mix,
+                sr,
+                drop_sample_idx=half_out,
+                bpm=clamped_bpm,
+                carve_beats=1.0,
+                cutoff_hz=150.0,
+                depth_db=8.5,
+            )
+            if did_out_cue:
+                progressive_applied = True
+
     # Phrase-locked DJ filter sweeps: 2-bar Pre-Drop 1 HPF lift + 4-bar Outro LPF taper
     sweeps_applied = False
     if phrase_filter_sweeps:
@@ -760,4 +799,5 @@ def build_dj_extended_club_mix(
         phrase_sweeps_applied=sweeps_applied,
         pre_drop_fakeout_applied=fakeout_applied,
         edge_silence_trimmed_sec=edge_silence_trimmed_sec,
+        progressive_arrangement_applied=progressive_applied,
     )

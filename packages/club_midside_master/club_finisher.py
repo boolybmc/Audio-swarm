@@ -90,6 +90,7 @@ class ClubHumanizerResult:
     long_horizon_width_drift_pct: float = 0.0
     long_horizon_compensated: bool = False
     bass_harmonic_projected: bool = False
+    console_bus_glue_gr_db: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -111,6 +112,7 @@ class ClubHumanizerResult:
             "long_horizon_width_drift_pct": round(self.long_horizon_width_drift_pct, 2),
             "long_horizon_compensated": bool(self.long_horizon_compensated),
             "bass_harmonic_projected": bool(self.bass_harmonic_projected),
+            "console_bus_glue_gr_db": round(self.console_bus_glue_gr_db, 3),
         }
 
 
@@ -1323,6 +1325,99 @@ def _genre_tuned_config(
     return ClubHumanizerConfig()
 
 
+def apply_console_bus_glue(
+    stereo: NDArray[np.float64],
+    sample_rate: int,
+    *,
+    ratio: float = 2.2,
+    max_gr_db: float = 2.6,
+    hpf_sidechain_hz: float = 95.0,
+    attack_ms: float = 28.0,
+    release_ms: float = 105.0,
+) -> tuple[NDArray[np.float64], float]:
+    """Transparent SSL-style stereo bus glue compressor with <95 Hz HPF sidechain detector.
+
+    Welds drums, bass, vocals, and synth stems into one studio console bus while keeping
+    deep sub-bass from pumping hi-hats and preserving sharp kick/snare transients.
+    """
+    data = _ensure_stereo(stereo)
+    n = data.shape[0]
+    nyquist = 0.5 * float(sample_rate)
+    clamped_ratio = max(1.1, min(4.0, float(ratio)))
+    clamped_max_gr = max(0.0, min(6.0, float(max_gr_db)))
+    if (
+        clamped_max_gr <= 0.0
+        or sample_rate <= 0
+        or n <= 128
+        or nyquist <= 200.0
+        or float(np.max(np.abs(data))) <= 1e-6
+    ):
+        return data.copy(), 0.0
+
+    # High-pass sidechain detector so <95 Hz sub fundamentals never cause audible pumping
+    sc_cut = max(0.002, min(0.45, float(hpf_sidechain_hz) / nyquist))
+    sos_sc = np.asarray(signal.butter(2, sc_cut, btype="highpass", output="sos"), dtype=np.float64)
+    sc_sig = _safe_sos_apply(sos_sc, data)
+    sc_abs = np.maximum(np.abs(sc_sig[:, 0]), np.abs(sc_sig[:, 1]))
+
+    # Downsampled 2 ms control-rate envelope for fast, deterministic O(N) attack/release ballistics
+    hop = max(1, round(0.002 * float(sample_rate)))
+    n_blocks = max(1, (n + hop - 1) // hop)
+    padded_len = n_blocks * hop
+    sc_pad = np.pad(sc_abs, (0, padded_len - n), mode="edge") if padded_len > n else sc_abs
+    block_rms = np.sqrt(np.mean(np.square(sc_pad.reshape(n_blocks, hop)), axis=1) + 1e-18)
+
+    dt_sec = hop / float(sample_rate)
+    a_att = math.exp(-dt_sec / max(0.005, float(attack_ms) / 1000.0))
+    a_rel = math.exp(-dt_sec / max(0.020, float(release_ms) / 1000.0))
+    env = np.empty(n_blocks, dtype=np.float64)
+    cur = float(block_rms[0])
+    for idx in range(n_blocks):
+        x = float(block_rms[idx])
+        coeff = a_att if x > cur else a_rel
+        cur = coeff * cur + (1.0 - coeff) * x
+        env[idx] = cur
+
+    active_env = env[env > 1e-5]
+    if active_env.size == 0:
+        return data.copy(), 0.0
+
+    # Adaptive soft-knee threshold anchored at 72nd percentile of active detector RMS
+    thresh_lin = float(np.percentile(active_env, 72.0))
+    thresh_db = 20.0 * math.log10(max(thresh_lin, 1e-7))
+    env_db = 20.0 * np.log10(np.maximum(env, 1e-7))
+    over_db = env_db - thresh_db
+    knee_db = 4.0
+    slope = 1.0 - (1.0 / clamped_ratio)
+
+    gr_db = np.zeros(n_blocks, dtype=np.float64)
+    hard_mask = over_db >= (0.5 * knee_db)
+    soft_mask = (over_db > (-0.5 * knee_db)) & (~hard_mask)
+    gr_db[hard_mask] = over_db[hard_mask] * slope
+    if np.any(soft_mask):
+        x_k = over_db[soft_mask] + 0.5 * knee_db
+        gr_db[soft_mask] = (slope * x_k * x_k) / (2.0 * knee_db)
+    gr_db = np.clip(gr_db, 0.0, clamped_max_gr)
+
+    mean_gr_db = float(np.mean(gr_db[gr_db > 0.05])) if np.any(gr_db > 0.05) else 0.0
+    if mean_gr_db <= 0.02:
+        return data.copy(), 0.0
+
+    # Linearly interpolate smooth control-rate gain curve back to sample rate
+    block_centers = (np.arange(n_blocks, dtype=np.float64) + 0.5) * float(hop)
+    gain_blocks = np.power(10.0, -gr_db / 20.0)
+    sample_idx = np.arange(n, dtype=np.float64)
+    gain_full = np.interp(sample_idx, block_centers, gain_blocks)
+    glued = data * gain_full[:, np.newaxis]
+
+    # Neutral RMS makeup gain (bounded <= +2.2 dB so we never clip headroom)
+    rms_in = float(np.sqrt(np.mean(np.square(data))) + 1e-12)
+    rms_out = float(np.sqrt(np.mean(np.square(glued))) + 1e-12)
+    makeup = min(10.0 ** (2.2 / 20.0), max(1.0, rms_in / rms_out))
+    glued = glued * makeup
+    return np.ascontiguousarray(glued), round(mean_gr_db, 3)
+
+
 def humanize_club_mix_2bus(
     input_path: Path,
     output_path: Path,
@@ -1355,6 +1450,7 @@ def humanize_club_mix_2bus(
         drive=cfg.analog_drive,
         stereo_width_above_250hz=cfg.stereo_width_above_250hz,
     )
+    stage, bus_glue_gr_db = apply_console_bus_glue(stage, sr, ratio=2.0, max_gr_db=2.2)
     stage, drift_report = compensate_long_horizon_drift(stage, sr)
     crate_eq_applied = False
     if target_band_db:
@@ -1386,6 +1482,7 @@ def humanize_club_mix_2bus(
         long_horizon_hf_drift_db=drift_report.hf_air_drift_db,
         long_horizon_width_drift_pct=drift_report.stereo_width_drift_pct,
         long_horizon_compensated=drift_report.needs_compensation,
+        console_bus_glue_gr_db=bus_glue_gr_db,
     )
 
 
@@ -1543,6 +1640,7 @@ def humanize_club_stems_mixdown(
         drive=cfg.analog_drive * 0.5,
         stereo_width_above_250hz=1.04,
     )
+    summed, bus_glue_gr_db = apply_console_bus_glue(summed, sample_rate, ratio=2.2, max_gr_db=2.6)
     summed, drift_report = compensate_long_horizon_drift(summed, sample_rate)
     crate_eq_applied = False
     if target_band_db:
@@ -1575,4 +1673,5 @@ def humanize_club_stems_mixdown(
         long_horizon_width_drift_pct=drift_report.stereo_width_drift_pct,
         long_horizon_compensated=drift_report.needs_compensation,
         bass_harmonic_projected=bass_harmonic_projected,
+        console_bus_glue_gr_db=bus_glue_gr_db,
     )
