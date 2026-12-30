@@ -1,8 +1,8 @@
 # SUMMARY.md — Audio-swarm Latest Job Status
 
-- **Updated (UTC):** `2026-12-30T21:01:24Z`
-- **Job ID:** `a726aa55-eeb6-4524-bde5-b774b5f6a25f`
-- **Track ID:** `1befedd1-d777-42ee-b7db-21efe23d6946`
+- **Updated (UTC):** `2026-12-30T21:01:26Z`
+- **Job ID:** `f4df7fcc-57b7-46ac-b7fe-99154ec509f0`
+- **Track ID:** `0e559bba-adc0-4a7c-b6ad-161b0b042925`
 - **Status:** `failed`
 - **Compute Tier:** `modal_l4`
 - **Retries:** `0`
@@ -21,7 +21,7 @@
 - **Quality Mode:** `studio`
 
 ## Stage Timings
-- `total_sec=7.9s`
+- `total_sec=9.2s`
 
 ## Output Artifacts
 - _None yet_
