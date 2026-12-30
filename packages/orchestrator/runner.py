@@ -4830,6 +4830,9 @@ def run_cli_orchestration(
                         synth_artifacts["dj_extended_pre_drop_fakeout"] = (
                             "true" if ext_res.pre_drop_fakeout_applied else "false"
                         )
+                        synth_artifacts["dj_extended_edge_silence_trimmed_sec"] = (
+                            f"{ext_res.edge_silence_trimmed_sec:.2f}"
+                        )
                 except Exception as exc:
                     synth_artifacts["dj_extended_mix_error"] = sanitize_error_message(
                         exc, source_env

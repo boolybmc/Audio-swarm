@@ -1264,4 +1264,21 @@
   - `git diff origin/main -- packages/contracts/`: empty (`0` changes).
 - **Next Queued Action:** Merge Wave 17 PR to `main` (auto-deploys Cloudflare Pages & Worker via `deploy_cloudflare.yml`), complete Wave 14 direct MP3 ear-testing (`52774873311` + `52777421597`), train & ear-test `booly_club_v2` LoRA (Wave 16), and run live Desktop (`1440×900`) + Mobile (`390×844`) browser audit on `https://boolyaudio.com/`.
 
-
+## 2026-12-30T15:38:00Z — Wave 15b: Ear-Test Fixes (Beat-Locked DJ Outro Dead-Silence Trimmer & `_strip_artist_names` `"zero"` Inversion Fix) (`feat/wave15b-dj-outro-trim-trailing-silence`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave15b-dj-outro-trim-trailing-silence` (from `main` `e7b0ee6`)
+- **Two Real Ear-Test Bugs Caught & Fixed:**
+  1. **DJ Outro Trailing Dead-Silence Gap (`packages/club_midside_master/dj_extended_mix.py`, `packages/orchestrator/runner.py`):** Direct ear-testing of Wave 14 Session #2 (`Speed Garage` `52777421597`) exposed a `01:48–01:51` dead-silence dip right before the 16-bar DJ Outro because neural synthesis faded out early. Added `_trim_main_edge_silence()` (`< -42 dBFS`, `> 0.25s`, snapped cleanly to beat boundaries with `0.02s` pre-roll & `0.08s` natural decay tail) wired before `_overlap_concat` in `build_dj_extended_club_mix()`, logging `edge_silence_trimmed_sec` -> `synth_artifacts["dj_extended_edge_silence_trimmed_sec"]`.
+  2. **Artist-Name Redaction Inverting `"zero ..."` Negations (`packages/orchestrator/producer_director.py`):** Inspecting live Wave 14 `scaps_prompt` telemetry showed `"Zero (UK)"` stripping the lowercase English word `"zero"` everywhere, literally inverting `"zero chord progressions"` -> `"chord progressions"` and `"with zero verses or pop choruses"` -> `"with verses or pop choruses"`. Fixed `_strip_artist_names()` with `_PROTECTED_PROMPT_WORDS` + `(?<!\w)...(?!\w)` boundaries so `"Zero (UK)"` is strictly redacted while English negations stay intact.
+- **Wave 14 Live Ear-Test Verification (All 6 MP3s directly listened to via `view_file` & DSP-audited):**
+  - Session #1 UKG (`9.54/10`, `CLAP2-L: 7.11`, `133.93 BPM`, `-9.26 LUFS`, `Integrity: True`) & Tech House (`9.54/10`, `CLAP2-L: 6.98`, `127.84 BPM`, `-9.16 LUFS`, `Integrity: True`): genuine London/Solid Grooves club weapons with crisp 3-word build hooks (`"Say it again"`, `"Wait a second"`), zero AI pop lyrics, raw percussive grooves, and clean Club Dubs.
+  - Session #2 Speed Garage (`9.39/10`, `137.20 BPM`, `-9.02 LUFS`, `Integrity: True`): punchy bass groove; trailing-silence gap before DJ Outro fixed by Wave 15b.
+  - Shortlist now at **`10` verified AI-generated keepers (`10 KEEP / 0 KILL`)**, Modal MTD spend `\$1.196 / \$28.00`.
+- **Files Modified:** `packages/club_midside_master/dj_extended_mix.py`, `packages/orchestrator/runner.py`, `packages/orchestrator/producer_director.py`, `tests/unit/test_wave15_club_dsp_punch_fakeout.py`, `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `124 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 69 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: **`343 passed, 0 failed`** (`+2` Wave 15b regression tests)
+  - `git diff origin/main -- packages/contracts/`: empty (`0` changes).
+- **Next Queued Action:** Merge Wave 15b PR to `main`, train `booly_club_v2` Personal Taste LoRA on all 10 Shortlist winners (Wave 16), synthesize & directly ear-test a live `booly_club_v2` track with Wave 15 + 15b DSP active, then redeploy `boolyaudio.com` & run final Desktop/Mobile browser audit (Wave 17).
