@@ -186,15 +186,26 @@ describe("Autonomous Producer Director — Edge API, Continuous Scheduler & Tele
           favorite_artists: ["sammy_virji", "silva_bumpa", "chris_lake"],
           daily_budget_cap_usd: 2.5,
           session_budget_cap_usd: 1.0,
+          vocal_mode: "micro_chops",
+          melodic_density: "percussive_raw",
           rights_attestation_confirmed: true,
         }),
       }),
       env
     );
     expect(putRes.status).toBe(200);
-    const putBody = (await putRes.json()) as { config: { enabled: boolean; cadence_hours: number } };
+    const putBody = (await putRes.json()) as {
+      config: {
+        enabled: boolean;
+        cadence_hours: number;
+        vocal_mode: string;
+        melodic_density: string;
+      };
+    };
     expect(putBody.config.enabled).toBe(true);
     expect(putBody.config.cadence_hours).toBe(4);
+    expect(putBody.config.vocal_mode).toBe("micro_chops");
+    expect(putBody.config.melodic_density).toBe("percussive_raw");
 
     const runRes = await app.fetch(
       new Request("https://radar.boolyaudio.com/api/studio/director/run", {
@@ -221,8 +232,10 @@ describe("Autonomous Producer Director — Edge API, Continuous Scheduler & Tele
     expect(capturedPayloads).toHaveLength(1);
     expect(capturedPayloads[0].url).toContain("/repos/boolybmc/Audio-swarm/dispatches");
     expect(capturedPayloads[0].body.event_type).toBe("audio-swarm-director");
-    const cp = capturedPayloads[0].body.client_payload as Record<string, unknown>;
+    const cp = capturedPayloads[0].body.client_payload as Record<string, Record<string, string>>;
     expect(Object.keys(cp)).toEqual(["job"]);
+    expect(cp.job.vocal_mode).toBe("micro_chops");
+    expect(cp.job.melodic_density).toBe("percussive_raw");
   });
 
   it("enforces all 5 continuous cron gates: disabled, cadence, daily budget, overlap lock, and clean dispatch", async () => {
