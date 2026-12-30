@@ -39,6 +39,7 @@ class DJExtendedMixResult:
     used_stems: bool
     hotcues: tuple[DJHotCue, ...]
     phrase_sweeps_applied: bool = False
+    pre_drop_fakeout_applied: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -52,6 +53,7 @@ class DJExtendedMixResult:
             "total_duration_sec": round(self.total_duration_sec, 3),
             "used_stems": bool(self.used_stems),
             "phrase_sweeps_applied": bool(self.phrase_sweeps_applied),
+            "pre_drop_fakeout_applied": bool(self.pre_drop_fakeout_applied),
             "hotcues": [cue.to_dict() for cue in self.hotcues],
         }
 
@@ -120,6 +122,53 @@ def _apply_dj_outro_lpf_taper(
     t = np.linspace(0.0, 1.0, n, dtype=np.float64)
     wet = (max(0.0, min(1.0, float(max_wet))) * (t * t))[:, np.newaxis]
     return np.ascontiguousarray(data * (1.0 - wet) + lp * wet)
+
+
+def apply_pre_drop_sub_fakeout(
+    stereo: NDArray[np.float64],
+    sample_rate: int,
+    *,
+    drop_sample_idx: int,
+    bpm: float = 132.0,
+    carve_beats: float = 2.0,
+    cutoff_hz: float = 135.0,
+    depth_db: float = 11.0,
+) -> tuple[NDArray[np.float64], bool]:
+    """Carve <135 Hz sub energy for 2 beats before a drop downbeat, leaving vocals/hats intact."""
+    data = _ensure_stereo(stereo)
+    n = data.shape[0]
+    clamped_bpm = max(85.0, min(185.0, float(bpm) if bpm > 0.0 else 132.0))
+    clamped_beats = max(0.5, min(4.0, float(carve_beats)))
+    clamped_depth = max(0.0, min(18.0, float(depth_db)))
+    if sample_rate <= 0 or n <= 128 or clamped_depth <= 0.0:
+        return data.copy(), False
+
+    carve_len = round(clamped_beats * (60.0 / clamped_bpm) * float(sample_rate))
+    end = int(drop_sample_idx)
+    start = end - carve_len
+    if carve_len < 64 or start < 0 or end > n:
+        return data.copy(), False
+
+    pad = min(carve_len, round(0.15 * float(sample_rate)))
+    pad_start = max(0, start - pad)
+    pad_end = min(n, end + pad)
+    low_pad = _safe_butter_apply(
+        data[pad_start:pad_end], sample_rate, cutoff_hz=cutoff_hz, btype="lowpass"
+    )
+    low = low_pad[start - pad_start : end - pad_start]
+    if float(np.sqrt(np.mean(np.square(low)))) <= 1e-4:
+        return data.copy(), False
+
+    release_len = min(max(8, round(0.008 * float(sample_rate))), max(8, carve_len // 4))
+    attack_len = max(1, carve_len - release_len)
+    env = np.zeros(carve_len, dtype=np.float64)
+    env[:attack_len] = 0.5 * (1.0 - np.cos(np.pi * np.linspace(0.0, 1.0, attack_len)))
+    env[attack_len:] = 0.5 * (1.0 + np.cos(np.pi * np.linspace(0.0, 1.0, release_len)))
+
+    gain = np.power(10.0, (-clamped_depth * env) / 20.0)[:, np.newaxis]
+    out = data.copy()
+    out[start:end] = (data[start:end] - low) + low * gain
+    return np.ascontiguousarray(out), True
 
 
 def _select_best_groove_window(
@@ -384,6 +433,7 @@ def build_dj_extended_club_mix(
     intro_bars: int = 16,
     outro_bars: int = 16,
     phrase_filter_sweeps: bool = True,
+    pre_drop_sub_fakeout: bool = True,
 ) -> DJExtendedMixResult:
     """Wrap `main_mix_path` with beat-locked DJ intro & outro and exact Serato hotcues."""
     main_stereo, sr = load_stereo_audio(main_mix_path)
@@ -547,15 +597,6 @@ def build_dj_extended_club_mix(
         intro_mix, main, outro_mix, sr, overlap_samples
     )
 
-    # Safe -1.5 dBFS headroom normalization for downstream master_for_club()
-    peak = float(np.max(np.abs(extended))) if extended.size else 0.0
-    ceiling = 10.0 ** (-1.5 / 20.0)
-    if peak > ceiling and peak > 1e-12:
-        extended = extended * (ceiling / peak)
-
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    sf.write(str(output_path), extended, sr, subtype="PCM_24", format="WAV")
-
     main_start_samples = max(0, intro_samples - actual_intro_ov)
     outro_start_samples = max(
         main_start_samples + bar_samples,
@@ -565,10 +606,6 @@ def build_dj_extended_club_mix(
     outro_start_sec = outro_start_samples / float(sr)
     main_start_bar = max(1, round(main_start_samples / float(bar_samples)))
     outro_start_bar = max(main_start_bar + 1, round(outro_start_samples / float(bar_samples)))
-
-    intro_sec = round(intro_samples / float(sr), 3)
-    outro_sec = round(outro_samples / float(sr), 3)
-    total_sec = round(extended.shape[0] / float(sr), 3)
 
     hotcues = _detect_energy_hotcues(
         main,
@@ -580,6 +617,69 @@ def build_dj_extended_club_mix(
         outro_start_sec=outro_start_sec,
         outro_start_bar=outro_start_bar,
     )
+
+    # Wave 15: Pre-Drop 2-beat sub-cut fakeout (<135 Hz) for authentic chest-punch drop impact
+    fakeout_applied = False
+    if pre_drop_sub_fakeout:
+        carved_indices: list[int] = []
+        if (
+            phrase_filter_sweeps
+            and intro_energy_ratio >= 0.55
+            and main_start_samples >= bar_samples
+        ):
+            extended, did_intro = apply_pre_drop_sub_fakeout(
+                extended,
+                sr,
+                drop_sample_idx=main_start_samples,
+                bpm=clamped_bpm,
+                carve_beats=2.0,
+                depth_db=10.5,
+            )
+            if did_intro:
+                fakeout_applied = True
+                carved_indices.append(main_start_samples)
+
+        for cue in hotcues:
+            if cue.name not in ("Drop 1", "Drop 2"):
+                continue
+            d_idx = round((cue.position_ms / 1000.0) * float(sr))
+            if any(abs(d_idx - prev) < bar_samples for prev in carved_indices):
+                continue
+            if d_idx < bar_samples or d_idx + bar_samples > extended.shape[0]:
+                continue
+            prev_sub = _safe_butter_apply(
+                extended[d_idx - bar_samples : d_idx], sr, cutoff_hz=160.0, btype="lowpass"
+            )
+            drop_sub = _safe_butter_apply(
+                extended[d_idx : d_idx + bar_samples], sr, cutoff_hz=160.0, btype="lowpass"
+            )
+            prev_rms = float(np.sqrt(np.mean(np.square(prev_sub))) + 1e-12)
+            drop_rms = float(np.sqrt(np.mean(np.square(drop_sub))) + 1e-12)
+            if drop_rms >= 1.18 * prev_rms:
+                extended, did_drop = apply_pre_drop_sub_fakeout(
+                    extended,
+                    sr,
+                    drop_sample_idx=d_idx,
+                    bpm=clamped_bpm,
+                    carve_beats=2.0,
+                    depth_db=10.5,
+                )
+                if did_drop:
+                    fakeout_applied = True
+                    carved_indices.append(d_idx)
+
+    # Safe -1.5 dBFS headroom normalization for downstream master_for_club()
+    peak = float(np.max(np.abs(extended))) if extended.size else 0.0
+    ceiling = 10.0 ** (-1.5 / 20.0)
+    if peak > ceiling and peak > 1e-12:
+        extended = extended * (ceiling / peak)
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    sf.write(str(output_path), extended, sr, subtype="PCM_24", format="WAV")
+
+    intro_sec = round(intro_samples / float(sr), 3)
+    outro_sec = round(outro_samples / float(sr), 3)
+    total_sec = round(extended.shape[0] / float(sr), 3)
 
     return DJExtendedMixResult(
         output_path=output_path,
@@ -593,4 +693,5 @@ def build_dj_extended_club_mix(
         used_stems=used_stems,
         hotcues=hotcues,
         phrase_sweeps_applied=sweeps_applied,
+        pre_drop_fakeout_applied=fakeout_applied,
     )

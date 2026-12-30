@@ -4791,6 +4791,9 @@ def run_cli_orchestration(
                         synth_artifacts["club_humanizer_drift_compensated"] = (
                             "true" if hum_res.long_horizon_compensated else "false"
                         )
+                        synth_artifacts["club_humanizer_bass_projected"] = (
+                            "true" if hum_res.bass_harmonic_projected else "false"
+                        )
                 except Exception as exc:
                     synth_artifacts["club_humanizer_error"] = sanitize_error_message(
                         exc, source_env
@@ -4823,6 +4826,9 @@ def run_cli_orchestration(
                         )
                         synth_artifacts["dj_extended_phrase_sweeps"] = (
                             "true" if ext_res.phrase_sweeps_applied else "false"
+                        )
+                        synth_artifacts["dj_extended_pre_drop_fakeout"] = (
+                            "true" if ext_res.pre_drop_fakeout_applied else "false"
                         )
                 except Exception as exc:
                     synth_artifacts["dj_extended_mix_error"] = sanitize_error_message(

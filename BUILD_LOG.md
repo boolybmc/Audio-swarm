@@ -1231,3 +1231,21 @@
   - `uv run --no-sync pytest tests/unit tests/contracts -q`: **`334 passed, 0 failed`**
   - `git diff origin/main -- packages/contracts/`: empty (`0` changes); Modal Docker base pip layers untouched.
 - **Next Queued Action:** Merge Wave 13 PR to `main`, confirm fast ~15s `Deploy Modal GPU Worker` auto-deploy, then dispatch Wave 14 live GPU proof sessions (`percussive_raw` + `build_hook_only` across UKG & Tech House, plus raw `instrumental_dub` / `booly_club_v1` extended proof) and ear-test every live MP3 via `view_file`.
+
+## 2026-12-30T15:08:00Z — Wave 15: Phone/Club Sub-Harmonic Projection, Anti-AI Vocal Warmth & 2-Beat Pre-Drop Sub-Cut Fakeout (`feat/wave15-club-sub-punch-fakeout-vocal-polish`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave15-club-sub-punch-fakeout-vocal-polish` (from `main` `bcf4061`)
+- **Upgrades Shipped (100% pure NumPy/SciPy, `$0` extra GPU, zero `pedalboard`, zero Modal image changes):**
+  1. **Phone-Speaker & Club Sub-Harmonic Projection (`packages/club_midside_master/club_finisher.py`):** Upgraded `apply_bass_harmonic_warmth()` with `sub_harmonic_projection` synthesizing musical 2nd/3rd harmonics (`110–340 Hz`) strictly from the `42–105 Hz` mono sub fundamental + stripping residual `<85 Hz` crossover stereo side leakage so deep UKG/Tech House/Speed Garage basslines translate on iPhone/laptop speakers while `<85 Hz` club sub stays strictly mono & phase-coherent; added genre-tuned presets (`uk_garage`, `tech_house`, `speed_garage`/`bassline`) in `ClubHumanizerConfig` and `bass_harmonic_projected` telemetry.
+  2. **Anti-AI Vocal Warmth & Dynamic Nasal Formant Taming (`packages/club_midside_master/club_finisher.py`):** Upgraded `polish_vocal_stem()` with tighter `-4.2 dB` dynamic `5.5–10.5 kHz` sibilance control, subtle `230–420 Hz` analog even-order chest warmth so sparse build hooks feel like sampled studio vocals, and a dynamic `1.6–2.5 kHz` AI-nasal formant tamer (engages strictly when nasal-to-body RMS exceeds `0.72`).
+  3. **2-Beat Pre-Drop `<135 Hz` Sub-Cut Fakeout Carve (`packages/club_midside_master/dj_extended_mix.py`):** Added `apply_pre_drop_sub_fakeout()` (smooth raised-cosine `-10.5 dB` sub carve across 2 beats right before Drop 1/Drop 2 transitions with crisp `8 ms` beat-1 snap-back, keeping `>135 Hz` vocals/hats/risers untouched) wired into `build_dj_extended_club_mix(..., pre_drop_sub_fakeout=True)` with energy-jump gating (`>= 1.18x`) and `pre_drop_fakeout_applied` telemetry.
+  4. **Telemetry Wiring (`packages/club_midside_master/__init__.py`, `packages/orchestrator/runner.py`):** Exported `apply_bass_harmonic_warmth` & `apply_pre_drop_sub_fakeout` and logged `club_humanizer_bass_projected` & `dj_extended_pre_drop_fakeout` in `synth_artifacts`.
+- **Files Created / Modified:** `packages/club_midside_master/club_finisher.py`, `packages/club_midside_master/dj_extended_mix.py`, `packages/club_midside_master/__init__.py`, `packages/orchestrator/runner.py`, `tests/unit/test_wave15_club_dsp_punch_fakeout.py`, `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: exit 0 (`123 files`)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 69 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: **`338 passed, 0 failed`** (`334` existing + `4` Wave 15 DSP tests)
+  - `git diff origin/main -- packages/contracts/`: empty (`0` changes); `modal_worker.py` untouched.
+- **Next Queued Action:** Merge Wave 15 PR into `main`, finish Wave 14 ear-testing (`Run 52774873311` + Session #2), train & ear-test `booly_club_v2` LoRA (Wave 16), then sync `docs/index.html` + `workers/radar_edge` Studio/Director UI with live Desktop/Mobile browser audit (Wave 17).
+
