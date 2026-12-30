@@ -15,6 +15,7 @@ on:
           - stem_fission
           - ace_step_xl_turbo
           - ace_step_xl_sft
+          - ace_step_xl_base
           - ace_step_lm_4b
           - scragvae
           - humaneness_jukebox_12

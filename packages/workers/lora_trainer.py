@@ -49,19 +49,30 @@ class TasteLoRATrainSpec:
     base_variant: str = "xl_sft"
     lora_rank: int = 16
     lora_alpha: int = 32
-    lora_dropout: float = 0.05
-    learning_rate: float = 1.5e-4
-    weight_decay: float = 0.01
+    lora_dropout: float = 0.08
+    learning_rate: float = 1.0e-4
+    weight_decay: float = 0.02
     max_steps: int = 120
     grad_accum: int = 2
-    warmup_steps: int = 12
-    max_grad_norm: float = 1.0
-    cfg_ratio: float = 0.15
-    segment_sec: float = 45.0
+    warmup_steps: int = 15
+    max_grad_norm: float = 0.8
+    cfg_ratio: float = 0.20
+    segment_sec: float = 36.0
     segments_per_track: int = 3
     seed: int = 42
     max_wall_sec: float = 460.0
-    target_modules: tuple[str, ...] = ("q_proj", "k_proj", "v_proj", "o_proj")
+    use_dora: bool = True
+    use_ema: bool = True
+    ema_decay: float = 0.985
+    target_modules: tuple[str, ...] = (
+        "q_proj",
+        "k_proj",
+        "v_proj",
+        "o_proj",
+        "gate_proj",
+        "up_proj",
+        "down_proj",
+    )
     custom_tag: str = "booly_club_signature"
     require_shortlist_provenance: bool = True
 
@@ -94,9 +105,12 @@ class TasteLoRATrainSpec:
         object.__setattr__(self, "segments_per_track", max(1, min(4, int(self.segments_per_track))))
         object.__setattr__(self, "seed", int(self.seed))
         object.__setattr__(self, "max_wall_sec", max(30.0, min(520.0, float(self.max_wall_sec))))
+        object.__setattr__(self, "use_dora", bool(self.use_dora))
+        object.__setattr__(self, "use_ema", bool(self.use_ema))
+        object.__setattr__(self, "ema_decay", max(0.90, min(0.999, float(self.ema_decay))))
         modules = tuple(str(m).strip() for m in self.target_modules if str(m).strip())
         if not modules:
-            modules = ("q_proj", "k_proj", "v_proj", "o_proj")
+            modules = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
         object.__setattr__(self, "target_modules", modules)
         tag = (self.custom_tag or "booly_club_signature").strip()
         object.__setattr__(self, "custom_tag", tag or "booly_club_signature")
@@ -748,12 +762,20 @@ def run_acestep_lora_training_on_gpu(
         timestep_sigma = float(model_cfg.get("timestep_sigma", 1.0))
         data_proportion = float(model_cfg.get("data_proportion", 0.5))
 
-        lora_cfg = configs_mod.LoRAConfigV2(
-            r=spec.lora_rank,
-            alpha=spec.lora_alpha,
-            dropout=spec.lora_dropout,
-            target_modules=list(spec.target_modules),
-        )
+        lora_cfg_kwargs: dict[str, Any] = {
+            "r": spec.lora_rank,
+            "alpha": spec.lora_alpha,
+            "dropout": spec.lora_dropout,
+            "target_modules": list(spec.target_modules),
+        }
+        try:
+            import inspect as _inspect_lora
+
+            if "use_dora" in _inspect_lora.signature(configs_mod.LoRAConfigV2).parameters:
+                lora_cfg_kwargs["use_dora"] = bool(spec.use_dora)
+        except Exception:
+            pass
+        lora_cfg = configs_mod.LoRAConfigV2(**lora_cfg_kwargs)
         train_cfg = configs_mod.TrainingConfigV2(
             adapter_type="lora",
             learning_rate=spec.learning_rate,
@@ -791,6 +813,10 @@ def run_acestep_lora_training_on_gpu(
         )
         optimizer.zero_grad(set_to_none=True)
 
+        # Wave 40: Zero-VRAM CPU fp32 EMA weight shadows for smoother, non-overfit adapters
+        ema_shadows: list[Any] | None = None
+        ema_active = False
+
         rng = np.random.default_rng(spec.seed)
         num_batches = len(batches)
         order: list[int] = []
@@ -804,8 +830,9 @@ def run_acestep_lora_training_on_gpu(
 
         _log(
             f"Starting pure-PyTorch LoRA loop: adapter={spec.adapter_name}, "
-            f"rank={spec.lora_rank}, alpha={spec.lora_alpha}, max_steps={spec.max_steps}, "
-            f"grad_accum={grad_accum}, batches={num_batches}, "
+            f"rank={spec.lora_rank}, alpha={spec.lora_alpha}, dora={spec.use_dora}, "
+            f"ema={spec.use_ema}, max_steps={spec.max_steps}, grad_accum={grad_accum}, "
+            f"batches={num_batches}, "
             f"trainable_params={sum(p.numel() for p in trainable_params):,}."
         )
 
@@ -849,6 +876,22 @@ def run_acestep_lora_training_on_gpu(
             loss_values.append(avg_step_loss)
             completed_steps += 1
 
+            if spec.use_ema and completed_steps >= max(1, spec.warmup_steps):
+                with torch_mod.no_grad():
+                    if ema_shadows is None:
+                        ema_shadows = [
+                            p.detach().to(device="cpu", dtype=torch_mod.float32).clone()
+                            for p in trainable_params
+                        ]
+                        ema_active = True
+                    else:
+                        decay = float(spec.ema_decay)
+                        for shadow, param in zip(ema_shadows, trainable_params, strict=True):
+                            shadow.mul_(decay).add_(
+                                param.detach().to(device="cpu", dtype=torch_mod.float32),
+                                alpha=1.0 - decay,
+                            )
+
             if (
                 completed_steps == 1
                 or completed_steps % 10 == 0
@@ -868,6 +911,12 @@ def run_acestep_lora_training_on_gpu(
 
         if completed_steps == 0:
             raise RuntimeError("LoRA training completed 0 optimizer steps.")
+
+        if ema_active and ema_shadows is not None:
+            with torch_mod.no_grad():
+                for shadow, param in zip(ema_shadows, trainable_params, strict=True):
+                    param.copy_(shadow.to(device=param.device, dtype=param.dtype))
+            _log(f"Applied CPU fp32 EMA shadow weights (decay={spec.ema_decay}) before export.")
 
         decoder_obj = getattr(module.model, "decoder", None)
         save_pretrained = getattr(decoder_obj, "save_pretrained", None)
@@ -933,7 +982,10 @@ def run_acestep_lora_training_on_gpu(
         manifest: dict[str, Any] = {
             "schema_version": "1.0",
             "adapter_name": spec.adapter_name,
-            "adapter_type": "peft_lora",
+            "adapter_type": "peft_dora" if spec.use_dora else "peft_lora",
+            "use_dora": bool(spec.use_dora),
+            "use_ema": bool(ema_active),
+            "ema_decay": float(spec.ema_decay) if ema_active else 0.0,
             "base_model": f"ACE-Music/{variant_subdir}",
             "base_variant": spec.base_variant,
             "lora_rank": spec.lora_rank,

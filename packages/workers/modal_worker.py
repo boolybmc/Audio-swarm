@@ -119,6 +119,7 @@ MODAL_STEM_FISSION_LICENSE_NOTICE = (
 )
 MODAL_ACE_STEP_XL_TURBO_REPO = "ACE-Music/acestep-v15-xl-turbo"
 MODAL_ACE_STEP_XL_SFT_REPO = "ACE-Music/acestep-v15-xl-sft"
+MODAL_ACE_STEP_XL_BASE_REPO = "ACE-Music/acestep-v15-xl-base"
 MODAL_ACE_STEP_XL_SFT_LICENSE_NOTICE = (
     "ACE-Music/acestep-v15-xl-sft (MIT license; non-distilled 4B XL DiT with 36-50 step CFG "
     "+ APG guidance — eliminates 8-step turbo shimmer)."
@@ -179,6 +180,7 @@ MODAL_WARMUP_TARGETS: tuple[str, ...] = (
     "stem_fission",
     "ace_step_xl_turbo",
     "ace_step_xl_sft",
+    "ace_step_xl_base",
     "ace_step_lm_4b",
     "scragvae",
     "ace_music_v1_flash",
@@ -765,6 +767,8 @@ def _resolve_engine_cache_dir(resolved_engine: str, cache_dir: Path) -> Path:
         return cache_dir / "humaneness-jukebox-1.2"
     if resolved_engine == "ace_step_15_xl_sft":
         return cache_dir / "acestep-v15-xl-sft"
+    if resolved_engine == "ace_step_15_xl_base":
+        return cache_dir / "acestep-v15-xl-base"
     if resolved_engine == "magenta_rt3_layer":
         return cache_dir / "mrt3"
     turbo_dir = cache_dir / "acestep-v15-xl-turbo"
@@ -2928,14 +2932,26 @@ def _run_acestep_v15_handler(
         and dit_pt_path.is_file()
         and not (model_dir / "config.json").is_file()
     )
-    is_sft_cfg_model = effective_engine == "ace_step_15_xl_sft"
+    is_sft_cfg_model = effective_engine in ("ace_step_15_xl_sft", "ace_step_15_xl_base")
+    requested_sampler = str(cond.get("sampler_mode") or "").strip().lower()
+    use_heun_ode = is_sft_cfg_model and (
+        requested_sampler == "heun"
+        or (
+            requested_sampler != "euler"
+            and str(cond.get("quality_mode") or "").strip().lower() == "master"
+        )
+    )
 
     try:
         num_candidates = max(1, min(4, int(cond.get("num_candidates") or 1)))
     except (TypeError, ValueError):
         num_candidates = 1
     q_mode = str(cond.get("quality_mode") or "").strip().lower()
-    if is_sft_cfg_model:
+    if use_heun_ode:
+        # 2nd-order Heun evaluates 2 NFE per step; 28 Heun steps = 56 Euler-equivalent NFEs
+        # with substantially sharper kick/hat transients and less high-frequency diffusion blur.
+        default_steps = 28
+    elif is_sft_cfg_model:
         default_steps = {"fast": 40, "studio": 50, "master": 56}.get(q_mode, 44)
     elif is_jukebox_overlay:
         default_steps = {"fast": 40, "studio": 52, "master": 56}.get(q_mode, 48)
@@ -2945,13 +2961,29 @@ def _run_acestep_v15_handler(
         raw_steps = int(cond.get("inference_steps") or default_steps)
     except (TypeError, ValueError):
         raw_steps = default_steps
-    if is_sft_cfg_model:
+    if use_heun_ode:
+        inference_steps = max(20, min(36, raw_steps if 20 <= raw_steps <= 36 else default_steps))
+    elif is_sft_cfg_model:
         inference_steps = max(32, min(60, raw_steps if raw_steps >= 32 else default_steps))
     elif is_jukebox_overlay:
         inference_steps = max(36, min(60, raw_steps if raw_steps >= 36 else default_steps))
     else:
         inference_steps = max(8, min(16, raw_steps))
 
+    requested_task_type = str(cond.get("task_type") or "").strip().lower()
+    wants_complete_from_vocal = has_source_audio and (
+        bool(cond.get("complete_from_vocal")) or requested_task_type == "complete"
+    )
+    wants_cover_nofsq = has_source_audio and (
+        bool(cond.get("cover_nofsq"))
+        or requested_task_type == "cover-nofsq"
+        or (
+            retake_at_sec is None
+            and not wants_complete_from_vocal
+            and requested_task_type in ("", "cover")
+            and float(remix_strength) <= 0.55
+        )
+    )
     if retake_at_sec is not None and has_source_audio:
         task_type = "repaint"
         # Surgical weak-section repair runs single-candidate and <=32 steps on SFT/Jukebox
@@ -2959,6 +2991,10 @@ def _run_acestep_v15_handler(
         num_candidates = 1
         if is_sft_cfg_model or is_jukebox_overlay:
             inference_steps = min(inference_steps, 32)
+    elif wants_complete_from_vocal and effective_engine == "ace_step_15_xl_base":
+        task_type = "complete"
+    elif wants_cover_nofsq:
+        task_type = "cover-nofsq"
     elif has_source_audio:
         task_type = "cover"
     else:
@@ -3200,6 +3236,8 @@ def _run_acestep_v15_handler(
         # - cover/repaint -> inverse map of remix_strength (higher = bolder transform)
         if task_type == "text2music":
             resolved_cover_strength = 0.72 if lm_audio_codes else 1.0
+        elif task_type == "complete":
+            resolved_cover_strength = 1.0
         else:
             resolved_cover_strength = round(
                 max(0.25, min(0.95, 1.15 - 0.85 * float(remix_strength))),
@@ -3207,7 +3245,11 @@ def _run_acestep_v15_handler(
             )
 
         effective_cover_source = source_wav_path
-        if has_source_audio and task_type == "cover" and source_wav_path.is_file():
+        if (
+            has_source_audio
+            and task_type in ("cover", "cover-nofsq", "complete")
+            and source_wav_path.is_file()
+        ):
             orig_cover_dur = float(sf.info(str(source_wav_path)).duration or 0.0)
             sliced_path, sliced_dur, slice_start = _slice_cover_source_window(
                 source_wav_path,
@@ -3218,13 +3260,18 @@ def _run_acestep_v15_handler(
                 effective_cover_source = sliced_path
                 _log_progress(
                     "model_cache",
-                    f"Sliced {orig_cover_dur:.1f}s cover source to peak-energy {sliced_dur:.1f}s "
-                    f"window (start={slice_start:.1f}s) for 24 GB L4 VRAM safety.",
+                    f"Sliced {orig_cover_dur:.1f}s {task_type} source to peak-energy "
+                    f"{sliced_dur:.1f}s window (start={slice_start:.1f}s) for L4 VRAM safety.",
                 )
 
         resolved_shift = 1.0 if is_sft_cfg_model else 3.0
-        # Wave 39: CVPR-2026 Double-Channel Wavelet (DCW, db4) latent sharpness + CFG interval
-        # 0.15-0.95 (~15% faster + noticeably cleaner 6-14 kHz highs) + velocity norm clamp.
+        resolved_cover_noise = (
+            round(min(0.22, max(0.08, 0.35 * float(remix_strength))), 3)
+            if task_type == "cover-nofsq"
+            else 0.0
+        )
+        # Wave 39+40: CVPR-2026 Double-Channel Wavelet (DCW, db4) latent sharpness + CFG interval
+        # 0.15-0.95 (or 0.92 under 2nd-order Heun ODE) + velocity norm clamp.
         dcw_high = 0.02 if lm_audio_codes else 0.05
         dcw_low = 0.06 if lm_audio_codes else 0.02
         raw_gen_params: dict[str, Any] = {
@@ -3237,12 +3284,16 @@ def _run_acestep_v15_handler(
             "use_adg": guidance_method == "adg",
             "guidance_method": guidance_method,
             "lyrics": resolved_lyrics,
-            "instrumental": is_inst,
+            "instrumental": False if task_type == "complete" else is_inst,
             "duration": float(duration_sec),
             "inference_steps": inference_steps,
             "shift": resolved_shift,
             "cfg_interval_start": 0.15 if (is_sft_cfg_model or is_jukebox_overlay) else 0.0,
-            "cfg_interval_end": 0.95 if (is_sft_cfg_model or is_jukebox_overlay) else 1.0,
+            "cfg_interval_end": (
+                0.92
+                if use_heun_ode
+                else (0.95 if (is_sft_cfg_model or is_jukebox_overlay) else 1.0)
+            ),
             "dcw_enabled": True,
             "dcw_mode": "double",
             "dcw_wavelet": "db4",
@@ -3250,7 +3301,7 @@ def _run_acestep_v15_handler(
             "dcw_low_scale": dcw_low,
             "velocity_norm_threshold": 2.0,
             "enable_normalization": False,
-            "cover_noise_strength": 0.0,
+            "cover_noise_strength": resolved_cover_noise,
             "src_audio": str(effective_cover_source) if has_source_audio else None,
             "audio_cover_strength": resolved_cover_strength,
             "repainting_start": float(retake_at_sec) if retake_at_sec is not None else 0.0,
@@ -3263,7 +3314,25 @@ def _run_acestep_v15_handler(
             # CRITICAL: ALWAYS use ODE! Upstream SDE mixes shifted t_curr with unshifted next_t.
             "infer_method": "ode",
         }
-        if task_type == "repaint":
+        if use_heun_ode:
+            raw_gen_params.update(
+                {
+                    "sampler_mode": "heun",
+                    "velocity_ema_factor": 0.08,
+                }
+            )
+        if task_type == "complete":
+            complete_instruction = str(
+                cond.get("complete_instruction")
+                or "Complete the input track with DRUMS | BASS | SYNTH | PERCUSSION:"
+            ).strip()
+            raw_gen_params.update(
+                {
+                    "instruction": complete_instruction,
+                    "chunk_mask_mode": "auto",
+                }
+            )
+        elif task_type == "repaint":
             raw_gen_params.update(
                 {
                     "chunk_mask_mode": "explicit",
@@ -3271,11 +3340,32 @@ def _run_acestep_v15_handler(
                     "repaint_strength": 0.45,
                 }
             )
-        if lm_audio_codes:
+        if lm_audio_codes and task_type != "complete":
             raw_gen_params["audio_codes"] = lm_audio_codes
 
+        # Wave 40: Seed-locked micro-variation (slerp latent blending on same groove/vocal pocket).
+        raw_retake_variance = cond.get("retake_variance")
+        locked_seed_val: int | None = None
+        for seed_key in ("seed", "retake_seed"):
+            if cond.get(seed_key) is not None and str(cond.get(seed_key)).strip() != "":
+                with contextlib.suppress(TypeError, ValueError):
+                    parsed_seed = int(cond[seed_key])
+                    if parsed_seed >= 0:
+                        locked_seed_val = parsed_seed
+                        break
+        if raw_retake_variance is not None and str(raw_retake_variance).strip() != "":
+            with contextlib.suppress(TypeError, ValueError):
+                parsed_var = max(0.0, min(1.0, float(raw_retake_variance)))
+                if parsed_var > 0.0:
+                    raw_gen_params["retake_variance"] = round(parsed_var, 3)
+        if locked_seed_val is not None:
+            raw_gen_params["seed"] = locked_seed_val
+
         if is_sft_cfg_model:
-            default_sft_cfg = 5.8 if lora_active_ok else 6.8
+            if use_heun_ode:
+                default_sft_cfg = 5.2 if lora_active_ok else 5.8
+            else:
+                default_sft_cfg = 5.8 if lora_active_ok else 6.8
             try:
                 raw_cfg = float(cond.get("guidance_scale") or default_sft_cfg)
             except (TypeError, ValueError):
@@ -3313,16 +3403,14 @@ def _run_acestep_v15_handler(
             out_subdir: Path,
         ) -> tuple[list[Any], str | None]:
             gen_params = params_cls(**_filter_supported_kwargs(params_cls, params_dict))
-            gen_config = config_cls(
-                **_filter_supported_kwargs(
-                    config_cls,
-                    {
-                        "batch_size": max(1, int(batch_sz)),
-                        "audio_format": "wav32",
-                        "use_random_seed": True,
-                    },
-                )
-            )
+            cfg_kwargs: dict[str, Any] = {
+                "batch_size": max(1, int(batch_sz)),
+                "audio_format": "wav32",
+                "use_random_seed": locked_seed_val is None,
+            }
+            if locked_seed_val is not None:
+                cfg_kwargs["seeds"] = [locked_seed_val + i for i in range(max(1, int(batch_sz)))]
+            gen_config = config_cls(**_filter_supported_kwargs(config_cls, cfg_kwargs))
             out_subdir.mkdir(parents=True, exist_ok=True)
             result = generate_fn(handler, None, gen_params, gen_config, save_dir=str(out_subdir))
             if not getattr(result, "success", False):
@@ -3546,6 +3634,9 @@ def _run_acestep_v15_handler(
             if effective_engine == "humaneness_jukebox_12":
                 mode_label = "humaneness_jukebox_12_gpu"
                 out_ckpt = MODAL_HUMANENESS_JUKEBOX_12_REPO
+            elif effective_engine == "ace_step_15_xl_base":
+                mode_label = "ace_step_15_xl_base_gpu"
+                out_ckpt = MODAL_ACE_STEP_XL_BASE_REPO
             elif effective_engine == "ace_step_15_xl_sft":
                 mode_label = (
                     "ace_step_15_xl_sft_a2a_routed"
@@ -3598,7 +3689,7 @@ def _try_run_ace_step_15_xl_gpu(
     ranking_out: dict[str, Any] | None = None,
     volume: Any = None,
 ) -> tuple[bool, str | None, str, str]:
-    """Run real ACE-Step 1.5 XL Turbo / XL-SFT / ACE-Music V1 Flash / Jukebox 1.2 GPU inference."""
+    """Run real ACE-Step 1.5 XL (Turbo/SFT/Base) / Flash / Jukebox 1.2 GPU inference."""
     active_engine = resolved_engine or request.engine
     if not (
         active_engine.startswith("ace_step_15")
@@ -3632,6 +3723,8 @@ def _try_run_ace_step_15_xl_gpu(
         checkpoint_id = MODAL_ACE_MUSIC_FLASH_REPO
     elif effective_engine == "humaneness_jukebox_12":
         checkpoint_id = MODAL_HUMANENESS_JUKEBOX_12_REPO
+    elif effective_engine == "ace_step_15_xl_base":
+        checkpoint_id = MODAL_ACE_STEP_XL_BASE_REPO
     elif effective_engine == "ace_step_15_xl_sft":
         checkpoint_id = MODAL_ACE_STEP_XL_SFT_REPO
     elif effective_engine == "magenta_rt3_layer":
@@ -5783,6 +5876,13 @@ def execute_modal_warmup_weights(
             if hf_downloader is None:
                 _ensure_acestep_v15_core_components(resolved_cache_dir, ensure_5hz_lm=True)
             results["ace_step_xl_sft"] = "cached"
+        elif item == "ace_step_xl_base":
+            dest = resolved_cache_dir / "acestep-v15-xl-base"
+            _log_progress("warmup_hf", f"Downloading {MODAL_ACE_STEP_XL_BASE_REPO} -> {dest}")
+            dl_fn(MODAL_ACE_STEP_XL_BASE_REPO, dest, token)
+            if hf_downloader is None:
+                _ensure_acestep_v15_core_components(resolved_cache_dir, ensure_5hz_lm=True)
+            results["ace_step_xl_base"] = "cached"
         elif item == "ace_step_lm_4b":
             dest = resolved_cache_dir / "acestep-v15-core" / MODAL_ACE_STEP_5HZ_LM_4B_DIRNAME
             _log_progress("warmup_hf", f"Downloading {MODAL_ACE_STEP_5HZ_LM_4B_REPO} -> {dest}")

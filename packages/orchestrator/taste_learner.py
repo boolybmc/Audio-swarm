@@ -83,10 +83,21 @@ _RED_FLAG_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             re.I,
         ),
     ),
+    (
+        "half-time dubstep drift",
+        re.compile(
+            r"\b(?:half[\s_-]*time|dubstep|brostep|riddim|broken[\s_-]*2[\s_-]*step|"
+            r"snare[\s_-]*on[\s_-]*3|fuzzy[\s_-]*bass)\b",
+            re.I,
+        ),
+    ),
 )
 
 _POSITIVE_PHRASE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("tight 2-step pocket", re.compile(r"\b(?:2-?step|two[\s_-]*step|skippy|shuffled)\b", re.I)),
+    (
+        "4x4 kick lock",
+        re.compile(r"\b(?:4x4|four[\s_-]*on[\s_-]*the[\s_-]*floor|swung[\s_-]*ukg)\b", re.I),
+    ),
     (
         "clean mono sub",
         re.compile(r"\b(?:clean[\s_-]*sub|mono[\s_-]*sub|tight[\s_-]*sub|heavy[\s_-]*sub)\b", re.I),
@@ -103,8 +114,10 @@ _POSITIVE_PHRASE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
     (
-        "reese bass drive",
-        re.compile(r"\b(?:reese|wobble|warped[\s_-]*bass|dark[\s_-]*bass)\b", re.I),
+        "bubbly organ bass",
+        re.compile(
+            r"\b(?:organ[\s_-]*bass|fm[\s_-]*organ|elastic[\s_-]*sub|bouncy[\s_-]*bass)\b", re.I
+        ),
     ),
     (
         "rolling groove",
