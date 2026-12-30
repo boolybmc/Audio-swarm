@@ -1461,3 +1461,19 @@
   - `uv run --no-sync pytest tests/unit tests/contracts -q`: **`383 passed, 0 failed`** (`+5` Wave 29 tests in `tests/unit/test_wave29_live_song_sculptor.py`); `HTML JS OK: 2`; `packages/contracts/`: `0` changes.
 - **Next Queued Action:** Merge Wave 29 PR, deploy `boolyaudio.com` & audit `#songSculptorDrawer` via browser subagent, ship Wave 30 (From-Scratch Harmonic Key-Lock Consensus + Phrase-Boundary Vocal Framing), ear-test Wave 25A final & live Wave 29 `v1 -> v2` Sculptor proof, and train `booly_club_v3`!
 
+## 2026-12-30T19:11:00Z — Wave 30: From-Scratch Harmonic Key-Lock Consensus, Auto-Pitch-Lock Instrumental & Breath-Gap Vocal Framing (`feat/wave30-remix-harmonic-keylock-phrase-framing`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave30-remix-harmonic-keylock-phrase-framing` (from `main` `f18a7f5`)
+- **Ear-Test-Driven Fixes from Live Wave 27A (`B.O.T.A.`) & Wave 29 Browser Audit:**
+  1. **Krumhansl-Schmuckler Acapella-Blended Key Consensus (`packages/orchestrator/remix_from_scratch.py`, `runner.py`):** Added `estimate_harmonic_key_consensus()` with Bar-1 tonic anchor weighting + optional isolated acapella chroma blending in `extract_source_song_dna()`, locking From-Scratch synthesis `key_musical` to the true key of the song/vocal even when upstream DSP key detection drifts (e.g., `8B` vs `E minor`).
+  2. **Post-Synth Auto-Pitch-Lock Instrumental (`packages/orchestrator/remix_from_scratch.py`, `runner.py`):** Added `detect_optimal_instrumental_pitch_shift_semitones()` + Rubber Band R3 `-3 --fine --pitch` instrumental-only alignment (`±1..2` st when chroma alignment improves `>= +0.07`), leaving the real artist's voice 100% pure and un-shifted.
+  3. **Breath-Gap Phrase-Boundary Vocal Framing & Dub Echo Outro Tail (`packages/orchestrator/remix_from_scratch.py`):** Upgraded `_find_first_active_vocal_sample()` with a `>= 120 ms` sustained-phrase guard (ignoring stray pre-verse clicks), added `_find_breath_gap_cut_sample()` (snapping outro cuts to natural vocal silence valleys instead of chopping mid-word, with NaN-safe RMS clamping), and added `_apply_vocal_dub_outro_tail()` ringing the last vocal phrase into a warm dotted-8th stereo dub-echo tail into the 4-bar DJ mix-out.
+  4. **Studio UX Fix (`docs/index.html`):** Clicking `Tune / Sculpt` on any finished run card now auto-switches to `#studio` via `navigateToPage("studio", { focusHeading: false })` before expanding and scrolling to `#songSculptorDrawer`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `140 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 73 source files`
+  - `pytest` (Waves 20–30): **`44 passed, 0 failed`** (`+5` Wave 30 tests in `tests/unit/test_wave30_remix_harmonic_keylock.py`); `HTML JS OK`; `packages/contracts/`: `0` changes.
+- **Next Queued Action:** Merge Wave 30 PR #86, diagnose & fix live Wave 29 Sculptor failure (`52819009430`), collect & brutally ear-test Wave 25A final (`52812003130`) + live Wave 29 `v1 -> v2` + Wave 30 `B.O.T.A.` key-locked remix, and train `booly_club_v3`!
+
+
