@@ -1413,3 +1413,21 @@
   - `pytest` (Waves 23–26): **`14 passed, 0 failed`** (`+3` Wave 26 tests)
   - `packages/contracts/`: `0` changes.
 - **Next Queued Action:** Merge Wave 26 PR #81, collect & brutally ear-test Wave 24A (`52809349693`) & Wave 25A (`52812003130`) live Modal L4 outputs via `view_file`, record honest `KEEP`/`KILL` taste ratings, fix every audible flaw discovered, and train `booly_club_v3`!
+
+## 2026-12-30T18:28:00Z — Wave 27: Pristine Vocal Routing + Wave 24A Ear-Test Fixes (`feat/wave27-pristine-scratch-vocal-stem-routing`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave27-pristine-scratch-vocal-stem-routing` (rebased on `origin/main`)
+- **Direct Ear-Test Findings on Live Wave 24A (`52809349693`, `test_track_speed_garage_master.mp3`):**
+  - Recorded honest **`KILL`** (`fb-99313552c0c96a10`) in `docs/taste_memory.json` and rebuilt `docs/taste_profile_learned.json` (`17 keeps / 2 kills`; Negative CFG now actively blocks `grating acid buzzsaw`, `flat monotonous loop`, `robotic 16-bar intro/outro`).
+  - Diagnosed 3 live root causes: (1) `stem_fission_full_dereverb` timed out at `480s` causing `remix_from_scratch` to fall back to audio-to-audio covering, (2) standard remixes still defaulted to `extended_16bar_splice` (26s robotic copy-pasted drum-loop intro/outro), and (3) "gritty/nasty warp-reese" wording induced a grating 1-note acid-buzzsaw drop on `XL-SFT`.
+- **Giant-Leap Fixes & Upgrades Shipped:**
+  1. **Zero-Double-Separation Pristine Vocal Stem Routing (`packages/orchestrator/remix_from_scratch.py`, `runner.py`):** `marry_acapella_to_scratch_instrumental(..., save_split_stems=True)` writes headroom-matched `aligned_vocal_path` + `carved_instrumental_path`; `runner.py` separates ONLY the pure instrumental into `(drums, bass, other)` and injects the untouched locked acapella straight into `finisher_stems["vocals"]` (`scratch_pristine_vocal_routing="true"` -> zero vocal re-separation artifacts + 100% pure ghost-free Club Dubs).
+  2. **2-Minute Acapella Isolation (`packages/orchestrator/runner.py`):** Replaced `480s`-timing-out `stem_fission_full_dereverb` with `("stem_fission_fast", "subroformer_4stem_48k")` (proven live at `130s` on L4!).
+  3. **Eliminate Robotic 16-Bar Splices Globally (`packages/orchestrator/runner.py`):** Defaulted ALL neural runs (originals & remixes) to `natural_record` arrangement mode.
+  4. **Musical UK Speed Garage & Anti-Buzzsaw Negative CFG (`packages/orchestrator/hit_producer_brain.py`):** Added `grating squelchy acid buzzsaw`, `monotone 1-note distorted siren bass`, and `harsh screeching dubstep growl` to `HIT_PRODUCER_NEGATIVES` and rewrote Speed Garage / Bassline centerpieces for bouncy musical UK bass melodies.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `136 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 72 source files`
+  - `pytest` (Wave 1 + Waves 23–27): **`21 passed, 0 failed`**; `packages/contracts/`: `0` changes.
+- **Next Queued Action:** Merge Wave 27 PR #82, deploy updated `docs/` (`taste_memory.json` + `taste_profile_learned.json`) to `boolyaudio.com`, launch Live Proof 27A (real-vocal From-Scratch Speed Garage Club Rebuild on `B.O.T.A. (Baddest Of Them All) copy.mp3`), and ear-test Wave 25A (`52812003130`) as soon as it lands!

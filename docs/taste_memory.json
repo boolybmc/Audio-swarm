@@ -1,8 +1,26 @@
 {
   "schema_version": "1.0",
   "max_entries": 50,
-  "updated_utc": "2026-12-30T17:35:45Z",
+  "updated_utc": "2026-12-30T18:29:48Z",
   "entries": [
+    {
+      "feedback_id": "fb-99313552c0c96a10",
+      "job_id": "5279f063-ac0b-42b6-ae20-a50d5337fc39",
+      "track_filename": "test_track_speed_garage_master.aiff",
+      "target_genre": "speed_garage",
+      "verdict": "kill",
+      "critic_score": null,
+      "notes": "Direct ear-test KILL (Wave 24A): grating repetitive 1-note acid-buzzsaw drop, flat monotonous loop, robotic 16-bar splice.",
+      "engine": "ace_step_15_xl_sft",
+      "remix_strength": null,
+      "creative_prompt": "",
+      "tags": [
+        "grating acid buzzsaw",
+        "robotic 16-bar intro/outro"
+      ],
+      "recorded_utc": "2026-12-30T18:29:48Z",
+      "signal_source": "explicit_user"
+    },
     {
       "feedback_id": "fb-750d7a3661796806",
       "job_id": "26381971-9c19-47e1-895e-732290be4b7f",

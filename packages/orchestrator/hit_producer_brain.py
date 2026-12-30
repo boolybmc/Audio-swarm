@@ -34,6 +34,9 @@ HIT_PRODUCER_NEGATIVES: tuple[str, ...] = (
     "monotonous unchanged bars",
     "harsh 3khz to 5khz digital glare",
     "brittle plastic synths",
+    "grating squelchy acid buzzsaw",
+    "monotone 1-note distorted siren bass",
+    "harsh screeching dubstep growl",
     "thin hollow mid-bass",
     "lifeless robotic drum machine",
     "flat 2d mono wash",
@@ -110,20 +113,20 @@ _CENTERPIECES_BY_GENRE: dict[str, tuple[str, ...]] = {
         "filtered Rhodes/organ hook that breathes in and out of negative space",
     ),
     "speed_garage": (
-        "nasty modulated 90s Sheffield warp-reese bassline with wicked pitch bends, frantic "
-        "skippy hi-hat triplets, classic chopped rave vocal stab with stereo dub-delay throw, "
-        "and a relentless chest-hitting 4x4 warehouse kick",
-        "high-voltage syncopated bassline riff sliding between sub-50 Hz weight and gritty "
-        "mid-bass growl, punctuated by crisp live breakbeat snare fills and a razor-sharp "
-        "1-beat pre-drop fakeout stop",
+        "bouncy musical 90s UK speed garage warped organ-and-sub bassline playing a catchy "
+        "syncopated 4-bar riff, skippy swung hi-hat triplets, soulful chopped vocal stab with "
+        "warm dub-delay throw, and a tight chest-hitting 4x4 club kick",
+        "infectious syncopated UK garage rubber bassline melody sliding smoothly between warm "
+        "45-85 Hz sub weight and round analog mid-bass bounce, punctuated by crisp live breakbeat "
+        "snare fills and a razor-sharp 1-beat pre-drop silence stop",
     ),
     "bassline": (
-        "unforgettable talking formant-filtered FM bass riff that plays a rhythmic vocal-like "
-        "melody over punchy chest-thumping 4x4 kicks, cheeky 1-bar snare-and-vocal fakeout "
-        "stops, and a darker, meaner octave-dropped Drop 2 switch-up",
-        "dirty Sheffield club wobble-bass hook with tight negative-space pauses between notes "
-        "(so every bass hit slams twice as hard), razor swung 909 hats, and dark stripped "
-        "percussive breakdown tension using the track's own filtered bass motif",
+        "catchy rhythmic musical UK bassline hook with bouncy pitch-bent sub slides and warm "
+        "analog organ stabs over punchy chest-thumping 4x4 kicks, cheeky 1-beat snare-and-vocal "
+        "fakeout stops, and a deeper groovy Drop 2 bassline melody switch-up",
+        "infectious Sheffield club sub-bass hook with tight negative-space pauses between bouncy "
+        "notes (so every bass groove slams cleanly without harsh screeching), razor swung 909 "
+        "hats, and hypnotic stripped percussive breakdown tension",
     ),
 }
 

@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-30T17:36:17Z",
-  "total_ratings": 18,
+  "updated_utc": "2026-12-30T18:32:10Z",
+  "total_ratings": 19,
   "total_keeps": 17,
-  "total_kills": 1,
+  "total_kills": 2,
   "confidence_stage": "personalized",
   "positive_traits": [
     "clean mono sub",
@@ -16,6 +16,11 @@
     "uk garage"
   ],
   "negative_avoidances": [
+    "thin kick",
+    "flat monotonous loop",
+    "grating acid buzzsaw",
+    "robotic 16-bar intro/outro",
+    "robotic 16-bar splice.",
     "cheesy breakdown / genre whiplash"
   ],
   "global_kept_centroid": [
@@ -59,8 +64,8 @@
     "speed_garage": {
       "genre": "speed_garage",
       "kept_count": 1,
-      "killed_count": 0,
-      "optimal_remix_strength": 0.657,
+      "killed_count": 1,
+      "optimal_remix_strength": 0.656,
       "preferred_engine": "ace_music_v1_flash",
       "preferred_lora": null,
       "recommended_pre_clean_vocals": false,
@@ -86,7 +91,7 @@
       "genre": "tech_house",
       "kept_count": 7,
       "killed_count": 0,
-      "optimal_remix_strength": 0.658,
+      "optimal_remix_strength": 0.657,
       "preferred_engine": "ace_music_v1_flash",
       "preferred_lora": "booly_club_v2",
       "recommended_pre_clean_vocals": false,
