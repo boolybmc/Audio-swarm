@@ -1,13 +1,54 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-28T21:37:27Z",
-  "total_ratings": 0,
-  "total_keeps": 0,
+  "updated_utc": "2026-12-30T00:00:37Z",
+  "total_ratings": 1,
+  "total_keeps": 1,
   "total_kills": 0,
   "confidence_stage": "cold_start",
-  "positive_traits": [],
+  "positive_traits": [
+    "autopilot shortlist",
+    "autopilot shortlist winner (8.60",
+    "rolling groove",
+    "tech house"
+  ],
   "negative_avoidances": [],
-  "global_kept_centroid": [],
+  "global_kept_centroid": [
+    0.057884,
+    0.491195,
+    0.084257,
+    0.024967,
+    0.611385,
+    0.608089,
+    0.061701,
+    0.016839
+  ],
   "global_killed_centroid": [],
-  "genres": {}
+  "genres": {
+    "tech_house": {
+      "genre": "tech_house",
+      "kept_count": 1,
+      "killed_count": 0,
+      "optimal_remix_strength": 0.663,
+      "preferred_engine": "ace_music_v1_flash",
+      "preferred_lora": null,
+      "recommended_pre_clean_vocals": false,
+      "recommended_stemfx_transfer": true,
+      "target_bpm": 127.84,
+      "target_swing_pct": 63.64,
+      "target_crest_db": 8.69,
+      "kept_centroid": [
+        0.057884,
+        0.491195,
+        0.084257,
+        0.024967,
+        0.611385,
+        0.608089,
+        0.061701,
+        0.016839
+      ],
+      "killed_centroid": [],
+      "lora_ready": false,
+      "lora_progress_pct": 12
+    }
+  }
 }

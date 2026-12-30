@@ -1,6 +1,41 @@
 {
   "schema_version": "1.0",
   "max_entries": 50,
-  "updated_utc": "2026-12-20T00:00:00Z",
-  "entries": []
+  "updated_utc": "2026-12-30T00:00:36Z",
+  "entries": [
+    {
+      "feedback_id": "fb-e0f20e2627b936f9",
+      "job_id": "22e092e4-ce55-4cff-9d98-68f8b11f56a9",
+      "track_filename": "original_tech_house_1.wav",
+      "target_genre": "tech_house",
+      "verdict": "keep",
+      "critic_score": 8.6,
+      "notes": "Autopilot shortlist winner (8.60/10)",
+      "engine": "ace_music_v1_flash",
+      "remix_strength": 0.68,
+      "creative_prompt": "Raw 129.5 BPM A-minor tech-house white-label. Swung 909 kit, tight dry rimshots, crisp off-beat hats, rolling shaker beds. Warm analog bassline, liquid filter, deep round sub. Sparse tape-echoed minor-9th dub stabs, spring-reverb tails tucked behind the percussion pocket. Call-and-response vocal hoo",
+      "tags": [
+        "autopilot_shortlist",
+        "tech_house"
+      ],
+      "recorded_utc": "2026-12-30T00:00:36Z",
+      "signal_source": "autopilot_shortlist",
+      "dsp_signature": {
+        "bpm": 127.84,
+        "swing_ratio_pct": 63.64,
+        "crest_factor_db": 8.689,
+        "integrated_lufs": -8.755,
+        "sub_mono_corr": 0.9999,
+        "spec_low": 0.99451,
+        "spec_mid": 0.10091,
+        "spec_high": 0.02754,
+        "audiobox_pq": 9.35,
+        "audiobox_ce": 8.9,
+        "clap2_anchor_sim": 0.85
+      },
+      "pre_clean_vocals": false,
+      "stemfx_transfer": true,
+      "quality_mode": "studio"
+    }
+  ]
 }
