@@ -58,6 +58,10 @@ from packages.orchestrator.runner import (
     run_cli_orchestration,
     sanitize_error_message,
 )
+from packages.orchestrator.song_sculptor import (
+    SongSculptPlan,
+    should_fast_sculpt_instead_of_resynth,
+)
 from packages.orchestrator.taste_learner import (
     extract_dsp_signature,
     score_candidate_taste_affinity,
@@ -111,6 +115,8 @@ class AttemptRunOutcome:
     dsp_report: DSPAnalysisReport | None = None
     synth_b2_key: str | None = None
     reference_groove_profile: Any = None
+    drive_aiff_file_id: str | None = None
+    drive_mp3_file_id: str | None = None
 
 
 AttemptExecutor = Callable[[dict[str, Any]], AttemptRunOutcome]
@@ -562,7 +568,16 @@ def run_autopilot_session(
             vocal_mode=str(params.get("vocal_mode", config.vocal_mode) or "auto"),
             melodic_density=str(params.get("melodic_density", config.melodic_density) or "auto"),
             target_bpm=params.get("target_bpm", config.target_bpm),
-            studio_mode="create" if not raw_fn else "remix",
+            studio_mode=(
+                "remix" if (raw_fn or str(params.get("sculpt_action") or "").strip()) else "create"
+            ),
+            main_drive_file_id=str(params.get("main_drive_file_id") or ""),
+            sculpt_action=str(params.get("sculpt_action") or ""),
+            sculpt_note=str(params.get("sculpt_note") or ""),
+            parent_job_id=str(params.get("parent_job_id") or ""),
+            stem_gains_db=params.get("stem_gains_db"),
+            extra_bass_punch=bool(params.get("extra_bass_punch", False)),
+            extra_dub_space=bool(params.get("extra_dub_space", False)),
             taste_memory_path=config.taste_memory_path,
             abc_score=str(params.get("abc_score") or ""),
             abc_contour_strategy=params.get("abc_contour_strategy", config.abc_contour_strategy),
@@ -696,6 +711,8 @@ def run_autopilot_session(
             dsp_report=res_dsp_report,
             synth_b2_key=str(artifacts.get("synth_b2_key") or "").strip() or None,
             reference_groove_profile=parsed_ref_groove,
+            drive_aiff_file_id=aiff_file_id or None,
+            drive_mp3_file_id=mp3_file_id or None,
         )
 
     def _default_critic_evaluator(
@@ -779,6 +796,10 @@ def run_autopilot_session(
         retake_end_sec: float | None = None
         surgical_source_b2_key: str = ""
         chain_mrt3_role: str | None = None
+        smart_sculpt_plan_next: SongSculptPlan | None = None
+        smart_sculpt_drive_id_next: str = ""
+        smart_sculpt_parent_job_next: str = ""
+        smart_sculpt_used = False
         active_vocal_mode = str(config.vocal_mode or "auto").strip().lower()
         active_melodic_density = str(config.melodic_density or "auto").strip().lower()
         active_lora_scale = float(config.lora_scale)
@@ -859,6 +880,19 @@ def run_autopilot_session(
                 "vocal_mode": active_vocal_mode,
                 "melodic_density": active_melodic_density,
             }
+            if smart_sculpt_plan_next is not None and smart_sculpt_drive_id_next:
+                attempt_params["main_drive_file_id"] = smart_sculpt_drive_id_next
+                attempt_params["sculpt_action"] = smart_sculpt_plan_next.sculpt_action
+                attempt_params["sculpt_note"] = smart_sculpt_plan_next.sculpt_note
+                attempt_params["parent_job_id"] = smart_sculpt_parent_job_next
+                attempt_params["stem_gains_db"] = dict(smart_sculpt_plan_next.stem_gains_db)
+                attempt_params["extra_bass_punch"] = bool(smart_sculpt_plan_next.extra_bass_punch)
+                attempt_params["extra_dub_space"] = bool(smart_sculpt_plan_next.extra_dub_space)
+                # One-shot consumption so subsequent attempts return to full synthesis if needed
+                smart_sculpt_plan_next = None
+                smart_sculpt_drive_id_next = ""
+                smart_sculpt_parent_job_next = ""
+                smart_sculpt_used = True
             if active_abc_res is not None:
                 attempt_params["abc_score"] = active_abc_res.to_wrapped_abc()
                 attempt_params["abc_score_raw"] = active_abc_res.remixed_abc
@@ -1230,6 +1264,47 @@ def run_autopilot_session(
                 }
             else:
                 surgical_source_b2_key = ""
+
+            # Wave 33: Smart Fast-Sculpt (v1 -> v2) — if Attempt already nailed groove & hook
+            # and only lacked polite bass translation (<0.45), run our proven 3-minute zero-resynth
+            # Club Sub & Punch stem rebalance instead of throwing away a killer musical record!
+            if not smart_sculpt_used and not surgical_source_b2_key:
+                sculpt_src_id = str(
+                    outcome.drive_aiff_file_id or outcome.drive_mp3_file_id or ""
+                ).strip()
+                raw_ep = (
+                    critique.diagnostics.get("ear_pleasure")
+                    if isinstance(critique.diagnostics, Mapping)
+                    else None
+                )
+                bass_trans = (
+                    float(raw_ep.get("small_speaker_bass_translation") or 0.0)
+                    if isinstance(raw_ep, Mapping)
+                    else 0.0
+                )
+                groove_match = (
+                    float(raw_gd.get("groove_match_score") or critique.groove_pocket)
+                    if isinstance(raw_gd, Mapping)
+                    else float(critique.groove_pocket)
+                )
+                if sculpt_src_id and bass_trans > 0.0:
+                    fast_sculpt_rec = should_fast_sculpt_instead_of_resynth(
+                        overall_score=critique.overall_score,
+                        groove_match_score=groove_match,
+                        small_speaker_bass_translation=bass_trans,
+                        hard_red_flags=critique.hard_red_flags,
+                    )
+                    if fast_sculpt_rec is not None:
+                        smart_sculpt_plan_next = fast_sculpt_rec
+                        smart_sculpt_drive_id_next = sculpt_src_id
+                        smart_sculpt_parent_job_next = outcome.job_id
+                        attempt_record["smart_fast_sculpt_next"] = {
+                            "preset": "club_sub_punch",
+                            "sculpt_action": fast_sculpt_rec.sculpt_action,
+                            "parent_job_id": outcome.job_id,
+                            "stem_gains_db": dict(fast_sculpt_rec.stem_gains_db),
+                            "bass_translation_before": round(bass_trans, 4),
+                        }
 
             # $0-GPU ABC mutation when Critic flags timid_remix (clap2_anchor_sim > 0.94)
             if base_abc and "timid_remix" in critique.hard_red_flags:
