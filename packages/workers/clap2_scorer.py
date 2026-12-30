@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import contextlib
 import importlib
+import json
 import math
+import os
 import shutil
 import subprocess
 import tempfile
@@ -26,10 +28,19 @@ from scipy import signal  # type: ignore[import-untyped]
 
 CLAP2_MODEL_ID = "projects.laion.ai/clap2"
 CLAP2_HF_REPO_ID = "laion/clap2-large-audioxl-s1B"
+CLAP2M_HF_REPO_ID = "laion/clap2-medium-audioxl-s1B"
 CLAP2_LICENSE = "Apache-2.0"
 CLAP2_SAMPLE_RATE_HZ = 32000
 CLAP2_MAX_SEGMENT_SEC = 30.0
 TUNEJURY_B1L_FILENAME = "B1L_clap2_large_audio_only.pt"
+LAION_497_WEIGHTS_FILENAME = "clap2m_all497_aesthetics_mlps_bf16.pt"
+LAION_497_STATS_FILENAME = "subgenre_497_zscore_stats.json"
+LAION_497_GENRE_WEIGHTS: dict[str, tuple[tuple[str, float], ...]] = {
+    "uk_garage": (("uk_garage", 0.70), ("uk_funky", 0.15), ("deep_house", 0.15)),
+    "speed_garage": (("uk_garage", 0.45), ("bassline", 0.35), ("bass_house", 0.20)),
+    "bassline": (("bassline", 0.55), ("uk_garage", 0.25), ("bass_house", 0.20)),
+    "tech_house": (("tech_house", 0.65), ("deep_house", 0.20), ("house", 0.15)),
+}
 
 
 @dataclass(frozen=True)
@@ -560,6 +571,9 @@ class CLAP2BatchItem:
     source: str = "deterministic_spectral_fallback"
     embedding: tuple[float, ...] = ()
     fallback_reason: str | None = None
+    laion_497_score: float | None = None
+    laion_497_top_subgenres: tuple[str, ...] = ()
+    laion_497_source: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -576,6 +590,12 @@ class CLAP2BatchItem:
             ),
             "source": self.source,
         }
+        if self.laion_497_score is not None:
+            payload["laion_497_score"] = round(float(self.laion_497_score), 2)
+        if self.laion_497_top_subgenres:
+            payload["laion_497_top_subgenres"] = list(self.laion_497_top_subgenres)
+        if self.laion_497_source:
+            payload["laion_497_source"] = self.laion_497_source
         if self.embedding:
             payload["embedding"] = [round(float(v), 5) for v in self.embedding]
         if self.fallback_reason:
@@ -655,10 +675,306 @@ def _load_open_clip_model(
     return open_clip_mod, torch_mod, model, preprocess, active_ref, hub_id, device
 
 
+def score_laion_497_subgenre_batch(
+    candidate_paths: list[Path] | tuple[Path, ...],
+    *,
+    target_genre: str = "uk_garage",
+    cache_dir: Path | None = None,
+    open_clip_module: Any = None,
+    torch_module: Any = None,
+    max_segment_sec: float = 20.0,
+    max_segments: int = 3,
+) -> list[tuple[float | None, tuple[str, ...], str | None]]:
+    """Run LAION CLAP2-M 497 Subgenre-Conditional Aesthetics MLP ensemble on a candidate batch.
+
+    Uses cached `/models_cache/laion-497-aesthetics/clap2m_all497_aesthetics_mlps_bf16.pt`
+    and `laion/clap2-medium-audioxl-s1B` (`(B, 640)` audio embeddings). Returns a list of
+    `(laion_497_score_0_10, top_3_subgenres, source)` tuples aligned with `candidate_paths`,
+    failing soft to `(None, (), None)` if weights or encoder are unavailable.
+    """
+    paths = [Path(p) for p in candidate_paths]
+    empty_out: list[tuple[float | None, tuple[str, ...], str | None]] = [(None, (), None)] * len(
+        paths
+    )
+    if not paths or cache_dir is None:
+        return empty_out
+
+    laion_dir = cache_dir / "laion-497-aesthetics"
+    weights_path = laion_dir / LAION_497_WEIGHTS_FILENAME
+    if not weights_path.is_file():
+        return empty_out
+
+    clap_model: Any = None
+    audio_encoder: Any = None
+    torch_mod: Any = None
+    tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-laion497-"))
+    try:
+        open_clip_mod = (
+            open_clip_module
+            if open_clip_module is not None
+            else importlib.import_module("open_clip")
+        )
+        torch_mod = torch_module if torch_module is not None else importlib.import_module("torch")
+        f_mod = getattr(getattr(torch_mod, "nn", None), "functional", None)
+        if f_mod is None:
+            return empty_out
+
+        cuda_mod = getattr(torch_mod, "cuda", None)
+        use_cuda = bool(
+            cuda_mod is not None
+            and callable(getattr(cuda_mod, "is_available", None))
+            and cuda_mod.is_available()
+        )
+        device = "cuda" if use_cuda else "cpu"
+        dtype = getattr(torch_mod, "bfloat16", torch_mod.float32) if use_cuda else torch_mod.float32
+
+        # Prefer local cached CLAP2-M weights; otherwise cache into cache_dir/hf automatically
+        local_clap2m = cache_dir / "clap2-m"
+        hub_id = f"hf-hub:{CLAP2M_HF_REPO_ID}"
+        if local_clap2m.is_dir() and any(local_clap2m.iterdir()):
+            model_ref = f"local-dir:{local_clap2m}"
+        else:
+            os.environ.setdefault("HF_HOME", str(cache_dir / "hf"))
+            model_ref = hub_id
+
+        try:
+            clap_model, prep_factory = _unpack_pretrained_model(
+                open_clip_mod.create_model_from_pretrained(model_ref)
+            )
+        except Exception:
+            if model_ref != hub_id:
+                os.environ.setdefault("HF_HOME", str(cache_dir / "hf"))
+                clap_model, prep_factory = _unpack_pretrained_model(
+                    open_clip_mod.create_model_from_pretrained(hub_id)
+                )
+            else:
+                raise
+
+        proc = prep_factory
+        if callable(prep_factory):
+            try:
+                proc = prep_factory()
+            except TypeError:
+                proc = prep_factory
+
+        audio_encoder = getattr(clap_model, "audio", None)
+        if audio_encoder is not None:
+            if hasattr(audio_encoder, "to") and callable(audio_encoder.to):
+                with contextlib.suppress(Exception):
+                    audio_encoder = audio_encoder.to(device=device, dtype=dtype)
+            if hasattr(audio_encoder, "eval"):
+                audio_encoder.eval()
+        else:
+            if hasattr(clap_model, "to") and callable(clap_model.to):
+                with contextlib.suppress(Exception):
+                    clap_model = clap_model.to(device)
+            if hasattr(clap_model, "eval"):
+                clap_model.eval()
+
+        ckpt = torch_mod.load(str(weights_path), map_location="cpu", weights_only=False)
+        if not isinstance(ckpt, Mapping) or "slugs" not in ckpt or "w1" not in ckpt:
+            return empty_out
+
+        slugs = [str(s) for s in ckpt["slugs"]]
+        slug_to_idx = {s: i for i, s in enumerate(slugs)}
+        ln_w = ckpt["ln_weight"].to(device=device, dtype=dtype)
+        ln_b = ckpt["ln_bias"].to(device=device, dtype=dtype)
+        w1 = ckpt["w1"].to(device=device, dtype=dtype)
+        b1 = ckpt["b1"].to(device=device, dtype=dtype)
+        w2 = ckpt["w2"].to(device=device, dtype=dtype)
+        b2 = ckpt["b2"].to(device=device, dtype=dtype)
+        w3 = ckpt["w3"].to(device=device, dtype=dtype)
+        b3 = ckpt["b3"].to(device=device, dtype=dtype)
+        expected_dim = int(w1.shape[1])
+
+        per_subgenre_stats: Mapping[str, Any] = {}
+        stats_path = laion_dir / LAION_497_STATS_FILENAME
+        if stats_path.is_file():
+            with contextlib.suppress(Exception):
+                raw_stats = json.loads(stats_path.read_text(encoding="utf-8"))
+                if isinstance(raw_stats, Mapping) and isinstance(
+                    raw_stats.get("per_subgenre"), Mapping
+                ):
+                    per_subgenre_stats = raw_stats["per_subgenre"]
+
+        global_mean = np.array(
+            [
+                float(per_subgenre_stats.get(s, {}).get("global_music_corpus", {}).get("mean", 0.0))
+                for s in slugs
+            ],
+            dtype=np.float64,
+        )
+        global_std = np.array(
+            [
+                max(
+                    1e-4,
+                    float(
+                        per_subgenre_stats.get(s, {}).get("global_music_corpus", {}).get("std", 1.0)
+                    ),
+                )
+                for s in slugs
+            ],
+            dtype=np.float64,
+        )
+        has_stats = bool(per_subgenre_stats)
+
+        genre_key = (target_genre or "uk_garage").strip().lower()
+        target_weights = LAION_497_GENRE_WEIGHTS.get(
+            genre_key, LAION_497_GENRE_WEIGHTS["uk_garage"]
+        )
+
+        no_grad_ctx = (
+            torch_mod.no_grad() if hasattr(torch_mod, "no_grad") else contextlib.nullcontext()
+        )
+        out_list: list[tuple[float | None, tuple[str, ...], str | None]] = []
+        with no_grad_ctx:
+            for cand_idx, cand_path in enumerate(paths):
+                mono_32k = _load_clap2_mono_32k(cand_path)
+                segments = _split_audio_for_clap2(
+                    mono_32k,
+                    max_segment_sec=max_segment_sec,
+                )
+                if not segments:
+                    out_list.append((None, (), None))
+                    continue
+                if max_segments > 0 and len(segments) > max_segments:
+                    if max_segments == 1:
+                        segments = [segments[len(segments) // 2]]
+                    else:
+                        last_idx = len(segments) - 1
+                        indices = sorted(
+                            {
+                                round(i * last_idx / float(max_segments - 1))
+                                for i in range(max_segments)
+                            }
+                        )
+                        segments = [segments[i] for i in indices[:max_segments]]
+
+                seg_embs: list[Any] = []
+                for seg_i, seg in enumerate(segments):
+                    seg_path = tmp_dir / f"c{cand_idx}_s{seg_i}.wav"
+                    sf.write(
+                        str(seg_path), seg, CLAP2_SAMPLE_RATE_HZ, subtype="FLOAT", format="WAV"
+                    )
+                    seg_1d = torch_mod.from_numpy(np.ascontiguousarray(seg, dtype=np.float32))
+                    seg_2d = seg_1d.unsqueeze(0)
+                    feat: Any = None
+                    for candidate_in in (
+                        (seg_1d, CLAP2_SAMPLE_RATE_HZ),
+                        (seg_2d, CLAP2_SAMPLE_RATE_HZ),
+                        str(seg_path),
+                    ):
+                        try:
+                            feat = proc(candidate_in)
+                            break
+                        except (TypeError, ValueError):
+                            continue
+                    if feat is None:
+                        continue
+
+                    if isinstance(feat, Mapping):
+                        batched: Any = {}
+                        for k, v in feat.items():
+                            if hasattr(v, "ndim") and v.ndim >= 1:
+                                v_b = v[None]
+                                if hasattr(v_b, "to"):
+                                    is_fp = bool(
+                                        callable(getattr(v_b, "is_floating_point", None))
+                                        and v_b.is_floating_point()
+                                    )
+                                    v_b = v_b.to(device=device, dtype=dtype if is_fp else v_b.dtype)
+                                batched[k] = v_b
+                            else:
+                                batched[k] = v
+                    else:
+                        batched = feat
+                        if hasattr(batched, "ndim") and batched.ndim == 1:
+                            batched = batched.unsqueeze(0)
+                        if hasattr(batched, "to"):
+                            batched = batched.to(device=device, dtype=dtype)
+
+                    if audio_encoder is not None:
+                        raw_emb = audio_encoder(batched)
+                    else:
+                        raw_emb = clap_model.encode_audio(batched, normalize=False)
+                    emb_t = raw_emb.float()
+                    if emb_t.ndim == 1:
+                        emb_t = emb_t.unsqueeze(0)
+                    if int(emb_t.shape[-1]) == expected_dim:
+                        seg_embs.append(emb_t)
+
+                if not seg_embs:
+                    out_list.append((None, (), None))
+                    continue
+
+                embeddings = torch_mod.cat(seg_embs, dim=0)  # (W, 640)
+                ef = embeddings.to(device=device, dtype=torch_mod.float32)
+                mu = ef.mean(dim=-1, keepdim=True)
+                var = ef.var(dim=-1, unbiased=False, keepdim=True)
+                xn = ((ef - mu) * torch_mod.rsqrt(var + 1e-5)).to(dtype)  # (W, 640)
+                xe = xn.unsqueeze(0) * ln_w.unsqueeze(1) + ln_b.unsqueeze(1)  # (497, W, 640)
+                h = f_mod.gelu(torch_mod.bmm(xe, w1) + b1)
+                h = f_mod.gelu(torch_mod.bmm(h, w2) + b2)
+                raw_scores = (
+                    (torch_mod.bmm(h, w3) + b3)
+                    .squeeze(-1)
+                    .transpose(0, 1)
+                    .clamp(0.0, 5.0)
+                    .float()
+                    .cpu()
+                    .numpy()
+                )  # (W, 497)
+                mean_scores = np.mean(raw_scores, axis=0)  # (497,)
+
+                weighted_sum = 0.0
+                weight_total = 0.0
+                for slug, w in target_weights:
+                    s_idx = slug_to_idx.get(slug)
+                    if s_idx is None:
+                        continue
+                    raw_0_5 = float(mean_scores[s_idx])
+                    in_dom = per_subgenre_stats.get(slug, {}).get("in_domain")
+                    if isinstance(in_dom, Mapping) and "mean" in in_dom and "std" in in_dom:
+                        z_in = (raw_0_5 - float(in_dom["mean"])) / max(float(in_dom["std"]), 1e-4)
+                        z_10 = max(0.0, min(10.0, 5.0 + 2.0 * z_in))
+                        slug_10 = 0.55 * (raw_0_5 * 2.0) + 0.45 * z_10
+                    else:
+                        slug_10 = raw_0_5 * 2.0
+                    weighted_sum += float(w) * slug_10
+                    weight_total += float(w)
+
+                if weight_total <= 0.0:
+                    out_list.append((None, (), None))
+                    continue
+
+                final_score = round(max(0.0, min(10.0, weighted_sum / weight_total)), 2)
+                if has_stats:
+                    z_global = (mean_scores - global_mean) / global_std
+                    top_idx = np.argsort(z_global)[::-1][:3]
+                else:
+                    top_idx = np.argsort(mean_scores)[::-1][:3]
+                top_slugs = tuple(slugs[int(i)] for i in top_idx if 0 <= int(i) < len(slugs))
+                out_list.append((final_score, top_slugs, "laion_497_clap2m_gpu"))
+
+        return out_list
+    except Exception:
+        return empty_out
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        clap_model = None
+        audio_encoder = None
+        if torch_mod is not None:
+            cuda_mod = getattr(torch_mod, "cuda", None)
+            if cuda_mod is not None and callable(getattr(cuda_mod, "empty_cache", None)):
+                with contextlib.suppress(Exception):
+                    cuda_mod.empty_cache()
+
+
 def score_clap2_candidate_batch(
     candidate_paths: list[Path] | tuple[Path, ...],
     *,
     text_prompt: str = "",
+    target_genre: str = "uk_garage",
     crate_centroid: Any = None,
     kept_centroid: Any = None,
     killed_centroid: Any = None,
@@ -669,7 +985,7 @@ def score_clap2_candidate_batch(
     max_segments: int = 2,
     return_embeddings: bool = False,
 ) -> list[CLAP2BatchItem]:
-    """Score a batch of synthesis candidates with a single GPU CLAP2-L + TuneJury B1L load.
+    """Score a batch of synthesis candidates with GPU CLAP2-L + TuneJury B1L (+ LAION 497).
 
     Falls back cleanly to deterministic spectral proxies when `open_clip` or cached weights
     are unavailable (e.g. offline CPU unit tests).
@@ -771,6 +1087,50 @@ def score_clap2_candidate_batch(
                         embedding=emb_tuple,
                     )
                 )
+
+            # Free CLAP2-L GPU memory before optional LAION 497 Subgenre Aesthetics pass
+            del model
+            cuda_mod = getattr(torch_mod, "cuda", None)
+            if cuda_mod is not None and callable(getattr(cuda_mod, "empty_cache", None)):
+                with contextlib.suppress(Exception):
+                    cuda_mod.empty_cache()
+
+            if (
+                cache_dir is not None
+                and (cache_dir / "laion-497-aesthetics" / LAION_497_WEIGHTS_FILENAME).is_file()
+            ):
+                with contextlib.suppress(Exception):
+                    l497_rows = score_laion_497_subgenre_batch(
+                        paths,
+                        target_genre=target_genre,
+                        cache_dir=cache_dir,
+                        open_clip_module=open_clip_module,
+                        torch_module=torch_module,
+                    )
+                    if len(l497_rows) == len(results):
+                        enriched: list[CLAP2BatchItem] = []
+                        for item, (s497, top497, src497) in zip(results, l497_rows, strict=True):
+                            if s497 is not None:
+                                enriched.append(
+                                    CLAP2BatchItem(
+                                        index=item.index,
+                                        text_sim=item.text_sim,
+                                        tunejury_score=item.tunejury_score,
+                                        crate_sim=item.crate_sim,
+                                        kept_sim=item.kept_sim,
+                                        killed_sim=item.killed_sim,
+                                        taste_margin=item.taste_margin,
+                                        source=item.source,
+                                        embedding=item.embedding,
+                                        fallback_reason=item.fallback_reason,
+                                        laion_497_score=s497,
+                                        laion_497_top_subgenres=top497,
+                                        laion_497_source=src497,
+                                    )
+                                )
+                            else:
+                                enriched.append(item)
+                        results = enriched
             return results
         except Exception as exc:
             fallback_reason = _format_exception_with_location(exc)

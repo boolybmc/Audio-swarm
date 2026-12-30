@@ -167,6 +167,7 @@ MODAL_HUMANENESS_JUKEBOX_12_LICENSE_NOTICE = (
     "ACE-Step 1.5 XL; MITNC-1.1 license, 100% synthetic audio provenance)."
 )
 MODAL_LAION_497_AESTHETICS_REPO = "laion/clap2m-497-subgenre-aesthetics"
+MODAL_CLAP2M_REPO = "laion/clap2-medium-audioxl-s1B"
 MODAL_UNIVERSR_REPO = "woongzip1/universr-audio"
 MODAL_DETTATO_REPO = "kobimusic/dettato"
 MODAL_WARMUP_TARGETS: tuple[str, ...] = (
@@ -2005,16 +2006,23 @@ def _score_candidates_via_modal_clap2_batch(
         crate_centroid = conditioning["crate_dna"].get("clap2_centroid")
     kept_centroid = conditioning.get("clap2_kept_centroid")
     killed_centroid = conditioning.get("clap2_killed_centroid")
+    target_genre = str(conditioning.get("target_genre") or "uk_garage")
 
     if neural_batch_scorer is not None:
         try:
-            res = neural_batch_scorer(
-                candidate_paths,
-                text_prompt=text_prompt,
-                crate_centroid=crate_centroid,
-                kept_centroid=kept_centroid,
-                killed_centroid=killed_centroid,
-            )
+            scorer_kwargs: dict[str, Any] = {
+                "text_prompt": text_prompt,
+                "crate_centroid": crate_centroid,
+                "kept_centroid": kept_centroid,
+                "killed_centroid": killed_centroid,
+            }
+            with contextlib.suppress(TypeError, ValueError):
+                sig_params = inspect.signature(neural_batch_scorer).parameters
+                if "target_genre" in sig_params or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()
+                ):
+                    scorer_kwargs["target_genre"] = target_genre
+            res = neural_batch_scorer(candidate_paths, **scorer_kwargs)
             return list(res) if res else None
         except Exception as exc:
             _log_progress(
@@ -2048,6 +2056,7 @@ def _score_candidates_via_modal_clap2_batch(
         call_kwargs: dict[str, Any] = {
             "volume_candidate_paths": staged_paths,
             "text_prompt": text_prompt[:320],
+            "target_genre": target_genre,
             "crate_centroid": (
                 list(crate_centroid) if isinstance(crate_centroid, Sequence) else None
             ),
@@ -2057,14 +2066,14 @@ def _score_candidates_via_modal_clap2_batch(
             ),
         }
         if hasattr(remote_fn, "spawn") and callable(remote_fn.spawn):
-            payload = remote_fn.spawn(**call_kwargs).get(timeout=75)
+            payload = remote_fn.spawn(**call_kwargs).get(timeout=110)
         else:
             payload = remote_fn.remote(**call_kwargs)
         items = payload.get("candidates") if isinstance(payload, Mapping) else None
         if isinstance(items, list) and items:
             _log_progress(
                 "synthesis",
-                f"GPU CLAP2-L + TuneJury B1L batch ranked {len(items)} candidates in "
+                f"GPU CLAP2-L + TuneJury B1L (+ LAION 497) batch ranked {len(items)} candidates in "
                 f"{time.monotonic() - t0:.1f}s (mode={payload.get('model_mode')}).",
             )
             return [dict(item) for item in items if isinstance(item, Mapping)]
@@ -2145,6 +2154,7 @@ def rank_synthesis_candidates(
     scored_rows: list[dict[str, Any]] = []
     best_tuple: tuple[float, int, Path] | None = None
     any_neural_gpu = False
+    any_laion497_gpu = False
 
     for orig_idx, cand_path in valid_candidates:
         integrity = audit_audio_integrity(cand_path)
@@ -2253,7 +2263,7 @@ def rank_synthesis_candidates(
         if drift_penalty > 0.0:
             penalties.append("long_horizon_drift")
 
-        # 5. Optional GPU Neural Best-of-N signals (TuneJury B1L + CLAP2-L Crate/Text/Taste)
+        # 5. Optional GPU Neural Best-of-N signals (TuneJury B1L + LAION 497 + CLAP2-L Crate/Text)
         neural_row = neural_by_idx.get(orig_idx)
         neural_source = str(neural_row.get("source") or "") if neural_row else ""
         has_neural_signal = bool(
@@ -2261,6 +2271,7 @@ def rank_synthesis_candidates(
             and neural_source not in ("", "deterministic_spectral_fallback")
             and (
                 neural_row.get("tunejury_score") is not None
+                or neural_row.get("laion_497_score") is not None
                 or neural_row.get("crate_sim") is not None
                 or neural_row.get("text_sim") is not None
             )
@@ -2269,6 +2280,8 @@ def rank_synthesis_candidates(
         c_text_sim: float | None = None
         c_crate_sim: float | None = None
         c_taste_margin: float | None = None
+        c_laion497: float | None = None
+        c_laion497_top: list[str] = []
         if neural_row is not None:
             if neural_row.get("tunejury_score") is not None:
                 with contextlib.suppress(TypeError, ValueError):
@@ -2282,6 +2295,12 @@ def rank_synthesis_candidates(
             if neural_row.get("taste_margin") is not None:
                 with contextlib.suppress(TypeError, ValueError):
                     c_taste_margin = float(neural_row["taste_margin"])
+            if neural_row.get("laion_497_score") is not None:
+                with contextlib.suppress(TypeError, ValueError):
+                    c_laion497 = float(neural_row["laion_497_score"])
+            raw_top497 = neural_row.get("laion_497_top_subgenres")
+            if isinstance(raw_top497, Sequence) and not isinstance(raw_top497, (str, bytes)):
+                c_laion497_top = [str(s) for s in raw_top497[:3] if str(s).strip()]
 
         if not integrity.passed:
             if integrity.is_static_or_noise and "static_or_white_noise" not in penalties:
@@ -2308,23 +2327,31 @@ def rank_synthesis_candidates(
             else:
                 neural_crate_taste_10 = taste_affinity * 10.0
 
-            composite = round(
-                max(
-                    0.0,
-                    min(
-                        10.0,
-                        0.30 * tunejury_10
-                        + 0.18 * neural_crate_taste_10
-                        + 0.12 * clap2_text_10
-                        + 0.18 * club_physics_score
-                        + 0.12 * float(reward3.composite_reward_score)
-                        + 0.10 * originality_score
-                        - penalty
-                        - drift_penalty,
-                    ),
-                ),
-                3,
-            )
+            if c_laion497 is not None:
+                any_laion497_gpu = True
+                raw_neural_score = (
+                    0.26 * tunejury_10
+                    + 0.16 * c_laion497
+                    + 0.16 * neural_crate_taste_10
+                    + 0.10 * clap2_text_10
+                    + 0.16 * club_physics_score
+                    + 0.08 * float(reward3.composite_reward_score)
+                    + 0.08 * originality_score
+                    - penalty
+                    - drift_penalty
+                )
+            else:
+                raw_neural_score = (
+                    0.30 * tunejury_10
+                    + 0.18 * neural_crate_taste_10
+                    + 0.12 * clap2_text_10
+                    + 0.18 * club_physics_score
+                    + 0.12 * float(reward3.composite_reward_score)
+                    + 0.10 * originality_score
+                    - penalty
+                    - drift_penalty
+                )
+            composite = round(max(0.0, min(10.0, raw_neural_score)), 3)
         else:
             composite = round(
                 max(
@@ -2370,6 +2397,10 @@ def rank_synthesis_candidates(
             row["neural_source"] = neural_source
             if tj_val is not None:
                 row["tunejury_score"] = round(tj_val, 2)
+            if c_laion497 is not None:
+                row["laion_497_score"] = round(c_laion497, 2)
+            if c_laion497_top:
+                row["laion_497_top_subgenres"] = c_laion497_top
             if c_text_sim is not None:
                 row["clap2_text_sim"] = round(c_text_sim, 4)
             if c_crate_sim is not None:
@@ -2382,11 +2413,16 @@ def rank_synthesis_candidates(
 
     assert best_tuple is not None
     best_score, best_idx, best_path = best_tuple
+    ranking_mode = (
+        "clap2_l_tunejury_497_gpu"
+        if any_laion497_gpu
+        else ("clap2_l_tunejury_gpu" if any_neural_gpu else "dsp_reward_offline")
+    )
     ranking_report = {
         "num_candidates": len(scored_rows),
         "selected_index": best_idx,
         "selected_score": best_score,
-        "ranking_mode": "clap2_l_tunejury_gpu" if any_neural_gpu else "dsp_reward_offline",
+        "ranking_mode": ranking_mode,
         "target_genre": target_genre,
         "prompt_excerpt": text_prompt[:120],
         "candidates": scored_rows,
@@ -2857,6 +2893,11 @@ def _run_acestep_v15_handler(
 
     if retake_at_sec is not None and has_source_audio:
         task_type = "repaint"
+        # Surgical weak-section repair runs single-candidate and <=32 steps on SFT/Jukebox
+        # so Modal finishes cleanly (~90-140s) well inside the 560s remote timeout.
+        num_candidates = 1
+        if is_sft_cfg_model or is_jukebox_overlay:
+            inference_steps = min(inference_steps, 32)
     elif has_source_audio:
         task_type = "cover"
     else:
@@ -3175,15 +3216,25 @@ def _run_acestep_v15_handler(
             for cand_idx in range(num_candidates):
                 if cand_idx >= 1 and max_handler_wall_sec > 0.0:
                     elapsed_handler = time.monotonic() - handler_t0
+                    avg_per_cand = elapsed_handler / max(1, len(candidate_wavs))
+                    predicted_next_overrun = (
+                        len(candidate_wavs) >= 1
+                        and (elapsed_handler + avg_per_cand) > max_handler_wall_sec * 1.25
+                    )
                     if (
-                        len(candidate_wavs) >= 2 and elapsed_handler >= max_handler_wall_sec * 0.72
-                    ) or (len(candidate_wavs) >= 1 and elapsed_handler >= max_handler_wall_sec):
+                        (
+                            len(candidate_wavs) >= 2
+                            and elapsed_handler >= max_handler_wall_sec * 0.72
+                        )
+                        or (len(candidate_wavs) >= 1 and elapsed_handler >= max_handler_wall_sec)
+                        or predicted_next_overrun
+                    ):
                         _log_progress(
                             "synthesis",
                             f"Stopping ACE-Step sequential loop after {len(candidate_wavs)} "
-                            f"candidate(s) ({elapsed_handler:.1f}s elapsed vs "
-                            f"{max_handler_wall_sec:.0f}s wall budget) so GPU ranking & upload "
-                            "finish cleanly inside timeout.",
+                            f"candidate(s) ({elapsed_handler:.1f}s elapsed, avg "
+                            f"{avg_per_cand:.1f}s/cand vs {max_handler_wall_sec:.0f}s wall budget) "
+                            "so GPU ranking & upload finish cleanly inside timeout.",
                         )
                         break
                 cand_params = dict(attempt_params)
@@ -5613,6 +5664,11 @@ def execute_modal_warmup_weights(
             dest = resolved_cache_dir / "laion-497-aesthetics"
             _log_progress("warmup_hf", f"Downloading {MODAL_LAION_497_AESTHETICS_REPO} -> {dest}")
             dl_fn(MODAL_LAION_497_AESTHETICS_REPO, dest, token)
+            if hf_downloader is None:
+                with contextlib.suppress(Exception):
+                    clap2m_dest = resolved_cache_dir / "clap2-m"
+                    _log_progress("warmup_hf", f"Downloading {MODAL_CLAP2M_REPO} -> {clap2m_dest}")
+                    dl_fn(MODAL_CLAP2M_REPO, clap2m_dest, token)
             results["laion_497_aesthetics"] = "cached"
         elif item == "universr_48k":
             dest = resolved_cache_dir / "universr"
@@ -6033,6 +6089,7 @@ def execute_modal_clap2_batch_rank(
     b2_candidate_keys: Sequence[str] | None = None,
     candidate_audio_paths: Sequence[Path] | None = None,
     text_prompt: str = "",
+    target_genre: str = "uk_garage",
     crate_centroid: Sequence[float] | None = None,
     kept_centroid: Sequence[float] | None = None,
     killed_centroid: Sequence[float] | None = None,
@@ -6044,7 +6101,7 @@ def execute_modal_clap2_batch_rank(
     torch_module: Any = None,
     return_embeddings: bool = False,
 ) -> dict[str, Any]:
-    """Batch-score Best-of-N candidates with one GPU CLAP2-L + TuneJury B1L load.
+    """Batch-score Best-of-N candidates with GPU CLAP2-L + TuneJury B1L (+ LAION 497).
 
     Accepts Modal Volume paths (after `volume.reload()`), B2/volume staging keys, or local
     paths for deterministic offline tests. Always cleans up temporary files in `try/finally`.
@@ -6056,6 +6113,12 @@ def execute_modal_clap2_batch_rank(
     if volume is not None and hasattr(volume, "reload") and callable(volume.reload):
         with contextlib.suppress(Exception):
             volume.reload()
+
+    hf_cache_dir = resolved_cache_dir / "hf"
+    clap2m_dir = resolved_cache_dir / "clap2-m"
+    had_clap2m_cache = (clap2m_dir.is_dir() and any(clap2m_dir.iterdir())) or (
+        hf_cache_dir.is_dir() and any(hf_cache_dir.iterdir())
+    )
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="audio-swarm-clap2-batch-worker-"))
     try:
@@ -6087,6 +6150,7 @@ def execute_modal_clap2_batch_rank(
         items = score_clap2_candidate_batch(
             local_paths,
             text_prompt=text_prompt,
+            target_genre=target_genre,
             crate_centroid=crate_centroid,
             kept_centroid=kept_centroid,
             killed_centroid=killed_centroid,
@@ -6095,12 +6159,25 @@ def execute_modal_clap2_batch_rank(
             torch_module=torch_module,
             return_embeddings=return_embeddings,
         )
+        if (
+            not had_clap2m_cache
+            and volume is not None
+            and hasattr(volume, "commit")
+            and callable(volume.commit)
+            and (
+                (clap2m_dir.is_dir() and any(clap2m_dir.iterdir()))
+                or (hf_cache_dir.is_dir() and any(hf_cache_dir.iterdir()))
+            )
+        ):
+            with contextlib.suppress(Exception):
+                volume.commit()
+
         sources = {it.source for it in items}
-        model_mode = (
-            "clap2_l_open_clip"
-            if "clap2_l_open_clip" in sources
-            else (items[0].source if items else "deterministic_spectral_fallback")
-        )
+        has_laion497 = any(it.laion_497_score is not None for it in items)
+        if "clap2_l_open_clip" in sources:
+            model_mode = "clap2_l_laion497_open_clip" if has_laion497 else "clap2_l_open_clip"
+        else:
+            model_mode = items[0].source if items else "deterministic_spectral_fallback"
         elapsed_sec = round(time.monotonic() - total_start, 3)
         _log_progress(
             "clap2",
@@ -6518,17 +6595,19 @@ def _rank_candidates_clap2_entrypoint(
     volume_candidate_paths: list[str] | None = None,
     b2_candidate_keys: list[str] | None = None,
     text_prompt: str = "",
+    target_genre: str = "uk_garage",
     crate_centroid: list[float] | None = None,
     kept_centroid: list[float] | None = None,
     killed_centroid: list[float] | None = None,
     b2_config: dict[str, str] | None = None,
     return_embeddings: bool = False,
 ) -> dict[str, Any]:
-    """Global-scope Modal GPU entrypoint for batch CLAP2-L + TuneJury B1L candidate reranking."""
+    """Global-scope Modal GPU entrypoint for batch CLAP2-L + TuneJury B1L (+ LAION 497) ranking."""
     return execute_modal_clap2_batch_rank(
         volume_candidate_paths=volume_candidate_paths,
         b2_candidate_keys=b2_candidate_keys,
         text_prompt=text_prompt,
+        target_genre=target_genre,
         crate_centroid=crate_centroid,
         kept_centroid=kept_centroid,
         killed_centroid=killed_centroid,

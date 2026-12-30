@@ -1139,3 +1139,25 @@
   - `uv run --no-sync pytest tests/unit tests/contracts -q`: `309 passed` (0 failed, 0 skipped)
   - `git diff main -- packages/contracts/`: empty (`0` changes)
 - **Next Queued Action:** Merge Wave 9 PR to `main`, verify fast `Deploy Modal GPU Worker` auto-deploy (~2s), execute Live Head-to-Head Engine Showdown (`humaneness_jukebox_12` Bassline Original + `ace_step_15_xl_sft` + `ScragVAE` UKG Club Remix), download & ear-test all 4 live MP3s via `view_file`, then launch Wave 10.
+
+## 2026-12-30T03:32:00Z — Wave 10: GPU LAION 497 Subgenre Aesthetics, 160 Hz Multiband Sidechain, Ghost-Free Club Dub, Phrase-Locked DJ Filter Sweeps, MP3 True-Peak Guard & Repaint Resilience (`feat/wave10-laion497-multiband-ghostfree-dub`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave10-laion497-multiband-ghostfree-dub` (rebased on `origin/main`)
+- **Wave 9 Live Showdown Proof Summary (ALL 4 MP3s directly ear-tested via `view_file`):**
+  - Showdown #1 (`Run 52662144972`, `humaneness_jukebox_12` Bassline Original — Shortlist Winner #4/6): NEW ALL-TIME RECORD 210s Gemini Critic `9.33/10` (`mix_artifact_audit: 9.5/10`, `TuneJury: 6.48`, `clap2_crate_sim: 0.9223`, `sub_mono: 1.0000`, `hf_air_drift: -0.038 dB`).
+  - Showdown #2 (`Run 52664738345`, `ace_step_15_xl_sft` + `ScragVAE` UKG Remix on `Diffrent - A Little Closer (Extended).mp3`): Attempt 1 succeeded completely (`185.15s`, `144.23 BPM`, `1A`, `-8.55 LUFS`, `-0.60 dBTP`, `sub_mono: 1.0000`, `hf_air_drift_db: +1.868 dB`, clean 16+16 DJ structure and ultra-clean instrumental Rhodes breakdown in Dub); Attempt 2 surgical `repaint` hit 560s timeout — fixed below.
+- **Wave 10 Upgrades Shipped:**
+  1. **GPU LAION CLAP2-M 497 Subgenre Aesthetics (`packages/workers/clap2_scorer.py`, `packages/workers/modal_worker.py`):** Implemented official `CLAP2MSubgenreAesthetics` 497-head batched inference (`score_laion_497_subgenre_batch`), wired fail-soft into `score_clap2_candidate_batch(..., target_genre=...)`, Modal `execute_modal_clap2_batch_rank` (`timeout=110`, volume commit on first CLAP2-M cache fill), `warmup_model_weights` (`laion_497_aesthetics`), and fused `laion_497_score` + `laion_497_top_subgenres` into `rank_synthesis_candidates` (`clap2_l_tunejury_497_gpu`). ZERO Modal Docker pip layer changes.
+  2. **160 Hz Multiband Kick Sidechain & Ghost-Free Club Dub (`packages/club_midside_master/club_finisher.py`):** Upgraded `apply_kick_sidechain_ducking` with `multiband_split_hz=160.0` + `upper_band_ratio=0.35` on bass stems (tight sub pump with clear mid-bass reese). Upgraded `suppress_dub_vocal_bleed` to `19.5 dB` over `220–6200 Hz` with `12.0 ms` pre-attack lookahead, `15.0 dB` breakdown side suppression (`240–5800 Hz`), and stereo-vocal-keyed side ducking (`12.0 dB`, zero impact on mono drop side energy).
+  3. **Phrase-Locked DJ Filter Sweeps (`packages/club_midside_master/dj_extended_mix.py`, `packages/orchestrator/runner.py`):** Added 2-bar Pre-Drop HPF lift + 4-bar Outro LPF taper (`phrase_filter_sweeps=True`), recording `dj_extended_phrase_sweeps` in artifacts.
+  4. **MP3 True-Peak Guard & Auto `LavaSR v2` Vocal Rescue (`packages/orchestrator/runner.py`):** Added `-0.5 dB` pre-encode MP3 headroom trim when `true_peak_dbtp > -1.4`, and `_maybe_auto_rescue_muffled_vocal_stem` (`stem_role="vocals"` strictly) when vocal RMS > `-34 dBFS` and `hf_air_ratio < 0.018`.
+  5. **Showdown #2 Repaint Resilience (`packages/workers/modal_worker.py`, `packages/orchestrator/autopilot_producer.py`):** Clamped SFT/Jukebox `task_type == "repaint"` to `num_candidates=1` + `inference_steps <= 32` + `predicted_next_overrun` early-stop, and caught per-attempt `Exception` in `run_autopilot_session` so Attempt 2+ timeouts never crash or erase Attempt 1's completed track/digest.
+- **Files Modified / Created:** `packages/workers/clap2_scorer.py`, `packages/workers/modal_worker.py`, `packages/club_midside_master/club_finisher.py`, `packages/club_midside_master/dj_extended_mix.py`, `packages/orchestrator/runner.py`, `packages/orchestrator/autopilot_producer.py`, `tests/unit/test_wave10_laion497_and_club_dsp.py`, `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `116 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 66 source files`
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `317 passed` (0 failed, 0 skipped)
+  - `git diff origin/main -- packages/contracts/`: empty (`0` changes); Modal image pip layers untouched.
+- **Next Queued Action:** Merge Wave 10 PR to `main`, verify ~2s Modal auto-deploy, execute Wave 10 Live 2-Track Flash Proof (`speed_garage,tech_house`, pushing Shortlist to `6/6` = `lora_ready: true`), ear-test all 4 MP3s via `view_file`, then launch Wave 11 (`booly_club_v1` LoRA).
+
