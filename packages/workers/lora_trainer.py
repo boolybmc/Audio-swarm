@@ -11,6 +11,7 @@ import contextlib
 import gc
 import importlib
 import json
+import logging
 import math
 import re
 import shutil
@@ -489,6 +490,82 @@ def _patch_loader_nonpersistent_reinit(
                 model_loader_mod.load_text_encoder = orig_load_text
 
 
+@contextlib.contextmanager
+def _patch_acestep_soundfile_audio_loader(
+    *,
+    torch_module: Any = None,
+) -> Iterator[None]:
+    """Replace `acestep...preprocess_audio.load_audio_stereo` with a soundfile-backed loader.
+
+    Avoids `torchaudio.load(...)` failures on torchaudio 2.10+ when `torchcodec` is absent.
+    Returns `(tensor[2, samples], target_sample_rate)` matching upstream `load_audio_stereo`.
+    """
+    prep_audio_mod: Any = None
+    orig_load_audio: Any = None
+    try:
+        prep_audio_mod = importlib.import_module(
+            "acestep.training.dataset_builder_modules.preprocess_audio"
+        )
+        orig_load_audio = getattr(prep_audio_mod, "load_audio_stereo", None)
+        t_mod = torch_module if torch_module is not None else importlib.import_module("torch")
+
+        def _soundfile_load_audio_stereo(
+            audio_path: str,
+            target_sample_rate: int,
+            max_duration: float,
+        ) -> tuple[Any, int]:
+            sr = int(target_sample_rate)
+            audio = _load_audio_stereo_48k(Path(audio_path), target_sr=sr)
+            max_samples = round(float(max_duration) * sr)
+            if max_samples > 0 and audio.shape[0] > max_samples:
+                audio = audio[:max_samples, :]
+            tensor = t_mod.from_numpy(np.ascontiguousarray(audio.T, dtype=np.float32))
+            if hasattr(tensor, "float"):
+                tensor = tensor.float()
+            return tensor, sr
+
+        prep_audio_mod.load_audio_stereo = _soundfile_load_audio_stereo
+    except Exception:
+        prep_audio_mod = None
+
+    try:
+        yield
+    finally:
+        if prep_audio_mod is not None and orig_load_audio is not None:
+            prep_audio_mod.load_audio_stereo = orig_load_audio
+
+
+@contextlib.contextmanager
+def _capture_acestep_logs(
+    log_fn: Callable[[str], None] | None = None,
+) -> Iterator[list[str]]:
+    """Capture WARNING/ERROR logs emitted by `acestep` / `acestep.training_v2`."""
+    captured: list[str] = []
+
+    class _ListHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            if record.levelno < logging.WARNING:
+                return
+            msg = f"[{record.levelname}] {record.getMessage()}"
+            if not captured or captured[-1] != msg:
+                captured.append(msg)
+                if callable(log_fn):
+                    log_fn(msg)
+
+    handler = _ListHandler(level=logging.WARNING)
+    target_loggers = [
+        logging.getLogger("acestep.training_v2"),
+        logging.getLogger("acestep"),
+    ]
+    for lgr in target_loggers:
+        lgr.addHandler(handler)
+    try:
+        yield captured
+    finally:
+        for lgr in target_loggers:
+            lgr.removeHandler(handler)
+
+
 def _stage_acestep_checkpoints(
     cache_dir: Path,
     base_variant: str,
@@ -626,7 +703,12 @@ def run_acestep_lora_training_on_gpu(
             f"Preprocessing {len(validated_samples)} AI Shortlist segments "
             f"(variant={spec.base_variant}, max_duration={spec.segment_sec + 5.0:.1f}s)..."
         )
-        with _patch_vqp_cpu_init(), _patch_loader_nonpersistent_reinit(reinit_buffers_fn):
+        with (
+            _patch_vqp_cpu_init(),
+            _patch_loader_nonpersistent_reinit(reinit_buffers_fn),
+            _patch_acestep_soundfile_audio_loader(torch_module=torch_mod),
+            _capture_acestep_logs(_log) as prep_warnings,
+        ):
             prep_res = preprocess_mod.preprocess_audio_files(
                 audio_dir=str(staged_audio_dir),
                 output_dir=str(tensors_dir),
@@ -640,9 +722,12 @@ def run_acestep_lora_training_on_gpu(
 
         batches = _load_preprocessed_batches(tensors_dir, torch_mod)
         if not batches:
+            err_tail = (
+                " | ".join(prep_warnings[:5]) if prep_warnings else "no upstream log captured"
+            )
             raise RuntimeError(
                 f"ACE-Step V2 preprocessing produced 0 valid .pt tensor files "
-                f"(prep_res={prep_res})."
+                f"(prep_res={prep_res}; upstream_errors={err_tail})."
             )
         _log(
             f"Preprocessed {len(batches)} tensor segments in "

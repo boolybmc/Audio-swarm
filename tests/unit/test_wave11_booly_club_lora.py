@@ -24,6 +24,7 @@ from packages.workers.lora_trainer import (
     COPYRIGHT_CLEAN_PROVENANCE_TAG,
     LoRAProvenanceViolationError,
     TasteLoRATrainSpec,
+    _patch_acestep_soundfile_audio_loader,
     build_acestep_dataset_json,
     sanitize_adapter_name,
     slice_club_training_segments,
@@ -712,3 +713,58 @@ def test_workflow_and_modal_guardrails_wave11() -> None:
     assert _DEPLOY_SPEC["shared_endpoint"] is False
     assert _DEPLOY_SPEC["use_sandbox"] is False
     assert isinstance(B2StagingClient(B2Config.modal_volume()), B2StagingClient)
+
+
+def test_select_shortlist_preserves_distinct_file_ids_with_same_filename() -> None:
+    """Two distinct Shortlist AIFF winners with identical Drive filenames are both kept."""
+    entries = [
+        DriveFileEntry("f1", "original_uk_garage_1_uk_garage_shortlist_a1.aiff", "audio/x-aiff"),
+        DriveFileEntry("f2", "original_uk_garage_1_uk_garage_shortlist_a1.aiff", "audio/x-aiff"),
+        DriveFileEntry("f3", "original_uk_garage_1_uk_garage_shortlist_a1.mp3", "audio/mpeg"),
+        DriveFileEntry("f4", "original_uk_garage_1_uk_garage_shortlist_a1_dub.mp3", "audio/mpeg"),
+        DriveFileEntry("f5", "original_tech_house_1_tech_house_shortlist_a1.mp3", "audio/mpeg"),
+    ]
+    selected = select_shortlist_master_entries(entries, max_tracks=12)
+    assert [e.file_id for e in selected] == ["f1", "f2", "f5"]
+
+
+def test_patch_acestep_soundfile_audio_loader_replaces_and_restores(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Soundfile patch replaces torchaudio.load path, returns [2, N] at 48k, and restores."""
+    wav_path = _write_club_wav(tmp_path / "club_seg.wav", duration_sec=4.0, sr=48000)
+
+    def _broken_torchaudio_loader(
+        audio_path: str, target_sample_rate: int, max_duration: float
+    ) -> Any:
+        del audio_path, target_sample_rate, max_duration
+        raise RuntimeError("torchcodec is not installed")
+
+    prep_audio_mod = types.ModuleType("acestep.training.dataset_builder_modules.preprocess_audio")
+    prep_audio_mod.load_audio_stereo = _broken_torchaudio_loader  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "acestep", types.ModuleType("acestep"))
+    monkeypatch.setitem(sys.modules, "acestep.training", types.ModuleType("acestep.training"))
+    monkeypatch.setitem(
+        sys.modules,
+        "acestep.training.dataset_builder_modules",
+        types.ModuleType("acestep.training.dataset_builder_modules"),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "acestep.training.dataset_builder_modules.preprocess_audio",
+        prep_audio_mod,
+    )
+
+    class _FakeTorch:
+        @staticmethod
+        def from_numpy(arr: np.ndarray) -> np.ndarray:
+            return arr
+
+    with _patch_acestep_soundfile_audio_loader(torch_module=_FakeTorch):
+        audio_tensor, sr = prep_audio_mod.load_audio_stereo(str(wav_path), 48000, 2.0)  # type: ignore[attr-defined]
+        assert sr == 48000
+        assert audio_tensor.shape == (2, 96000)
+        assert audio_tensor.dtype == np.float32
+
+    assert prep_audio_mod.load_audio_stereo is _broken_torchaudio_loader  # type: ignore[attr-defined]
