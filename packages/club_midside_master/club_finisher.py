@@ -349,8 +349,16 @@ def apply_kick_sidechain_ducking(
     *,
     depth_db: float = 3.4,
     release_ms: float = 110.0,
+    multiband_split_hz: float | None = None,
+    upper_band_ratio: float = 0.35,
 ) -> tuple[NDArray[np.float64], float]:
-    """Duck `target_stereo` (bass/synths) cleanly from the 35-130 Hz kick envelope of `drums`."""
+    """Duck `target_stereo` (bass/synths) cleanly from the 35-130 Hz kick envelope of `drums`.
+
+    When `multiband_split_hz` is set (e.g. `160.0` Hz for UKG/Speed Garage bass), applies full
+    ducking below `multiband_split_hz` to keep sub-bass phase-clear against the kick while
+    applying gentler `upper_band_ratio * depth_db` ducking above the crossover so mid-bass
+    wobbles and organ stabs stay punchy and alive.
+    """
     target = _ensure_stereo(target_stereo)
     drums = _ensure_stereo(drums_stereo)
     n_samples = min(target.shape[0], drums.shape[0])
@@ -402,7 +410,23 @@ def apply_kick_sidechain_ducking(
     max_duck_db = round(float(-np.min(duck_db_curve)), 3)
 
     out = target.copy()
-    out[:n_samples] = target[:n_samples] * gain[:, np.newaxis]
+    if (
+        multiband_split_hz is not None
+        and float(multiband_split_hz) > 20.0
+        and nyquist > float(multiband_split_hz) + 50.0
+    ):
+        split_norm = max(0.002, min(0.90, float(multiband_split_hz) / nyquist))
+        sos_split = np.asarray(
+            signal.butter(2, split_norm, btype="lowpass", output="sos"),
+            dtype=np.float64,
+        )
+        low_band = _safe_sos_apply(sos_split, target[:n_samples])
+        high_band = target[:n_samples] - low_band
+        clamped_ratio = max(0.0, min(1.0, float(upper_band_ratio)))
+        upper_gain = np.power(10.0, (-target_depth * clamped_ratio * trigger) / 20.0)
+        out[:n_samples] = low_band * gain[:, np.newaxis] + high_band * upper_gain[:, np.newaxis]
+    else:
+        out[:n_samples] = target[:n_samples] * gain[:, np.newaxis]
     return np.ascontiguousarray(out), max_duck_db
 
 
@@ -685,23 +709,29 @@ def suppress_dub_vocal_bleed(
     vocals_stereo: NDArray[np.float64],
     sample_rate: int,
     *,
-    max_mid_duck_db: float = 14.0,
+    max_mid_duck_db: float = 19.5,
     drums_stereo: NDArray[np.float64] | None = None,
-    max_breakdown_side_duck_db: float = 8.5,
+    max_breakdown_side_duck_db: float = 15.0,
+    max_stereo_vocal_side_duck_db: float = 12.0,
+    pre_attack_ms: float = 12.0,
 ) -> tuple[NDArray[np.float64], float]:
-    """Suppress vocal bleed inside `other` Mid 280-4200 Hz keyed by extracted `vocals` stem.
+    """Suppress vocal bleed inside `other` Mid 220-6200 Hz keyed by extracted `vocals` stem.
 
-    Preserves stereo Side energy (Rhodes, pads) during active drum sections and sub/air
-    frequencies everywhere while carving center-panned vocal ghosting during vocal phrases.
-    When `drums_stereo` is provided, also applies gentle breakdown-aware stereo Side reverb
-    ducking (350-3800 Hz, up to `max_breakdown_side_duck_db`) strictly when kick energy drops
-    out so floating stereo vocal reverb tails vanish cleanly in stripped Club Dub breakdowns.
+    Preserves stereo Side energy (Rhodes, pads) during active drum sections when vocals are
+    center-panned, while carving center vocal ghosting and pitched chops during vocal phrases
+    with smooth pre-attack lookahead. When `drums_stereo` is provided, applies deeper
+    breakdown-aware stereo Side reverb ducking (240-5800 Hz, up to `max_breakdown_side_duck_db`)
+    strictly when kick energy drops out so floating stereo vocal reverb tails vanish cleanly in
+    stripped Club Dub breakdowns. Additionally keys off wide stereo vocal Side energy
+    (`vocals_L - vocals_R`) so stereo vocal doubles/chops are ducked without touching mono-vocal
+    drop Side pads.
     """
     other = _ensure_stereo(other_stereo)
     vocals = _ensure_stereo(vocals_stereo)
     n_samples = min(other.shape[0], vocals.shape[0])
-    clamped_duck = max(0.0, min(24.0, float(max_mid_duck_db)))
-    clamped_side_duck = max(0.0, min(18.0, float(max_breakdown_side_duck_db)))
+    clamped_duck = max(0.0, min(26.0, float(max_mid_duck_db)))
+    clamped_side_duck = max(0.0, min(22.0, float(max_breakdown_side_duck_db)))
+    clamped_stereo_side_duck = max(0.0, min(20.0, float(max_stereo_vocal_side_duck_db)))
     nyquist = 0.5 * float(sample_rate)
     if (
         clamped_duck <= 0.0
@@ -715,18 +745,32 @@ def suppress_dub_vocal_bleed(
     activity = _compute_vocal_activity_mask(
         vocals[:n_samples],
         sample_rate,
-        low_hz=250.0,
-        high_hz=4500.0,
-        hold_ms=15.0,
-        release_ms=65.0,
+        low_hz=220.0,
+        high_hz=6200.0,
+        hold_ms=18.0,
+        release_ms=95.0,
     )
     if float(np.max(activity)) <= 1e-4:
         return other.copy(), 0.0
 
+    # Symmetric pre-attack lookahead + short smooth so sharp consonant/chop hits don't slip through
+    pre_samples = max(1, round(max(0.0, float(pre_attack_ms)) * 1e-3 * float(sample_rate)))
+    if pre_samples > 2 and n_samples > pre_samples * 2:
+        activity = np.asarray(
+            ndimage.maximum_filter1d(activity, size=2 * pre_samples + 1, mode="nearest"),
+            dtype=np.float64,
+        )
+        smooth_win = max(3, pre_samples // 2)
+        activity = np.asarray(
+            ndimage.uniform_filter1d(activity, size=smooth_win, mode="nearest"),
+            dtype=np.float64,
+        )
+        activity = np.clip(activity, 0.0, 1.0)
+
     mid = 0.5 * (other[:n_samples, 0] + other[:n_samples, 1])
     side = 0.5 * (other[:n_samples, 0] - other[:n_samples, 1])
-    lo_norm = max(0.002, min(0.88, 280.0 / nyquist))
-    hi_norm = max(lo_norm + 0.01, min(0.94, min(4200.0, 0.46 * float(sample_rate)) / nyquist))
+    lo_norm = max(0.002, min(0.88, 220.0 / nyquist))
+    hi_norm = max(lo_norm + 0.01, min(0.95, min(6200.0, 0.46 * float(sample_rate)) / nyquist))
     sos_mid = np.asarray(
         signal.butter(2, [lo_norm, hi_norm], btype="bandpass", output="sos"),
         dtype=np.float64,
@@ -737,7 +781,9 @@ def suppress_dub_vocal_bleed(
     mid_gain = np.power(10.0, duck_db_curve / 20.0)
     mid_cleaned = (mid - mid_band) + mid_band * mid_gain
 
-    side_cleaned = side
+    side_duck_db_curve = np.zeros(n_samples, dtype=np.float64)
+
+    # 1. Breakdown-aware stereo Side reverb suppression (strictly when kick drops out)
     if drums_stereo is not None and clamped_side_duck > 0.0:
         drums = _ensure_stereo(drums_stereo)
         d_len = min(n_samples, drums.shape[0])
@@ -770,22 +816,45 @@ def suppress_dub_vocal_bleed(
             reverb_activity = _compute_vocal_activity_mask(
                 vocals[:n_samples],
                 sample_rate,
-                low_hz=250.0,
-                high_hz=4500.0,
-                hold_ms=25.0,
-                release_ms=260.0,
+                low_hz=220.0,
+                high_hz=5800.0,
+                hold_ms=28.0,
+                release_ms=340.0,
             )
-            side_mask = breakdown_mask * reverb_activity
-            if float(np.max(side_mask)) > 1e-4:
-                s_lo = max(0.002, min(0.88, 350.0 / nyquist))
-                s_hi = max(s_lo + 0.01, min(0.94, min(3800.0, 0.46 * float(sample_rate)) / nyquist))
-                sos_side = np.asarray(
-                    signal.butter(2, [s_lo, s_hi], btype="bandpass", output="sos"),
-                    dtype=np.float64,
+            bd_side_mask = breakdown_mask * reverb_activity
+            if float(np.max(bd_side_mask)) > 1e-4:
+                side_duck_db_curve = np.maximum(
+                    side_duck_db_curve, clamped_side_duck * bd_side_mask
                 )
-                side_band = _safe_sos_apply(sos_side, np.column_stack([side, side]))[:, 0]
-                side_gain = np.power(10.0, (-clamped_side_duck * side_mask) / 20.0)
-                side_cleaned = (side - side_band) + side_band * side_gain
+
+    # 2. Stereo vocal-side-keyed bleed suppression (identically 0 when vocals are pure mono)
+    if clamped_stereo_side_duck > 0.0:
+        voc_side = 0.5 * (vocals[:n_samples, 0] - vocals[:n_samples, 1])
+        if float(np.max(np.abs(voc_side))) > 0.008:
+            voc_side_activity = _compute_vocal_activity_mask(
+                np.column_stack([voc_side, voc_side]),
+                sample_rate,
+                low_hz=240.0,
+                high_hz=5800.0,
+                hold_ms=18.0,
+                release_ms=140.0,
+            )
+            if float(np.max(voc_side_activity)) > 1e-4:
+                side_duck_db_curve = np.maximum(
+                    side_duck_db_curve, clamped_stereo_side_duck * voc_side_activity
+                )
+
+    side_cleaned = side
+    if float(np.max(side_duck_db_curve)) > 1e-3:
+        s_lo = max(0.002, min(0.88, 240.0 / nyquist))
+        s_hi = max(s_lo + 0.01, min(0.95, min(5800.0, 0.46 * float(sample_rate)) / nyquist))
+        sos_side = np.asarray(
+            signal.butter(2, [s_lo, s_hi], btype="bandpass", output="sos"),
+            dtype=np.float64,
+        )
+        side_band = _safe_sos_apply(sos_side, np.column_stack([side, side]))[:, 0]
+        side_gain = np.power(10.0, (-side_duck_db_curve) / 20.0)
+        side_cleaned = (side - side_band) + side_band * side_gain
 
     out = other.copy()
     out[:n_samples, 0] = mid_cleaned + side_cleaned
@@ -1307,6 +1376,8 @@ def humanize_club_stems_mixdown(
                 sample_rate,
                 depth_db=cfg.kick_sidechain_bass_db,
                 release_ms=cfg.sidechain_release_ms,
+                multiband_split_hz=160.0,
+                upper_band_ratio=0.35,
             )
             max_sidechain_db = max(max_sidechain_db, duck_b)
         processed["bass"] = b

@@ -852,6 +852,31 @@ def run_autopilot_session(
                 session_status = "halted_strict_neural"
                 track_status = "halted_strict_neural"
                 break
+            except Exception as run_exc:
+                err_txt = sanitize_error_message(run_exc, source_env)[:240]
+                attempts_log.append(
+                    {
+                        "attempt": attempt_num,
+                        "status": "attempt_failed",
+                        "remix_strength": remix_strength,
+                        "pre_clean_vocals": pre_clean,
+                        "retake_at_sec": retake_at_sec,
+                        "retake_end_sec": retake_end_sec,
+                        "error": err_txt,
+                    }
+                )
+                has_prior_success = any(
+                    a.get("overall_score") is not None for a in attempts_log[:-1]
+                )
+                retake_at_sec = None
+                retake_end_sec = None
+                surgical_source_b2_key = ""
+                if not has_prior_success and attempt_num == 1 and config.strict_neural:
+                    track_status = "attempt_failed"
+                    break
+                if has_prior_success:
+                    break
+                continue
 
             session_spend_usd = round(
                 session_spend_usd + max(0.0, float(outcome.estimated_cost_usd)),

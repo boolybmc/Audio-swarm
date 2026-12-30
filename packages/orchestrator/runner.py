@@ -956,31 +956,36 @@ def _encode_tagged_mp3(
     report: DSPAnalysisReport,
     *,
     hotcues_summary: Sequence[Mapping[str, Any]] | None = None,
+    mp3_headroom_trim_db: float = -0.5,
 ) -> Path | None:
-    """Encode a 320 kbps stereo MP3 preview from the master and write Serato/ID3 tags."""
+    """Encode a 320 kbps stereo MP3 preview from the master and write Serato/ID3 tags.
+
+    Applies a subtle `-0.50 dB` headroom trim ONLY when `report.true_peak_dbtp > -1.4` so
+    `libmp3lame` intersample overshoot never clips past `0.0 dBTP` on CDJs/DACs while keeping
+    the 24-bit lossless AIFF master untouched at full club loudness.
+    """
     ffmpeg_bin = shutil.which("ffmpeg")
     if ffmpeg_bin is None:
         return None
 
     mp3_output_path.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        ffmpeg_bin,
+        "-y",
+        "-v",
+        "error",
+        "-i",
+        str(source_audio_path),
+        "-ac",
+        "2",
+        "-ar",
+        "48000",
+    ]
+    if float(mp3_headroom_trim_db) < 0.0 and float(report.true_peak_dbtp) > -1.4:
+        cmd.extend(["-af", f"volume={float(mp3_headroom_trim_db):.2f}dB"])
+    cmd.extend(["-c:a", "libmp3lame", "-b:a", "320k", str(mp3_output_path)])
     proc = subprocess.run(
-        [
-            ffmpeg_bin,
-            "-y",
-            "-v",
-            "error",
-            "-i",
-            str(source_audio_path),
-            "-ac",
-            "2",
-            "-ar",
-            "48000",
-            "-c:a",
-            "libmp3lame",
-            "-b:a",
-            "320k",
-            str(mp3_output_path),
-        ],
+        cmd,
         capture_output=True,
         text=True,
         check=False,
@@ -998,6 +1003,48 @@ def _encode_tagged_mp3(
         hotcues_summary=hotcues_summary,
     )
     return mp3_output_path
+
+
+def _maybe_auto_rescue_muffled_vocal_stem(
+    vocal_wav_path: Path,
+    output_wav_path: Path,
+    *,
+    explicit_enabled: bool = False,
+    muffled_hf_ratio_threshold: float = 0.018,
+    min_vocal_rms_db: float = -34.0,
+) -> tuple[Path, str | None, bool]:
+    """Run vocal-stem-only `LavaSR v2` when explicitly enabled or when vocals are muffled.
+
+    Returns `(effective_vocal_path, mode_or_none, auto_triggered)`.
+    """
+    if not vocal_wav_path.is_file():
+        return vocal_wav_path, None, False
+
+    should_run = bool(explicit_enabled)
+    auto_triggered = False
+    if not should_run:
+        from packages.orchestrator.reward_engine import compute_lowpass_dullness_score
+
+        stereo, sr = load_stereo_audio(vocal_wav_path)
+        if stereo.size > 0 and sr > 0:
+            rms = float(np.sqrt(np.mean(np.square(stereo))))
+            rms_db = 20.0 * math.log10(max(rms, 1e-9))
+            hf_ratio, _ = compute_lowpass_dullness_score(stereo, int(sr))
+            if rms_db > float(min_vocal_rms_db) and hf_ratio < float(muffled_hf_ratio_threshold):
+                should_run = True
+                auto_triggered = True
+
+    if not should_run:
+        return vocal_wav_path, None, False
+
+    lava_res = restore_vocal_stem_lavasr(
+        vocal_wav_path,
+        output_wav_path,
+        stem_role="vocals",
+    )
+    if lava_res.output_path.is_file():
+        return lava_res.output_path, lava_res.mode, auto_triggered
+    return vocal_wav_path, None, False
 
 
 def _parse_hex_rgb(raw_color: str | None) -> tuple[int, int, int]:
@@ -4667,6 +4714,26 @@ def run_cli_orchestration(
             # 8c. Post-Synthesis De-AI Club Humanizer + Long-Horizon Drift Compensation + Crate EQ
             if effective_club_humanizer and master_input_wav.is_file():
                 try:
+                    # Auto vocal-stem-only LavaSR v2 clarity rescue if vocals are muffled or toggled
+                    if (
+                        "vocals" in finisher_stems
+                        and finisher_stems["vocals"].is_file()
+                        and not synth_artifacts.get("lavasr_vocal_restore")
+                    ):
+                        with contextlib.suppress(Exception):
+                            rescued_voc, lava_mode, lava_auto = (
+                                _maybe_auto_rescue_muffled_vocal_stem(
+                                    finisher_stems["vocals"],
+                                    ws.path("stems", f"{stem_name}_finisher_vocals_lavasr_48k.wav"),
+                                    explicit_enabled=bool(lavasr_vocal_restore),
+                                )
+                            )
+                            if lava_mode is not None and rescued_voc.is_file():
+                                finisher_stems["vocals"] = rescued_voc
+                                synth_artifacts["lavasr_vocal_restore"] = lava_mode
+                                synth_artifacts["lavasr_auto_triggered"] = (
+                                    "true" if lava_auto else "false"
+                                )
                     humanized_wav = ws.path("output", f"{stem_name}_{genre}_humanized.wav")
                     if len(finisher_stems) >= 2 and "drums" in finisher_stems:
                         hum_res = humanize_club_stems_mixdown(
@@ -4741,6 +4808,9 @@ def run_cli_orchestration(
                         )
                         synth_artifacts["dj_extended_mix_duration_sec"] = (
                             f"{ext_res.total_duration_sec:.2f}"
+                        )
+                        synth_artifacts["dj_extended_phrase_sweeps"] = (
+                            "true" if ext_res.phrase_sweeps_applied else "false"
                         )
                 except Exception as exc:
                     synth_artifacts["dj_extended_mix_error"] = sanitize_error_message(

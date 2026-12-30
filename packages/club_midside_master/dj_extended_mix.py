@@ -38,6 +38,7 @@ class DJExtendedMixResult:
     total_duration_sec: float
     used_stems: bool
     hotcues: tuple[DJHotCue, ...]
+    phrase_sweeps_applied: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -50,6 +51,7 @@ class DJExtendedMixResult:
             "outro_sec": round(self.outro_sec, 3),
             "total_duration_sec": round(self.total_duration_sec, 3),
             "used_stems": bool(self.used_stems),
+            "phrase_sweeps_applied": bool(self.phrase_sweeps_applied),
             "hotcues": [cue.to_dict() for cue in self.hotcues],
         }
 
@@ -82,6 +84,42 @@ def _safe_butter_apply(
     left = np.asarray(signal.sosfiltfilt(sos, stereo[:, 0]), dtype=np.float64)
     right = np.asarray(signal.sosfiltfilt(sos, stereo[:, 1]), dtype=np.float64)
     return np.column_stack([left, right])
+
+
+def _apply_dj_hpf_lift(
+    seg: NDArray[np.float64],
+    sample_rate: int,
+    *,
+    max_wet: float = 0.72,
+    cutoff_hz: float = 260.0,
+) -> NDArray[np.float64]:
+    """Apply a smooth cosine-shaped pre-drop HPF tension lift with zero transient clicks."""
+    data = _ensure_stereo(seg)
+    n = data.shape[0]
+    if n <= 64 or sample_rate <= 0:
+        return data.copy()
+    hp = _safe_butter_apply(data, sample_rate, cutoff_hz=cutoff_hz, btype="highpass")
+    t = np.linspace(0.0, 1.0, n, dtype=np.float64)
+    wet = (max(0.0, min(1.0, float(max_wet))) * (0.5 * (1.0 - np.cos(np.pi * t))))[:, np.newaxis]
+    return np.ascontiguousarray(data * (1.0 - wet) + hp * wet)
+
+
+def _apply_dj_outro_lpf_taper(
+    seg: NDArray[np.float64],
+    sample_rate: int,
+    *,
+    max_wet: float = 0.55,
+    cutoff_hz: float = 2400.0,
+) -> NDArray[np.float64]:
+    """Apply a smooth quadratic-shaped outro LPF taper for effortless deck-to-deck blending."""
+    data = _ensure_stereo(seg)
+    n = data.shape[0]
+    if n <= 64 or sample_rate <= 0:
+        return data.copy()
+    lp = _safe_butter_apply(data, sample_rate, cutoff_hz=cutoff_hz, btype="lowpass")
+    t = np.linspace(0.0, 1.0, n, dtype=np.float64)
+    wet = (max(0.0, min(1.0, float(max_wet))) * (t * t))[:, np.newaxis]
+    return np.ascontiguousarray(data * (1.0 - wet) + lp * wet)
 
 
 def _select_best_groove_window(
@@ -345,6 +383,7 @@ def build_dj_extended_club_mix(
     stem_paths: Mapping[str, Path] | None = None,
     intro_bars: int = 16,
     outro_bars: int = 16,
+    phrase_filter_sweeps: bool = True,
 ) -> DJExtendedMixResult:
     """Wrap `main_mix_path` with beat-locked DJ intro & outro and exact Serato hotcues."""
     main_stereo, sr = load_stereo_audio(main_mix_path)
@@ -449,14 +488,6 @@ def build_dj_extended_club_mix(
                 if half_outro > 0:
                     outro_bass_env[:half_outro] = np.linspace(0.92, 0.0, half_outro)
                 outro_mix = outro_drums + outro_bass * outro_bass_env[:, np.newaxis]
-
-            # Subtle final 1-bar HPF DJ lift entering Drop 1
-            lift_len = min(bar_samples, intro_samples // 2)
-            if lift_len > 64:
-                tail = intro_mix[-lift_len:]
-                tail_hp = _safe_butter_apply(tail, sr, cutoff_hz=180.0, btype="highpass")
-                blend = np.linspace(0.0, 0.65, lift_len, dtype=np.float64)[:, np.newaxis]
-                intro_mix[-lift_len:] = tail * (1.0 - blend) + tail_hp * blend
     else:
         # 2-bus fallback: aggressively scoop center vocal band (300-3600 Hz, -14 dB)
         # and sweep 750 Hz LPF smoothly for DJ mix-in/mix-out
@@ -485,6 +516,22 @@ def build_dj_extended_club_mix(
         outro_lp = _safe_butter_apply(outro_raw, sr, cutoff_hz=750.0, btype="lowpass")
         close_ramp = np.linspace(0.95, 0.10, outro_samples, dtype=np.float64)[:, np.newaxis]
         outro_mix = outro_lp * (1.0 - close_ramp) + outro_raw * close_ramp
+
+    # Phrase-locked DJ filter sweeps: 2-bar Pre-Drop 1 HPF lift + 4-bar Outro LPF taper
+    sweeps_applied = False
+    if phrase_filter_sweeps:
+        lift_len = min(2 * bar_samples, intro_samples // 2)
+        if lift_len > 64:
+            intro_mix[-lift_len:] = _apply_dj_hpf_lift(
+                intro_mix[-lift_len:], sr, max_wet=0.72, cutoff_hz=260.0
+            )
+            sweeps_applied = True
+        taper_len = min(4 * bar_samples, outro_samples // 2)
+        if taper_len > 64:
+            outro_mix[-taper_len:] = _apply_dj_outro_lpf_taper(
+                outro_mix[-taper_len:], sr, max_wet=0.55, cutoff_hz=2400.0
+            )
+            sweeps_applied = True
 
     # Smooth 2-bar tail fade on DJ outro
     fade_out_len = min(2 * bar_samples, outro_samples // 2)
@@ -545,4 +592,5 @@ def build_dj_extended_club_mix(
         total_duration_sec=total_sec,
         used_stems=used_stems,
         hotcues=hotcues,
+        phrase_sweeps_applied=sweeps_applied,
     )
