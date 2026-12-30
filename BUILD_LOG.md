@@ -1547,6 +1547,20 @@
   - `pytest` (Waves 24, 25, 27, 30, 35): **`14 passed, 0 failed`** (`+2` Wave 35 tests in `tests/unit/test_wave35_rap_vocal_leveler_and_intro_tease.py`); `HTML JS OK: 1`; `packages/contracts/`: `0` changes.
 - **Next Queued Action:** Diagnose & fix live `52825309653` failure, merge Wave 35 PR #92, re-prove Wave 30+31+34+35+`booly_club_v3` Key-Locked `B.O.T.A.` Remix live, and ear-test `booly_club_v3` Autopilot (`52825480572`)!
 
+## 2026-12-30T19:59:00Z — Wave 36: Seed-to-Direction Creative Spark Engine (3 Contrasting A/B/C Hit Blueprints) (`feat/wave36-creative-spark-3-directions`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave36-creative-spark-3-directions` (from `main` `f5c71e8`)
+- **Veteran Producer Ideation Upgrades Shipped:**
+  1. **Seed-to-Direction Spark Engine (`packages/orchestrator/creative_spark.py`):** Built `<5 ms` pure-Python `generate_three_spark_directions()` turning any rough lyric phrase (e.g. `"Meet me at the afters"`), loose mood, or blank slate into 3 genuinely contrasting club blueprints (`Direction A · Peak-Time Club Roller`, `Direction B · Anthemic Organ & Hook Weapon`, `Direction C · Warehouse Dubplate`) with distinct BPMs, vocal modes, melodic densities, `booly_club_v3` LoRA defaults, and strict copyright hygiene (zero artist names).
+  2. **Studio `⚡ Spark 3 Directions (A/B/C)` Workbench (`docs/index.html` — zero Web Audio/`<canvas`/WebGL/secrets):** Added `#btnSpark3Directions`, `#sparkDirectionsWrap` 3-card preview grid with 1-click `Use Direction A/B/C` (auto-configures genre, BPM, vocal mode, melodic density, engine, `booly_club_v3` LoRA & prompt) and 1-click `Queue All 3 (A/B/C Batch)` to audition all 3 contrasting interpretations sequentially before sculpting the winner into `v2`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `147 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 74 source files`
+  - `pytest` (Wave 36): **`3 passed, 0 failed`** (`tests/unit/test_wave36_creative_spark.py`); `HTML JS OK: 1`; `packages/contracts/`: `0` changes.
+- **Next Queued Action:** Merge Wave 36 PR #93, deploy `boolyaudio.com` & visually verify `#sparkDirectionsWrap`, then collect & brutally ear-test Live `booly_club_v3` Autopilot (`52825480572`) AND Live Wave 30–35+`booly_club_v3` Key-Locked `B.O.T.A.` Remix (`52828112427`) via `view_file`!
+
+
 
 
 
