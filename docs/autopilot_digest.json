@@ -1,8 +1,8 @@
 {
   "schema_version": "1.0",
-  "session_id": "ap-2076994d4bd4",
-  "started_utc": "2026-12-30T18:07:15Z",
-  "updated_utc": "2026-12-30T18:16:45Z",
+  "session_id": "ap-ccc23b425755",
+  "started_utc": "2026-12-30T18:22:21Z",
+  "updated_utc": "2026-12-30T19:02:43Z",
   "status": "completed",
   "halt_reason": null,
   "target_genre": "uk_garage",
@@ -11,14 +11,14 @@
   "pass_score_threshold": 8.5,
   "target_tracks": 1,
   "max_attempts": 3,
-  "session_budget_cap_usd": 0.6,
-  "session_spend_usd": 0.0,
-  "modal_monthly_spend_usd": 1.128,
+  "session_budget_cap_usd": 0.65,
+  "session_spend_usd": 0.24,
+  "modal_monthly_spend_usd": 1.3164,
   "modal_soft_cap_usd": 28.0,
   "taste_context_summary": "Producer Taste Memory (last 20 ratings: 19 KEEP, 1 KILL). KEEP patterns: booly_tech_house_26381971_master.aiff [tech_house, note='Direct ear-test KEEP: Wave 22B Jackin Modern UK House pure instrumental dubplate, bouncy rubber funk sub-bass, crisp swung 909 hats, hypnotic minimal breakdown, clean 16-bar DJ intro/outro, zero pop vocals.']; booly_bassline_c4ce0def_master.aiff [bassline, note='Direct ear-test KEEP: Wave 22A fixed dark Sheffield FM bass house weapon, zero genre whiplash, zero cheesy marimba/guitar breakdown, progressive 16-bar DJ intro/outro, nuclear Drop 2 bass switchup, clean mono sub.']; original_tech_house_1.wav [tech_house, strength=0.658, note='Autopilot shortlist winner (9.64/10)']; original_bassline_1.wav [bassline, strength=0.657, note='Autopilot shortlist winner (9.85/10)']; booly_uk_garage_597386ca_master.aiff [uk_garage, note='Direct ear-test KEEP: crown jewel London 2-step pocket, swung 909 drums, sparse vocal chops and bone-dry Tell me straight build hook, dark percussive breakdown, clean mono sub, ghost-free club dub.']; booly_tech_house_ccd7c29e_master.aiff [tech_house, note='Direct ear-test KEEP: crisp swung rolling tech house pocket, bone-dry deadpan 3-word vocal hook Read the room, punchy drums, clean mono sub, gritty Drop 2 synth bass switchup, zero pop lyrics.']. KILL / AVOID patterns: booly_bassline_bdf1c8ee_master.aiff [bassline, avoid='Direct ear-test KILL: mid_track_genre_whiplash at 00:53-01:20 (cheesy tropical marimba plucks and rock guitar stadium EDM breakdown clashed with dark Sheffield bass house drops). Exclude from booly_club_v3 LoRA.'].",
   "learned_taste_summary": {
     "schema_version": "1.0",
-    "updated_utc": "2026-12-30T18:16:45Z",
+    "updated_utc": "2026-12-30T19:02:44Z",
     "total_ratings": 21,
     "total_keeps": 20,
     "total_kills": 1,
@@ -159,17 +159,171 @@
     {
       "filename": "original_uk_garage_1.wav",
       "target_genre": "uk_garage",
-      "status": "attempt_failed",
-      "best_score": 0.0,
+      "status": "killed",
+      "best_score": 9.32,
       "attempts": [
         {
           "attempt": 1,
-          "status": "attempt_failed",
+          "job_id": "aacb0446-2c76-49bb-91c3-c315a6366eac",
+          "engine_used": "ace_step_15_xl_sft",
+          "model_mode": "ace_step_15_xl_sft_gpu",
+          "is_fallback": false,
           "remix_strength": 0.658,
           "pre_clean_vocals": false,
           "retake_at_sec": null,
           "retake_end_sec": null,
-          "error": "TimeoutError: Modal remote call 'audio-swarm-synth.synthesize_remix' timed out after 560s"
+          "chain_mrt3_role": null,
+          "estimated_cost_usd": 0.08,
+          "overall_score": 9.32,
+          "passed": false,
+          "hard_red_flags": [
+            "generic_loop_no_hook"
+          ],
+          "harsh_verdict": "Pass. Exceptional peak-time UK garage weapon with undeniable London groove and pristine arrangement.",
+          "axes": {
+            "groove_pocket": 9.1,
+            "transformation_originality": 8.8,
+            "mix_artifact_audit": 8.6,
+            "arrangement_energy_arc": 9.0,
+            "dj_playability": 9.3
+          },
+          "weak_section_start_sec": null,
+          "weak_section_end_sec": null,
+          "mutations_next": {
+            "pre_clean_vocals": false,
+            "remix_strength": 0.658,
+            "retake_at_sec": null,
+            "retake_end_sec": null,
+            "chain_mrt3_role": null,
+            "prompt_addendum": "Enhance low-mid analog warmth and tame 3 kHz digital glare slightly for maximum club sound-system translation."
+          },
+          "scorer_source": "gemini_3_5_flash_lite",
+          "taste_affinity_score": 0.9758,
+          "clap2_scorer_mode": "clap2_l_open_clip",
+          "clap2_tunejury_score": 2.53,
+          "clap2_text_sim": 0.2551,
+          "drive_dub_mp3_link": "https://drive.google.com/file/d/1v6L5edsZ4f7Hob-RSkahltORh61Fi2JA/view?usp=drivesdk",
+          "drive_acapella_mp3_link": "https://drive.google.com/file/d/1MxThgLc3DvJfD6RNkMi1YX0xfRP6uGbq/view?usp=drivesdk",
+          "drive_stems_pack_link": "https://drive.google.com/file/d/1oAjTEMtpW7VCjQgEAhJkydpTMFlyE2UA/view?usp=drivesdk",
+          "groove_diagnostic": {
+            "is_on_target": true,
+            "groove_match_score": 9.4,
+            "uniqueness_signature_score": 9.35,
+            "why_not_on_target_summary": "ON TARGET (UK Garage (2-Step & Modern London Club)): groove=9.4/10, uniqueness=9.3/10 (sync=0.32, pulse=0.30, clutter=0.33).",
+            "diagnosed_symptoms": []
+          },
+          "producer_auto_fix_applied": [
+            "CRITICAL HOOK FIX: replace generic repetitive loop with ONE unforgettable signature earworm centerpiece hook (cheeky bass riff / pitch-bent organ or chopped vocal call-and-response), bold negative space, 4-bar human ear-candy fills, and a crisp 1-beat silence fakeout before Drop 1 and Drop 2"
+          ]
+        },
+        {
+          "attempt": 2,
+          "job_id": "dc5ef949-f870-4fff-9f3c-f44b305adec7",
+          "engine_used": "ace_step_15_xl_sft",
+          "model_mode": "ace_step_15_xl_sft_gpu",
+          "is_fallback": false,
+          "remix_strength": 0.658,
+          "pre_clean_vocals": false,
+          "retake_at_sec": null,
+          "retake_end_sec": null,
+          "chain_mrt3_role": null,
+          "estimated_cost_usd": 0.08,
+          "overall_score": 7.79,
+          "passed": false,
+          "hard_red_flags": [
+            "generic_loop_no_hook"
+          ],
+          "harsh_verdict": "Solid UK garage foundation with clean mixdown and authentic 2-step drums, but fails to cross the 8.5 pro DJ threshold due to repetitive 4-bar looping in the second half and lack of a distinct second-drop bassline switchup.",
+          "axes": {
+            "groove_pocket": 7.4,
+            "transformation_originality": 7.2,
+            "mix_artifact_audit": 7.8,
+            "arrangement_energy_arc": 7.0,
+            "dj_playability": 7.8
+          },
+          "weak_section_start_sec": 102.0,
+          "weak_section_end_sec": 118.0,
+          "mutations_next": {
+            "pre_clean_vocals": false,
+            "remix_strength": 0.658,
+            "retake_at_sec": 102.0,
+            "retake_end_sec": 118.0,
+            "chain_mrt3_role": null,
+            "prompt_addendum": "Inject dirtier even-order analog bass grit, introduce a distinct gritty FM sub-bass switchup for Drop 2, loosen the 16th-note swing pocket for organic human groove, and remove stuck vocal chop loops in the late-track section. | Lock an authentic UK Garage (2-Step & Modern London Club) groove: pronounced swung 16th offbeat hi-hats, ghost rimshots, and human micro-timing pocket (zero robotic quantization)"
+          },
+          "scorer_source": "gemini_3_5_flash_lite",
+          "taste_affinity_score": 0.9536,
+          "clap2_scorer_mode": "clap2_l_open_clip",
+          "clap2_tunejury_score": 5.82,
+          "clap2_text_sim": 0.2411,
+          "drive_dub_mp3_link": "https://drive.google.com/file/d/1HkVTG7INaYVQUZzXQkjAVwvsRD_68yek/view?usp=drivesdk",
+          "drive_acapella_mp3_link": "https://drive.google.com/file/d/1gmvxB_N9evrZbqdl6YnE7hqZJbR-AoYr/view?usp=drivesdk",
+          "drive_stems_pack_link": "https://drive.google.com/file/d/1hz7CJFAQQFDQ_lQW1otp8f7w3CheTWKS/view?usp=drivesdk",
+          "groove_diagnostic": {
+            "is_on_target": false,
+            "groove_match_score": 7.6,
+            "uniqueness_signature_score": 9.35,
+            "why_not_on_target_summary": "OFF TARGET (UK Garage (2-Step & Modern London Club), groove=7.6/10): [straight_robotic_groove] Offbeat 16th syncopation is 0.18 (< uk_garage target 0.30) \u2014 drums felt too straight/quantized instead of an authentic swung club pocket.",
+            "diagnosed_symptoms": [
+              "straight_robotic_groove"
+            ]
+          },
+          "groove_auto_fix_applied": {
+            "remix_strength": 0.718
+          }
+        },
+        {
+          "attempt": 3,
+          "job_id": "00a9b974-1513-4d5a-8bf3-2013373b7c3a",
+          "engine_used": "ace_step_15_xl_sft",
+          "model_mode": "ace_step_15_xl_sft_gpu",
+          "is_fallback": false,
+          "remix_strength": 0.718,
+          "pre_clean_vocals": false,
+          "retake_at_sec": 102.0,
+          "retake_end_sec": 118.0,
+          "chain_mrt3_role": null,
+          "estimated_cost_usd": 0.08,
+          "overall_score": 8.04,
+          "passed": false,
+          "hard_red_flags": [
+            "generic_loop_no_hook"
+          ],
+          "harsh_verdict": "Solidly engineered UK garage DJ tool with a clean low end and decent swing, but ultimately falls into repetitive looping without enough Drop 2 evolution or hook memorability to earn an automatic headliner spot.",
+          "axes": {
+            "groove_pocket": 7.8,
+            "transformation_originality": 7.5,
+            "mix_artifact_audit": 8.0,
+            "arrangement_energy_arc": 7.2,
+            "dj_playability": 7.6
+          },
+          "weak_section_start_sec": 90.0,
+          "weak_section_end_sec": 130.0,
+          "mutations_next": {
+            "pre_clean_vocals": false,
+            "remix_strength": 0.718,
+            "retake_at_sec": 90.0,
+            "retake_end_sec": 120.0,
+            "chain_mrt3_role": null,
+            "prompt_addendum": "Introduce an aggressive sub-bass switch-up and intricate percussive micro-fills during Drop 2 to break 4-bar loop monotony and add authentic London underground grit."
+          },
+          "scorer_source": "gemini_3_5_flash_lite",
+          "taste_affinity_score": 0.9888,
+          "clap2_scorer_mode": "clap2_l_open_clip",
+          "clap2_tunejury_score": 4.29,
+          "clap2_text_sim": 0.2438,
+          "drive_dub_mp3_link": "https://drive.google.com/file/d/1Rb4B6IQwUV1ue_eX3eO-KGPlZx7B74ON/view?usp=drivesdk",
+          "drive_acapella_mp3_link": "https://drive.google.com/file/d/1TW6VEgwP4_W7NvgI5ddek7f67E50jACa/view?usp=drivesdk",
+          "drive_stems_pack_link": "https://drive.google.com/file/d/1uXmIETCqQ-_D-_e9BY5v_FNOpEhFM-Uw/view?usp=drivesdk",
+          "groove_diagnostic": {
+            "is_on_target": true,
+            "groove_match_score": 8.5,
+            "uniqueness_signature_score": 9.35,
+            "why_not_on_target_summary": "ON TARGET (UK Garage (2-Step & Modern London Club)): groove=8.5/10, uniqueness=9.3/10 (sync=0.24, pulse=0.83, clutter=0.36).",
+            "diagnosed_symptoms": [
+              "straight_robotic_groove"
+            ]
+          }
         }
       ]
     }
