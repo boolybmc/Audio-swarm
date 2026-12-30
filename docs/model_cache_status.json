@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
-  "updated_utc": "2026-12-30T03:44:58Z",
+  "updated_utc": "2026-12-30T05:18:19Z",
   "cache_mount": "/models_cache",
-  "last_warmup_target": "laion_497_aesthetics",
-  "total_size_gb": 108.3114,
+  "last_warmup_target": "lora:booly_club_v1",
+  "total_size_gb": 108.3896,
   "models": {
     "roformer": {
       "label": "BS-RoFormer + HTDemucs FT",
@@ -132,9 +132,23 @@
       "repo_id": "kobimusic/dettato"
     }
   },
-  "loras": [],
-  "warmup_results": {
-    "laion_497_aesthetics": "cached"
-  },
+  "loras": [
+    {
+      "name": "booly_club_v1",
+      "filename": "booly_club_v1",
+      "adapter_type": "peft_lora",
+      "size_mb": 80.071,
+      "base_model": "ACE-Music/acestep-v15-xl-sft",
+      "base_variant": "xl_sft",
+      "lora_rank": 16,
+      "completed_steps": 120,
+      "initial_loss": 0.95148,
+      "final_loss": 0.71018,
+      "copyright_clean": true,
+      "provenance": "AI_GENERATED_SHORTLIST_ONLY",
+      "source_shortlist_count": 6,
+      "updated_utc": "2026-12-30T05:18:15Z"
+    }
+  ],
   "volume_committed": true
 }
