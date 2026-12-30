@@ -68,17 +68,21 @@ CAMELOT_TO_MUSICAL: dict[str, str] = {
 
 _GENRE_STYLE_HINTS: dict[str, str] = {
     "uk_garage": (
-        "shuffled 2-step UK garage club groove, crisp rimshots, skippy hats, warm mono Reese sub"
+        "modern 2026 4x4 nu-UK garage club bounce, punchy four-on-the-floor kick, crisp claps "
+        "on 2 and 4, swung offbeat 16th hi-hats, bubbly rubbery organ and warm elastic sub-bass, "
+        "playful bright UK club energy"
     ),
     "speed_garage": (
-        "driving speed garage 4x4 kick with warped dark Reese bassline and snappy offbeat claps"
+        "modern bouncy 4x4 UK speed garage club weapon, tight four-on-the-floor kick with swung "
+        "offbeat hi-hats and snappy claps, bouncy warm M1 organ and elastic warped bassline bounce"
     ),
     "bassline": (
-        "high-energy Sheffield bassline, modulated wobble sub-bass, "
-        "punchy 4x4 kick, razor percussion"
+        "modern musical 4x4 UK bassline and bass house club roller, punchy four-on-the-floor "
+        "kick, bouncy rhythmic FM bass hook with clean negative space, razor swung hi-hats"
     ),
     "tech_house": (
-        "rolling hypnotic tech house groove, tight sub-kick lock, minimal crisp tops, club tension"
+        "modern rolling minimal tech house club groove, tight 4x4 kick and rubbery sub-bass lock, "
+        "crisp swung 909 hats, dry percussive ear-candy, sleek dancefloor bounce"
     ),
 }
 
@@ -323,12 +327,12 @@ def compile_taste_scaps_prompt(
         f"({resolved_camelot}), {resolved_swing:.1f}% swing, strict mono sub <120 Hz, "
         f"club transient punch; {density_spec.caption_directive}"
     )
-    global_parts.append(hit_blueprint.to_global_fragment())
     if cluster_blueprint.strip():
-        cb_body = _strip_scaps_headers(cluster_blueprint)[:260]
+        cb_body = _strip_scaps_headers(cluster_blueprint)[:240]
         if density_spec.strip_melodic_terms:
             cb_body = strip_melodic_chords_from_caption(cb_body) or cb_body
         global_parts.append(f"Cluster Blueprint: {cb_body}")
+    global_parts.append(hit_blueprint.to_global_fragment())
 
     positive_traits = (
         filter_cross_genre_taste_traits(
@@ -371,17 +375,19 @@ def compile_taste_scaps_prompt(
     )
     merged_avoids: list[str] = []
     for item in (
+        *anti_cheese_tokens[:6],
+        *density_neg_tokens,
+        *vocal_neg_tokens[:4],
+        *hit_blueprint.negative_additions,
         *learned_avoids,
         *base_avoids,
-        *density_neg_tokens,
-        *vocal_neg_tokens,
-        *hit_blueprint.negative_additions,
-        *anti_cheese_tokens,
+        *anti_cheese_tokens[6:],
+        *vocal_neg_tokens[4:],
     ):
         low = item.strip().lower()
         if low and low not in merged_avoids:
             merged_avoids.append(low)
-    avoid_tuple = tuple(merged_avoids[:28])
+    avoid_tuple = tuple(merged_avoids[:48])
     # Route Kill avoidances, psychoacoustic ear-fatigue guards & anti-cheese to Negative CFG
     negative_prompt = ", ".join(avoid_tuple)
 

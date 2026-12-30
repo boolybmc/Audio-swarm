@@ -812,9 +812,26 @@ def filter_cross_genre_taste_traits(
             "bassline",
             "reese",
         ),
-        "uk_garage": ("tech house", "sheffield bassline"),
-        "speed_garage": ("tech house",),
-        "bassline": ("tech house",),
+        "uk_garage": (
+            "tech house",
+            "sheffield bassline",
+            "2-step",
+            "2 step",
+            "two-step",
+            "reese",
+            "wobble",
+            "dubstep",
+        ),
+        "speed_garage": (
+            "tech house",
+            "2-step",
+            "2 step",
+            "two-step",
+            "reese",
+            "wobble",
+            "dubstep",
+        ),
+        "bassline": ("tech house", "2-step", "2 step", "two-step", "dubstep"),
     }
     banned_genre = foreign_tokens.get(genre_key, ())
     banned_melodic = (

@@ -55,27 +55,28 @@ _GENRE_DEFAULTS: dict[str, dict[str, Any]] = {
         ),
     },
     "bassline": {
-        "bpm": 135,
+        "bpm": 136,
         "keyscale": "C# minor",
         "caption": (
-            "Dark UK bassline club roller, 135 BPM, C# minor, punchy 4x4 kick, "
-            "growling FM sub-bass, crisp swung hats, clean club negative space."
+            "Modern 2026 4x4 UK bassline club roller, 136 BPM, C# minor, punchy four-on-the-floor "
+            "kick, bouncy melodic FM organ sub-bass, crisp swung hats, clean club negative space."
         ),
     },
     "tech_house": {
-        "bpm": 128,
+        "bpm": 129,
         "keyscale": "D minor",
         "caption": (
-            "Underground minimal tech house club roller, 128 BPM, D minor, rolling sub-bass, "
-            "tribal percussive groove, crisp dry claps, tight club mix."
+            "Modern minimal tech house club roller, 129 BPM, D minor, tight four-on-the-floor "
+            "kick, rolling analog sub-bass, dry 909 claps on 2 and 4, swung 16th shakers."
         ),
     },
     "uk_garage": {
-        "bpm": 133,
-        "keyscale": "G minor",
+        "bpm": 134,
+        "keyscale": "A minor",
         "caption": (
-            "Authentic UK garage white-label club roller, 133 BPM, G minor, shuffled 2-step "
-            "pocket, deep mono sub-bass, warm minor-9th Rhodes dub stabs, crisp hats."
+            "Modern 2026 upbeat 4x4 nu-UK garage club roller, 134 BPM, A minor, punchy "
+            "four-on-the-floor kick, crisp claps on 2 and 4, swung 16th hats, bubbly FM organ "
+            "and warm elastic mono sub-bass, bright Rhodes dub stabs."
         ),
     },
 }

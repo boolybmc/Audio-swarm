@@ -9,14 +9,16 @@ catalog_version: "2026.12"
 
 anti_ai_humanization_rules:
   global_negative_prompt: >-
-    metallic hi-hat sheen, sterile quantized robot drums, plastic diffusion fizz,
+    dubstep, brostep, riddim, tearout, half-time drums, halftime beat, snare on beat 3,
+    2-step beat, two-step, broken beat, missing kicks, wobble bass, LFO wobble, dubstep growl,
+    reese drone, metallic hi-hat sheen, sterile quantized robot drums, plastic diffusion fizz,
     vocoder smear, generic EDM pop supersaw riser, flat brickwalled dynamics,
     muddy 300Hz low-mid buildup, phasey stereo sub-bass, vocal bleed, cheesy lyric cliches
   human_groove_directives:
-    - "Unquantized micro-timing swing with ghost snares, human hi-hat velocity contour, and subtle shaker push-pull"
+    - "Locked 4-on-the-floor punchy club kick with micro-swung 16th hi-hats, dry clap on beats 2 and 4, and subtle shaker push-pull"
     - "Tight mono sub-bass strictly below 120 Hz carved with real kick-triggered sidechain breathing"
-    - "Warm analog bus saturation above 130 Hz with natural drum room ambience and crisp dry transient snap"
-    - "Intentional negative space and call-and-response phrasing so every drum hit and bass stab breathes like a vinyl dubplate"
+    - "Warm analog bus saturation above 120 Hz with clean bright modern club air and crisp dry transient snap"
+    - "Intentional negative space and call-and-response phrasing so every drum hit and bass stab bounces cleanly"
   anti_clone_originality_rule: >-
     Synthesize engineering physics (groove pocket, sound-design topology, harmonic color,
     and DJ phrasing) from the selected inspirations while inventing a fresh original hook,
@@ -25,7 +27,7 @@ anti_ai_humanization_rules:
 originality_twists:
   - id: "drop2_bass_switch"
     label: "Drop 2 Bass Topology Switch"
-    directive: "Drop 1 locks a tight percussive bassline while Drop 2 switches into a darker pitch-bent Reese/sub glide with half-time snare turnaround"
+    directive: "Drop 1 locks a bouncy percussive FM organ bassline while Drop 2 opens the low-pass filter wider with an octave-jumping syncopated sub counter-riff and lifted 909 open-hat energy (maintaining tight 4x4 kick and beats 2 & 4 clap)"
   - id: "fakeout_bar_stop"
     label: "1-Bar Club Fakeout Stop"
     directive: "Insert a dramatic 1-bar dry vocal/drum-fill fakeout right before Drop 1 lands so the sub hits with maximum club contrast"
@@ -50,142 +52,163 @@ originality_twists:
 
 artists:
   # ============================================================================
-  # UK GARAGE (2-STEP & NU-UKG)
+  # UK GARAGE (2026 MODERN 4x4 NU-UKG & BOUNCY CLUB GARAGE)
   # ============================================================================
   - id: "sammy_virji"
     name: "Sammy Virji"
     genre: "uk_garage"
-    substyle: "High-Energy Nu-UKG / Bounce"
+    substyle: "2026 High-Energy 4x4 Nu-UKG / Bounce"
     default_melodic_density: "bass_hook_stabs"
     default_vocal_mode: "build_hook_only"
     bpm_range: [132.0, 136.0]
     sweet_bpm: 134.0
-    swing_pct: 58.5
+    swing_pct: 58.0
     preferred_keys: ["4A", "5A", "6A", "8A"]
     reference_vibes:
       - "Shella Verse"
       - "If U Need It"
       - "Daga Da"
       - "Bogeyman"
-    drum_dna: "Tight shuffled 2-step UKG kit, woody snare ghost hits, hyper-clean skippy closed hats, crisp open-hat choke on off-beats, cheeky UK MC-ready percussion fills"
-    bass_dna: "Bouncy FM rubber bass and pitch-bent warm Reese swells locked strictly mono under 120 Hz with punchy sub attack"
-    chord_synth_dna: "Dry staccato off-beat organ stabs and minimal rhythmic punctuation leaving maximum room for the bassline hook"
+    drum_dna: "Tight punchy 4-on-the-floor club kick on every beat, dry snappy clap and rimshot on beats 2 and 4, bright offbeat 909 open hats, skippy swung 16th closed hats and cheeky UK percussion fills"
+    bass_dna: "Bubbly rubbery FM organ bass and elastic warm sub-bass slides with snappy pitch-envelope knock locked strictly mono under 120 Hz"
+    chord_synth_dna: "Bright staccato off-beat Korg M1 organ stabs and minimal rhythmic punctuation leaving maximum room for the bassline hook"
     vocal_dna: "Single iconic 2-to-5 word build hook before a 1-bar drum fakeout, with sparse chopped R&B micro-slices tightly sidechained in the drop"
-    mix_texture: "Modern club-bright top end without harsh 8 kHz fizz, massive tight sub punch, phone-audible mid-bass bite"
-    arrangement_arc: "16-bar DJ percussive intro -> dry 1-line vocal hook on build -> 1-bar drum fill fakeout -> bouncy 2-step Drop 1 -> stripped percussion/hook breakdown -> heavier bass-modulated Drop 2 -> 16-bar DJ outro"
+    mix_texture: "Vibrant modern club-bright top end without harsh 4 kHz glare, massive tight sub punch, phone-audible bubbly mid-bass"
+    arrangement_arc: "8-bar magnetic DJ groove intro -> dry 1-line vocal hook on build -> 1-bar drum fill fakeout -> bouncy 4x4 Nu-UKG Drop 1 -> stripped percussion/hook breakdown -> octave-lifted Drop 2 -> 8-bar DJ outro"
+
+  - id: "diffrent"
+    name: "Diffrent"
+    genre: "uk_garage"
+    substyle: "2026 Modern Bouncy 4x4 Nu-UKG"
+    default_melodic_density: "bass_hook_stabs"
+    default_vocal_mode: "build_hook_only"
+    bpm_range: [132.0, 136.0]
+    sweet_bpm: 134.0
+    swing_pct: 58.0
+    preferred_keys: ["5A", "6A", "8A", "9A"]
+    reference_vibes:
+      - "A Little Closer"
+      - "Live and Direct"
+      - "Bounce Tool"
+    drum_dna: "Driving tight four-on-the-floor club kick on all four beats, crisp clap on beats 2 and 4, bright swung offbeat 909 open hats and skippy 16th shakers"
+    bass_dna: "Cheeky bubbly FM organ bass and round elastic sub-bass melody bouncing cleanly with generous negative space"
+    chord_synth_dna: "Crisp upbeat Rhodes and M1 organ stabs answering the bass hook every 4th bar"
+    vocal_dna: "Bright pitched soulful vocal hook chops locked tight to offbeat 16ths with clean gated tails"
+    mix_texture: "Sunlit-to-peak-time modern London club polish, airy crisp highs, round mono low end"
+    arrangement_arc: "8-bar bouncy 4x4 intro -> bright vocal hook tease -> 1-beat dead-stop fakeout -> infectious 4x4 Drop 1 -> airy percussive breakdown -> lifted Drop 2 switch-up -> 8-bar clean DJ outro"
 
   - id: "interplanetary_criminal"
     name: "Interplanetary Criminal"
     genre: "uk_garage"
-    substyle: "Raw 90s Vinyl 2-Step & Dark UKG"
+    substyle: "Raw 90s Vinyl 4x4 Club UKG"
     default_melodic_density: "percussive_raw"
     default_vocal_mode: "build_hook_only"
-    bpm_range: [131.0, 135.0]
-    sweet_bpm: 133.0
-    swing_pct: 60.0
+    bpm_range: [132.0, 136.0]
+    sweet_bpm: 134.0
+    swing_pct: 58.5
     preferred_keys: ["2A", "4A", "5A", "9A"]
     reference_vibes:
       - "B.O.T.A."
       - "In My Arms"
       - "Sensational"
       - "Ruffneck"
-    drum_dna: "Gritty 90s sampler-crunch 2-step drums, heavy 60% MPC swing, snappy rimshot-layered snare, dusty shuffled hi-hat loops, loose vinyl break fills"
-    bass_dna: "Deep dub-weight sine sub and raw detuned square/Reese basslines with lo-fi filter saturation"
-    chord_synth_dna: "Sparse 1-chord dusty dub stabs with tape wobble — hypnotic restraint, zero busy pop chord progressions"
-    vocal_dna: "One hypnotically repeated 90s house/diva vocal phrase landing on the build with raw analog plate tail"
-    mix_texture: "Warm 12-bit sampler grit, subtle vinyl room glue, thick analog low-end weight, zero sterile digital sheen"
-    arrangement_arc: "16-bar dusty drum-tool DJ intro -> 1-line vocal build tease -> raw 2-step Drop 1 -> stripped percussive breakdown -> heavyweight sub-driven Drop 2 -> 16-bar percussive mix-out"
+    drum_dna: "Punchy 90s sampler-crunch four-on-the-floor club kick, crisp rimshot-layered clap on beats 2 and 4, swung 16th hi-hat groove and tight vinyl percussion fills"
+    bass_dna: "Deep dub-weight warm sine sub and bouncy analog square/organ basslines with clean filter bounce"
+    chord_synth_dna: "Sparse 1-chord dusty dub stabs with tape delay — hypnotic restraint, zero busy pop chord progressions"
+    vocal_dna: "One hypnotically repeated 90s house/diva vocal phrase landing on the build with clean analog plate tail"
+    mix_texture: "Warm 12-bit sampler punch, subtle vinyl room glue, thick analog low-end bounce, zero sterile digital sheen"
+    arrangement_arc: "8-bar dusty 4x4 drum-tool intro -> 1-line vocal build tease -> raw 4x4 club Drop 1 -> stripped percussive breakdown -> heavyweight sub-driven Drop 2 -> 8-bar percussive mix-out"
 
   - id: "conducta"
     name: "Conducta"
     genre: "uk_garage"
-    substyle: "Kiwi-Style Crisp Nu-UKG"
+    substyle: "Crisp Bouncy 4x4 Nu-UKG"
     default_melodic_density: "bass_hook_stabs"
     default_vocal_mode: "micro_chops"
-    bpm_range: [130.0, 134.0]
-    sweet_bpm: 132.0
-    swing_pct: 59.0
+    bpm_range: [131.0, 135.0]
+    sweet_bpm: 133.0
+    swing_pct: 58.0
     preferred_keys: ["6A", "7A", "8A", "10A"]
     reference_vibes:
       - "Whippet"
       - "Ladbroke Grove"
       - "Time"
       - "Riptide"
-    drum_dna: "Razor-sharp shuffled 2-step pocket, snappy dry snare, intricate micro-swung shaker & tambourine groove, tight wooden perc accents"
-    bass_dna: "Warm rolling sub-bass with nimble syncopated octave jumps and clean analog low-pass movement"
-    chord_synth_dna: "Tight rhythmic minor-9th Fender Rhodes stabs and dry detuned synth plucks"
-    vocal_dna: "Slick chopped R&B vocal stutters woven rhythmically into the 2-step pocket"
-    mix_texture: "Ultra-clean London club clarity, warm round sub, tactile dry drum transients"
-    arrangement_arc: "16-bar skippy hat & rimshot intro -> tight chop build -> ultra-tight 2-step Drop 1 -> stripped vocal-chop breakdown -> elevated percussive Drop 2 -> 16-bar clean DJ outro"
+    drum_dna: "Razor-sharp 4-on-the-floor club kick, snappy dry clap on beats 2 and 4, intricate micro-swung 16th shaker and tambourine groove, tight wooden perc accents"
+    bass_dna: "Warm rolling bouncy sub-bass with nimble syncopated octave jumps and clean analog low-pass movement"
+    chord_synth_dna: "Tight rhythmic minor-9th Fender Rhodes stabs and bright detuned organ plucks"
+    vocal_dna: "Playful chopped R&B vocal stutters woven rhythmically into the 4x4 swung pocket"
+    mix_texture: "Ultra-clean bright London club clarity, warm round sub, tactile dry drum transients"
+    arrangement_arc: "8-bar skippy hat & 4x4 kick intro -> tight chop build -> ultra-tight 4x4 Drop 1 -> stripped vocal-chop breakdown -> elevated percussive Drop 2 -> 8-bar clean DJ outro"
 
   - id: "oppidan"
     name: "Oppidan"
     genre: "uk_garage"
-    substyle: "Percussive NUKG / 4x4 Hybrid"
+    substyle: "Percussive 4x4 NUKG Roller"
     default_melodic_density: "percussive_raw"
     default_vocal_mode: "micro_chops"
     bpm_range: [132.0, 136.0]
     sweet_bpm: 134.0
-    swing_pct: 58.0
+    swing_pct: 57.5
     preferred_keys: ["4A", "5A", "8A", "11A"]
     reference_vibes:
       - "Mr. Sandman"
       - "Armed & Dangerous"
       - "See You"
       - "Flipside"
-    drum_dna: "Hyper-detailed percussive UKG switching seamlessly between skippy 2-step and rolling 4x4 kicks, metallic cowbell/woodblock syncopation, tight claps"
-    bass_dna: "Rubberized plucky FM bass alternating with booming sub-bass glides and punchy mid-bass growls"
-    chord_synth_dna: "Minimal dark staccato hits leaving massive room for drums and bass"
+    drum_dna: "Hyper-detailed percussive 4x4 UKG with locked punchy four-on-the-floor kicks, crisp claps on 2 and 4, swung 16th hats and woodblock syncopation"
+    bass_dna: "Rubberized plucky FM organ bass alternating with warm elastic sub-bass glides and clean rhythmic negative space"
+    chord_synth_dna: "Minimal crisp staccato organ hits leaving massive room for drums and bass"
     vocal_dna: "Crisp chopped vocal syllables treated like rhythmic drum hits with tight gate tails"
     mix_texture: "Surgical transient snap, punchy mono sub-bass, wide stereo percussion ear-candy"
-    arrangement_arc: "16-bar percussive DJ intro -> chopped vocal build -> 2-step Bounce Drop 1 -> drum-focused tension break -> 4x4 energy-lift Drop 2 -> 16-bar drum tool outro"
+    arrangement_arc: "8-bar percussive 4x4 DJ intro -> chopped vocal build -> bouncy 4x4 Drop 1 -> drum-focused tension break -> high-energy 4x4 Drop 2 -> 8-bar drum tool outro"
 
   - id: "disclosure"
     name: "Disclosure"
     genre: "uk_garage"
-    substyle: "Polished Hardware UKG / Deep House Crossover"
-    bpm_range: [124.0, 132.0]
-    sweet_bpm: 128.0
-    swing_pct: 57.5
+    substyle: "Polished Hardware 4x4 UKG / Deep House Crossover"
+    bpm_range: [126.0, 133.0]
+    sweet_bpm: 130.0
+    swing_pct: 57.0
     preferred_keys: ["5A", "6A", "8A", "9A"]
     reference_vibes:
       - "Latch"
       - "When A Fire Starts To Burn"
       - "She's Gone, Dance On"
       - "White Noise"
-    drum_dna: "Punchy Roland TR-909 meets shuffled UKG swing, crisp layered claps, rolling live-feel 16th hi-hat groove with velocity accenting"
+    drum_dna: "Punchy Roland TR-909 four-on-the-floor kick with shuffled UKG hat swing, crisp layered claps on 2 and 4, rolling live-feel 16th hi-hat groove with velocity accenting"
     bass_dna: "Iconic analog Moog/Juno bouncy sub-bass with snappy filter envelope pluck and lush low-end warmth"
     chord_synth_dna: "Rich polyphonic Prophet/Juno minor-9th and major-7th chord progressions with warm chorus width"
     vocal_dna: "Expressive pitched soulful vocal hooks and gospel-inflected sample chops with pristine studio compression"
     mix_texture: "Hi-fi analog hardware warmth, wide glossy stereo chords anchored by dead-center mono kick and sub"
-    arrangement_arc: "16-bar DJ groove intro -> lush chord progression reveal -> infectious bouncy Drop 1 -> vocal & synth filter-sweep breakdown -> euphoric full-layer Drop 2 -> 16-bar club outro"
+    arrangement_arc: "8-bar DJ groove intro -> lush chord progression reveal -> infectious bouncy 4x4 Drop 1 -> vocal & synth filter-sweep breakdown -> euphoric full-layer Drop 2 -> 8-bar club outro"
 
   - id: "mj_cole"
     name: "MJ Cole"
     genre: "uk_garage"
-    substyle: "Classic Lush Musical 2-Step"
-    bpm_range: [130.0, 133.0]
-    sweet_bpm: 131.0
-    swing_pct: 61.0
+    substyle: "Classic Lush Musical 4x4 UKG"
+    bpm_range: [130.0, 134.0]
+    sweet_bpm: 132.0
+    swing_pct: 59.0
     preferred_keys: ["4A", "7A", "8A", "9A"]
     reference_vibes:
       - "Sincere"
       - "Crazy Love"
       - "Wondering Why"
       - "Bouldaz"
-    drum_dna: "Silky deeply swung 61% 2-step groove, delicate brushed hats, crisp rimshot snare, warm analog kick thump"
+    drum_dna: "Silky swung 4x4 club groove, warm analog four-on-the-floor kick, crisp rimshot clap on beats 2 and 4, delicate brushed swung 16th hats"
     bass_dna: "Smooth gliding sine sub-bass and melodic warm synth bass walking effortlessly under jazz-tinged chords"
-    chord_synth_dna: "Sophisticated Fender Rhodes minor-11th voicings, warm string swells, and delicate harp/bell counter-melodies"
+    chord_synth_dna: "Sophisticated Fender Rhodes minor-11th voicings, warm chord stabs, and delicate bell counter-melodies"
     vocal_dna: "Intimate emotive vocal phrasing with tasteful dub-delay throws and silky harmony layers"
-    mix_texture: "Timeless late-90s West London studio sheen, airy organic highs, velvety sub-bass"
-    arrangement_arc: "16-bar swung percussion intro -> lush Rhodes & strings bloom -> silky 2-step Drop 1 -> stripped jazz-chord breakdown -> rich string-backed Drop 2 -> 16-bar soulful DJ outro"
+    mix_texture: "Timeless West London studio sheen, airy organic highs, velvety sub-bass"
+    arrangement_arc: "8-bar swung percussion intro -> lush Rhodes bloom -> silky 4x4 Drop 1 -> stripped jazz-chord breakdown -> rich layered Drop 2 -> 8-bar soulful DJ outro"
 
   - id: "overmono"
     name: "Overmono"
     genre: "uk_garage"
-    substyle: "Widescreen Emotional Breakbeat UKG"
-    bpm_range: [132.0, 138.0]
-    sweet_bpm: 135.0
+    substyle: "Widescreen Emotional 4x4 Club UKG"
+    bpm_range: [132.0, 136.0]
+    sweet_bpm: 134.0
     swing_pct: 56.5
     preferred_keys: ["2A", "4A", "9A", "11A"]
     reference_vibes:
@@ -193,17 +216,17 @@ artists:
       - "Good Lies"
       - "Bby"
       - "Gunk"
-    drum_dna: "Hypnotic broken-beat UKG drums, crisp chopped breakbeats blended with modern punchy kicks, tactile organic snare roll fills"
-    bass_dna: "Massive warm analog sub-bass swells and gritty saturated mid-bass pulses breathing with the breakbeat"
-    chord_synth_dna: "Euphoric melancholic detuned analog pads, shimmering arpeggios, and widescreen stereo tape echoes"
-    vocal_dna: "Haunting pitched-up/down chopped R&B vocal loops drenched in subtle cavernous shimmer reverb"
-    mix_texture: "Cinematic analog tape saturation, deep cavernous space around razor-tight dry drums, zero digital harshness"
-    arrangement_arc: "16-bar hypnotic percussive intro -> haunting vocal loop fade-in -> widescreen emotional Drop 1 -> sprawling pad & vocal breakdown -> euphoric break-driven Drop 2 -> 16-bar DJ blend outro"
+    drum_dna: "Driving 4x4 club kick blended with crisp swung UKG hats, snappy claps on beats 2 and 4, tactile organic snare roll fills"
+    bass_dna: "Massive warm analog sub-bass swells and bouncy rounded mid-bass pulses breathing with the 4x4 kick"
+    chord_synth_dna: "Euphoric detuned analog pads, shimmering arpeggios, and widescreen stereo tape echoes"
+    vocal_dna: "Haunting pitched-up chopped R&B vocal loops drenched in subtle airy stereo reverb"
+    mix_texture: "Cinematic analog tape warmth, spacious clarity around razor-tight dry drums, zero digital harshness"
+    arrangement_arc: "8-bar hypnotic 4x4 intro -> haunting vocal loop fade-in -> widescreen emotional Drop 1 -> sprawling pad & vocal breakdown -> euphoric Drop 2 -> 8-bar DJ blend outro"
 
   - id: "mph"
     name: "MPH"
     genre: "uk_garage"
-    substyle: "Dark Technical Club UKG / Bass-Garage"
+    substyle: "Sleek Technical 4x4 Club UKG"
     bpm_range: [133.0, 136.0]
     sweet_bpm: 134.0
     swing_pct: 57.5
@@ -213,19 +236,19 @@ artists:
       - "One Sixty"
       - "Control"
       - "Cadence"
-    drum_dna: "Clinical high-impact UKG drums, punchy clipped kick, snappy tight snare, hyper-grooved 16th hat shuffle and sparse metallic rim hits"
-    bass_dna: "Surgical modulated neuro-Reese and tight FM bass stabs anchored by a rock-solid pure mono sub"
-    chord_synth_dna: "Moody atmospheric warehouse stabs and dark minor-key synth textures with restrained tension"
-    vocal_dna: "Minimal dark pitched vocal hooks and atmospheric warehouse shouts used sparingly"
-    mix_texture: "Sound-system tuned weight, ultra-clean low-mid separation, razor transient punch"
-    arrangement_arc: "16-bar DJ drum intro -> dark tension swell -> surgical bass-led Drop 1 -> moody atmospheric breakdown -> double-time bass switch Drop 2 -> 16-bar club outro"
+    drum_dna: "Clinical high-impact 4x4 UKG drums, punchy tight four-on-the-floor kick, snappy clap on beats 2 and 4, hyper-grooved 16th hat shuffle and crisp rim hits"
+    bass_dna: "Surgical bouncy FM bass stabs and elastic sub-bass melodies anchored by a rock-solid pure mono sub"
+    chord_synth_dna: "Crisp modern club organ stabs and restrained minor-key synth textures with clean tension"
+    vocal_dna: "Minimal pitched vocal chops and crisp club hooks used sparingly"
+    mix_texture: "Sound-system tuned clarity, ultra-clean low-mid separation, razor transient punch"
+    arrangement_arc: "8-bar DJ 4x4 drum intro -> tight tension swell -> surgical bass-led Drop 1 -> clean percussive breakdown -> octave-switch Drop 2 -> 8-bar club outro"
 
   - id: "salute"
     name: "Salute"
     genre: "uk_garage"
-    substyle: "Euphoric French-Touch Meets UKG"
-    bpm_range: [130.0, 136.0]
-    sweet_bpm: 133.0
+    substyle: "Euphoric Sunlit 4x4 French-Touch Nu-UKG"
+    bpm_range: [131.0, 136.0]
+    sweet_bpm: 134.0
     swing_pct: 57.0
     preferred_keys: ["6A", "8A", "9B", "11A"]
     reference_vibes:
@@ -233,80 +256,80 @@ artists:
       - "Joy"
       - "System"
       - "Saving Flowers"
-    drum_dna: "Uplifting driving 4x4/2-step hybrid groove, crisp shuffled hats, crunchy filtered disco-house claps, energetic tom fills"
-    bass_dna: "Funky rubbery analog bassline with warm filter pumping and ecstatic octave leaps"
-    chord_synth_dna: "Sun-drenched filter-swept French-house chords, glittering Rhodes riffs, and bright staccato brass/synth stabs"
+    drum_dna: "Uplifting driving 4x4 four-on-the-floor groove, crisp shuffled 16th hats, crunchy filtered house claps on 2 and 4, energetic tom fills"
+    bass_dna: "Funky bubbly rubbery analog bassline with warm filter pumping and ecstatic octave leaps"
+    chord_synth_dna: "Sun-drenched filter-swept house chords, glittering Rhodes riffs, and bright staccato organ stabs"
     vocal_dna: "Uplifting sped-up soulful vocal chops with sidechain pumping glow"
-    mix_texture: "Warm French-touch compressor pump, vibrant mid-range glow, clean punchy low end"
-    arrangement_arc: "16-bar filtered groove intro -> chord filter opening -> euphoric Drop 1 -> joyful vocal-chop breakdown -> full-filter ecstatic Drop 2 -> 16-bar club outro"
+    mix_texture: "Warm French-touch compressor pump, vibrant bright mid-range glow, clean punchy low end"
+    arrangement_arc: "8-bar filtered 4x4 groove intro -> chord filter opening -> euphoric Drop 1 -> joyful vocal-chop breakdown -> full-filter ecstatic Drop 2 -> 8-bar club outro"
 
   - id: "higgo"
     name: "Higgo"
     genre: "uk_garage"
-    substyle: "Warm Melodic 2-Step & Summer UKG"
-    bpm_range: [130.0, 134.0]
-    sweet_bpm: 132.0
-    swing_pct: 59.0
+    substyle: "Warm Sunlit Melodic 4x4 UKG"
+    bpm_range: [131.0, 135.0]
+    sweet_bpm: 133.0
+    swing_pct: 58.0
     preferred_keys: ["5A", "7A", "8A", "10A"]
     reference_vibes:
       - "Sleeping Alone"
       - "Living Without You"
       - "I Just Wanna"
       - "Told You"
-    drum_dna: "Silky swung 2-step drums, crisp shakers, warm bouncy kick, clean ghost snares"
+    drum_dna: "Silky swung 4x4 club drums, warm bouncy four-on-the-floor kick, crisp claps on beats 2 and 4, bright swung shakers"
     bass_dna: "Bouncy round sub-bass and melodic UKG organ bass hooks that sit warmly in the mix"
-    chord_synth_dna: "Warm sunset Rhodes chords, glossy analog pad layers, and subtle guitar/harp plucks"
+    chord_synth_dna: "Warm sunset Rhodes chords, glossy analog pad layers, and subtle pluck accents"
     vocal_dna: "Catchy melodic chopped vocal hooks with clean delay throws"
-    mix_texture: "Smooth warm modern UKG master, silky highs, clean club punch"
-    arrangement_arc: "16-bar swung DJ intro -> sunset Rhodes build -> bouncy melodic Drop 1 -> warm vocal breakdown -> lush layered Drop 2 -> 16-bar mix-out"
+    mix_texture: "Smooth bright modern UKG master, silky highs, clean club punch"
+    arrangement_arc: "8-bar swung 4x4 DJ intro -> sunset Rhodes build -> bouncy melodic Drop 1 -> warm vocal breakdown -> lush layered Drop 2 -> 8-bar mix-out"
 
   # ============================================================================
-  # SPEED GARAGE & BASSLINE
+  # SPEED GARAGE (2026 MODERN BOUNCY 4x4 REVIVAL) & BASSLINE
   # ============================================================================
   - id: "silva_bumpa"
     name: "Silva Bumpa"
     genre: "speed_garage"
-    substyle: "Modern Sheffield Speed Garage / 4x4"
-    bpm_range: [134.0, 140.0]
+    substyle: "Modern Bouncy 4x4 Speed Garage"
+    bpm_range: [134.0, 139.0]
     sweet_bpm: 136.0
-    swing_pct: 57.0
+    swing_pct: 56.5
     preferred_keys: ["4A", "5A", "6A", "9A"]
     reference_vibes:
       - "Feel It"
       - "Don't Wanna"
       - "In The Club"
       - "Bumpa Dub"
-    drum_dna: "Pounding 4x4 speed garage kick, heavy swung off-beat hi-hats, crunchy 909 clap, rolling tom/bongo fills and dub sirens"
-    bass_dna: "Signature warped time-stretched Reese bassline with resonant low-pass sweeps and chest-rattling mono sub"
-    chord_synth_dna: "Classic 90s house organ/piano stabs and moody warehouse dub chords"
+    drum_dna: "Driving four-on-the-floor speed garage kick on all 4 beats, swung off-beat 909 open hi-hats, crunchy 909 clap on 2 and 4, rolling tom fills"
+    bass_dna: "Bouncy elastic filter-swept speed garage organ-and-sub bassline riff with warm resonant movement and tight sidechain pump"
+    chord_synth_dna: "Classic 90s house organ/piano stabs and crisp club dub chords"
     vocal_dna: "Pitched-up 90s house diva vocal hooks chopped tightly on the off-beats"
-    mix_texture: "Raw late-90s dubplate punch fused with modern sub clarity and zero muddy 300 Hz bloat"
-    arrangement_arc: "16-bar 4x4 DJ intro -> vocal & warped-bass tease -> 1-bar snare roll -> heavy Speed Garage Drop 1 -> diva vocal & dub-chord breakdown -> twisted Reese Drop 2 -> 16-bar club outro"
+    mix_texture: "Punchy club dubplate bounce fused with modern bright clarity and zero muddy 300 Hz bloat"
+    arrangement_arc: "8-bar 4x4 DJ intro -> vocal & organ-bass tease -> 1-bar snare roll -> bouncy Speed Garage Drop 1 -> diva vocal & stab breakdown -> lifted Drop 2 -> 8-bar club outro"
 
   - id: "main_phase"
     name: "Main Phase"
     genre: "speed_garage"
-    substyle: "Underground Dub-Inflected Speed Garage"
+    substyle: "Underground Dub-Inflected 4x4 Speed Garage"
     bpm_range: [134.0, 138.0]
     sweet_bpm: 136.0
-    swing_pct: 58.0
+    swing_pct: 57.0
     preferred_keys: ["2A", "4A", "5A", "12A"]
     reference_vibes:
       - "It's About Time"
       - "Smoke"
       - "Back 2 Back"
       - "Rave Tool"
-    drum_dna: "Deep swung 4x4/broken UKG hybrid drums, crisp rimshots, rolling 16th ride/hat shuffle, dusty breakbeat accents"
-    bass_dna: "Weighty dub-techno sub-bass paired with grimy resonant warped bass swells"
-    chord_synth_dna: "Hypnotic tape-delayed minor dub stabs and dark analog warehouse textures"
-    vocal_dna: "Sparse dub-echoed vocal phrases and reggae/sound-system chants"
-    mix_texture: "Deep underground sound-system weight, warm analog saturation, cavernous dub tails"
-    arrangement_arc: "16-bar rolling percussion intro -> tape-dub chord swell -> heavyweight Drop 1 -> hypnotic dub-delay breakdown -> pressure-packed Drop 2 -> 16-bar DJ outro"
+    drum_dna: "Driving swung 4x4 four-on-the-floor club drums, crisp clap and rimshot on beats 2 and 4, rolling 16th ride/hat shuffle"
+    bass_dna: "Weighty round dub sub-bass paired with elastic resonant filter-pumped organ bass bounces"
+    chord_synth_dna: "Hypnotic tape-delayed minor dub stabs and clean analog club textures"
+    vocal_dna: "Sparse dub-echoed vocal phrases and soulful chopped hooks"
+    mix_texture: "Clean underground sound-system bounce, warm analog clarity, spacious dub tails"
+    arrangement_arc: "8-bar rolling 4x4 percussion intro -> tape-dub chord swell -> heavyweight Drop 1 -> hypnotic dub-delay breakdown -> lifted Drop 2 -> 8-bar DJ outro"
 
   - id: "bushbaby"
     name: "Bushbaby"
     genre: "speed_garage"
-    substyle: "High-Octane Speed Garage / 4x4 Bounce"
+    substyle: "High-Octane 4x4 Speed Garage Bounce"
     bpm_range: [134.0, 138.0]
     sweet_bpm: 136.0
     swing_pct: 56.5
@@ -316,12 +339,12 @@ artists:
       - "Try Me"
       - "All Night"
       - "Need Somebody"
-    drum_dna: "Punchy club-weapon 4x4 kick, razor-crisp off-beat open hats, energetic clap rolls, skippy ghost percussion"
-    bass_dna: "Snappy wobbly speed-garage sub-bass and bouncy mid-bass stabs with aggressive sidechain pump"
-    chord_synth_dna: "Bright staccato organ & brassy rave stabs punctuating the groove"
+    drum_dna: "Punchy club-weapon 4x4 four-on-the-floor kick, razor-crisp off-beat open hats, snapping clap on 2 and 4, skippy ghost percussion"
+    bass_dna: "Snappy bouncy speed-garage elastic sub-bass and playful organ mid-bass stabs with crisp sidechain pump"
+    chord_synth_dna: "Bright staccato M1 organ and rave piano stabs punctuating the groove"
     vocal_dna: "Infectious soulful R&B vocal hooks sliced cleanly over the 4x4 bounce"
-    mix_texture: "Peak-time club loudness, crisp upper mids, sub-bass pinned dead center"
-    arrangement_arc: "16-bar DJ weapon intro -> soulful vocal build -> explosive 4x4 Drop 1 -> hands-up vocal breakdown -> warped bass-switch Drop 2 -> 16-bar DJ outro"
+    mix_texture: "Peak-time bright club loudness, crisp upper mids, sub-bass pinned dead center"
+    arrangement_arc: "8-bar DJ weapon intro -> soulful vocal build -> explosive 4x4 Drop 1 -> hands-up vocal breakdown -> lifted bass-switch Drop 2 -> 8-bar DJ outro"
 
   - id: "chris_lorenzo"
     name: "Chris Lorenzo"

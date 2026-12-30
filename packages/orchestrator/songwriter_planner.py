@@ -50,30 +50,33 @@ MAX_PRODUCER_CAPTION_CHARS = 420
 
 GENRE_ANTI_CHEESE_NEGATIVES: dict[str, str] = {
     "uk_garage": (
-        "brass horns, saxophone, trumpet, horn section, 80s disco, cheesy funk guitar, "
-        "slap bass, country acoustic, orchestral strings, opera, white noise, static, "
-        "metallic fizz, muddy sub"
+        "dubstep, brostep, riddim, half-time snare, halftime dubstep, screeching wobble bass, "
+        "aggressive bass music growl, broken 2-step beat, missing kick drum, dark industrial "
+        "noise, brass horns, saxophone, trumpet, 80s disco, cheesy funk guitar, slap bass, "
+        "country acoustic, orchestral strings, opera, white noise, static, metallic fizz, muddy sub"
     ),
     "speed_garage": (
-        "brass horns, saxophone, trumpet, horn section, 80s disco, cheesy funk guitar, "
-        "slap bass, country acoustic, orchestral strings, opera, white noise, static, "
-        "metallic fizz, muddy sub"
+        "dubstep, brostep, riddim, half-time snare, halftime dubstep, screeching wobble bass, "
+        "aggressive brostep growl, broken 2-step beat, dark industrial noise, brass horns, "
+        "saxophone, trumpet, 80s disco, cheesy funk guitar, slap bass, country acoustic, "
+        "orchestral strings, opera, white noise, static, metallic fizz, muddy sub"
     ),
     "bassline": (
-        "brass horns, saxophone, trumpet, horn section, 80s disco, cheesy funk guitar, "
-        "slap bass, country acoustic, orchestral strings, opera, white noise, static, "
-        "metallic fizz, muddy sub"
+        "brostep, riddim, half-time dubstep, screeching metal distortion, brass horns, saxophone, "
+        "trumpet, 80s disco, cheesy funk guitar, slap bass, country acoustic, orchestral strings, "
+        "opera, white noise, static, metallic fizz, muddy sub"
     ),
     "tech_house": (
-        "brass horns, saxophone, cheesy edm big room supersaw, 80s disco funk, "
-        "country acoustic, orchestral strings, white noise, static, metallic fizz, muddy sub"
+        "dubstep, brostep, half-time beat, brass horns, saxophone, cheesy edm big room supersaw, "
+        "80s disco funk, country acoustic, orchestral strings, white noise, static, metallic fizz, "
+        "muddy sub"
     ),
 }
 
 _GENRE_DEFAULT_BPM: dict[str, int] = {
-    "uk_garage": 132,
+    "uk_garage": 134,
     "speed_garage": 136,
-    "bassline": 138,
+    "bassline": 136,
     "tech_house": 128,
 }
 
@@ -87,38 +90,53 @@ _GENRE_DEFAULT_KEY: dict[str, str] = {
 _ARTIST_SONIC_PHYSICS: tuple[tuple[str, str], ...] = (
     (
         "interplanetary criminal",
-        "raw underground Manchester and London UK garage grit, dusty punchy breakbeat swing, "
-        "deep dark dub sub-bass, moody late-night Rhodes chords, pitched soulful vocal cuts",
+        "raw 90s vinyl 4x4 UK garage bounce, punchy four-on-the-floor kick, claps on 2 and 4, "
+        "warm deep dub sub-bass, sparse Rhodes chords, pitched soulful vocal cuts",
     ),
     (
         "sammy virji",
-        "bouncy shuffled 2-step UK garage groove, gritty rubbery FM wobble bass fills, "
-        "crisp snare rolls, chopped R&B vocal ear candy",
+        "modern 2026 upbeat 4x4 nu-UK garage bounce, tight four-on-the-floor kick, crisp swung "
+        "16th hats, bubbly rubbery FM organ bass hook, chopped R&B vocal ear candy",
+    ),
+    (
+        "diffrent",
+        "vibrant 2026 bouncy 4x4 nu-UK garage club energy, tight four-on-the-floor kick, bright "
+        "offbeat 909 open hats, cheeky bubbly FM organ bass riff, soulful chopped vocal stabs",
     ),
     (
         "fred again..",
         "emotive late-night UK electronic club texture, intimate pitched vocal chops, "
-        "warm analog synth swells, crisp shuffled breakbeat percussion",
+        "warm analog synth swells, crisp shuffled club percussion",
     ),
     (
         "fred again",
         "emotive late-night UK electronic club texture, intimate pitched vocal chops, "
-        "warm analog synth swells, crisp shuffled breakbeat percussion",
+        "warm analog synth swells, crisp shuffled club percussion",
     ),
     (
         "joy anonymous",
-        "euphoric late-night London warehouse garage energy, soulful vocal loops, "
-        "warm Rhodes keys, driving swung drums",
+        "euphoric London club garage energy, soulful vocal loops, "
+        "warm Rhodes keys, driving 4x4 swung drums",
     ),
     (
         "nia archives",
-        "lo-fi analog UK breakbeat energy, soulful British female vocals, "
-        "warm distorted sub-bass, dusty sampled percussion",
+        "lo-fi analog UK club percussion energy, soulful British female vocals, "
+        "warm round sub-bass, dusty sampled percussion",
     ),
     (
         "chris stussy",
         "deep hypnotic Dutch minimal tech house groove, warm rounded analog sub-bass, "
         "crisp shuffled micro-percussion, hazy late-night synth chords",
+    ),
+    (
+        "josh baker",
+        "silky 2026 minimal deep tech house swing, punchy 4x4 analog kick, warm elastic walking "
+        "SH-101 bassline, crisp 909 rimshots and shakers, dry spoken hook",
+    ),
+    (
+        "beltran",
+        "bouncy 2026 minimal tech house club groove, rubbery offbeat bassline bounce, punchy 4x4 "
+        "kick, dry funky percussion ear-candy, charismatic deadpan vocal hook",
     ),
     (
         "four tet",
@@ -127,28 +145,28 @@ _ARTIST_SONIC_PHYSICS: tuple[tuple[str, str], ...] = (
     ),
     (
         "disclosure",
-        "sleek modern UK garage and deep house sheen, snappy swung hi-hats, "
+        "sleek modern 4x4 UK garage and deep house sheen, snappy swung hi-hats, "
         "rubbery analog bassline, lush Rhodes minor-9th stabs, crisp soulful vocals",
     ),
     (
         "overmono",
-        "dark cinematic UK rave breakbeat and garage hybrid, haunting pitched vocal phrases, "
-        "gritty Reese sub-bass, atmospheric warehouse tension",
+        "cinematic UK rave 4x4 garage euphoria, haunting pitched vocal phrases, "
+        "warm round analog sub-bass, atmospheric club tension",
     ),
     (
         "conducta",
-        "bouncy modern UKG club swing, tight rimshot ghost notes, "
-        "rubbery organ and Reese bass bounce, playful chopped vocal hooks",
+        "bouncy modern 4x4 UKG club swing, tight rimshot ghost notes, "
+        "rubbery M1 organ and elastic sub bounce, playful chopped vocal hooks",
     ),
     (
         "oppidan",
-        "high-energy modern UK garage and bassline crossover, sharp syncopated 2-step drums, "
-        "aggressive warped FM bass stabs, tight vocal chops",
+        "high-energy modern 4x4 UK garage club bounce, sharp punchy four-on-the-floor drums, "
+        "rubbery plucky FM organ bass stabs, tight vocal chops",
     ),
     (
         "skrillex",
-        "razor-sharp hyper-clean club drum transients, kinetic UK garage percussion bounce, "
-        "bold modulated sub-bass drops, inventive chopped vocal hooks",
+        "razor-sharp hyper-clean club drum transients, kinetic 4x4 UK garage percussion bounce, "
+        "bold punchy sub-bass drops, inventive chopped vocal hooks",
     ),
     (
         "pawsa",
@@ -162,38 +180,38 @@ _ARTIST_SONIC_PHYSICS: tuple[tuple[str, str], ...] = (
     ),
     (
         "salute",
-        "sunlit euphoric UK garage and French-touch synth warmth, rapid swung 2-step drums, "
+        "sunlit euphoric 4x4 UK garage and French-touch synth warmth, driving swung 4x4 drums, "
         "lush pitched vocal chops, glossy bouncy bassline",
     ),
     (
         "bicep",
-        "widescreen dark warehouse breakbeat and garage euphoria, glowing analog arpeggios, "
+        "widescreen euphoric 4x4 UK club energy, glowing analog arpeggios, "
         "deep rolling sub-bass, hypnotic haunting vocal pads",
     ),
     (
         "burial",
-        "rain-soaked South London midnight 2-step garage atmosphere, vinyl crackle, "
-        "unquantized rimshots, cavernous pitched R&B vocal ghosts, deep sub-bass",
+        "rain-soaked South London midnight UK garage atmosphere, vinyl crackle, "
+        "warm rimshots, cavernous pitched R&B vocal ghosts, deep sub-bass",
     ),
     (
         "notion",
-        "heavy Bristol bassline and dark UK garage weight, growling Reese and wobble bass, "
+        "high-energy 4x4 Bristol UK garage bounce, punchy rubbery organ bass, "
         "crisp driving club drums, infectious vocal hook chops",
     ),
     (
         "higgo",
-        "smooth melodic London UK garage swing, warm organ chords, "
+        "smooth melodic London 4x4 UK garage swing, warm organ chords, "
         "clean rubbery sub-bass, soulful pitch-shifted female vocal cuts",
     ),
     (
         "mph",
-        "sleek futuristic UK garage and bassline precision, crisp metallic-free 2-step groove, "
-        "tight growling FM bass drops, dark club energy",
+        "sleek futuristic 4x4 UK garage precision, crisp metallic-free 4x4 swung groove, "
+        "tight bouncy FM organ bass drops, clean club energy",
     ),
     (
         "ipc",
-        "raw underground Manchester and London UK garage grit, dusty punchy breakbeat swing, "
-        "deep dark dub sub-bass, moody late-night Rhodes chords, pitched soulful vocal cuts",
+        "raw 90s vinyl 4x4 UK garage bounce, punchy four-on-the-floor kick, claps on 2 and 4, "
+        "warm deep dub sub-bass, sparse Rhodes chords, pitched soulful vocal cuts",
     ),
 )
 
@@ -373,96 +391,97 @@ def _enforce_club_vocal_sparsity(
 _GENRE_PRODUCER_TEMPLATES: dict[str, dict[str, str]] = {
     "uk_garage": {
         "caption_base": (
-            "Modern dark London UK garage club track, skippy swung 2-step drums, crisp tight "
-            "rimshots and shuffled hi-hats, deep warped FM wobble bass and warm Reese sub-bass, "
-            "moody Rhodes minor-9th chords, underground warehouse late-night atmosphere, "
-            "clean punchy modern club mix"
+            "Modern 2026 upbeat 4x4 UK garage nu-garage banger, tight punchy four-on-the-floor "
+            "kick on every beat, crisp dry clap and rimshot on beats 2 and 4, bright offbeat 909 "
+            "open hi-hats and skippy swung 16th shakers, bubbly rubbery FM organ bass and warm "
+            "elastic mono sub riff, bright staccato M1 organ and Rhodes stabs, vibrant club mix"
         ),
         "vocal_addition": (
-            ", sparse dry pitch-shifted UK female vocal chops and minimal underground hook phrases"
+            ", bright dry pitch-shifted UK soulful vocal chops and minimal club hook phrases"
         ),
-        "instrumental_addition": ", purely instrumental dub club groove with no vocals",
+        "instrumental_addition": ", purely instrumental 4x4 club dub groove with no vocals",
         "lyrics_vocal": (
-            "[Intro - Instrumental 16-Bar Swung 2-Step Hats, Filtered Rhodes Chords, Sub Pulse]\n"
+            "[Intro - Instrumental 8-Bar Punchy 4x4 Kick, Swung 16th Hats, Filtered Organ Stab]\n"
             "\n"
-            "[Build - Snare Rolls, Pitch-Shifted Vocal Chop Tease, Rising Tension]\n"
-            "(Hold me close, don't let go)\n"
+            "[Build - Tight Snare Lift, Pitch-Shifted Vocal Chop Tease, 1-Beat Silence Stop]\n"
+            "(Wait a minute, say it again)\n"
             "\n"
-            "[Drop 1 - Instrumental Swung 2-Step Groove, Warped FM Bass, Sparse Vocal Chops]\n"
-            "Hold me close till the room goes dark\n"
-            "(All night, stay right here)\n"
+            "[Drop 1 - Bouncy 4x4 Nu-UKG Kick, Bubbly FM Organ Bass, Sparse Vocal Chops]\n"
+            "Wait a minute, say it again\n"
+            "(Right there, right there)\n"
             "\n"
-            "[Breakdown - Moody Rhodes Minor-9th Chords, Minimal Vocal Hook, Dub Space]\n"
-            "Don't let go, bring it back to me\n"
+            "[Breakdown - Bright M1 Organ Stabs, Minimal Vocal Hook, Clean Dub Space]\n"
+            "Don't tell me wait another second\n"
             "\n"
-            "[Drop 2 - Heavy Reese Bass Switch-Up, Crisp Rimshot Pocket, Chopped Hook]\n"
-            "Hold me close till the room goes dark\n"
+            "[Drop 2 - Octave-Lifted Elastic Bass Switch-Up, Swung 909 Hats, Chopped Hook]\n"
+            "Wait a minute, say it again\n"
             "(Bring it back, right now)\n"
             "\n"
-            "[Outro - Pure Instrumental Stripped 2-Step Drums, Deep Sub Tail]"
+            "[Outro - Pure Instrumental Stripped 4x4 Club Drums, Warm Sub Tail]"
         ),
         "lyrics_instrumental": (
-            "[Intro - Swung 2-Step Hats, Filtered Dark Rhodes, Deep Sub Pulse]\n"
+            "[Intro - Punchy 4x4 Kick, Bright Swung 16th Hats, Filtered M1 Organ Pulse]\n"
             "\n"
-            "[Groove A - Skippy 2-Step Drums, Crisp Rimshots, Rolling Reese Sub-Bass]\n"
+            "[Groove A - Driving 4x4 Nu-UKG Drums, Crisp Clap on 2 and 4, Bubbly Elastic Sub]\n"
             "\n"
-            "[Build - Tight Snare Roll, Filtered Stabs, Rising Club Tension]\n"
+            "[Build - Tight Snare Roll, Filtered Organ Stabs, 1-Beat Silence Cutout]\n"
             "\n"
-            "[Drop 1 - Heavy Warped FM Wobble Bass, Punchy 2-Step Pocket, Moody Chords]\n"
+            "[Drop 1 - Bouncy FM Organ Bass Hook, Tight 4x4 Pocket, Bright Swung Hats]\n"
             "\n"
-            "[Breakdown - Moody Rhodes Minor-9th Progression, Minimal Sub Hum]\n"
+            "[Breakdown - Crisp Rhodes Minor-9th Stabs, Clean Sub Hum]\n"
             "\n"
-            "[Drop 2 - Switch-Up Growling Bassline, Driving Shuffled Percussion]\n"
+            "[Drop 2 - Octave-Jump Bouncy Bass Switch-Up, Driving Shuffled Percussion]\n"
             "\n"
-            "[Outro - Stripped Club Drums and Sub Tail]"
+            "[Outro - Stripped 4x4 Club Drums and Clean Sub Tail]"
         ),
     },
     "speed_garage": {
         "caption_base": (
-            "Modern dark UK speed garage club weapon, driving four-on-the-floor kick with swung "
-            "offbeat hats and crisp claps, aggressive warped Reese bassline and sweeping sub-bass, "
-            "underground warehouse organ stabs, dark energetic late-night rave mix"
+            "Modern 2026 bouncy 4x4 UK speed garage club weapon, relentless four-on-the-floor 909 "
+            "kick on every beat, crisp clap on beats 2 and 4, swung offbeat open hi-hats and "
+            "triplets, elastic bouncy organ-and-sub bassline riff with clean pitch-bent bounces, "
+            "bright classic house organ stabs, punchy vibrant club mix"
         ),
-        "vocal_addition": ", sparse pitched UK diva vocal chops and tight club hook",
-        "instrumental_addition": ", purely instrumental dub weapon with no vocals",
+        "vocal_addition": ", bright pitched UK soulful diva vocal chops and tight club hook",
+        "instrumental_addition": ", purely instrumental 4x4 dub weapon with no vocals",
         "lyrics_vocal": (
-            "[Intro - Instrumental 16-Bar 4x4 Kick, Swung Offbeat Hats, Filtered Organ Stab]\n"
+            "[Intro - Instrumental 8-Bar 4x4 Kick, Swung Offbeat Hats, Filtered Organ Stab]\n"
             "\n"
-            "[Build - Snare Build, Warped Reese Filter Sweep, Vocal Chop Tease]\n"
-            "(Right now, don't stop now)\n"
+            "[Build - Tight Snare Build, Organ Bass Filter Sweep, 1-Beat Silence Fakeout]\n"
+            "(Say it again, run it back)\n"
             "\n"
-            "[Drop 1 - Instrumental Warped Reese Bass, 4x4 Speed Garage Kick, Sparse Vocal Chops]\n"
-            "Take me higher, don't stop now\n"
-            "(Higher, higher, don't stop now)\n"
+            "[Drop 1 - Bouncy Elastic Speed Garage Bass, Driving 4x4 Kick, Sparse Vocal Chops]\n"
+            "Say it again, run it back\n"
+            "(Right here, don't stop)\n"
             "\n"
-            "[Breakdown - Dark Organ Chords, Minimal Vocal Echo, Warehouse Tension]\n"
-            "Pull me closer, never look back\n"
+            "[Breakdown - Bright House Organ Chords, Minimal Vocal Echo, Club Tension]\n"
+            "Wait a second, run it back\n"
             "\n"
-            "[Drop 2 - Aggressive Bass Switch-Up, Crisp Offbeat Claps, Chopped Hook]\n"
-            "Take me higher, don't stop now\n"
-            "(Closer now, don't let go)\n"
+            "[Drop 2 - Octave-Lifted Bass Switch-Up, Snappy Claps on 2 and 4, Chopped Hook]\n"
+            "Say it again, run it back\n"
+            "(One more time, right now)\n"
             "\n"
             "[Outro - Pure Instrumental Driving 4x4 Drums and Filtered Sub-Bass]"
         ),
         "lyrics_instrumental": (
-            "[Intro - Driving 4x4 Kick, Swung Hats, Dark Organ Pulse]\n"
+            "[Intro - Driving 4x4 Kick, Swung Offbeat Hats, Bright Organ Pulse]\n"
             "\n"
-            "[Build - Snare Roll, Sweeping Reese Filter, Warehouse Tension]\n"
+            "[Build - Snare Roll, Sweeping Organ-Bass Filter, 1-Beat Silence Cutout]\n"
             "\n"
-            "[Drop 1 - Warped Reese Bassline, Punchy 4x4 Speed Garage Drums]\n"
+            "[Drop 1 - Bouncy Elastic Speed Garage Bassline, Punchy 4x4 Drums]\n"
             "\n"
-            "[Breakdown - Filtered Organ Stabs, Deep Sub Hum]\n"
+            "[Breakdown - Filtered House Organ Stabs, Clean Sub Hum]\n"
             "\n"
-            "[Drop 2 - Heavy Modulated Reese Switch-Up, Full Club Drums]\n"
+            "[Drop 2 - Lifted Elastic Bass Switch-Up, Full 4x4 Club Drums]\n"
             "\n"
             "[Outro - Clean 4x4 Drum Pocket and Sub Tail]"
         ),
     },
     "bassline": {
         "caption_base": (
-            "High-energy UK Sheffield bassline club banger, punchy four-on-the-floor kick, "
-            "razor-sharp hi-hats and snappy claps, gritty modulated FM wobble bass lead and deep "
-            "sub-bass, dark rave synth stabs, crisp modern underground club master"
+            "Modern 2026 musical 4x4 UK bassline and bass house banger, punchy four-on-the-floor "
+            "kick on every beat, crisp clap on beats 2 and 4, swung hi-hats, bouncy modulated FM "
+            "organ-donk bass hook with clean negative space and deep mono sub-bass, bright club mix"
         ),
         "vocal_addition": ", sparse pitched UK vocal hook chops and sharp club refrain",
         "instrumental_addition": ", purely instrumental club bassline weapon with no vocals",

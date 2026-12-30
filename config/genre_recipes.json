@@ -2,18 +2,18 @@
   {
     "recipe_id": "11111111-1111-4111-8111-111111111101",
     "genre": "uk_garage",
-    "source_url": "internal://templates/uk_garage_2step_v1",
-    "bpm_range": [130.0, 134.0],
-    "swing_pct_range": [58.0, 62.0],
-    "target_lufs": -8.5,
-    "drum_pattern_notes": "Nominal 132 BPM with 60% 16th-note swing. Classic 2-step syncopation: punchy short kick on beat 1 and the 'and' of beat 3 (skipping beat 3 downbeat); crisp rim/snare on beats 2 and 4; shuffled ghost snares on swung 16ths; skipped open hat accents and ghosted shakers driving bounce.",
+    "source_url": "internal://templates/uk_garage_4x4_modern_v2",
+    "bpm_range": [132.0, 136.0],
+    "swing_pct_range": [56.0, 60.0],
+    "target_lufs": -8.2,
+    "drum_pattern_notes": "Nominal 134 BPM with 58% 16th-note top-end swing. Modern 2026 4x4 Nu-UKG bounce: tight punchy short-decay four-on-the-floor kick on beats 1, 2, 3, and 4 (NO broken 2-step missing kicks, NO half-time snare); crisp dry clap and snappy rimshot strictly on beats 2 and 4; bright offbeat 909 open hi-hats and skippy swung 16th shakers driving infectious bounce.",
     "bass_synth_patch": {
       "architecture": "fm_organ_sub_layer",
       "sub_oscillator": "pure_sine_mono_below_120hz",
-      "mid_layer": "2op_fm_korg_m1_organ_and_triangle_pluck",
-      "filter_cutoff_hz": 420,
-      "filter_envelope_decay_ms": 180,
-      "glide_ms": 35,
+      "mid_layer": "2op_fm_korg_m1_organ_and_bouncy_triangle_pluck",
+      "filter_cutoff_hz": 480,
+      "filter_envelope_decay_ms": 170,
+      "glide_ms": 30,
       "sidechain_duck_db": 4.5
     },
     "mixing_chain": [
@@ -37,37 +37,37 @@
         "stage": "master_limiter",
         "processor": "brickwall_true_peak_limiter",
         "ceiling_dbtp": -1.0,
-        "target_lufs": -8.5
+        "target_lufs": -8.2
       }
     ],
     "arrangement_bars": {
-      "intro": 16,
+      "intro": 8,
       "verse": 16,
       "build": 8,
       "drop_1": 32,
-      "break": 16,
-      "build_2": 8,
+      "break": 12,
+      "build_2": 4,
       "drop_2": 32,
-      "outro": 16
+      "outro": 8
     },
     "embedding": null
   },
   {
     "recipe_id": "22222222-2222-4222-8222-222222222202",
     "genre": "speed_garage",
-    "source_url": "internal://templates/speed_garage_4x4_v1",
-    "bpm_range": [134.0, 138.0],
-    "swing_pct_range": [56.0, 60.0],
+    "source_url": "internal://templates/speed_garage_4x4_v2",
+    "bpm_range": [135.0, 139.0],
+    "swing_pct_range": [55.0, 58.0],
     "target_lufs": -8.0,
-    "drum_pattern_notes": "Nominal 136 BPM with 58% 16th-note swing. Driving 4x4 club kick paired with swung 909 open hi-hats on offbeats, snappy claps on beats 2 and 4, reverse crash risers, and chopped swung percussion fills leading into every 8-bar phrasing boundary.",
+    "drum_pattern_notes": "Nominal 136 BPM with 56.5% 16th-note swing. Driving 4x4 four-on-the-floor club kick on all 4 beats paired with swung 909 open hi-hats on offbeats, snappy claps on beats 2 and 4, reverse crash risers, and tight swung percussion fills leading into every 8-bar phrasing boundary.",
     "bass_synth_patch": {
-      "architecture": "warped_reese_and_sub_split",
+      "architecture": "elastic_organ_warp_and_sub_split",
       "sub_oscillator": "pure_sine_mono_below_120hz",
-      "mid_layer": "detuned_saw_reese_with_lfo_bandpass_warp",
-      "filter_cutoff_hz": 680,
-      "filter_resonance": 0.42,
-      "glide_ms": 55,
-      "sidechain_duck_db": 6.0
+      "mid_layer": "warm_resonant_filter_swept_organ_and_square_bounce",
+      "filter_cutoff_hz": 640,
+      "filter_resonance": 0.36,
+      "glide_ms": 45,
+      "sidechain_duck_db": 5.0
     },
     "mixing_chain": [
       {
@@ -82,9 +82,9 @@
       },
       {
         "stage": "bass_saturation",
-        "processor": "multiband_tube_drive",
-        "band_hz": [130.0, 1800.0],
-        "drive_db": 3.5
+        "processor": "multiband_even_harmonic_warmth",
+        "band_hz": [110.0, 260.0],
+        "drive_db": 2.4
       },
       {
         "stage": "master_limiter",
@@ -94,33 +94,33 @@
       }
     ],
     "arrangement_bars": {
-      "intro": 16,
+      "intro": 8,
       "verse": 16,
       "build": 8,
       "drop_1": 32,
-      "break": 16,
-      "build_2": 8,
+      "break": 12,
+      "build_2": 4,
       "drop_2": 32,
-      "outro": 16
+      "outro": 8
     },
     "embedding": null
   },
   {
     "recipe_id": "33333333-3333-4333-8333-333333333303",
     "genre": "bassline",
-    "source_url": "internal://templates/uk_bassline_4x4_v1",
-    "bpm_range": [136.0, 140.0],
+    "source_url": "internal://templates/uk_bassline_4x4_v2",
+    "bpm_range": [134.0, 138.0],
     "swing_pct_range": [53.0, 57.0],
-    "target_lufs": -7.5,
-    "drum_pattern_notes": "Nominal 138 BPM with 55% 16th-note swing. High-impact 4x4 kick with tight sub transient, crisp layered clap/snare on beats 2 and 4, aggressive offbeat 909 hats, and rapid 16th-note snare rolls into high-energy drops.",
+    "target_lufs": -7.8,
+    "drum_pattern_notes": "Nominal 136 BPM with 55% 16th-note swing. High-impact 4x4 kick with tight sub transient, crisp layered clap/snare on beats 2 and 4, bouncy offbeat 909 hats, and tight 16th-note snare fills into high-energy club drops.",
     "bass_synth_patch": {
-      "architecture": "fm_wub_donk_over_mono_sub",
+      "architecture": "musical_fm_donk_over_mono_sub",
       "sub_oscillator": "phase_locked_sine_mono_below_120hz",
-      "mid_layer": "3op_fm_metallic_wobble_and_pitched_donk_stabs",
-      "filter_cutoff_hz": 1250,
-      "lfo_rate_sync": "1/8_triplet_and_1/4_switch",
-      "ott_depth_pct": 35,
-      "sidechain_duck_db": 7.0
+      "mid_layer": "warm_2op_fm_bouncy_organ_and_pitched_donk_stabs",
+      "filter_cutoff_hz": 920,
+      "lfo_rate_sync": "1/8_bounce_and_1/4_switch",
+      "ott_depth_pct": 22,
+      "sidechain_duck_db": 5.5
     },
     "mixing_chain": [
       {

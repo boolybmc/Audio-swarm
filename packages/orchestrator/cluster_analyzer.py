@@ -397,9 +397,9 @@ def build_deterministic_cluster_blueprint(
     )
 
     if swing >= 58.0:
-        groove_desc = "shuffled 2-step UK pocket with pronounced offbeat hat lift"
+        groove_desc = "bouncy 4x4 swung UKG club pocket with pronounced offbeat hat lift"
     elif swing >= 53.5:
-        groove_desc = "tight micro-swung club drive balancing skippy tops and 4x4 momentum"
+        groove_desc = "tight micro-swung 4x4 club drive balancing skippy tops and punchy kick"
     else:
         groove_desc = "locked straight-grid rolling club propulsion"
 

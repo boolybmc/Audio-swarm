@@ -1586,3 +1586,24 @@
   - `uv run --no-sync mypy packages/`: `Success: no issues found in 74 source files`
   - `pytest` (Waves 1, 30, 33, 34, 36, 37): **`23 passed, 0 failed`** (`+5` Wave 37 tests in `tests/unit/test_wave37_selfsculpt_critic_and_bpm_alias.py`); `HTML JS OK: 2`; `packages/contracts/`: `0` changes.
 - **Next Queued Action:** Merge Wave 37 PR, deploy `boolyaudio.com`, ingest live reports from our 2 concurrent research agents, and ship **Wave 38: 2026 Modern 4x4 Nu-UKG & Anti-Dubstep Complete Sound Overhaul**!
+
+## 2026-12-30T20:41:00Z — Wave 38: 2026 Modern 4x4 Nu-UKG & Speed Garage Overhaul + Anti-Dubstep / Anti-2-Step Sonic Guards (`feat/wave38-modern-4x4-nu-ukg-anti-dubstep`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `feat/wave38-modern-4x4-nu-ukg-anti-dubstep` (from `main` `5d976e1`)
+- **Musical Mandate Addressed:** Eliminated dubstep / half-time bass drift and awkward broken 2-step patterns across the entire prompt, DNA, palette, taste-filter, and critic stack — locking UKG & Speed Garage to **2026 Modern 4x4 Nu-UKG & Bouncy Speed Garage** (four-on-the-floor 909 kick, crisp beats 2&4 claps, swung 56–59% 16th hats, bubbly FM organ / elastic mono sub-bass, vibrant club clarity).
+- **Upgrades Shipped:**
+  1. **Complete 14-File 2026 4x4 Nu-UKG DNA & Prompt Overhaul (`config/producer_artist_dna.yaml`, `config/groove_reference_dna.yaml`, `config/genre_recipes.json`, `docs/sound_palettes.json`, `docs/taste_profile_learned.json`, `packages/orchestrator/songwriter_planner.py`, `packages/orchestrator/prompt_compiler.py`, `packages/orchestrator/producer_director.py`, `workers/radar_edge/src/producer_director.ts`, `packages/orchestrator/hit_producer_brain.py`, `packages/orchestrator/creative_spark.py`, `packages/orchestrator/cluster_analyzer.py`, `packages/orchestrator/train_taste_lora.py`, `packages/orchestrator/runner.py`, `docs/index.html`):**
+     - Replaced `drop2_bass_switch` (`"half-time snare turnaround"`) with 4x4 octave-jumping bubbly organ/elastic sub payoff; rewrote all UKG/Speed Garage artist sonic-physics entries (and added `diffrent`, `josh baker`, `beltran` physics); updated `ukg-bounce-v1` palette from `140.62 BPM dark/aggressive` to `134 BPM 58% swing upbeat 4x4 Nu-UKG`.
+     - Prepended `dubstep, brostep, riddim, half-time beat, snare on beat 3 only, broken 2-step beat, harsh wobbling sawtooth bass` to negative prompts and fixed truncation ordering in `prompt_compiler.py` & `producer_director.py` so anti-dubstep, `Cluster Blueprint:`, and melodic-density exclusions all survive cleanly.
+     - Added `"2-step"`, `"reese"`, `"wobble"`, `"dubstep"` ban in `filter_cross_genre_taste_traits()` (`packages/orchestrator/hit_dna.py`).
+  2. **Deterministic 4x4 vs Half-Time Dubstep & Broken 2-Step DSP Guards (`packages/orchestrator/groove_analyzer.py`, `packages/orchestrator/adversarial_critic.py`):**
+     - Added bar-phase-invariant `four_on_floor_kick_regularity`, `kick_min_beat_ratio`, `backbeat_24_vs_beat3_ratio`, `spectral_centroid_hz`, and `sub_to_mid_db` in `measure_club_groove_physics()`.
+     - Added Check 8 (`halftime_dubstep_drift`) and Check 9 (`broken_2step_missing_kick`) in `diagnose_club_groove()`, plus 4th mandatory Gemini A&R blocking red flag `'dubstep_or_broken_2step_drift'`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `149 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 74 source files`
+  - `pytest` (Waves 13, 18, 19, 36, 38 + `test_cluster_analyzer`, `test_compounding_taste_quality`, `test_producer_director`): **`38 passed, 0 failed`** (`+3` new Wave 38 tests in `tests/unit/test_wave38_modern_4x4_nu_ukg_anti_dubstep.py`)
+  - `workers/radar_edge` (`npm run typecheck && npm test`): **`22 passed (22)`**
+  - `HTML JS OK: 1`; `git diff origin/main -- packages/contracts/`: `0` changes; disk `83G` free.
+- **Next Queued Action:** Merge Wave 38 PR, deploy `boolyaudio.com`, then immediately build **Wave 39: ACE-Step 1.5 XL-SFT + 4B 5Hz Composer LM + CVPR-2026 DCW + Lookahead Kick Sidechain + Rap Downbeat Pocket** (with zero Modal Docker rebuild) and run live ear-tested GPU proofs!

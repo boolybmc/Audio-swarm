@@ -15,20 +15,20 @@
         }
       ],
       "cluster_dna": {
-        "target_bpm": 140.62,
+        "target_bpm": 134.0,
         "target_key_camelot": "8A",
         "target_key_musical": "A minor",
-        "target_swing_ratio": 50.0,
-        "target_lufs": -8.19,
+        "target_swing_ratio": 58.0,
+        "target_lufs": -8.2,
         "spectral_band_profile": [
-          0.6022,
-          0.385,
-          0.0128
+          0.54,
+          0.42,
+          0.04
         ],
-        "blueprint": "This 140.6 BPM A-minor UK Garage production centers on crisp, snappy drum transients paired with a heavily saturated, monolithic mono sub-bass anchored tightly below 120Hz. The rhythmic feel relies on a driving, straight-grid momentum with punchy, high-crest percussion that cuts cleanly through a dense, highly compressed -8.2 LUFS club mix. The harmonic mood is dark and urgent, characterized by stripped-back mid-range textures and an aggressive, modern sound-design polish designed for high-impact sound systems.",
-        "updated_utc": "2026-12-17T04:19:03Z"
+        "blueprint": "Upbeat 2026 134 BPM A-minor 4x4 Nu-UKG club weapon anchored by a tight punchy four-on-the-floor kick on every beat, crisp dry clap and rimshot strictly on beats 2 and 4, bright swung offbeat 909 hi-hats (58% top-end swing), bubbly rubbery FM organ and warm elastic mono sub-bass riff, playful chopped soulful vocal stabs, and vibrant modern London club clarity (zero dubstep wobble, zero half-time snare, zero broken 2-step).",
+        "updated_utc": "2026-12-30T20:22:00Z"
       },
-      "updated_utc": "2026-12-17T04:19:03Z"
+      "updated_utc": "2026-12-30T20:22:00Z"
     }
   ]
 }
