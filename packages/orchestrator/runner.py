@@ -4192,7 +4192,9 @@ def run_cli_orchestration(
                         "flash_loop_depth": (
                             3 if resolved_quality_mode in ("studio", "master") else 2
                         ),
-                        "flash_max_wall_sec": 420.0,
+                        "flash_max_wall_sec": (
+                            320.0 if resolved_quality_mode == "master" else 270.0
+                        ),
                         "bpm": songwriter_plan.bpm,
                         "key_camelot": compiled_scaps.resolved_key_camelot,
                         "key_musical": songwriter_plan.keyscale,

@@ -210,6 +210,7 @@ jobs:
           GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MODAL_REMOTE_TIMEOUT_SEC: "560"
         run: |
           uv run python -m packages.orchestrator.autopilot_producer \
             --filename "$AP_ORIGINAL_FILENAME" \
@@ -319,6 +320,7 @@ jobs:
           GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MODAL_REMOTE_TIMEOUT_SEC: "560"
         run: |
           uv run python -m packages.orchestrator.producer_director run \
             --mode "$DIR_MODE" \

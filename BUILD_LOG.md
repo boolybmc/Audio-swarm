@@ -1107,3 +1107,19 @@
   - `uv run --no-sync pytest tests/unit tests/contracts -q`: `303 passed` (0 failed, 0 skipped)
   - `git diff main -- packages/contracts/`: empty (`0` changes); Modal image pip layers untouched.
 - **Next Queued Action:** Merge Wave 8 PR #60, confirm fast `Deploy Modal GPU Worker` auto-deploy on `main`, dispatch live Wave 8 UKG Master proof run (`quality_mode="master"`), download & ear-test live Main + Club Dub MP3s via `view_file`, then launch Wave 9.
+
+## 2026-12-30T01:41:30Z — Wave 8b Hotfix: Flash Wall-Clock Budget & 75s GPU CLAP2 Timeout (`fix/wave8b-flash-wall-budget-clap2-timeout`)
+- **Agent / Host:** Antigravity (`devbox` Linux Ubuntu 24.04)
+- **Branch:** `fix/wave8b-flash-wall-budget-clap2-timeout` (from `main` `98f3d35`)
+- **Fixes Shipped:**
+  1. Tightened `flash_max_wall_sec` to `320.0s` (`master`) / `270.0s` (`studio`/`fast`) in `packages/orchestrator/runner.py` and `packages/workers/modal_worker.py` so `--loop-depth 3` Best-of-N always leaves generous headroom for GPU neural ranking & upload.
+  2. Stopped resident `acemusic` service cleanly prior to `_score_candidates_via_modal_clap2_batch` and bounded the cross-function GPU `rank_candidates_clap2` call via `spawn(**call_kwargs).get(timeout=75)` in `packages/workers/modal_worker.py` (ZERO Modal Docker pip layer changes).
+  3. Set `MODAL_REMOTE_TIMEOUT_SEC: "560"` in `.github/workflows/autopilot_session.yml` (`run_autopilot_session` & `run_producer_director`) while keeping `DEFAULT_MODAL_REMOTE_TIMEOUT_SEC = 480.0` intact for `test_gpu_workers.py`.
+- **Files Modified:** `packages/workers/modal_worker.py`, `packages/orchestrator/runner.py`, `.github/workflows/autopilot_session.yml`, `tests/unit/test_wave8_neural_bon_drift_chain.py`, `BUILD_LOG.md`.
+- **Exact Verification Outputs (`devbox` Linux):**
+  - `uv run --no-sync ruff check .`: `All checks passed!`
+  - `uv run --no-sync ruff format --check .`: `114 files already formatted`
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 66 source files`
+  - `uv run --no-sync pytest tests/unit/test_wave8_neural_bon_drift_chain.py tests/unit/test_gpu_workers.py tests/unit/test_compounding_taste_quality.py -q`: `26 passed`
+  - `git diff main -- packages/contracts/`: empty (`0` changes)
+- **Next Queued Action:** Merge Wave 8b PR #62, confirm fast ~2s Modal deploy, re-dispatch live Wave 8b UKG Master proof run (reusing newly calibrated 960-D `CLAP2-L` `docs/crate_dna.json`), ear-test Main + Club Dub MP3s via `view_file`, then launch Wave 9.

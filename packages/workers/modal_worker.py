@@ -1000,9 +1000,9 @@ def _run_acemusic_flash_cli(
     clean_prompt = _condense_acestep_dit_caption(prompt, max_chars=520)
     raw_max_wall = cond.get("flash_max_wall_sec")
     try:
-        max_total_wall_sec = max(0.0, float(raw_max_wall)) if raw_max_wall is not None else 420.0
+        max_total_wall_sec = max(0.0, float(raw_max_wall)) if raw_max_wall is not None else 320.0
     except (TypeError, ValueError):
-        max_total_wall_sec = 420.0
+        max_total_wall_sec = 320.0
 
     # Resolve Wave 8 Flash loop depth (`3` = 40 layers/token on studio/master, `2` on fast)
     raw_loop_depth = cond.get("flash_loop_depth")
@@ -1545,6 +1545,10 @@ def _run_acemusic_flash_cli(
 
         output_wav_path.parent.mkdir(parents=True, exist_ok=True)
         if len(valid_wavs) > 1 and all(_is_decodable_real_wav(p) for p in valid_wavs):
+            if service_started:
+                with contextlib.suppress(Exception):
+                    _invoke([acemusic_bin, "service", "stop", "--json"], cmd_timeout=20)
+                service_started = False
             target_genre = str(cond.get("target_genre") or "uk_garage")
             target_bpm_val: float | None = None
             if cond.get("bpm") is not None:
@@ -1941,19 +1945,25 @@ def _score_candidates_via_modal_clap2_batch(
 
         t0 = time.monotonic()
         direct_fn = globals().get("rank_candidates_clap2_modal")
-        if direct_fn is not None and hasattr(direct_fn, "remote"):
+        if direct_fn is not None and (hasattr(direct_fn, "spawn") or hasattr(direct_fn, "remote")):
             remote_fn = direct_fn
         else:
             remote_fn = modal.Function.from_name(MODAL_APP_NAME, MODAL_CLAP2_BATCH_FUNCTION_NAME)
-        payload = remote_fn.remote(
-            volume_candidate_paths=staged_paths,
-            text_prompt=text_prompt[:320],
-            crate_centroid=list(crate_centroid) if isinstance(crate_centroid, Sequence) else None,
-            kept_centroid=list(kept_centroid) if isinstance(kept_centroid, Sequence) else None,
-            killed_centroid=(
+        call_kwargs: dict[str, Any] = {
+            "volume_candidate_paths": staged_paths,
+            "text_prompt": text_prompt[:320],
+            "crate_centroid": (
+                list(crate_centroid) if isinstance(crate_centroid, Sequence) else None
+            ),
+            "kept_centroid": (list(kept_centroid) if isinstance(kept_centroid, Sequence) else None),
+            "killed_centroid": (
                 list(killed_centroid) if isinstance(killed_centroid, Sequence) else None
             ),
-        )
+        }
+        if hasattr(remote_fn, "spawn") and callable(remote_fn.spawn):
+            payload = remote_fn.spawn(**call_kwargs).get(timeout=75)
+        else:
+            payload = remote_fn.remote(**call_kwargs)
         items = payload.get("candidates") if isinstance(payload, Mapping) else None
         if isinstance(items, list) and items:
             _log_progress(
