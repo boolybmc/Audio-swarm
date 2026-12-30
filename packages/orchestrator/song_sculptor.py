@@ -466,3 +466,131 @@ def record_song_version_lineage(
     lineage_path.parent.mkdir(parents=True, exist_ok=True)
     lineage_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return node
+
+
+SCULPT_QUICK_PRESETS: dict[str, dict[str, Any]] = {
+    "club_sub_punch": {
+        "label": "Club Sub & Punch (~3m)",
+        "sculpt_action": "stem_rebalance_only",
+        "sculpt_note": (
+            "Keep drums and vocal hook intact, boost bassline +3.4 dB with warm analog bass punch, "
+            "tuck synths/pads -2.5 dB into wide dub space, lift drums +0.8 dB"
+        ),
+        "stem_gains_db": {"drums": 0.8, "bass": 3.4, "vocals": 0.6, "other": -2.5},
+        "extra_bass_punch": True,
+        "extra_dub_space": True,
+    },
+    "vip_dubplate_no_vocals": {
+        "label": "VIP Dubplate · No Vocals (~3m)",
+        "sculpt_action": "stem_rebalance_only",
+        "sculpt_note": (
+            "Strip vocals -9 dB for a pure peak-time club dubplate, push drums +1.2 dB and warm "
+            "analog bass +2.8 dB, tuck pads -1.6 dB with stereo dub space"
+        ),
+        "stem_gains_db": {"drums": 1.2, "bass": 2.8, "vocals": -9.0, "other": -1.6},
+        "extra_bass_punch": True,
+        "extra_dub_space": True,
+    },
+    "vocal_front_clear": {
+        "label": "Vocal Front & Clear (~3m)",
+        "sculpt_action": "stem_rebalance_only",
+        "sculpt_note": (
+            "Bring lead vocal +2.8 dB front-and-center, carve synths/pads -2.8 dB out of vocal "
+            "pocket, keep drums +0.4 dB and bass +1.0 dB tight with subtle dub tail"
+        ),
+        "stem_gains_db": {"drums": 0.4, "bass": 1.0, "vocals": 2.8, "other": -2.8},
+        "extra_bass_punch": False,
+        "extra_dub_space": True,
+    },
+    "redo_drop2_harder": {
+        "label": "Rebuild Drop 2 Harder",
+        "sculpt_action": "redo_drop2_surgical",
+        "sculpt_note": (
+            "Keep Drop 1 and intro untouched; rebuild Drop 2 with a heavier, grittier bassline "
+            "switch-up, crisp 1-beat dead-stop fakeout, and extra percussive micro-fills"
+        ),
+        "stem_gains_db": {"drums": 0.5, "bass": 1.5, "vocals": 0.0, "other": -1.0},
+        "extra_bass_punch": True,
+        "extra_dub_space": False,
+    },
+    "keep_vocal_speed_garage": {
+        "label": "Keep Vocal · Speed Garage (136)",
+        "sculpt_action": "keep_vocal_new_beat",
+        "sculpt_note": (
+            "Keep the isolated real vocal locked in key and rebuild a bouncy 136 BPM London "
+            "Speed Garage 4x4 club beat from scratch with warm warped sub-bass and M1 organ stabs"
+        ),
+        "stem_gains_db": {"drums": 0.5, "bass": 1.5, "vocals": 0.5, "other": -1.0},
+        "extra_bass_punch": True,
+        "extra_dub_space": True,
+    },
+    "darker_underground": {
+        "label": "Darker & Less Melodic",
+        "sculpt_action": "evolve_identity",
+        "sculpt_note": (
+            "Strip bright melodic chords and pop synths; keep the groove pocket and hook but "
+            "shift darker, drier, and more underground with tight swung 909 hats and deep sub"
+        ),
+        "stem_gains_db": {"drums": 1.0, "bass": 2.0, "vocals": 0.0, "other": -2.0},
+        "extra_bass_punch": True,
+        "extra_dub_space": False,
+    },
+}
+
+
+def compile_sculpt_preset(
+    preset_id: str,
+    *,
+    parent_job_id: str = "",
+    source_drive_file_id: str = "",
+    parent_drop2_sec: float | None = None,
+    duration_sec: float = 135.0,
+) -> SongSculptPlan:
+    """Compile one of the 6 battle-tested veteran producer quick-sculpt recipes."""
+    key = str(preset_id or "").strip().lower()
+    preset = SCULPT_QUICK_PRESETS.get(key)
+    if preset is None:
+        raise ValueError(
+            f"Unknown sculpt preset '{preset_id}'; valid presets: "
+            f"{', '.join(sorted(SCULPT_QUICK_PRESETS))}"
+        )
+    return compile_sculpt_plan(
+        sculpt_action=str(preset["sculpt_action"]),
+        sculpt_note=str(preset["sculpt_note"]),
+        parent_job_id=parent_job_id,
+        source_drive_file_id=source_drive_file_id,
+        stem_gains_db=preset["stem_gains_db"],
+        extra_bass_punch=bool(preset["extra_bass_punch"]),
+        extra_dub_space=bool(preset["extra_dub_space"]),
+        parent_drop2_sec=parent_drop2_sec,
+        parent_duration_sec=duration_sec,
+    )
+
+
+def should_fast_sculpt_instead_of_resynth(
+    *,
+    overall_score: float,
+    groove_match_score: float,
+    small_speaker_bass_translation: float,
+    hard_red_flags: tuple[str, ...] | list[str] = (),
+) -> SongSculptPlan | None:
+    """Recommend fast `club_sub_punch` stem sculpt (`v1->v2`) instead of discarding a killer hook.
+
+    Triggers when a track already nails groove & musicality (`overall >= 8.0`, `groove >= 8.0`,
+    zero genre-whiplash/static/off-key flags) and ONLY needs analog bass-punch & pad-tuck balance.
+    """
+    blocking_flags = {
+        "mid_track_genre_whiplash",
+        "static_or_clipped_artifact",
+        "off_key_vocal_clash",
+        "robotic_textbook_intro_or_outro",
+    }
+    if any(str(f).strip().lower() in blocking_flags for f in hard_red_flags):
+        return None
+    if (
+        float(overall_score) >= 8.0
+        and float(groove_match_score) >= 8.0
+        and 0.0 < float(small_speaker_bass_translation) < 0.45
+    ):
+        return compile_sculpt_preset("club_sub_punch")
+    return None

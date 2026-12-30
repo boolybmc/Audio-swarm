@@ -1026,6 +1026,19 @@
                 </div>
               </div>
 
+              <div class="field-label" style="margin-top:4px;">
+                <span>1-Click Veteran Producer Recipes</span>
+                <span class="micro-badge emerald">Proven Live</span>
+              </div>
+              <div class="chip-row" id="sculptQuickPresets" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;" role="group" aria-label="1-Click Song Sculptor Presets">
+                <button type="button" class="chip" data-sculpt-preset="club_sub_punch">Club Sub &amp; Punch (~3m)</button>
+                <button type="button" class="chip" data-sculpt-preset="vip_dubplate_no_vocals">VIP Dubplate · No Vocals (~3m)</button>
+                <button type="button" class="chip" data-sculpt-preset="vocal_front_clear">Vocal Front &amp; Clear (~3m)</button>
+                <button type="button" class="chip" data-sculpt-preset="redo_drop2_harder">Rebuild Drop 2 Harder</button>
+                <button type="button" class="chip" data-sculpt-preset="keep_vocal_speed_garage">Keep Vocal · Speed Garage (136)</button>
+                <button type="button" class="chip" data-sculpt-preset="darker_underground">Darker &amp; Less Melodic</button>
+              </div>
+
               <label class="field-label" for="sculptNoteInput">
                 <span>Producer Tuning Note (Plain English)</span>
                 <span class="micro-badge">Natural Language</span>
@@ -1041,7 +1054,7 @@
                 <span id="sculptModeDesc" class="micro-badge cyan">Evolve Vibe</span>
               </div>
               <div class="chip-row" id="sculptActionChips" style="display:flex;flex-wrap:wrap;gap:6px;" role="group" aria-label="Live Song Sculptor Mode">
-                <button type="button" class="chip" data-sculpt-action="stem_rebalance_only">Instant Mix &amp; Stem Tune (~90s)</button>
+                <button type="button" class="chip" data-sculpt-action="stem_rebalance_only">Instant Mix &amp; Stem Tune (~3m)</button>
                 <button type="button" class="chip active" data-sculpt-action="evolve_identity">Evolve Vibe (Keep Hook)</button>
                 <button type="button" class="chip" data-sculpt-action="redo_drop2_surgical">Keep Drop 1 · Redo Drop 2</button>
                 <button type="button" class="chip" data-sculpt-action="keep_vocal_new_beat">Keep Vocal · New Beat</button>
@@ -1056,19 +1069,19 @@
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin-top:6px;">
                   <div>
                     <div class="field-label" style="margin:0 0 2px;"><span>Drums</span><span id="sculptDrumsVal" class="range-val">0.0 dB</span></div>
-                    <input id="sculptDrumsSlider" type="range" min="-6.0" max="6.0" step="0.5" value="0" style="width:100%;" />
+                    <input id="sculptDrumsSlider" type="range" min="-6.0" max="6.0" step="0.2" value="0" style="width:100%;" />
                   </div>
                   <div>
                     <div class="field-label" style="margin:0 0 2px;"><span>Bass</span><span id="sculptBassVal" class="range-val">0.0 dB</span></div>
-                    <input id="sculptBassSlider" type="range" min="-6.0" max="6.0" step="0.5" value="0" style="width:100%;" />
+                    <input id="sculptBassSlider" type="range" min="-6.0" max="6.0" step="0.2" value="0" style="width:100%;" />
                   </div>
                   <div>
                     <div class="field-label" style="margin:0 0 2px;"><span>Vocals</span><span id="sculptVocalsVal" class="range-val">0.0 dB</span></div>
-                    <input id="sculptVocalsSlider" type="range" min="-6.0" max="6.0" step="0.5" value="0" style="width:100%;" />
+                    <input id="sculptVocalsSlider" type="range" min="-9.0" max="6.0" step="0.2" value="0" style="width:100%;" />
                   </div>
                   <div>
                     <div class="field-label" style="margin:0 0 2px;"><span>Synths / Other</span><span id="sculptOtherVal" class="range-val">0.0 dB</span></div>
-                    <input id="sculptOtherSlider" type="range" min="-6.0" max="6.0" step="0.5" value="0" style="width:100%;" />
+                    <input id="sculptOtherSlider" type="range" min="-6.0" max="6.0" step="0.2" value="0" style="width:100%;" />
                   </div>
                 </div>
                 <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;">
@@ -1087,7 +1100,7 @@
                 <button type="button" class="btn btn-emerald" id="launchSculptBtn">Launch Sculpted Take (v2) ↗</button>
                 <span class="metric-sub" style="margin:0;">Non-destructive — always saves a brand-new version without overwriting your master.</span>
               </div>
-              <div id="songVersionsStrip" class="trait-pill-row" style="margin-top:10px;"></div>
+              <div id="songVersionsStrip" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-top:10px;"></div>
             </div>
           </details>
 
@@ -6573,6 +6586,86 @@
           }
           showToast(`Loaded ${state.sculptFilename} into Live Song Sculptor`);
         };
+        const SCULPT_QUICK_PRESETS = {
+          club_sub_punch: {
+            label: "Club Sub & Punch (~3m)",
+            action: "stem_rebalance_only",
+            note: "Keep drums and vocal hook intact, boost bassline +3.4 dB with warm analog bass punch, tuck synths/pads -2.5 dB into wide dub space, lift drums +0.8 dB",
+            gains: { drums: 0.8, bass: 3.4, vocals: 0.6, other: -2.5 },
+            extraBass: true,
+            extraDub: true,
+          },
+          vip_dubplate_no_vocals: {
+            label: "VIP Dubplate · No Vocals (~3m)",
+            action: "stem_rebalance_only",
+            note: "Strip vocals -9 dB for a pure peak-time club dubplate, push drums +1.2 dB and warm analog bass +2.8 dB, tuck pads -1.6 dB with stereo dub space",
+            gains: { drums: 1.2, bass: 2.8, vocals: -9.0, other: -1.6 },
+            extraBass: true,
+            extraDub: true,
+          },
+          vocal_front_clear: {
+            label: "Vocal Front & Clear (~3m)",
+            action: "stem_rebalance_only",
+            note: "Bring lead vocal +2.8 dB front-and-center, carve synths/pads -2.8 dB out of vocal pocket, keep drums +0.4 dB and bass +1.0 dB tight with subtle dub tail",
+            gains: { drums: 0.4, bass: 1.0, vocals: 2.8, other: -2.8 },
+            extraBass: false,
+            extraDub: true,
+          },
+          redo_drop2_harder: {
+            label: "Rebuild Drop 2 Harder",
+            action: "redo_drop2_surgical",
+            note: "Keep Drop 1 and intro untouched; rebuild Drop 2 with a heavier, grittier bassline switch-up, crisp 1-beat dead-stop fakeout, and extra percussive micro-fills",
+            gains: { drums: 0.6, bass: 1.6, vocals: 0.0, other: -1.0 },
+            extraBass: true,
+            extraDub: false,
+          },
+          keep_vocal_speed_garage: {
+            label: "Keep Vocal · Speed Garage (136)",
+            action: "keep_vocal_new_beat",
+            note: "Keep the isolated real vocal locked in key and rebuild a bouncy 136 BPM London Speed Garage 4x4 club beat from scratch with warm warped sub-bass and M1 organ stabs",
+            gains: { drums: 0.6, bass: 1.6, vocals: 0.6, other: -1.0 },
+            extraBass: true,
+            extraDub: true,
+            genre: "speed_garage",
+            bpm: "136",
+          },
+          darker_underground: {
+            label: "Darker & Less Melodic",
+            action: "evolve_identity",
+            note: "Strip bright melodic chords and pop synths; keep the groove pocket and hook but shift darker, drier, and more underground with tight swung 909 hats and deep sub",
+            gains: { drums: 1.0, bass: 2.0, vocals: 0.0, other: -2.0 },
+            extraBass: true,
+            extraDub: false,
+          },
+        };
+        document.querySelectorAll("#sculptQuickPresets .chip").forEach((chip) => {
+          chip.addEventListener("click", () => {
+            const pid = chip.dataset.sculptPreset || "";
+            const cfg = SCULPT_QUICK_PRESETS[pid];
+            if (!cfg) return;
+            document.querySelectorAll("#sculptQuickPresets .chip").forEach((c) => {
+              c.classList.toggle("active", c === chip);
+            });
+            state.sculptAction = cfg.action;
+            document.querySelectorAll("#sculptActionChips .chip").forEach((c) => {
+              c.classList.toggle("active", c.dataset.sculptAction === cfg.action);
+            });
+            if ($("sculptModeDesc")) {
+              $("sculptModeDesc").textContent = SCULPT_MODE_LABELS[cfg.action] || cfg.action;
+            }
+            if ($("sculptNoteInput")) $("sculptNoteInput").value = cfg.note;
+            if ($("sculptDrumsSlider")) $("sculptDrumsSlider").value = String(cfg.gains.drums);
+            if ($("sculptBassSlider")) $("sculptBassSlider").value = String(cfg.gains.bass);
+            if ($("sculptVocalsSlider")) $("sculptVocalsSlider").value = String(cfg.gains.vocals);
+            if ($("sculptOtherSlider")) $("sculptOtherSlider").value = String(cfg.gains.other);
+            if ($("sculptExtraBassCheck")) $("sculptExtraBassCheck").checked = Boolean(cfg.extraBass);
+            if ($("sculptExtraDubCheck")) $("sculptExtraDubCheck").checked = Boolean(cfg.extraDub);
+            if (cfg.genre) setGenre(cfg.genre);
+            if (cfg.bpm) setTargetBpm(cfg.bpm);
+            updateSculptFaderLabels();
+            showToast(`Applied sculpt recipe: ${cfg.label}`);
+          });
+        });
         document.querySelectorAll("#sculptActionChips .chip").forEach((chip) => {
           chip.addEventListener("click", () => {
             const act = chip.dataset.sculptAction || "evolve_identity";
@@ -6615,6 +6708,7 @@
                 'No track locked — click "Tune / Sculpt" on any finished track, or pick a Drive file above.';
             }
             if ($("sculptStatusBadge")) $("sculptStatusBadge").textContent = "Ready";
+            if ($("launchSculptBtn")) $("launchSculptBtn").textContent = "Launch Sculpted Take (v2) ↗";
           });
         }
         if ($("launchSculptBtn")) {
@@ -6677,17 +6771,74 @@
             const res = await fetch(`./song_versions.json?t=${Date.now()}`, { cache: "no-store" });
             if (!res.ok) return;
             const doc = await res.json();
-            const versions = Array.isArray(doc && doc.versions) ? doc.versions.slice(0, 8) : [];
+            const versions = Array.isArray(doc && doc.versions) ? doc.versions.slice(0, 6) : [];
             strip.innerHTML = "";
             if (!versions.length) return;
             versions.forEach((v) => {
-              const btn = document.createElement("button");
-              btn.type = "button";
-              btn.className = "chip";
-              btn.style.fontSize = "11px";
-              btn.textContent = `${v.version_label || "v1"} · ${v.target_genre || ""} (${v.sculpt_action || "origin"})`;
-              btn.title = v.sculpt_note || v.filename || "";
-              btn.addEventListener("click", () => {
+              const card = document.createElement("div");
+              card.className = "sub-box";
+              card.style.padding = "8px 10px";
+              card.style.margin = "0";
+              const nextNum = Math.max(2, Number(v.version_number || 1) + 1);
+              const gains = v.stem_gains_db && typeof v.stem_gains_db === "object" ? v.stem_gains_db : {};
+              const deltaParts = [];
+              ["drums", "bass", "vocals", "other"].forEach((role) => {
+                const val = Number(gains[role] || 0);
+                if (Math.abs(val) >= 0.1) {
+                  const lbl = role === "other" ? "Pads" : role.charAt(0).toUpperCase() + role.slice(1);
+                  deltaParts.push(`${lbl} ${val > 0 ? "+" : ""}${val.toFixed(1)}dB`);
+                }
+              });
+              const metaBits = [];
+              if (v.bpm) metaBits.push(`${Number(v.bpm).toFixed(0)} BPM`);
+              if (v.key_camelot) metaBits.push(v.key_camelot);
+              if (v.sculpt_action) metaBits.push(v.sculpt_action);
+              const head = document.createElement("div");
+              head.style.display = "flex";
+              head.style.justifyContent = "space-between";
+              head.style.alignItems = "center";
+              head.style.gap = "6px";
+              const badge = document.createElement("span");
+              badge.className = "micro-badge " + (Number(v.version_number || 1) > 1 ? "emerald" : "cyan");
+              badge.textContent = `${v.version_label || "v1"} · ${v.target_genre || "club"}`;
+              head.appendChild(badge);
+              const meta = document.createElement("span");
+              meta.className = "metric-sub";
+              meta.style.margin = "0";
+              meta.style.fontSize = "11px";
+              meta.textContent = metaBits.slice(0, 2).join(" · ");
+              head.appendChild(meta);
+              card.appendChild(head);
+
+              if (deltaParts.length || v.sculpt_note) {
+                const noteEl = document.createElement("div");
+                noteEl.className = "metric-sub";
+                noteEl.style.margin = "4px 0 6px";
+                noteEl.style.fontSize = "11px";
+                noteEl.textContent = deltaParts.length
+                  ? deltaParts.join(" · ")
+                  : String(v.sculpt_note || "").slice(0, 72);
+                card.appendChild(noteEl);
+              }
+
+              const acts = document.createElement("div");
+              acts.style.display = "flex";
+              acts.style.gap = "6px";
+              acts.style.flexWrap = "wrap";
+              if (v.drive_mp3_link && String(v.drive_mp3_link).startsWith("https://")) {
+                const listenA = document.createElement("a");
+                listenA.href = v.drive_mp3_link;
+                listenA.target = "_blank";
+                listenA.rel = "noopener";
+                listenA.className = "btn btn-sm";
+                listenA.textContent = "Listen ↗";
+                acts.appendChild(listenA);
+              }
+              const sculptBtn = document.createElement("button");
+              sculptBtn.type = "button";
+              sculptBtn.className = "btn btn-sm btn-emerald";
+              sculptBtn.textContent = `Sculpt Next (v${nextNum})`;
+              sculptBtn.addEventListener("click", () => {
                 loadTrackIntoSongSculptor({
                   jobId: v.job_id || "",
                   filename: v.filename || "master.mp3",
@@ -6696,8 +6847,13 @@
                   bpm: v.bpm || null,
                   drop2Sec: v.drop2_sec || null,
                 });
+                if ($("launchSculptBtn")) {
+                  $("launchSculptBtn").textContent = `Launch Sculpted Take (v${nextNum}) ↗`;
+                }
               });
-              strip.appendChild(btn);
+              acts.appendChild(sculptBtn);
+              card.appendChild(acts);
+              strip.appendChild(card);
             });
           } catch (_) {
             // fail-soft if song_versions.json is empty
