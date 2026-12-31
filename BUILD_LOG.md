@@ -1742,3 +1742,26 @@
   - `python3 -m packages.radar_agent.seed_baseline --format json`: `models: 29 categories: 7`, `eco: 93.45` (exit 0)
   - **Environment Note:** `uv run` / `pytest tests/unit` could not download `pygments`/`numpy`/`scipy`/`soundfile`/`pyyaml` from `files.pythonhosted.org` due to sandbox DNS egress restriction; run full `uv run mypy packages/ && uv run pytest tests/unit tests/contracts -q` in CI / local environment before marking PR ready for review.
 - **Next Queued Action:** Review Draft PR (`feat/radar-upgrade-subroformer-eco`), verify full unit test suite in an environment with PyPI access / cached `.venv`, and optionally run `warmup_modal_weights.yml -f target="subroformer_eco"` after merging if low-VRAM (`0.92 GB`) 4-stem separation is desired alongside Meta `Stem Fission`. Also consider approving `miditoolkit`/`pretty_midi` for a separate `LiZesheng/ShiKuang` Text-to-MIDI Draft PR.
+
+## 2026-12-31T21:44:00Z — BOOLY AUDIO v3 Vertical Slice 1: Headless REAPER WildFX DAG Engine + Hybrid Drum/Sub Resynthesis (`feat/v3-daw-engine-reaper-resynth`)
+- **Agent / Model:** GitHub Copilot CLI (`gemini-4-neon`)
+- **Branch:** `feat/v3-daw-engine-reaper-resynth` (from `main` `0a0ae13`)
+- **Files Created:**
+  - `packages/daw_engine/__init__.py` — Public package exports (lazy PEP 562 export for `pipeline` to keep `python -m packages.daw_engine.pipeline` warning-free).
+  - `packages/daw_engine/dag_schema.py` — Pydantic v2 WildFX-inspired DAG models (`FXSetting`, `TrackChain`, `SidechainRoute`, `MixerProject`) with strict acyclicity (Kahn's algorithm), single `master` sink + source validation, fan-out splitter placement rules, sidechain feedback prevention, `topological_order()`, and YAML/JSON manifest round-trip.
+  - `packages/daw_engine/resynth.py` — Pure-Python/NumPy/SciPy 48 kHz / 24-bit hybrid stem resynthesis: `resynthesize_phase_locked_sub` (zero-phase LR4 crossover at 90 Hz, FFT-YIN F0 tracker with parabolic refinement + median smoothing clamped to 28–110 Hz, RMS envelope, `np.cumsum` continuous-phase dead-mono sine + configurable triangle/2nd-harmonic drive) and `resynthesize_drum_transients` (deterministic procedural 24-bit UKG/909 fallback one-shots + custom WAV dir override, zero-phase band-split `30–140 Hz` / `180–4500 Hz` onset detection with parabolic peak refinement `<= 3 ms`, swing & velocity preservation, `drums_top_pocket.wav` + `drum_onsets.json`).
+  - `packages/daw_engine/rpp_compiler.py` — Deterministic REAPER `.RPP` project compiler (`48000 Hz`, BPM, 24-bit WAV `<RENDER_CFG>`, `<MASTERFXLIST>`, `<TRACK>`, `NCHAN 4`, `AUXRECV` sidechains to channels `3/4`, Linux VST3/CLAP/LV2/JSFX/BUILTIN `<FXCHAIN>`, `<ITEM>` audio/MIDI sources).
+  - `packages/daw_engine/reaper_runner.py` — Headless REAPER runner (`xvfb-run -a reaper -renderproject <path.RPP>`) + deterministic pure-Python DSP fallback mixer (`render_project_fallback`) with topological DAG routing, pre-/post-fader kick-triggered sidechain ducking, 28 Hz LR4 HPF, `<120 Hz` mono sum, and 4x-oversampled `-1.0 dBTP` soft true-peak limiter.
+  - `packages/daw_engine/pipeline.py` — `build_club_mixer_project()`, `run_v3_daw_resynth()` (`v3_club_master.wav`, `project.RPP`, `dag.yaml`, `telemetry.json`, `try/finally` scratch cleanup), and CLI `python -m packages.daw_engine.pipeline`.
+  - `docker/reaper_headless.Dockerfile` — Standalone Ubuntu 24.04 + `xvfb` + headless Linux REAPER + `/opt/plugins/vst3` & `/opt/plugins/clap` container spec (zero changes to existing Modal base layers).
+  - `tests/unit/test_daw_engine.py` — 11 deterministic offline unit tests covering DAG validation, phase-locked mono sub glide (`L/R corr >= 0.99`), UKG swing drum onset recovery (`<= 3 ms`), `.RPP` compilation, end-to-end 48 kHz 24-bit master render with measurable sidechain ducking & peak `<= -0.9 dBTP`, mocked headless REAPER CLI + fallback, CLI entrypoint, and opt-in orchestrator hook.
+- **Files Modified:**
+  - `packages/orchestrator/runner.py` & `packages/orchestrator/__init__.py` — Added default-OFF opt-in flag `enable_v3_daw_resynth: bool = False` and helper `maybe_run_v3_daw_resynth(...)` (all existing default runs, `packages/contracts/`, `.github/workflows/`, `docs/index.html`, and `packages/workers/modal_worker.py` untouched).
+- **Exact Verification Outputs:**
+  - `uv run --no-sync ruff check .`: `All checks passed!` (exit 0)
+  - `uv run --no-sync ruff format --check .`: `163 files already formatted` (exit 0)
+  - `uv run --no-sync mypy packages/`: `Success: no issues found in 81 source files` (exit 0)
+  - `uv run --no-sync pytest tests/unit/test_daw_engine.py tests/contracts -v`: `72 passed in 5.05s` (exit 0)
+  - `uv run --no-sync pytest tests/unit tests/contracts -q`: `438 passed, 8 failed` (all 8 failures verified pre-existing on `main` `0a0ae13` in unrelated `modal_worker.py`, `club_humanizer.py`, and workflow input-list assertions from PR #101; zero regressions in any touched area or `docs/index.html` tests)
+  - `git diff main -- packages/contracts/ docs/ .github/ packages/workers/`: completely empty (exit 0)
+- **Next Queued Action:** Implement BOOLY AUDIO v3 Vertical Slice 2 (Layer 2 harmonic/chord/vocal MIDI-to-VST3 resynthesis with Vital/Surge XT presets + optional Modal headless REAPER container worker image wired behind `use_reaper=True`).

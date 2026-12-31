@@ -199,6 +199,39 @@ def _resolve_quality_mode(raw: str | None) -> tuple[str, int, int]:
     return cleaned, cands, steps
 
 
+def maybe_run_v3_daw_resynth(
+    stems: Mapping[str, Path],
+    output_dir: Path,
+    *,
+    bpm: float,
+    enable_v3_daw_resynth: bool = False,
+    oneshots_dir: Path | None = None,
+    use_reaper: bool = False,
+) -> Any | None:
+    """Optional default-OFF hook invoking BOOLY AUDIO v3 DAW resynthesis after stem separation."""
+    if not enable_v3_daw_resynth:
+        return None
+    valid_stems = {role: path for role, path in stems.items() if path.is_file()}
+    if not valid_stems:
+        return None
+
+    from packages.daw_engine import run_v3_daw_resynth
+
+    staged_dir = Path(tempfile.mkdtemp(prefix="booly_v3_stems_"))
+    try:
+        for role, src in valid_stems.items():
+            shutil.copy2(src, staged_dir / f"{role}.wav")
+        return run_v3_daw_resynth(
+            stems_dir=staged_dir,
+            output_dir=output_dir,
+            bpm=float(bpm),
+            oneshots_dir=oneshots_dir,
+            use_reaper=use_reaper,
+        )
+    finally:
+        shutil.rmtree(staged_dir, ignore_errors=True)
+
+
 def _resolve_engine_inference_steps(engine: str, quality_mode: str) -> int:
     """Return engine-specific diffusion steps so XL/Jukebox never drop to Turbo 8-12."""
     norm_mode = (quality_mode or "fast").strip().lower()
@@ -2909,6 +2942,7 @@ def run_cli_orchestration(
     club_humanizer: bool | None = None,
     club_humanize_stems: bool = False,
     studio_drum_anchor: bool = False,
+    enable_v3_daw_resynth: bool = False,
     dj_extended_mix: bool = False,
     export_stems_pack: bool = True,
     vocal_mode: str | None = None,
@@ -5236,6 +5270,7 @@ def run_cli_orchestration(
             crate_eq_applied_flag = False
             use_4stem_for_main_master = bool(
                 club_humanize_stems
+                or enable_v3_daw_resynth
                 or scratch_remix_active
                 or (active_sculpt_plan is not None and active_sculpt_plan.has_nonzero_stem_gains())
             )
@@ -5341,6 +5376,37 @@ def run_cli_orchestration(
                     "stem_fission_4stem",
                     detail=synth_artifacts.get("club_humanize_stems_source", "none"),
                 )
+
+            # 8a-2. Optional default-OFF BOOLY AUDIO v3 Headless REAPER / Hybrid Drum+Sub Resynth
+            if enable_v3_daw_resynth and finisher_stems:
+                try:
+                    v3_bpm = float(
+                        scratch_target_bpm
+                        if scratch_remix_active
+                        else (compiled_scaps.resolved_bpm or source_dsp_report.bpm or 134.0)
+                    )
+                    v3_out_dir = ws.path("output", f"{stem_name}_{genre}_v3_daw")
+                    v3_res = maybe_run_v3_daw_resynth(
+                        finisher_stems,
+                        v3_out_dir,
+                        bpm=v3_bpm,
+                        enable_v3_daw_resynth=True,
+                    )
+                    if v3_res is not None and v3_res.master_wav_path.is_file():
+                        master_input_wav = v3_res.master_wav_path
+                        synth_artifacts["v3_daw_resynth_applied"] = "true"
+                        synth_artifacts["v3_daw_resynth_backend"] = str(
+                            v3_res.render_result.backend
+                        )
+                        synth_artifacts["v3_daw_resynth_peak_dbtp"] = (
+                            f"{v3_res.render_result.true_peak_dbtp:.2f}"
+                        )
+                        synth_artifacts["v3_daw_resynth_rpp"] = str(v3_res.rpp_path.name)
+                except Exception as exc:
+                    synth_artifacts["v3_daw_resynth_error"] = sanitize_error_message(
+                        exc, source_env
+                    )[:240]
+                phase_timer.mark("v3_daw_resynth")
 
             # 8b. Real 4-Stem StemFX Transfer (falls back to drums bus when 4 stems absent)
             if (
@@ -6926,6 +6992,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             club_humanizer=club_humanizer_opt,
             club_humanize_stems=club_humanize_stems_ok,
             studio_drum_anchor=_parse_bool(extra_opts.get("studio_drum_anchor", False)),
+            enable_v3_daw_resynth=_parse_bool(extra_opts.get("enable_v3_daw_resynth", False)),
             dj_extended_mix=dj_extended_mix_ok,
             export_stems_pack=export_stems_pack_ok,
             vocal_mode=resolved_vocal_mode,
