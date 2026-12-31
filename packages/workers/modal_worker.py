@@ -88,6 +88,7 @@ MODAL_SEPARATION_MODES: tuple[str, ...] = (
     "four_stem",
     "dereverb_clean_inst",
     "subroformer_4stem_48k",
+    "subroformer_eco_4stem_48k",
     "stem_fission_4stem",
     "stem_fission_large",
     "stem_fission_fast",
@@ -101,6 +102,18 @@ MODAL_SUBROFORMER_REPO = "archimickey/SubRoformer"
 MODAL_SUBROFORMER_LICENSE_NOTICE = (
     "archimickey/SubRoformer weights were trained on MUSDB18-HQ (upstream research dataset "
     "terms); review upstream dataset license terms before commercial release."
+)
+MODAL_SUBROFORMER_ECO_REPO = "AlbyteECO/SubRoformer-Eco"
+MODAL_SUBROFORMER_ECO_LICENSE = "MIT"
+MODAL_SUBROFORMER_ECO_MAX_VRAM_GB = 1.0
+MODAL_SUBROFORMER_ECO_CKPT_FILENAME = "weights/subroformer_eco_final_v2.safetensors"
+MODAL_SUBROFORMER_ECO_LICENSE_NOTICE = (
+    "AlbyteECO/SubRoformer-Eco ('Ramen' Model Soup: 0.30 Base + 0.35 P2 + 0.35 3C, MIT license; "
+    "0.92 GB peak VRAM, 48 kHz stereo 4-stem) was fine-tuned on CC-BY-4.0 datasets (VocalSet, "
+    "GuitarSet, CSTR VCTK, Slakh2100). Inherits upstream archimickey/SubRoformer base weights "
+    "pretrained on MUSDB18-HQ (+ internal tracks) — review upstream dataset terms before "
+    "commercial release. Caveat: +4.69 dB Vocals / +2.09 dB 4-stem vs Base measured on CC-BY-4.0 "
+    "suite, not yet benchmarked on MUSDB18-HQ test set; facebook/stem-fission remains #1 default."
 )
 MODAL_STEM_FISSION_REPO = "facebook/stem-fission"
 MODAL_STEM_FISSION_LICENSE = "MIT"
@@ -180,6 +193,7 @@ MODAL_DETTATO_REPO = "kobimusic/dettato"
 MODAL_WARMUP_TARGETS: tuple[str, ...] = (
     "roformer",
     "subroformer",
+    "subroformer_eco",
     "stem_fission",
     "ace_step_xl_turbo",
     "ace_step_xl_sft",
@@ -4604,6 +4618,7 @@ def _dsp_midside_stem_separation_fallback(
     if separation_mode in (
         "four_stem",
         "subroformer_4stem_48k",
+        "subroformer_eco_4stem_48k",
         "stem_fission_4stem",
         "stem_fission_large",
         "stem_fission_fast",
@@ -4808,20 +4823,87 @@ def _find_subroformer_checkpoint_and_config(sub_dir: Path) -> tuple[Path | None,
     return best_ckpt, best_cfg
 
 
+def _resolve_subroformer_eco_checkpoint_and_config(
+    eco_dir: Path,
+    base_sub_dir: Path,
+) -> tuple[Path | None, Path | None]:
+    """Locate `SubRoformer-Eco` Ramen `.safetensors` weights & base `sbroformer_base_4stem.yaml`.
+
+    Skips `dsp.safetensors`, `experimental/` INT8, and CoreML artifacts. Resolves the YAML
+    architecture config from `eco_dir` (if bundled), `base_sub_dir` (`/models_cache/subroformer`),
+    or `subroformer.configs.get_config_path("sbroformer_base_4stem.yaml")`.
+    """
+    if not eco_dir.is_dir():
+        return None, None
+
+    ckpt_candidates: list[tuple[int, str, Path]] = []
+    cfg_candidates: list[tuple[int, str, Path]] = []
+    for path in eco_dir.rglob("*"):
+        if not path.is_file():
+            continue
+        rel_parts = [part.lower() for part in path.relative_to(eco_dir).parts]
+        if any(skip in rel_parts for skip in ("coreml", "experimental")):
+            continue
+        lower_name = path.name.lower()
+        suffix = path.suffix.lower()
+        if suffix == ".safetensors":
+            if lower_name == "dsp.safetensors" or "int8" in lower_name:
+                continue
+            if lower_name == "subroformer_eco_final_v2.safetensors":
+                priority = 0
+            elif "subroformer_eco_final" in lower_name or "final_v2" in lower_name:
+                priority = 1
+            else:
+                priority = 2
+            ckpt_candidates.append((priority, "/".join(rel_parts), path))
+        elif suffix in (".yaml", ".yml"):
+            priority = 0 if lower_name == "sbroformer_base_4stem.yaml" else 1
+            cfg_candidates.append((priority, "/".join(rel_parts), path))
+
+    ckpt_candidates.sort(key=lambda item: (item[0], item[1]))
+    cfg_candidates.sort(key=lambda item: (item[0], item[1]))
+    best_ckpt = ckpt_candidates[0][2] if ckpt_candidates else None
+    best_cfg = cfg_candidates[0][2] if cfg_candidates else None
+
+    if best_cfg is None and base_sub_dir.is_dir():
+        _, base_cfg = _find_subroformer_checkpoint_and_config(base_sub_dir)
+        best_cfg = base_cfg
+
+    if best_cfg is None:
+        with contextlib.suppress(Exception):
+            cfg_mod: Any = importlib.import_module("subroformer.configs")
+            get_cfg_fn: Any = getattr(cfg_mod, "get_config_path", None)
+            if callable(get_cfg_fn):
+                resolved = get_cfg_fn("sbroformer_base_4stem.yaml")
+                if resolved is not None:
+                    best_cfg = Path(str(resolved))
+    return best_ckpt, best_cfg
+
+
 def _try_run_subroformer_separator(
     source_wav_path: Path,
     *,
     out_dir: Path,
     cache_dir: Path,
+    eco_mode: bool = False,
 ) -> tuple[dict[str, Path] | None, str | None]:
-    """Run single-pass 48 kHz 4-stem separation via native `archimickey/SubRoformer`."""
-    sub_dir = cache_dir / "subroformer"
+    """Run single-pass 48 kHz 4-stem separation via `SubRoformer` or `SubRoformer-Eco`."""
+    label = "subroformer_eco" if eco_mode else "subroformer"
+    sub_dir = cache_dir / ("subroformer-eco" if eco_mode else "subroformer")
     if not sub_dir.is_dir() or not any(sub_dir.iterdir()):
-        return None, f"subroformer_weights_not_cached:{sub_dir}"
+        return None, f"{label}_weights_not_cached:{sub_dir}"
 
-    ckpt_path, cfg_path = _find_subroformer_checkpoint_and_config(sub_dir)
+    if eco_mode:
+        ckpt_path, cfg_path = _resolve_subroformer_eco_checkpoint_and_config(
+            sub_dir,
+            cache_dir / "subroformer",
+        )
+    else:
+        ckpt_path, cfg_path = _find_subroformer_checkpoint_and_config(sub_dir)
     if ckpt_path is None:
-        return None, f"subroformer_checkpoint_missing:{sub_dir}"
+        return None, f"{label}_checkpoint_missing:{sub_dir}"
+    if eco_mode and cfg_path is None:
+        return None, f"{label}_config_missing:{sub_dir}"
 
     try:
         engine_mod: Any = importlib.import_module("subroformer.inference.engine")
@@ -4831,7 +4913,7 @@ def _try_run_subroformer_separator(
     except Exception:
         return None, "subroformer_package_not_installed"
 
-    raw_out = out_dir / "subroformer_raw"
+    raw_out = out_dir / f"{label}_raw"
     # SubRoformer writes outputs with mode='x' and raises FileExistsError if any WAV already exists
     shutil.rmtree(raw_out, ignore_errors=True)
 
@@ -4873,7 +4955,7 @@ def _try_run_subroformer_separator(
 
         missing = [k for k in ("vocals", "drums", "bass", "other") if k not in stem_files]
         if missing:
-            return None, f"subroformer_incomplete_outputs:{','.join(missing)}"
+            return None, f"{label}_incomplete_outputs:{','.join(missing)}"
 
         # Sum drums + bass + other into clean 48 kHz instrumental stem
         inst_mix: np.ndarray | None = None
@@ -4893,10 +4975,11 @@ def _try_run_subroformer_separator(
         return stem_files, None
     except Exception as exc:
         _log_progress(
-            "subroformer",
-            f"SubRoformer 48k separation failed ({type(exc).__name__}: {exc}).",
+            label,
+            f"{'SubRoformer-Eco' if eco_mode else 'SubRoformer'} 48k separation failed "
+            f"({type(exc).__name__}: {exc}).",
         )
-        return None, f"subroformer_error:{type(exc).__name__}"
+        return None, f"{label}_error:{type(exc).__name__}"
 
 
 def _find_stem_fission_checkpoints(
@@ -5146,7 +5229,11 @@ def execute_modal_stem_separation(
     dataset_license_notice = (
         MODAL_SUBROFORMER_LICENSE_NOTICE
         if mode == "subroformer_4stem_48k"
-        else (MODAL_STEM_FISSION_LICENSE_NOTICE if is_stem_fission else None)
+        else (
+            MODAL_SUBROFORMER_ECO_LICENSE_NOTICE
+            if mode == "subroformer_eco_4stem_48k"
+            else (MODAL_STEM_FISSION_LICENSE_NOTICE if is_stem_fission else None)
+        )
     )
 
     _log_progress(
@@ -5180,6 +5267,13 @@ def execute_modal_stem_separation(
                 out_dir=stems_dir,
                 cache_dir=resolved_cache_dir,
             )
+        elif mode == "subroformer_eco_4stem_48k":
+            neural_stems, fallback_reason = _try_run_subroformer_separator(
+                decoded_wav,
+                out_dir=stems_dir,
+                cache_dir=resolved_cache_dir,
+                eco_mode=True,
+            )
         elif is_stem_fission:
             neural_stems, fallback_reason = _try_run_stem_fission_separator(
                 decoded_wav,
@@ -5203,6 +5297,9 @@ def execute_modal_stem_separation(
             if mode == "subroformer_4stem_48k":
                 model_mode = "subroformer_4stem_48k_gpu"
                 checkpoint_label = MODAL_SUBROFORMER_REPO
+            elif mode == "subroformer_eco_4stem_48k":
+                model_mode = "subroformer_eco_4stem_48k_gpu"
+                checkpoint_label = MODAL_SUBROFORMER_ECO_REPO
             elif mode in ("stem_fission_4stem", "stem_fission_large"):
                 model_mode = "stem_fission_v1_large_gpu"
                 checkpoint_label = MODAL_STEM_FISSION_REPO
@@ -5229,6 +5326,8 @@ def execute_modal_stem_separation(
             reason = fallback_reason or "roformer_unavailable"
             if mode == "subroformer_4stem_48k":
                 expected_cache = resolved_cache_dir / "subroformer"
+            elif mode == "subroformer_eco_4stem_48k":
+                expected_cache = resolved_cache_dir / "subroformer-eco"
             elif is_stem_fission:
                 expected_cache = resolved_cache_dir / "stem-fission"
             else:
@@ -5245,6 +5344,8 @@ def execute_modal_stem_separation(
             fallback_reason = reason
             if mode == "subroformer_4stem_48k":
                 checkpoint_label = MODAL_SUBROFORMER_REPO
+            elif mode == "subroformer_eco_4stem_48k":
+                checkpoint_label = MODAL_SUBROFORMER_ECO_REPO
             elif is_stem_fission:
                 checkpoint_label = MODAL_STEM_FISSION_REPO
             else:
@@ -5257,10 +5358,10 @@ def execute_modal_stem_separation(
             )
             if is_stem_fission:
                 model_mode = "dsp_midside_stem_fission_fallback"
+            elif mode == "subroformer_eco_4stem_48k":
+                model_mode = "dsp_midside_subroformer_eco_fallback"
             elif mode == "subroformer_4stem_48k":
                 model_mode = "dsp_midside_subroformer_fallback"
-            elif is_stem_fission:
-                model_mode = "dsp_midside_stem_fission_fallback"
             elif mode == "dereverb_clean_inst":
                 model_mode = "dsp_midside_dereverb_fallback"
             else:
@@ -5708,6 +5809,12 @@ def inspect_model_cache_inventory(
             "repo_id": MODAL_SUBROFORMER_REPO,
             "dataset_license_notice": MODAL_SUBROFORMER_LICENSE_NOTICE,
         },
+        "subroformer_eco": {
+            "label": "SubRoformer-Eco (Ramen, 0.92 GB VRAM, MIT/CC-BY-4.0 FT)",
+            "path": root / "subroformer-eco",
+            "repo_id": MODAL_SUBROFORMER_ECO_REPO,
+            "dataset_license_notice": MODAL_SUBROFORMER_ECO_LICENSE_NOTICE,
+        },
         "stem_fission": {
             "label": "Stem Fission (v1-Large / v1-Small / Dereverb, MIT)",
             "path": root / "stem-fission",
@@ -5939,6 +6046,11 @@ def execute_modal_warmup_weights(
             _log_progress("warmup_hf", f"Downloading {MODAL_SUBROFORMER_REPO} -> {dest}")
             dl_fn(MODAL_SUBROFORMER_REPO, dest, token)
             results["subroformer"] = "cached"
+        elif item == "subroformer_eco":
+            dest = resolved_cache_dir / "subroformer-eco"
+            _log_progress("warmup_hf", f"Downloading {MODAL_SUBROFORMER_ECO_REPO} -> {dest}")
+            dl_fn(MODAL_SUBROFORMER_ECO_REPO, dest, token)
+            results["subroformer_eco"] = "cached"
         elif item == "stem_fission":
             dest = resolved_cache_dir / "stem-fission"
             _log_progress("warmup_hf", f"Downloading {MODAL_STEM_FISSION_REPO} -> {dest}")

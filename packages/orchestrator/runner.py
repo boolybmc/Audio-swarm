@@ -6502,6 +6502,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "four_stem",
             "dereverb_clean_inst",
             "subroformer_4stem_48k",
+            "subroformer_eco_4stem_48k",
             "stem_fission_4stem",
             "stem_fission_large",
             "stem_fission_fast",
@@ -6511,8 +6512,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         help=(
             "Stem separation mode "
             "(vocals_inst, four_stem, dereverb_clean_inst, subroformer_4stem_48k, "
-            "stem_fission_4stem, stem_fission_large, stem_fission_fast, "
-            "stem_fission_full_dereverb, stem_fission_dereverb)"
+            "subroformer_eco_4stem_48k, stem_fission_4stem, stem_fission_large, "
+            "stem_fission_fast, stem_fission_full_dereverb, stem_fission_dereverb)"
         ),
     )
     parser.add_argument(

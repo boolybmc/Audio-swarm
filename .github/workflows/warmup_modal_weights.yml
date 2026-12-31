@@ -12,6 +12,7 @@ on:
         options:
           - roformer
           - subroformer
+          - subroformer_eco
           - stem_fission
           - ace_step_xl_turbo
           - ace_step_xl_sft

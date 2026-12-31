@@ -289,6 +289,33 @@ BASELINE_MODELS: tuple[RadarBaselineModel, ...] = (
         ),
     ),
     RadarBaselineModel(
+        entity_id="hf:AlbyteECO/SubRoformer-Eco",
+        category="Stem Sep",
+        model_name="SubRoformer-Eco (Ramen, 0.92 GB)",
+        org_or_author="AlbyteECO",
+        source_url="https://huggingface.co/AlbyteECO/SubRoformer-Eco",
+        repo_url="https://huggingface.co/AlbyteECO/SubRoformer-Eco",
+        license="MIT",
+        quality_score=95.5,
+        l4_fit_score=98.0,
+        license_score=84.0,
+        velocity_score=93.0,
+        vram_gb=0.92,
+        sample_rate_hz=48000,
+        is_silent_weight=True,
+        dataset_license_notice=(
+            "Code/weights MIT; fine-tuned strictly on CC-BY-4.0 datasets (VocalSet, GuitarSet, "
+            "CSTR VCTK, Slakh2100). Inherits upstream archimickey/SubRoformer base weights "
+            "pretrained on MUSDB18-HQ (+ internal tracks) — review upstream dataset terms before "
+            "commercial release. Not yet benchmarked on MUSDB18-HQ test set."
+        ),
+        summary=(
+            "Low-VRAM (0.92 GB, 187.59 MB FP16 ONNX, RTF 0.127) Ramen Model Soup fine-tune of "
+            "SubRoformer-B beating Base 12/0/0 (+4.69 dB Vocals, +2.09 dB 4-stem on CC-BY-4.0 "
+            "suite; opt-in behind Meta Stem Fission #1)."
+        ),
+    ),
+    RadarBaselineModel(
         entity_id="hf:archimickey/SubRoformer",
         category="Stem Sep",
         model_name="SubRoformer 48k",
